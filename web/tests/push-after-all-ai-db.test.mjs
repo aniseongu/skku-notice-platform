@@ -158,3 +158,19 @@ test('a notice whose deadline is within a day is not held for AI', async () => {
     assert.deepEqual(await candidates(db), ['new_notice:school/1']);
   } finally { await db.close(); }
 });
+
+test('the recent-only base keeps edits of old posts and drops posts older than 7 days', async () => {
+  const db = await setup();
+  try {
+    await addNotice(db, 'school/1', 'school', '일주일 지난 새 글', 8 * 24);
+    await addNotice(db, 'school/2', 'school', '오래된 글이 방금 수정됨', 30 * 24);
+    await addNotice(db, 'school/3', 'school', '엿새 된 새 글', 6 * 24);
+    // 기기와 구독이 글보다 먼저여야 후보가 된다. 게시일 조건(처음 본 날보다 3일 넘게 앞섬 제외)도 맞춘다.
+    await db.exec(`update user_push_subscriptions set created_at = now() - interval '60 days';
+      update user_source_subscriptions set created_at = now() - interval '60 days';
+      update platform_notices set posted_on = (first_seen at time zone 'Asia/Seoul')::date;
+      update platform_notices set changed_at = now() - interval '1 hour', change_kind = '제목' where id = 'school/2';
+      insert into user_notice_states(user_id,notice_id,is_saved) values ('${user}','school/2',true)`);
+    assert.deepEqual(await candidates(db), ['changed:school/2', 'new_notice:school/3']);
+  } finally { await db.close(); }
+});
