@@ -47,16 +47,37 @@ test('empty state, make a team, apply, approve with contact once, then see the c
   const section = page.getByRole('region', { name: '팀원 모집' });
   const head = section.getByRole('button', { name: /^팀원 모집(\s|$)/ });
   await expect(head).toHaveAttribute('aria-expanded', 'false');          // 기본은 접힌 한 줄
+  await expect(head).toContainText('모집 중인 팀이 없어요');
   expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await head.click();
-  await expect(section.getByText('이 공고로 팀을 만들어 봐요')).toBeVisible();   // 빈 상태 한 줄
-  await section.getByRole('button', { name: '팀원 모집하기' }).click();
+  await head.press('Enter');
+  await expect(head).toHaveText('팀원 모집');
+  const empty = section.getByText('모집 중인 팀이 없어요', { exact: true });
+  await expect(empty).toBeVisible();
+  const create = section.getByRole('button', { name: '팀원 모집하기' });
+  await expect(create).toHaveClass(/\bghost-button\b/);
+  const buttonBox = (await create.boundingBox())!;
+  const bodyBox = (await section.locator('#team-body').boundingBox())!;
+  const emptyBox = (await empty.boundingBox())!;
+  expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+  expect(buttonBox.x).toBeCloseTo(bodyBox.x);
+  expect(buttonBox.width).toBeCloseTo(bodyBox.width);
+  expect(emptyBox.y + emptyBox.height).toBeLessThan(buttonBox.y);
+  await head.press('Tab');
+  await expect(create).toBeFocused();
+  await create.press('Enter');
+  await expect(empty).toHaveCount(0);
+  await expect(section.getByLabel('역할')).toBeFocused();
   await expect(section.getByRole('button', { name: '모집 올리기' })).toBeDisabled();   // 역할·소개가 있어야 한다
   await section.getByLabel('역할').fill('백엔드 개발');
   await section.getByLabel('한 줄 소개').fill('같이 만들어 봐요');
   await section.getByRole('button', { name: '모집 올리기' }).click();
   await expect(section.getByRole('heading', { name: '백엔드 개발' })).toBeVisible();
   await expect(section.getByText('내 모집')).toBeVisible();
+  const recordNote = section.getByText('팀 참가는 학교 실적으로 인정되지 않아요');
+  await expect(recordNote).toBeVisible();
+  await expect(create).toBeVisible();
+  const recordBox = (await recordNote.boundingBox())!;
+  expect(recordBox.y + recordBox.height).toBeLessThan((await create.boundingBox())!.y);
   // 신청자: 탭 한 번
   await as(page, 'b');
   await section.getByRole('button', { name: '신청할래요' }).click();

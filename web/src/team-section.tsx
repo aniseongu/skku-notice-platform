@@ -25,6 +25,7 @@ export interface TeamModel {
 
 const CARD = 'team-post grid gap-[8px] rounded-md border border-line bg-surface p-[12px]';
 const STATE_LABEL = { open: '모집 중', full: '자리 참', closed: '마감' } as const;
+const EMPTY_TEAMS = '모집 중인 팀이 없어요';
 
 /** 확인 한 단계가 필요한 보조 동작(신고, 차단, 삭제). */
 export function Confirm({ label, question, danger = true, onConfirm, disabled }: { label: string; question: string; danger?: boolean; onConfirm: () => void; disabled?: boolean }) {
@@ -181,20 +182,27 @@ export function TeamSection({ model }: { model: TeamModel }) {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.posts.some((post) => post.mine || post.myStatus)) setOpen(true); }
   }, [model.status, model.posts]);
   const live = model.posts.filter((post) => post.state === 'open').length;
-  const summary = model.status === 'loading' ? '불러오는 중' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : '모집 중인 팀이 없어요';
+  const summary = model.status === 'loading' ? '불러오는 중' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
   return <section className={`${DETAIL_SECTION} team`} aria-labelledby="sec-team">
-    <h3 id="sec-team" className={`${SECTION_TITLE} !mb-0`}>
+    <h3 className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="team-body" onClick={() => setOpen(!open)}>
-        <span>팀원 모집</span><span className="flex items-center gap-[8px] font-medium">{summary}
-          <svg className={`size-[16px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></button></h3>
-    {open ? <div id="team-body" className="mt-[6px] grid gap-[8px]">
-      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p><div><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button></div></> : null}
-      {model.status === 'ready' && model.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{model.posts.map((post) => <PostCard key={post.id} model={model} post={post} />)}</ul> : null}
-      {model.status === 'ready' && !model.posts.length && !creating ? <p className="m-0 text-[14px] leading-[21px] text-ink-2">이 공고로 팀을 만들어 봐요</p> : null}
-      {model.status === 'ready' ? creating ? <CreateForm model={model} onDone={() => setCreating(false)} />
-        : model.canCreate ? <div><button type="button" className={`${model.posts.length ? GHOST_BUTTON : SOLID_BUTTON} w-full`} onClick={() => setCreating(true)}>팀원 모집하기</button></div> : null : null}
-      {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">팀을 불러오고 있어요</p> : null}
-      <p className={NOTE_TEXT}>팀 참가는 직접 남기는 기록이에요. 학교가 인정하는 실적은 아니에요</p>
-    </div> : null}
+        <span id="sec-team" className="shrink-0 text-ink-2">팀원 모집</span><span className="flex items-center gap-[8px] text-right font-medium">{open ? null : summary}
+          <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></button></h3>
+    <div id="team-body" hidden={!open} className="mt-[6px] grid gap-[8px]">
+      {open ? <>
+        {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">팀을 불러오고 있어요</p> : null}
+        {model.status === 'failed' ? <>
+          <p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p>
+          <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button>
+        </> : null}
+        {model.status === 'ready' ? <>
+          {model.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{model.posts.map((post) => <PostCard key={post.id} model={model} post={post} />)}</ul>
+            : !creating ? <p className={NOTE_TEXT}>{model.canCreate ? EMPTY_TEAMS : '공고가 마감돼 새 팀을 모집할 수 없어요'}</p> : null}
+          {model.posts.length ? <p className={NOTE_TEXT}>팀 참가는 학교 실적으로 인정되지 않아요</p> : null}
+          {creating ? <CreateForm model={model} onDone={() => setCreating(false)} />
+            : model.canCreate ? <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setCreating(true)}>팀원 모집하기</button> : null}
+        </> : null}
+      </> : null}
+    </div>
   </section>;
 }
