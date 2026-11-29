@@ -44,6 +44,8 @@ export const SETTINGS_ACTION = 'rounded-sm [@media(hover:hover)]:hover:bg-hover 
 export const BUTTON_DISABLED = 'disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
 /** 설정의 기본 강조 단추(채운 단추). */
 export const SOLID_BUTTON = 'solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
+/** 작성 칸 아래 두 단추 줄(토스 배치): 왼쪽 보조(닫기·취소), 오른쪽 주 동작이 폭을 1:2로 채운다. 두 단추에 w-full을 준다. */
+export const FORM_ACTIONS = 'grid grid-cols-[1fr_2fr] gap-[8px]';
 /** 설정의 보조 단추(테두리 단추). */
 export const GHOST_BUTTON = 'ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border border-line bg-surface text-ink text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
 /** 지우기·연결 끊기·삭제처럼 되돌리기 어려운 동작의 단추. 보조 단추에 빨간 글자만 더한다. */
@@ -64,10 +66,10 @@ export const NOTE_TEXT = 'm-0 text-[13px] leading-[19px] text-ink-2';
 export const OPTION_CHIP = 'inline-flex min-h-[44px] items-center justify-center gap-[4px] rounded-pill border border-line bg-surface px-[14px] py-0 text-[14px] font-medium text-ink-2 [@media(hover:hover)]:[&:hover:not([aria-checked=true])]:bg-hover active:[&:not([aria-checked=true])]:bg-hover aria-checked:border-ink-3 aria-checked:bg-sunken aria-checked:font-semibold aria-checked:text-ink';
 /** 접히는 구역의 머리 한 줄(제목 ··· 현재 값 ⌄). h3 안에 넣는 단추다. */
 export const COLLAPSE_HEAD = '[@media(hover:hover)]:hover:bg-hover active:bg-hover -mx-[8px] flex min-h-[44px] w-[calc(100%+16px)] items-center justify-between gap-[8px] rounded-sm border-0 bg-transparent px-[8px] py-0 text-left text-[13px] font-semibold text-ink-3';
-/** 저장 목록 메타 줄에서 직접 고른 진행 상태를 한 줄로 표시한다. */
-export const STATUS_META = 'status-meta inline-flex flex-none items-center gap-[5px] whitespace-nowrap';
-/** 상태 점 색은 하나다(색으로 상태를 가르지 않는다). 직접 고른 상태는 글자 굵기로 구분한다. */
-export const STATUS_DOT = 'bg-[light-dark(var(--text-3),oklch(0.85_0.01_var(--h)))]';
+/** 저장 목록 메타 줄의 진행 상태: 배지·점·굵기 없이 메타와 같은 크기의 글자색만 바꾼다(메타는 보조 정보라 위계를 지킨다).
+ *  기본 '관심 있음'은 저장한 모든 줄의 값이라 보이지 않는다. 색은 이미 쓰는 뜻을 따른다: 할 일이 남음=soon, 냈음=accent, 끝남=중립. */
+export const STATUS_META = 'status-meta inline-flex flex-none items-center whitespace-nowrap text-[13px] leading-[18px] font-medium';
+export const STATUS_TONE = { preparing: 'text-soon', applied: 'text-accent', result: 'text-ink-2' } as const;
 
 /** 화면 아래 패널에서 공유하는 배치와 움직임. */
 export const BOTTOM_SHEET = 'fixed inset-x-0 bottom-0 max-h-[75dvh] overflow-y-auto rounded-t-lg border border-line bg-surface shadow-lg';

@@ -63,7 +63,9 @@ test('saved notice: one tap sets the status, the memo can be edited, and the men
   await expect(memoText).toBeFocused();
   await expect(memoText).toHaveCSS('font-size', '15px');
   await expect(memoText).toHaveCSS('white-space', 'pre-wrap');
-  await expect(memoText).toHaveCSS('text-decoration-line', 'underline');
+  // 메모는 입력칸과 같은 상자로 폭을 채운다(오른쪽이 비지 않는다).
+  const memoWidth = (await memoText.boundingBox())!.width;
+  expect(memoWidth).toBeCloseTo((await section.getByRole('radiogroup', { name: '내 진행 상태' }).boundingBox())!.width, 0);
   await expect(memo).toHaveCount(0);
   await memoText.click();
   await expect(memo).toBeFocused();
@@ -288,9 +290,12 @@ test('saved and reorder row metadata fits on one line at 360px', async ({ page }
       });
       expect(layout).toEqual({ height: 18, statusAtStart: true, pageOverflow: 0 });
     }
-    const dots = await meta.locator('.status-meta > span').evaluateAll((elements) =>
-      elements.map((dot) => getComputedStyle(dot).backgroundColor));
-    expect(new Set(dots).size).toBe(1);
+    // 상태는 배지·점·굵은 글자 없이 상태마다 다른 글자색 하나로 보인다(메타 위계를 지킨다).
+    const tones = await meta.locator('.status-meta').evaluateAll((elements) =>
+      elements.map((badge) => { const style = getComputedStyle(badge); return { color: style.color, weight: Number(style.fontWeight), bg: style.backgroundColor, children: badge.children.length }; }));
+    expect(new Set(tones.map((tone) => tone.color)).size).toBe(3);
+    for (const tone of tones) expect(tone).toMatchObject({ bg: 'rgba(0, 0, 0, 0)', children: 0 });
+    expect(Math.max(...tones.map((tone) => tone.weight))).toBeLessThan(600);
   };
   await expectSingleLine(listMeta);
   await page.getByRole('button', { name: /^정렬:/ }).click();

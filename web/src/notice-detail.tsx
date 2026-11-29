@@ -8,7 +8,7 @@ import { summaryLines } from './summary-lines';
 import type { GradPart } from './graduation-assessment';
 import { GraduationNotes, GraduationSection, type GraduationModel } from './graduation-assessment-view';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, NOTE_MAX, type OpportunityStatus } from './opportunities';
-import { DETAIL_SECTION, IMAGE_MISSING_CLASS, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON, TEXT_BUTTON_BODY } from './cls';
+import { DETAIL_SECTION, IMAGE_MISSING_CLASS, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON } from './cls';
 import { MoreMenu } from './more-menu';
 import { TeamSection, type TeamModel } from './team-section';
 import { QuestionsSection, type QuestionsModel } from './questions-section';
@@ -56,6 +56,9 @@ export interface OpportunityModel {
 }
 
 
+/** 메모 칸: 쓰기 전·후 모두 입력칸과 같은 자리·모양의 상자다(누르면 같은 자리에서 입력칸으로 바뀐다). 폭을 채워 오른쪽이 비지 않는다. */
+const MEMO_BOX = `${SETTINGS_INPUT} block w-full cursor-text text-left leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere] [@media(hover:hover)]:hover:bg-hover active:bg-hover`;
+
 const OPPORTUNITY_OPTIONS = OPPORTUNITY_STATUSES.map((status) => [status, OPPORTUNITY_LABELS[status]] as const);
 
 function OpportunitySection({ model }: { model: OpportunityModel }) {
@@ -96,9 +99,9 @@ function OpportunitySection({ model }: { model: OpportunityModel }) {
           if (!button || !returnToMemo.current) return;
           returnToMemo.current = false;
           button.focus();
-        }} className={model.note ? `${TEXT_BUTTON_BODY} w-full` : `${TEXT_BUTTON} flex items-center gap-[8px] text-left`}
-          aria-label={model.note ? `메모 고치기: ${model.note}` : undefined} onClick={() => setEditingMemo(true)}>
-          {model.note || <><svg className="size-[16px] flex-none fill-none stroke-current [stroke-width:1.75] [stroke-linecap:round]" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>메모 남기기</>}
+        }} className={`${MEMO_BOX} ${model.note ? 'text-ink' : 'text-ink-3'}`}
+          aria-label={model.note ? `메모 고치기: ${model.note}` : '메모 남기기'} onClick={() => setEditingMemo(true)}>
+          {model.note || '메모를 남겨요'}
         </button>}
     </div>
   </section>;

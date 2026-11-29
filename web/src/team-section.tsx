@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, TEXT_BUTTON, TEXT_BUTTON_DANGER } from './cls';
+import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, TEXT_BUTTON, TEXT_BUTTON_DANGER } from './cls';
 import { CAPACITY_CHOICES, DEFAULT_CAPACITY, INTRO_MAX, MESSAGE_MAX, ROLE_MAX, contactHref, validateContact, validateTeamDraft, type TeamApplicant, type TeamDraft, type TeamPost } from './team';
 
 export interface TeamModel {
@@ -77,8 +77,8 @@ function ApplicantRow({ model, post, applicant, onChanged }: { model: TeamModel;
       <label className={NOTE_TEXT} htmlFor={`contact-${applicant.id}`}>승인한 분께만 보여요. 오픈채팅 링크나 아이디, 이메일을 한 번만 알려 주세요</label>
       <input id={`contact-${applicant.id}`} type="text" autoFocus className={`${SETTINGS_INPUT} w-full`} maxLength={200} value={contact} placeholder="https://open.kakao.com/..." onChange={(event) => setContact(event.target.value)} />
       {problem ? <p className="m-0 text-[13px] text-danger" role="status">{problem}</p> : null}
-      <div className="flex gap-[6px]"><button type="submit" className={SOLID_BUTTON} disabled={model.busy || !contact.trim() || !!validateContact(contact)}>저장하고 승인</button>
-        <button type="button" className={GHOST_BUTTON} onClick={() => setAsking(false)}>취소</button></div>
+      <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setAsking(false)}>취소</button>
+        <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy || !contact.trim() || !!validateContact(contact)}>저장하고 승인</button></div>
     </form> : null}
     <div className="-ml-[8px]"><Confirm label="차단" question="이 신청자를 차단할까요?" disabled={model.busy} onConfirm={() => { void model.blockApplicant(applicant).then((ok) => { if (ok) onChanged(); }); }} /></div>
   </li>;
@@ -115,8 +115,8 @@ function PostCard({ model, post }: { model: TeamModel; post: TeamPost }) {
     {canApply ? (noteOpen
       ? <form className="grid gap-[6px]" onSubmit={(event) => { event.preventDefault(); void model.apply(post, note); }}>
         <input type="text" autoFocus className={`${SETTINGS_INPUT} w-full`} aria-label="신청 한 줄" maxLength={MESSAGE_MAX} value={note} placeholder="하고 싶은 말을 한 줄 남겨요 (선택)" onChange={(event) => setNote(event.target.value)} />
-        <div className="flex gap-[6px]"><button type="submit" className={SOLID_BUTTON} disabled={model.busy}>신청 보내기</button>
-          <button type="button" className={GHOST_BUTTON} onClick={() => setNoteOpen(false)}>취소</button></div>
+        <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setNoteOpen(false)}>취소</button>
+          <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy}>신청 보내기</button></div>
       </form>
       : <div className="flex flex-wrap items-center gap-[6px]">
         <button type="button" className={SOLID_BUTTON} disabled={model.busy} onClick={() => { void model.apply(post, ''); }}>신청할래요</button>
@@ -166,8 +166,8 @@ function CreateForm({ model, onDone }: { model: TeamModel; onDone: () => void })
       <input type="text" className={`${SETTINGS_INPUT} w-full`} maxLength={INTRO_MAX} value={intro} placeholder="어떤 팀을 만들고 싶은지 적어 주세요" onChange={(event) => setIntro(event.target.value)} /></label>
     <p className={NOTE_TEXT}>모집은 공고 마감까지 열려 있어요. 연락처는 승인할 때 한 번만 물어요</p>
     {problem && (role || intro) ? <p className="m-0 text-[13px] text-ink-3" role="status">{problem}</p> : null}
-    <div className="flex gap-[6px]"><button type="submit" className={SOLID_BUTTON} disabled={model.busy || !!problem}>모집 올리기</button>
-      <button type="button" className={GHOST_BUTTON} onClick={onDone}>취소</button></div>
+    <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={onDone}>취소</button>
+      <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy || !!problem}>모집 올리기</button></div>
   </form>;
 }
 
@@ -192,7 +192,7 @@ export function TeamSection({ model }: { model: TeamModel }) {
       {model.status === 'ready' && model.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{model.posts.map((post) => <PostCard key={post.id} model={model} post={post} />)}</ul> : null}
       {model.status === 'ready' && !model.posts.length && !creating ? <p className="m-0 text-[14px] leading-[21px] text-ink-2">이 공고로 팀을 만들어 봐요</p> : null}
       {model.status === 'ready' ? creating ? <CreateForm model={model} onDone={() => setCreating(false)} />
-        : model.canCreate ? <div><button type="button" className={model.posts.length ? GHOST_BUTTON : SOLID_BUTTON} onClick={() => setCreating(true)}>팀원 모집하기</button></div> : null : null}
+        : model.canCreate ? <div><button type="button" className={`${model.posts.length ? GHOST_BUTTON : SOLID_BUTTON} w-full`} onClick={() => setCreating(true)}>팀원 모집하기</button></div> : null : null}
       {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">팀을 불러오고 있어요</p> : null}
       <p className={NOTE_TEXT}>팀 참가는 직접 남기는 기록이에요. 학교가 인정하는 실적은 아니에요</p>
     </div> : null}

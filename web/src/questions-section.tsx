@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, TEXT_BUTTON } from './cls';
+import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, TEXT_BUTTON } from './cls';
 import { MoreMenu } from './more-menu';
 import { BODY_MAX, formatAverage, validateExperience, validateQuestionBody, type Experience, type ExperienceInput, type Experiences, type Question, type Stars } from './questions';
 
@@ -90,8 +90,8 @@ function ReviewForm({ model, onDone, post }: { model: QuestionsModel; onDone: ()
         <label className="flex min-h-[44px] items-center gap-[10px] text-[14px] text-ink"><input type="checkbox" className="size-[18px] accent-[var(--accent)]" checked={participated} onChange={(event) => setParticipated(event.target.checked)} />이 활동에 직접 참여했어요</label>
       </div>
       {problem ? <p className="m-0 text-[13px] text-danger" role="status">{problem}</p> : null}
-      <div className="flex gap-[6px]"><button type="submit" className={SOLID_BUTTON} disabled={model.busy || !input || !!problem}>{post ? '수정 완료' : '후기 남기기'}</button>
-        <button type="button" className={GHOST_BUTTON} onClick={onDone}>{post ? '취소' : '닫기'}</button></div>
+      <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={onDone}>{post ? '취소' : '닫기'}</button>
+        <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy || !input || !!problem}>{post ? '수정 완료' : '후기 남기기'}</button></div>
     </fieldset>
     <p className={NOTE_TEXT}>{post ? '이름은 보이지 않아요. 별점만 남겨도 괜찮아요' : '이름은 보이지 않아요. 별점만 남겨도 괜찮아요. 쓰던 글은 이 기기에 저장돼요'}</p>
   </form>;
@@ -107,8 +107,8 @@ function QuestionForm({ model, parentId, onDone, label, post }: { model: Questio
       <textarea autoFocus className={AREA} aria-label={label} maxLength={BODY_MAX} value={body} placeholder={parentId ? '아는 만큼 답해 주세요' : '궁금한 점을 적어 주세요'} onChange={(event) => setBody(event.target.value)} />
       {problem ? <p className="m-0 text-[13px] text-danger" role="status">{problem}</p> : null}
       {post ? null : <p className={NOTE_TEXT}>이름은 보이지 않아요. 학교의 공식 답변은 아니에요</p>}
-      <div className="flex gap-[6px]"><button type="submit" className={post ? SOLID_BUTTON : GHOST_BUTTON} disabled={model.busy || !ok}>{post ? '수정 완료' : parentId ? '답 남기기' : '질문하기'}</button>
-        <button type="button" className={GHOST_BUTTON} onClick={onDone}>{post ? '취소' : '닫기'}</button></div>
+      <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={onDone}>{post ? '취소' : '닫기'}</button>
+        <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy || !ok}>{post ? '수정 완료' : parentId ? '답 남기기' : '질문하기'}</button></div>
     </fieldset>
   </form>;
 }
@@ -211,15 +211,15 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
       {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">질문과 후기를 불러오지 못했어요</p><div><button type="button" className={GHOST_BUTTON} onClick={model.load}>다시 불러오기</button></div></> : null}
       {model.status === 'ready' ? <>
         {!hasContent && !reviewing && !asking ? <div className="grid gap-[8px]"><p className="m-0 text-[14px] leading-[21px] text-ink-2">아직 글이 없어요</p>
-          <div className="flex flex-wrap gap-[6px]"><button type="button" className={`qe-create ${GHOST_BUTTON}`} onClick={() => setAsking(true)}>질문하기</button>
-            <button type="button" className={`qe-create ${GHOST_BUTTON}`} onClick={() => setReviewing(true)}>후기 남기기</button></div></div> : null}
+          <div className="grid grid-cols-2 gap-[8px]"><button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setAsking(true)}>질문하기</button>
+            <button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setReviewing(true)}>후기 남기기</button></div></div> : null}
 
         {experiences.count || experiences.posts.length || reviewing ? <div className="grid gap-[8px]">
           <h4 className={SUBTITLE}>후기</h4>
           {experiences.count ? <RatingSummaryView experiences={experiences} /> : null}
           {experiences.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{experiences.posts.map((post) => <ReviewCard key={post.id} model={model} post={post} />)}</ul> : null}
           {reviewing && !reviewed ? <ReviewForm model={model} onDone={() => setReviewing(false)} />
-            : !reviewed ? <div><button type="button" className={`qe-create ${GHOST_BUTTON}`} onClick={() => setReviewing(true)}>후기 남기기</button></div> : null}
+            : !reviewed ? <div><button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setReviewing(true)}>후기 남기기</button></div> : null}
         </div> : null}
 
         {hasContent || asking ? <div className="grid gap-[8px]">
@@ -230,9 +230,9 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
             <Replies model={model} replies={detached} />
           </div> : null}
           {asking ? <QuestionForm model={model} label="질문하기" onDone={() => setAsking(false)} />
-            : <div><button type="button" className={`qe-create ${GHOST_BUTTON}`} onClick={() => setAsking(true)}>질문하기</button></div>}
+            : <div><button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setAsking(true)}>질문하기</button></div>}
         </div> : null}
-        {hasContent && !experiences.count && !experiences.posts.length && !reviewing ? <div><button type="button" className={`qe-create ${GHOST_BUTTON}`} onClick={() => setReviewing(true)}>후기 남기기</button></div> : null}
+        {hasContent && !experiences.count && !experiences.posts.length && !reviewing ? <div><button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setReviewing(true)}>후기 남기기</button></div> : null}
         {hasContent ? <p className={NOTE_TEXT}>학교의 공식 답변은 아니에요</p> : null}
       </> : null}
     </div>

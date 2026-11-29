@@ -2,7 +2,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { cleanTitle, deadlinePassed, deadlineText, daysLeft, safeUrl, type Notice, type Verdict } from './data';
 import { Reason } from './reason';
 import type { GradPart } from './graduation-assessment';
-import { CHECKBOX, STATUS_DOT, STATUS_META } from './cls';
+import { CHECKBOX, STATUS_META, STATUS_TONE } from './cls';
 import { OPPORTUNITY_LABELS, type OpportunityStatus } from './opportunities';
 
 export interface NoticeRowModel {
@@ -47,10 +47,7 @@ export const REORDER_META_SPAN = 'min-w-0 truncate';
 
 export function SavedRowStatus({ status, className = '' }: { status?: OpportunityStatus; className?: string }) {
   if (!status || status === 'interested') return null;
-  return <span className={`${STATUS_META} font-semibold text-ink-2 ${className}`}>
-    <span className={`size-[6px] rounded-full ${STATUS_DOT}`} aria-hidden="true" />
-    {OPPORTUNITY_LABELS[status]}
-  </span>;
+  return <span className={`${STATUS_META} ${STATUS_TONE[status]} ${className}`}>{OPPORTUNITY_LABELS[status]}</span>;
 }
 
 function NoticeRows({ model }: { model: NoticeRowsModel }) {
