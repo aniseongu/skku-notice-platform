@@ -714,6 +714,7 @@ export class AppController extends Reactive {
     const id = message.noticeId;
     this.deepLookup = null;
     this.closeInbox();   // 알림함 창이 떠 있으면 항목을 눌렀을 때와 같이 닫고 그 공지를 연다
+    if (!this.gated && this.authUserId) this.refreshForNotification(id);   // 공지를 열기 전에 옛 AI 값을 비운다
     if (this.gated) {
       const url = noticeLink(id, location.href);
       if (url !== location.href) history.pushState(null, '', url);
@@ -730,6 +731,20 @@ export class AppController extends Reactive {
     event.ports[0].postMessage(true);
     event.ports[0].close();
   };
+
+  /** 알림으로 이미 켜진 앱에 들어오면 그 공지의 AI 결과(졸업요건·판정·번역)가 알림 뒤에 바뀌었을 수 있어 캐시를 비우고 다시 받는다. */
+  private refreshForNotification(noticeId: string): void {
+    clearTimeout(this.graduationPolls.get(noticeId));
+    this.graduationPolls.delete(noticeId);
+    this.graduations.delete(noticeId);
+    this.autoGraduations.delete(noticeId);
+    this.summaries.delete(noticeId);
+    this.liveInfo.delete(noticeId);
+    this.missingSummaries.delete(noticeId);
+    this.detailTranslations.delete(noticeId);
+    this.requestUpdate();
+    void this.refresh();
+  }
 
   closeBoardMenuOutside = (event: PointerEvent) => {
     if (this.boardMenuOpen && !(event.target as Element).closest('.board-picker')) this.boardMenuOpen = false;
