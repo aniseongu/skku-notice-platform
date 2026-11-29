@@ -8,6 +8,15 @@ function noticeIdOf(tag) {
   return id.length <= 200 && NOTICE_ID.test(id) ? id : null;
 }
 
+// waitUntil에 넘기는 작업이 끝없이 걸리면 이 워커가 바쁜 채로 남아 새 버전이 켜지지 못한다(대기 워커가 waiting에 머문다).
+// 알림 표시와 이동 동작은 그대로 두고, 기다리는 시간만 상한을 둔다.
+const WAIT_UNTIL_MAX_MS = 10000;
+function capped(work) {
+  let timer;
+  const limit = new Promise((resolve) => { timer = setTimeout(resolve, WAIT_UNTIL_MAX_MS); });
+  return Promise.race([Promise.resolve(work), limit]).finally(() => clearTimeout(timer));
+}
+
 function openInApp(client, noticeId) {
   if (typeof MessageChannel === 'undefined' || typeof client.postMessage !== 'function') return Promise.resolve(false);
   const { port1, port2 } = new MessageChannel();
@@ -143,7 +152,7 @@ self.addEventListener('push', (event) => {
     ? digestEntries(payload.items)
     : [{ tag, title, body, noticeId, url: target }];
   const kept = rememberInbox(entries, payload.to);
-  event.waitUntil(Promise.all([shown, kept, prefetchNotice(noticeId).catch(() => undefined)]));
+  event.waitUntil(capped(Promise.all([shown, kept, prefetchNotice(noticeId).catch(() => undefined)])));
 });
 
 // 알림을 누르기 전에 공지 한 건을 미리 받아 둔다(공개 함수 get_public_notice, 앱이 적어 둔 공개 주소·키 사용). 실패해도 알림에는 영향이 없다.
@@ -189,7 +198,7 @@ self.addEventListener('notificationclick', (event) => {
     const link = new URL('./', self.registration.scope);
     link.searchParams.set('notice', noticeId);
     link.searchParams.set('push', '1');
-    event.waitUntil((async () => {
+    event.waitUntil(capped((async () => {
       try {
         const windows = self.clients.matchAll ? await self.clients.matchAll({ type: 'window', includeUncontrolled: true }) : [];
         if (click !== latestNoticeClick) return;
@@ -203,18 +212,18 @@ self.addEventListener('notificationclick', (event) => {
         }
       } catch { /* 창을 옮기지 못하면 새 창으로 연다 */ }
       if (click === latestNoticeClick) await self.clients.openWindow(link.href);
-    })());
+    })()));
     return;
   }
   const target = checkedTarget(event.notification.data?.url);
-  event.waitUntil(self.clients.openWindow(target));
+  event.waitUntil(capped(self.clients.openWindow(target)));
 });
 
 // 브라우저가 구독을 바꾸거나 잃으면(앱 업데이트 뒤 등) 같은 서버 키로 바로 새 구독을 만든다.
 // 이 워커에는 로그인 정보가 없어서 서버 등록은 앱을 열 때 페이지가 이어서 한다(바뀐 주소를 알아채고 다시 올린다).
 // 출처: https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerGlobalScope/pushsubscriptionchange_event
 self.addEventListener('pushsubscriptionchange', (event) => {
-  event.waitUntil((async () => {
+  event.waitUntil(capped((async () => {
     if (await self.registration.pushManager.getSubscription()) return;
     let key = event.oldSubscription?.options?.applicationServerKey;
     if (!key) {
@@ -224,5 +233,5 @@ self.addEventListener('pushsubscriptionchange', (event) => {
       key = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     }
     await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  })().catch(() => { /* 앱을 열면 페이지가 다시 등록한다 */ }));
+  })().catch(() => { /* 앱을 열면 페이지가 다시 등록한다 */ })));
 });

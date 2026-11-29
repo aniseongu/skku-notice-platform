@@ -14,10 +14,10 @@ function worker(windows = [], extra = {}) {
   const self = {
     location: new URL(scope + 'sw.js'),
     registration: { scope, showNotification: async (title, options) => notifications.push({ title, ...options }), pushManager: { getSubscription: async () => (extra.endpoint ? { endpoint: extra.endpoint } : null) } },
-    clients: { openWindow: async (url) => opened.push(url), matchAll: async () => windows },
+    clients: { openWindow: extra.openWindow ? (url) => { opened.push(url); return extra.openWindow(); } : async (url) => opened.push(url), matchAll: async () => windows },
     addEventListener: (name, handler) => events.set(name, handler),
   };
-  const { endpoint: _endpoint, ...globals } = extra;
+  const { endpoint: _endpoint, openWindow: _openWindow, ...globals } = extra;
   vm.runInNewContext(source, { self, URL, setTimeout, clearTimeout, ...globals });
   return {
     notifications, opened, scope,
@@ -103,7 +103,7 @@ test('a lost subscription is recreated with the same server key when the browser
     registration: { scope: 'https://example.test/', pushManager: { getSubscription: async () => null, subscribe: async (options) => { made.push(options); return {}; } } },
     addEventListener: (name, handler) => events.set(name, handler),
   };
-  vm.runInNewContext(source, { self, URL });
+  vm.runInNewContext(source, { self, URL, setTimeout, clearTimeout });
   let pending;
   events.get('pushsubscriptionchange')({ oldSubscription: { options: { applicationServerKey: key } }, waitUntil: (promise) => { pending = promise; } });
   await pending;
@@ -409,4 +409,12 @@ test('a write completing after the cap still tells open windows', { timeout: 100
   open.resolve();
   assert.equal((await message.promise).type, 'inbox-changed');
   assert.equal(inboxOf(data)[0].title, '늦게 저장된 알림');
+});
+
+test('waitUntil work is capped so a stuck task cannot keep the old worker busy', { timeout: 2000 }, async () => {
+  const delays = [];
+  const w = worker([], { openWindow: () => new Promise(() => {}), setTimeout: (callback, ms) => { delays.push(ms); return setTimeout(callback, ms >= 10000 ? 0 : ms); } });
+  await w.click({ tag: 'other', data: { url: 'https://cse.skku.edu/a' } });   // openWindow가 끝내 응답하지 않아도 끝난다
+  assert.ok(delays.includes(10000));
+  assert.equal(w.opened[0], 'https://cse.skku.edu/a');   // 이동 동작은 그대로다
 });
