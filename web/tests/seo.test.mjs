@@ -139,7 +139,7 @@ test('homepage links recent public notices below the app shell and stays up with
     globalThis.fetch=async u=>{calls++; assert.ok(String(u).endsWith('/get_public_notice_feed')); return Response.json([entry]);};
     const up=await home(context('/?utm_source=x')); const html=await up.text();
     assert.equal(up.headers.get('cache-control'),'public, max-age=300');
-    assert.ok(html.includes('</main><nav '));
+    assert.ok(html.includes('</main><nav ')); assert.ok(html.includes('min-[720px]:overflow-y-auto'));
     assert.ok(html.includes(`href="${SITE_URL}/?notice=school%2F1"`));
     assert.ok(html.includes('&lt;장학&gt; &amp; &quot;안내&quot;')); assert.ok(!html.includes('<장학>'));
     await home(context('/')); assert.equal(calls,1);
