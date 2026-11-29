@@ -196,7 +196,8 @@ def compose_message(candidate: dict) -> tuple[str, str]:
     also the original service's "[board] title"). School board names all end in " 공지" (catalog rule),
     which is dropped. External postings already start with "[회사]", so their title stays as it is and
     the site name closes the body instead. The login screen example (web/src/login-screen.tsx) has the
-    same shape. Without an AI reason (no key, AI off, or the 3-hour safety wait) the body starts with
+    same shape. Without an AI reason (no key, AI off, or the 24-hour safety limit of push_ai_done, after
+    which the push goes out without waiting for AI) the body starts with
     the keyword and deadline line.
     """
     board = candidate.get("source_name") or candidate["notice_id"].split("/")[0]
