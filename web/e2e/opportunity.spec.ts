@@ -53,6 +53,7 @@ test('saved notice: one tap sets the status, the memo can be edited, and the men
   expect((await saves(page)).map((s) => s.status)).toEqual(['interested', 'preparing']);
   const addMemo = section.getByRole('button', { name: '메모 남기기' });
   expect((await addMemo.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(addMemo).toHaveText('메모 남기기');
   await addMemo.click();
   const memo = section.getByRole('textbox', { name: '메모' });
   await expect(memo).toBeFocused();
@@ -296,6 +297,8 @@ test('saved and reorder row metadata fits on one line at 360px', async ({ page }
     expect(new Set(tones.map((tone) => tone.color)).size).toBe(3);
     for (const tone of tones) expect(tone).toMatchObject({ bg: 'rgba(0, 0, 0, 0)', children: 0 });
     expect(Math.max(...tones.map((tone) => tone.weight))).toBeLessThan(600);
+    for (const [label, tone] of [['준비 중', /text-soon/], ['지원함', /text-accent/], ['결과 나옴', /text-ink-2/]] as const)
+      await expect(meta.locator('.status-meta', { hasText: label }).first()).toHaveClass(tone);
   };
   await expectSingleLine(listMeta);
   await page.getByRole('button', { name: /^정렬:/ }).click();

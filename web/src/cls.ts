@@ -43,7 +43,7 @@ export const SETTINGS_ACTION = 'rounded-sm [@media(hover:hover)]:hover:bg-hover 
 /** 단추가 막혔을 때의 모양. 채운 단추와 보조 단추 모두 같다(테두리만 남기고 흐린 글자). */
 export const BUTTON_DISABLED = 'disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
 /** 설정의 기본 강조 단추(채운 단추). */
-export const SOLID_BUTTON = 'solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
+export const SOLID_BUTTON = 'solid-button [@media(hover:hover)]:enabled:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] enabled:active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
 /** 작성 칸 아래 두 단추 줄(토스 배치): 왼쪽 보조(닫기·취소), 오른쪽 주 동작이 폭을 1:2로 채운다. 두 단추에 w-full을 준다. */
 export const FORM_ACTIONS = 'grid grid-cols-[1fr_2fr] gap-[8px]';
 /** 설정의 보조 단추(테두리 단추). */

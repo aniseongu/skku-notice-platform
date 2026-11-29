@@ -208,7 +208,7 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
     {/* 접어도 마운트를 유지해 수정 중인 입력이 사라지지 않게 한다. */}
     <div id="qe-body" hidden={!open} className={`mt-[6px] gap-[12px] ${open ? 'grid' : 'hidden'}`}>
       {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">불러오고 있어요</p> : null}
-      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">질문과 후기를 불러오지 못했어요</p><div><button type="button" className={GHOST_BUTTON} onClick={model.load}>다시 불러오기</button></div></> : null}
+      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">질문과 후기를 불러오지 못했어요</p><div><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button></div></> : null}
       {model.status === 'ready' ? <>
         {!hasContent && !reviewing && !asking ? <div className="grid gap-[8px]"><p className="m-0 text-[14px] leading-[21px] text-ink-2">아직 글이 없어요</p>
           <div className="grid grid-cols-2 gap-[8px]"><button type="button" className={`qe-create ${GHOST_BUTTON} w-full`} onClick={() => setAsking(true)}>질문하기</button>

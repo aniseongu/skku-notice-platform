@@ -188,7 +188,7 @@ export function TeamSection({ model }: { model: TeamModel }) {
         <span>팀원 모집</span><span className="flex items-center gap-[8px] font-medium">{summary}
           <svg className={`size-[16px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></button></h3>
     {open ? <div id="team-body" className="mt-[6px] grid gap-[8px]">
-      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p><div><button type="button" className={GHOST_BUTTON} onClick={model.load}>다시 불러오기</button></div></> : null}
+      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p><div><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button></div></> : null}
       {model.status === 'ready' && model.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{model.posts.map((post) => <PostCard key={post.id} model={model} post={post} />)}</ul> : null}
       {model.status === 'ready' && !model.posts.length && !creating ? <p className="m-0 text-[14px] leading-[21px] text-ink-2">이 공고로 팀을 만들어 봐요</p> : null}
       {model.status === 'ready' ? creating ? <CreateForm model={model} onDone={() => setCreating(false)} />
