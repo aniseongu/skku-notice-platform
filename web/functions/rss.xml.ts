@@ -1,12 +1,9 @@
-import { escapeHtml, isNoticeId } from './share-meta.ts';
-import { cacheFor, noticeUrl, publicCache, rpc, SITE_URL, SITE_DESCRIPTION, type PublicEnv, type CacheContext } from './seo.ts';
+import { escapeHtml } from './share-meta.ts';
+import { cacheFor, noticeUrl, parseFeed, publicCache, rpc, SITE_URL, SITE_DESCRIPTION, type PublicEnv, type CacheContext } from './seo.ts';
 
-interface Entry { id: string; title: string; source_name: string; posted_on: string; changed_at: string | null }
 const xmlText = (value: string): string => escapeHtml(value.replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, ''));
 export function feedXml(data: unknown): string {
-  if (!Array.isArray(data) || data.length > 50) throw new Error('Invalid public feed');
-  const entries = data as Entry[];
-  for (const n of entries) if (!n || !isNoticeId(n.id) || typeof n.title !== 'string' || typeof n.source_name !== 'string' || !Number.isFinite(Date.parse(n.changed_at ?? n.posted_on))) throw new Error('Invalid feed entry');
+  const entries = parseFeed(data);
   return '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>' +
     `<title>성공 새 공지</title><link>${SITE_URL}/</link><description>${SITE_DESCRIPTION}</description><language>ko</language>` +
     `<atom:link href="${SITE_URL}/rss.xml" rel="self" type="application/rss+xml"/>` + entries.map(n =>

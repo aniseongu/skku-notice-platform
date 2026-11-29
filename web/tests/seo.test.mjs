@@ -123,3 +123,28 @@ test('static-asset conditional and range requests cannot bypass or poison dynami
     assert.equal(response.headers.get('last-modified'),null);
   }
 });
+
+test('homepage links recent public notices below the app shell and stays up without the feed',async()=>{
+  const saved={fetch:globalThis.fetch,caches:globalThis.caches};
+  const map=new Map();
+  globalThis.caches={default:{match:async r=>map.get(r.url)?.clone(),put:async(r,res)=>map.set(r.url,res)}};
+  const entry={id:'school/1',title:'<장학> & "안내"',source_name:'학과 & 소식',posted_on:'2026-11-28',changed_at:null};
+  try {
+    globalThis.fetch=async()=>new Response('fail',{status:500});
+    const down=await home(context('/'));
+    assert.equal(down.status,200); assert.equal(down.headers.get('cache-control'),'no-store');
+    const empty=await down.text(); assert.ok(empty.includes('<notice-app>')); assert.ok(!empty.includes('<nav'));
+    assert.equal(map.size,0);
+    let calls=0;
+    globalThis.fetch=async u=>{calls++; assert.ok(String(u).endsWith('/get_public_notice_feed')); return Response.json([entry]);};
+    const up=await home(context('/?utm_source=x')); const html=await up.text();
+    assert.equal(up.headers.get('cache-control'),'public, max-age=300');
+    assert.ok(html.includes('</main><nav '));
+    assert.ok(html.includes(`href="${SITE_URL}/?notice=school%2F1"`));
+    assert.ok(html.includes('&lt;장학&gt; &amp; &quot;안내&quot;')); assert.ok(!html.includes('<장학>'));
+    await home(context('/')); assert.equal(calls,1);
+    assert.ok(!renderPublicContent(HTML,notice,'school/1',[entry]).includes('<nav'));
+    globalThis.fetch=async()=>Response.json([{...entry,id:'../bad'}]); map.clear();
+    assert.ok(!(await (await home(context('/'))).text()).includes('<nav'));
+  } finally { globalThis.fetch=saved.fetch; globalThis.caches=saved.caches; }
+});

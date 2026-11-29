@@ -1,5 +1,5 @@
 import { fetchNotice, isNoticeId } from './share-meta.ts';
-import { cacheFor, publicCache, renderPublicContent, type PublicEnv, type CacheContext } from './seo.ts';
+import { cacheFor, parseFeed, publicCache, renderPublicContent, rpc, type FeedEntry, type PublicEnv, type CacheContext } from './seo.ts';
 
 interface Env extends PublicEnv { ASSETS: { fetch(req: Request): Promise<Response> } }
 type Context = CacheContext & { env: Env };
@@ -26,7 +26,12 @@ export async function onRequestGet(context: Context): Promise<Response> {
     headers.set('x-robots-tag', cacheFor(request));
     headers.set('cache-control', 'public, max-age=300');
     try {
-      if (!url.searchParams.has('notice')) return new Response(renderPublicContent(await original.clone().text()), { headers });
+      if (!url.searchParams.has('notice')) {
+        // 최근 공지 링크는 덤이다. 못 가져와도 첫 화면은 열고, 링크 없는 응답은 캐시에 남기지 않는다.
+        let recent: FeedEntry[] = [];
+        try { recent = parseFeed(await rpc(env, 'get_public_notice_feed', {}, 1500)); } catch { headers.set('cache-control', 'no-store'); }
+        return new Response(renderPublicContent(await original.clone().text(), undefined, undefined, recent), { headers });
+      }
       if (!isNoticeId(id)) { headers.set('x-robots-tag', 'noindex'); headers.set('cache-control', 'no-store'); return new Response(original.body, { status: 404, headers }); }
       // Development without a configured public backend keeps the existing app flow.
       if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) return original;

@@ -15,11 +15,11 @@ export function cacheFor(request: Request): string {
   return new URL(request.url).origin === SITE_URL ? 'index, follow' : 'noindex, follow';
 }
 
-export async function rpc(env: PublicEnv, name: string, body: object): Promise<unknown> {
+export async function rpc(env: PublicEnv, name: string, body: object, timeoutMs = 4000): Promise<unknown> {
   if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Public database is unavailable');
   const response = await fetch(`${env.SUPABASE_URL.replace(/\/$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, authorization: `Bearer ${env.SUPABASE_PUBLISHABLE_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error('Public database request failed');
   return response.json();
@@ -31,11 +31,27 @@ export async function publicCache(context: CacheContext, keyUrl: string, create:
   const key = new Request(keyUrl);
   try { const found = await cache?.match(key); if (found) return found; } catch { /* Cache failure must not break public pages. */ }
   const response = await create();
-  if (cache && response.ok && !response.headers.has('set-cookie')) {
+  if (cache && response.ok && !response.headers.has('set-cookie') && !response.headers.get('cache-control')?.includes('no-store')) {
     const write = cache.put(key, response.clone()).catch(() => undefined);
     if (context.waitUntil) context.waitUntil(write); else await write;
   }
   return response;
+}
+
+export interface FeedEntry { id: string; title: string; source_name: string; posted_on: string; changed_at: string | null }
+export function parseFeed(data: unknown): FeedEntry[] {
+  if (!Array.isArray(data) || data.length > 50) throw new Error('Invalid public feed');
+  const entries = data as FeedEntry[];
+  for (const n of entries) if (!n || !isNoticeId(n.id) || typeof n.title !== 'string' || typeof n.source_name !== 'string' || !Number.isFinite(Date.parse(n.changed_at ?? n.posted_on))) throw new Error('Invalid feed entry');
+  return entries;
+}
+
+// 검색로봇이 사이트맵 없이도 공지를 찾도록 첫 화면 서버 HTML에 두는 링크. 한 화면 높이인 본문 아래라 앱이 뜨기 전 모습은 그대로고,
+// 자바스크립트가 켜지면 앱이 화면 전체를 바꾼다. 누구에게나 같은 내용을 보내고 CSS로 숨기지 않는다.
+function recentLinks(recent: FeedEntry[]): string {
+  if (!recent.length) return '';
+  const items = recent.map(n => `<li><a class="flex min-h-[44px] flex-col justify-center rounded-md py-[8px] text-ink no-underline active:bg-hover [@media(hover:hover)]:hover:bg-hover" href="${escapeHtml(noticeUrl(n.id))}"><span class="text-[15px] leading-[22px] [overflow-wrap:anywhere]">${escapeHtml(n.title)}</span><span class="${NOTE_TEXT}">${escapeHtml(n.source_name)}${n.posted_on ? ` · ${escapeHtml(n.posted_on)}` : ''}</span></a></li>`).join('');
+  return `<nav class="mx-auto max-w-[760px] px-[20px] pb-[32px] text-ink" aria-labelledby="recent-notices"><h2 id="recent-notices" class="m-0 mb-[8px] text-[17px] leading-[24px]">최근 공지</h2><ul class="m-0 list-none p-0">${items}</ul></nav>`;
 }
 
 export interface SitemapPage { pages: number; notices: { id: string; lastmod: string }[] }
@@ -64,7 +80,7 @@ function withHead(html: string, tags: string): string {
   return html.replace(/<!-- public-seo -->[\s\S]*?<!-- \/public-seo -->/g, '').replace('</head>', `${tags}\n</head>`);
 }
 
-export function renderPublicContent(html: string, notice?: ShareNotice, id?: string): string {
+export function renderPublicContent(html: string, notice?: ShareNotice, id?: string, recent: FeedEntry[] = []): string {
   if (!html.includes('</head>')) return html;
   const pageUrl = notice && id ? noticeUrl(id) : `${SITE_URL}/`;
   const structured = notice ? {
@@ -86,7 +102,7 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   const text = notice?.body ?? (notice ? '' : SITE_DESCRIPTION);
   const source = notice ? `<p class="${NOTE_TEXT}">${escapeHtml(notice.source_name)}${notice.posted_on ? ` · ${escapeHtml(notice.posted_on)}` : ''}</p>` : '';
   const link = notice?.url ? `<a class="${SOLID_BUTTON} inline-flex items-center justify-center no-underline" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>` : '';
-  const content = `<notice-app><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1><div class="w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]">${escapeHtml(text)}</div>${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main></notice-app>`;
+  const content = `<notice-app><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1><div class="w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]">${escapeHtml(text)}</div>${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main>${notice ? '' : recentLinks(recent)}</notice-app>`;
   out = out.replace('<div id="app"></div>', () => `<div id="app">${content}</div>`);
   return out;
 }
