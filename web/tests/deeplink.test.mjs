@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isNoticeId, noticeLink, noticeIdFromSearch, withoutNotice, loadPublicNotice, publicRowToNotice } from '../src/deeplink.ts';
+import { isNoticeId, noticeLink, noticeIdFromSearch, withoutNotice, withRestoredNotice, loadPublicNotice, publicRowToNotice } from '../src/deeplink.ts';
 
 test('notice id format matches the database function', () => {
   for (const id of ['skku-notice01/12345', 'linkareer/987', 'a/1']) assert.equal(isNoticeId(id), true, id);
@@ -45,4 +45,15 @@ test('loader calls only get_public_notice, returns null when empty and throws on
   assert.equal(await loadPublicNotice(client({ data: [row], error: null }), 'bad id'), null);
   assert.equal(calls.length, 2);   // 형식이 틀린 id는 호출하지 않는다
   await assert.rejects(loadPublicNotice(client({ data: null, error: new Error('net') }), 'a/1'));
+});
+
+test('update reload carries the open notice and restore flag, and entry cleanup removes both', () => {
+  const url = withRestoredNotice('https://app.example/?tab=saved&sort=latest', 'skku-notice01/123');
+  const params = new URL(url).searchParams;
+  assert.equal(params.get('tab'), 'saved');
+  assert.equal(noticeIdFromSearch(new URL(url).search), 'skku-notice01/123');
+  assert.equal(params.get('restore'), '1');
+  const cleaned = new URL(withoutNotice(url)).searchParams;
+  assert.equal(cleaned.has('notice') || cleaned.has('restore'), false);
+  assert.equal(cleaned.get('tab'), 'saved');
 });

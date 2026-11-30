@@ -23,7 +23,12 @@ const interactListeners = new Set<() => void>();
 for (const type of ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart']) window.addEventListener(type, () => { interacted = true; touchedAt = performance.now(); for (const listener of [...interactListeners]) listener(); }, { capture: true, passive: true });
 
 let reloadStarted = false;
-const reloadOnce = () => { if (!reloadStarted) { reloadStarted = true; window.location.reload(); } };
+const reloadOnce = () => {
+  if (reloadStarted) return;
+  reloadStarted = true;
+  try { (document.querySelector('notice-app') as unknown as { prepareReload?: () => void } | null)?.prepareReload?.(); } catch { /* 보던 공지를 못 담아도 다시 연다 */ }
+  window.location.reload();
+};
 
 // 기다리던 새 서비스 워커를 켜고 다시 연다(로직과 시험은 app-update.ts의 swapServiceWorker).
 // 플러그인은 제어가 바뀔 때(controlling)만 다시 여는데, 처음 방문했거나 강력 새로고침으로 연 페이지는 서비스 워커의 제어를 받지 않아 그 이벤트가 오지 않는다(2026-11-13 재현).

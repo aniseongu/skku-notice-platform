@@ -42,7 +42,7 @@ import { dropDuplicates, groupMates } from './dup-notices';
 import type { ExploreItem } from './explore-map';
 import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
-import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
+import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withRestoredNotice, withoutNotice, type PublicNotice } from './deeplink';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
@@ -377,6 +377,8 @@ export class AppController extends Reactive {
   private keywordWrite: Promise<void> = Promise.resolve();
   /** 주소의 ?notice=<id>. 한 번 열면 비운다(미리보기와 로그인 사용자의 상세 열기가 이 값을 쓴다). 형식이 틀리면 처음부터 null. */
   deepId: string | null = noticeIdFromSearch(location.search);
+  /** 업데이트로 다시 열린 문서다. 보던 탭을 공지 종류의 탭으로 바꾸지 않는다. */
+  private restoredReload = new URLSearchParams(location.search).get('restore') === '1';
   /** 비로그인 공유 화면의 단건 조회 상태. */
   preview: { status: 'idle' | 'loading' | 'ready' | 'missing' | 'error'; data?: PublicNotice } = { status: 'idle' };
   /** 딥링크로 열었는데 목록에 없는 공지 한 건. 목록·캐시에는 섞지 않는다. */
@@ -561,6 +563,13 @@ export class AppController extends Reactive {
       void this.refreshByok(this.authUserId, this.subscriptionsEpoch);
     }
     return available;
+  }
+
+  /** 앱 업데이트로 다시 열기 직전에 부른다. 보던 공지가 있으면 주소에 실어 새 문서가 같은 공지를 열게 한다(상세 history 상태는 새 문서에서 지워진다). */
+  prepareReload() {
+    if (this.gated || this.view === 'settings' || this.sharedDetail) return;
+    const id = this.openedId ?? (this.isWide && this.detailOpen ? this.selectedId : null);
+    if (id && isNoticeId(id)) history.replaceState(history.state, '', withRestoredNotice(location.href, id));
   }
 
   /** 화면에 붙을 때 한 번 부른다. 이벤트 구독과 첫 데이터 읽기를 시작한다. */
@@ -868,7 +877,8 @@ export class AppController extends Reactive {
     this.deepLookup = pendingLookup;
     if (found) this.deepNotice = found;
     if (notice) {
-      this.selectSharedTab(notice);
+      if (!this.restoredReload) this.selectSharedTab(notice);
+      this.restoredReload = false;
       this.markRead(notice);
     }
     this.subscribedShareId = null;

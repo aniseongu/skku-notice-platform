@@ -20,10 +20,19 @@ export function noticeIdFromSearch(search: string): string | null {
   return isNoticeId(value) ? value : null;
 }
 
+/** 업데이트로 다시 열 때 지금 보던 공지를 주소에 실어 둔다. restore=1이면 보던 탭은 그대로 둔다. */
+export function withRestoredNotice(href: string, id: string): string {
+  const url = new URL(href);
+  url.searchParams.set('notice', id);
+  url.searchParams.set('restore', '1');
+  return url.href;
+}
+
 /** 공지 진입에 쓰인 쿼리를 지운 주소(다른 쿼리는 유지). */
 export function withoutNotice(href: string): string {
   const url = new URL(href);
   url.searchParams.delete('notice');
+  url.searchParams.delete('restore');
   if (url.searchParams.get('push') === '1') url.searchParams.delete('push');
   return url.href;
 }

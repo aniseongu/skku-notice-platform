@@ -3208,3 +3208,23 @@ test('saved tab moves closed notices to a last group, but keeps applied ones whe
   await expect(page.locator('section.group').last()).toHaveAttribute('aria-label', '마감 지난 글');
   await expect(page.locator('section.group:not([aria-label="마감 지난 글"])').first()).toContainText('진행 중 지원 공지');
 });
+
+test('an update reload reopens the notice being read on the same tab (phone)', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'phone flow');
+  await page.goto('/?api=sample/api/v1');
+  const row = page.locator('notice-rows-screen a.row').first();
+  await row.waitFor();
+  await row.click();
+  await expect(page.getByRole('button', { name: '목록으로' })).toBeVisible();
+  const title = (await page.locator('notice-app').evaluate((el) => { const app = el as any; return app.notices.find((n: any) => n.id === app.openedId)?.title; })) as string;
+  expect(title).toBeTruthy();
+  // main.ts의 reloadOnce가 다시 열기 직전에 부르는 함수
+  await page.evaluate(() => (document.querySelector('notice-app') as any).prepareReload());
+  await page.reload();
+  await expect(page.getByRole('button', { name: '목록으로' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('tab')).toBeNull();
+  await page.getByRole('button', { name: '목록으로' }).click();
+  await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.has('notice')).toBe(false);
+});
