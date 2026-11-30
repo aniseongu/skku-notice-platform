@@ -436,3 +436,93 @@ def test_hourly_interval_prevents_dispatch(monkeypatch):
     store = Store()
     store.sources["jasoseol-intern"] = {"last_success_at": (NOW - timedelta(minutes=10)).isoformat()}
     assert collection.run_external_collection(SETTINGS, store, NOW) == (0, 0)
+
+
+# ── 본문 선택 기준(서버와 Actions 공용) ──
+
+
+def test_pick_detail_numbers_same_day_keeps_list_order_and_caps_at_five():
+    from skku_notice.jobs import pick_detail_numbers
+
+    day = NOW.date()
+    listed = [(str(n), day) for n in range(1, 9)]
+    assert pick_detail_numbers(listed, set(), [], NOW) == ["1", "2", "3", "4", "5"]
+    assert pick_detail_numbers(listed, {"2"}, [], NOW) == ["1", "3", "4", "5", "6"]
+
+
+def test_pick_detail_numbers_newer_day_first_and_old_posts_skipped():
+    from skku_notice.jobs import pick_detail_numbers
+
+    listed = [
+        ("1", NOW.date() - timedelta(days=2)),
+        ("2", NOW.date()),
+        ("3", NOW.date() - timedelta(days=60)),
+    ]
+    assert pick_detail_numbers(listed, set(), [], NOW) == ["2", "1"]
+
+
+def test_pick_detail_numbers_extra_fills_remaining_but_skips_listed_numbers():
+    from skku_notice.jobs import pick_detail_numbers
+
+    listed = [("1", NOW.date()), ("2", NOW.date())]
+    assert pick_detail_numbers(listed, set(), ["2", "90", "91", "92", "93"], NOW) == [
+        "1",
+        "2",
+        "90",
+        "91",
+        "92",
+    ]
+    assert pick_detail_numbers(listed, {"1", "2"}, ["1", "90"], NOW) == ["90"]
+
+
+# ── 전부 실패 경고, 예상 밖 예외 ──
+
+
+def test_warns_when_every_relayed_body_failed(monkeypatch, capsys):
+    monkeypatch.setenv(relay.TOKEN_ENV, TOKEN)
+    monkeypatch.setattr(
+        relay, "run_relay", lambda *a, **k: relay.RelayResult(employment(2), {}, {"1000": "x"})
+    )
+    collection.run_external_collection(SETTINGS, Store(), NOW)
+    assert "jasoseol-intern: 본문 중계 2건 모두 실패" in capsys.readouterr().out
+
+
+def test_unexpected_exception_fails_only_that_source_without_leaking(monkeypatch, capsys):
+    monkeypatch.setenv(relay.TOKEN_ENV, TOKEN)
+
+    def odd(*a, **k):
+        raise AttributeError("'list' object has no attribute 'get' " + TOKEN)
+
+    monkeypatch.setattr(relay, "run_relay", odd)
+    assert collection.run_external_collection(SETTINGS, Store(), NOW) == (0, 1)
+    assert TOKEN not in capsys.readouterr().out
+
+
+def test_run_relay_turns_odd_github_shapes_into_relay_errors():
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(200, json=[1, 2])
+        return httpx.Response(200, json=[])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    cfg = relay.RelayConfig(TOKEN, "owner/repo", "jasoseol-relay.yml", wait_seconds=0, poll_seconds=5)
+    with pytest.raises(relay.RelayError) as caught:
+        relay.run_relay(cfg, [], [], NOW, client)
+    assert TOKEN not in str(caught.value)
+
+
+# ── 서비스 분리 ──
+
+
+def test_jasoseol_mode_selects_sources(monkeypatch):
+    monkeypatch.setenv(relay.TOKEN_ENV, TOKEN)
+    calls = []
+    monkeypatch.setattr(
+        relay, "run_relay", lambda *a, **k: calls.append(1) or relay.RelayResult(employment(1), {}, {})
+    )
+    settings = {**SETTINGS, "sources": [JSS_SOURCE, LINK_SOURCE]}
+    collection.run_external_collection(settings, Store(), NOW, linkareer_post, jasoseol="skip")
+    assert calls == []
+    store = Store()
+    collection.run_external_collection(settings, store, NOW, linkareer_post, jasoseol="only")
+    assert calls == [1] and "linkareer-intern" not in store.sources

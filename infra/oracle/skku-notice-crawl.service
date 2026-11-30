@@ -11,10 +11,9 @@ User=skku
 WorkingDirectory=/opt/skku-notice-platform
 Environment=PYTHONPATH=/opt/skku-notice-platform/src
 EnvironmentFile=/etc/skku-notice/worker.env
-EnvironmentFile=-/etc/skku-notice/github-relay.env
 RuntimeDirectory=skku-notice
 RuntimeDirectoryMode=0755
 ExecStart=/usr/bin/flock -n /run/skku-notice/crawl.lock /opt/skku-notice-platform/.venv/bin/python -m skku_notice.scheduled_collection
-TimeoutStartSec=1800
+TimeoutStartSec=1200
 NoNewPrivileges=true
 PrivateTmp=true

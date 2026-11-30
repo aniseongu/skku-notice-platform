@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -16,11 +17,14 @@ from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import FetchError, fetch_detail, fetch_json_post, fetch_list
 from skku_notice.jobs import (
     COLLECTORS,
+    EXTERNAL_DETAIL_WINDOW,
+    EXTERNAL_DETAILS_PER_RUN,
     LK_API,
     LK_DETAIL,
     LK_HEADERS,
     parse_job_detail,
     parse_linkareer_detail,
+    pick_detail_numbers,
     skku_career_list,
 )
 from skku_notice.parse import ParseError, parse_detail, parse_list
@@ -371,8 +375,6 @@ RECHECK_RECENT_INTERVAL = timedelta(hours=3)
 RECHECK_RECENT_WINDOW = timedelta(hours=48)
 RECHECK_PINNED_INTERVAL = timedelta(hours=24)   # 오래된 고정 공지도 하루에 한 번은 본문이 바뀌었는지 본다
 EXTERNAL_INTERVAL = timedelta(minutes=55)
-EXTERNAL_DETAILS_PER_RUN = 5
-EXTERNAL_DETAIL_WINDOW = timedelta(days=45)
 
 
 def _when(value: object) -> datetime | None:
@@ -448,7 +450,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     return done
 
 
-def run_external_collection(settings: dict, store: NoticeStore, now: datetime, post=None) -> tuple[int, int]:
+def run_external_collection(settings: dict, store: NoticeStore, now: datetime, post=None,
+                            jasoseol: str = "include") -> tuple[int, int]:
     """Collect approved external internship boards like the original service.
 
     One list request per site per run (at most once an hour), then up to five missing bodies per board.
@@ -456,10 +459,13 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
     no login and no bypass of access limits. Its robots.txt disallows crawling, so it is collected
     only because
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
+
+    jasoseol: "include"(기본) / "skip"(학교 수집 서비스, 자소설은 별도 서비스) / "only"(자소설 중계 서비스).
     """
     sources = [
         s for s in settings["sources"]
         if s.get("external") and not s.get("paused")
+        and (jasoseol == "include" or (s.get("kind") == "jasoseol") == (jasoseol == "only"))
         and (s.get("kind") in COLLECTORS or s.get("kind") == "skku-career-intern")
     ]
     stamp = now.astimezone(KST).isoformat()
@@ -538,17 +544,18 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                     }
                 )
             # Newest postings without a body first; a failed body stays empty and is retried next run.
-            waiting = sorted(
-                (r for r in rows if not r["fetched_at"] and _recent(r["posted_on"], now)),
-                key=lambda r: (r["posted_on"], r["first_seen"]),
-                reverse=True,
-            )[:EXTERNAL_DETAILS_PER_RUN]
+            by_number = {r["article_no"]: r for r in rows}
+            picked = pick_detail_numbers(
+                [(r["article_no"], r["posted_on"]) for r in rows],
+                {r["article_no"] for r in rows if r["fetched_at"]}, [], now)
+            waiting = [by_number[number] for number in picked]
             # 목록에서 빠진 뒤에도 본문이 빈 저장 글은 남는 몫으로 다시 읽는다(판정 대기열은 본문이 필요).
             listed_ids = {r["id"] for r in rows}
             stale = _stale_unfetched(store.unfetched_external(source_id), listed_ids, now)
             stale = stale[: EXTERNAL_DETAILS_PER_RUN - len(waiting)]
             rows.extend(stale)
             waiting = waiting + stale
+            relayed_ok = 0
             for row in waiting:
                 try:
                     pace()
@@ -559,6 +566,7 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                     else:
                         html = source_detail(row["url"], agent, timeout)
                         detail = parse_job_detail(html, source["kind"], row["article_no"], row["url"])
+                    relayed_ok += 1
                     row.update(
                         {
                             "body": detail.body_text,
@@ -573,6 +581,8 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                     )
                 except (FetchError, ParseError, ValueError) as exc:
                     print(f"{row['id']}: 본문 실패 ({type(exc).__name__})", flush=True)
+            if source["kind"] == "jasoseol" and waiting and not relayed_ok:
+                print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
             store.upsert("platform_notices", rows)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             total += len(rows)
@@ -602,6 +612,8 @@ def _relay_jasoseol(source: dict, store: NoticeStore, previous_source: dict, now
         return jasoseol_relay.run_relay(cfg, have, extra)
     except jasoseol_relay.RelayError as exc:
         raise FetchError(str(exc)) from None
+    except Exception as exc:  # 예상 밖 예외도 그 소스만 실패로 센다(토큰·응답은 남기지 않음).
+        raise FetchError(f"중계 실패 ({type(exc).__name__})") from None
 
 
 def _first_posted_on(old: dict, listed: date) -> date:
@@ -662,13 +674,20 @@ def recently_collected(
     return True
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    only = "--jasoseol-only" in (argv if argv is not None else sys.argv[1:])
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", "")
     try:
         settings = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))
         store = NoticeStore(url, key)
         try:
             now = datetime.now(KST)
+            if only:
+                # 자소설 중계 서비스: 학교 수집·재확인·정리는 하지 않는다. 중계가 실패하면 exit 1로 끝나
+                # OnSuccess(글자 읽기·판정)가 불필요하게 돌지 않고 서비스 실패로 눈에 띈다.
+                count, failed = run_external_collection(settings, store, now, jasoseol="only")
+                print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
+                return int(failed > 0)
             register_catalog(settings, store)
             try:
                 store.process_board_requests()
@@ -687,7 +706,7 @@ def main() -> int:
                 count, failed = run_collection(settings, store, now, subscribed)
             # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
             # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
-            external_count, _external_failed = run_external_collection(settings, store, now)
+            external_count, _external_failed = run_external_collection(settings, store, now, jasoseol="skip")
             count += external_count
             # 구독자 없는 게시판이 기준 시각을 끌어내리지 않게 한다. 실패해도 수집 결과에는 영향이 없다.
             try:

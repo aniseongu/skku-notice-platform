@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the jasoseol relay collection every hour
+
+[Timer]
+OnCalendar=*:20
+Persistent=true
+RandomizedDelaySec=30
+Unit=skku-notice-jasoseol.service
+
+[Install]
+WantedBy=timers.target

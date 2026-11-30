@@ -26,7 +26,7 @@ import httpx
 import yaml
 
 from skku_notice.fetch import FetchError, fetch_detail, fetch_json_post
-from skku_notice.jobs import JSS_CAL, jasoseol
+from skku_notice.jobs import JSS_CAL, jasoseol, pick_detail_numbers
 
 TOKEN_ENV = "SKKU_GITHUB_RELAY_TOKEN"
 ARTIFACT_NAME = "jasoseol-relay"
@@ -79,13 +79,11 @@ def build_result(
         return captured["list"]
 
     postings = jasoseol(capture, now)
-    have = set(have_ids)
-    wanted = [notice.article_no for notice, _ in postings if notice.article_no not in have]
-    for number in extra_ids:
-        if number not in wanted:
-            wanted.append(number)
+    wanted = pick_detail_numbers(
+        [(n.article_no, n.posted_on) for n, _ in postings], set(have_ids), extra_ids, now
+    )
     details, errors = {}, {}
-    for index, number in enumerate(wanted[:MAX_DETAILS]):
+    for index, number in enumerate(wanted):
         if index:
             sleep(gap)
         try:
@@ -137,7 +135,7 @@ class RelayConfig:
     repo: str
     workflow: str
     ref: str = "main"
-    wait_seconds: float = 600
+    wait_seconds: float = 300
     poll_seconds: float = 8
 
     def __repr__(self) -> str:  # 토큰이 로그에 나오지 않게 한다.
@@ -158,7 +156,7 @@ def load_config(source: dict, env: dict | None = None) -> RelayConfig | None:
         repo,
         workflow,
         ref,
-        float(relay.get("wait_seconds", 600)),
+        float(relay.get("wait_seconds", 300)),
         min(10.0, max(5.0, float(relay.get("poll_seconds", 8)))),
     )
 
@@ -353,6 +351,9 @@ def run_relay(
         wait_for_run(client, cfg, run_id)
         archive = download_artifact(client, cfg, run_id)
         return parse_archive(archive, request_id, datetime.now(UTC))
+    except (AttributeError, TypeError, KeyError, IndexError, ValueError) as exc:
+        # GitHub 응답 모양이 예상과 다를 때도 서비스가 죽지 않게 한다(메시지에 응답 내용·토큰을 넣지 않는다).
+        raise RelayError(f"GitHub 응답 형식 오류 ({type(exc).__name__})") from None
     finally:
         if own:
             client.close()

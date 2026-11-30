@@ -1,0 +1,22 @@
+[Unit]
+Description=Collect jasoseol internships through the GitHub Actions relay
+Wants=network-online.target
+After=network-online.target
+# 학교 수집(crawl)이 중계를 기다리지 않게 따로 돌린다. 성공하면 기존처럼 글자 읽기·판정을 잇고, 판정 뒤 알림(push)까지 이어진다.
+OnSuccess=skku-notice-ocr.service skku-notice-judge.service
+
+[Service]
+Type=oneshot
+User=skku
+WorkingDirectory=/opt/skku-notice-platform
+Environment=PYTHONPATH=/opt/skku-notice-platform/src
+EnvironmentFile=/etc/skku-notice/worker.env
+# GitHub 토큰(SKKU_GITHUB_RELAY_TOKEN). 없으면 자소설만 건너뛴다.
+EnvironmentFile=-/etc/skku-notice/github-relay.env
+# crawl 서비스와 실행 폴더를 나눈다(한쪽이 끝나며 다른 쪽의 잠금 파일을 지우지 않게).
+RuntimeDirectory=skku-notice-jasoseol
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/flock -n /run/skku-notice-jasoseol/jasoseol.lock /opt/skku-notice-platform/.venv/bin/python -m skku_notice.scheduled_collection --jasoseol-only
+TimeoutStartSec=600
+NoNewPrivileges=true
+PrivateTmp=true

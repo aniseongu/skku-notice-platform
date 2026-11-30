@@ -4,7 +4,7 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import unquote, urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser
@@ -25,6 +25,9 @@ LK_LIST = (
 # 출처: https://github.com/hg111911190-sketch/skku-notice/blob/main/jobs.py (linkareer_detail)
 LK_DETAIL = "query($id:ID!){activity(id:$id){id detailText{text}}}"
 JSS_CAL = "https://jasoseol.com/employment/calendar_list.json"
+
+EXTERNAL_DETAIL_WINDOW = timedelta(days=45)
+EXTERNAL_DETAILS_PER_RUN = 5
 
 Post = Callable[[str, dict, dict], dict]
 Posting = tuple[Notice, str | None]
@@ -189,3 +192,32 @@ def parse_linkareer_detail(data: dict, article_no: str, url: str) -> Detail:
     except (KeyError, TypeError, ValueError) as exc:
         raise ParseError("linkareer detail data missing or invalid") from exc
     return parse_external_fragment(markup, url)
+
+
+def recent_posting(posted_on: object, now: datetime) -> bool:
+    """본문을 읽을 만큼 최근 글인가(게시일이 45일 안)."""
+    try:
+        day = posted_on if isinstance(posted_on, date) else datetime.fromisoformat(str(posted_on)).date()
+        return now.date() - day <= EXTERNAL_DETAIL_WINDOW
+    except ValueError:
+        return False
+
+
+def pick_detail_numbers(listed: list[tuple[str, object]], have: set[str], extra: list[str], now: datetime,
+                        limit: int = EXTERNAL_DETAILS_PER_RUN) -> list[str]:
+    """본문을 읽을 글 번호. 서버(run_external_collection)와 Actions 중계가 같은 기준을 쓴다.
+
+    listed는 (번호, 게시일) 목록 순서. 본문이 없고 최근인 글을 게시일 내림차순(같은 날은 목록 순서 유지)으로
+    최대 limit건, 남는 몫은 extra 중 목록에 없는 번호로 채운다.
+    """
+    waiting = sorted(((number, posted) for number, posted in listed
+                      if number not in have and recent_posting(posted, now)),
+                     key=lambda item: str(item[1]), reverse=True)
+    picked = [number for number, _ in waiting][:limit]
+    listed_numbers = {number for number, _ in listed}
+    for number in extra:
+        if len(picked) >= limit:
+            break
+        if number not in listed_numbers and number not in picked:
+            picked.append(number)
+    return picked

@@ -6,6 +6,10 @@ interface ScopeNotice { deadline: string | null; expires_at?: string | null }
  * 저장해 둔 공지는 저장 탭에 그대로 남는다. 지금 멈춘 게시판은 없다(자소설닷컴은 GitHub Actions 중계로 다시 켰다). */
 export const PAUSED_SOURCES: ReadonlySet<string> = new Set<string>();
 
+/** 기준 시각("N시 이후 새 공지를 못 가져왔어요") 계산에서만 뺄 게시판. 공지는 계속 보여 준다.
+ * 자소설닷컴은 GitHub Actions 중계라 한 출처의 지연이나 실패가 앱 전체의 기준 시각을 끌어내리지 않게 한다. */
+export const FRESHNESS_EXCLUDED: ReadonlySet<string> = new Set(['jasoseol-intern']);
+
 /** 공지가 어느 보기에 속하는지: 현장실습 > 인턴 공고(외부) > 성대 공지. */
 export type NoticeKind = 'all' | 'intern' | 'coop';
 export function noticeKind(source: ScopeSource | undefined): NoticeKind {
