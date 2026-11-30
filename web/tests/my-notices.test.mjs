@@ -6,7 +6,8 @@ function client({ judgments = [], interests = [], error = null } = {}) {
   const asked = [];
   return { asked,
     from: (table) => { const q = { table }; const c = { select: () => c, eq: (k, v) => { (q.eq ??= {})[k] = v; return c; }, order: () => c,
-      limit: async (n) => { asked.push({ ...q, limit: n }); return { data: judgments, error }; } }; return c; },
+      limit: async (n) => { asked.push({ ...q, limit: n }); return { data: judgments, error }; },
+      range: async (from, to) => { asked.push({ ...q, range: [from, to] }); return { data: error ? null : judgments.slice(from, to + 1), error }; } }; return c; },
     rpc: async (name, args) => { asked.push({ rpc: name, args }); return { data: interests, error }; } };
 }
 
@@ -25,6 +26,16 @@ test('my judgments become the original judgement shape and bad rows are dropped'
   assert.deepEqual(asJudgement(map.get('a/2')).ai, { verdict: 'maybe', reason: '확인이 필요해요', model: 'm' });
   assert.equal(asJudgement(map.get('a/2')).notified, false);
   await assert.rejects(loadMyJudgments(client({ error: new Error('boom') }), 'user-a'));
+});
+
+test('every judgment is loaded even past the 1000-row page size (server max rows)', async () => {
+  const judgments = Array.from({ length: 2345 }, (_, i) => ({ notice_id: `a/${i}`, verdict: 'relevant', reason: '대상이에요', model: 'm', deadline: null, deadline_kind: null }));
+  const c = client({ judgments });
+  const map = await loadMyJudgments(c, 'user-a');
+  assert.equal(map.size, 2345, 'older judgments past the first page are not dropped');
+  assert.ok(map.has('a/2344'));
+  assert.deepEqual(c.asked.map((a) => a.range), [[0, 999], [1000, 1999], [2000, 2999]]);
+  assert.ok(c.asked.every((a) => a.eq?.user_id === 'user-a'));
 });
 
 test('my interests map notice ids to the keywords found by the server', async () => {

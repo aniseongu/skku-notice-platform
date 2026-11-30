@@ -10,13 +10,25 @@ export function asJudgement(mine: MyJudgment): Judgement {
   return { rule_name: null, priority: null, reasons: [], interests: [], ai: { verdict: mine.verdict, reason: mine.reason, model: mine.model }, notified: false };
 }
 
-/** 내가 매긴 모든 판정(본인 행만 읽힌다). 최근 것부터 최대 1000개. */
+const PAGE = 1000;      // 서버가 한 번에 돌려주는 최대 행 수(PostgREST max rows)
+const MAX_PAGES = 20;
+
+/** 내가 매긴 모든 판정(본인 행만 읽힌다). 1000개씩 나눠 끝까지 읽는다.
+ * 한 번만 읽으면 판정이 1000개를 넘는 계정에서 오래된 판정이 빠져, 판정된 공지가 "AI 확인 전"으로 남았다(2026-11-30). */
 export async function loadMyJudgments(client: SupabaseClient, userId: string): Promise<Map<string, MyJudgment>> {
-  const { data, error } = await client.from('user_notice_judgments')
-    .select('notice_id,verdict,reason,model,deadline,deadline_kind').eq('user_id', userId).order('created_at', { ascending: false }).limit(1000);
-  if (error) throw error;
+  const rows: Record<string, unknown>[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const { data, error } = await client.from('user_notice_judgments')
+      .select('notice_id,verdict,reason,model,deadline,deadline_kind').eq('user_id', userId)
+      .order('created_at', { ascending: false }).order('notice_id', { ascending: true })
+      .range(page * PAGE, page * PAGE + PAGE - 1);
+    if (error) throw error;
+    const got = (data ?? []) as Record<string, unknown>[];
+    rows.push(...got);
+    if (got.length < PAGE) break;
+  }
   const map = new Map<string, MyJudgment>();
-  for (const row of (data ?? []) as Record<string, unknown>[]) {
+  for (const row of rows) {
     if (typeof row.notice_id !== 'string' || typeof row.verdict !== 'string' || !VERDICTS.has(row.verdict) || typeof row.reason !== 'string' || !row.reason.trim()) continue;
     map.set(row.notice_id, {
       verdict: row.verdict as MyJudgment['verdict'], reason: row.reason, model: typeof row.model === 'string' ? row.model : '',
