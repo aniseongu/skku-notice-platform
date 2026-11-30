@@ -51,14 +51,19 @@ sources:
     url: https://linkareer.com/list/intern
     external: true
 
-  # 2026-11-24 일시 중지(사용자 결정): 2026-11-23 15:00 KST부터 Cloudflare가 자동 접근을 막는다(API·robots.txt 403).
-  # 차단을 우회하지 않는다. paused를 지우면 다시 수집하고 화면에도 보인다(web/src/notice-scope.ts PAUSED_SOURCES도 함께).
+  # OCI 서버 IP는 Cloudflare가 막는다(2026-11-23~). 사용자가 자소설닷컴 하나만 GitHub Actions 예외를 허용했다.
+  # 서버가 workflow_dispatch로 .github/workflows/jasoseol-relay.yml을 실행시키고 결과 artifact를 받아 저장한다
+  # (src/skku_notice/jasoseol_relay.py). 토큰(SKKU_GITHUB_RELAY_TOKEN)이 없으면 이 소스만 건너뛴다.
   - id: jasoseol-intern
     name: 자소설닷컴
     kind: jasoseol
     url: https://jasoseol.com/recruit
     external: true
-    paused: true
+    relay:
+      repo: aniseongu/skku-notice-platform
+      workflow: jasoseol-relay.yml
+      ref: main
+      wait_seconds: 600
 
 # BEGIN catalog
 # scripts/board_catalog.py가 만든다. 직접 고치지 않는다. 구독자가 있는 게시판만 수집한다(on_demand).

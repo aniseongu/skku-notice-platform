@@ -12,7 +12,7 @@ test('the public feed asks for notices by posting date, first-seen time and id, 
   assert.deepEqual(orders, [['posted_on', false], ['first_seen', false], ['id', false]]);
 });
 
-test('a paused board (jasoseol) does not drag the feed time back, while a failing active board still does', async () => {
+test('a failing active board (jasoseol included) still drags the feed time back', async () => {
   const feedWith = async (rows) => {
     const notices = { select: () => notices, order: () => notices, range: async () => ({ data: [{ id: 'a/1' }], error: null }) };
     const sources = { select: () => sources, order: async () => ({ data: rows, error: null }) };
@@ -20,7 +20,6 @@ test('a paused board (jasoseol) does not drag the feed time back, while a failin
   };
   const school = { id: 'cse-notice', name: 'A', url: 'https://x.test', last_success_at: '2026-11-24T08:00:00+09:00' };
   const paused = { id: 'jasoseol-intern', name: '자소설닷컴', url: 'https://x.test', external: true, last_success_at: '2026-11-23T15:00:00+09:00' };
-  assert.equal((await feedWith([school, paused])).generated_at, school.last_success_at);
-  const failing = { ...paused, id: 'linkareer-intern' };
+  const failing = paused;
   assert.equal((await feedWith([school, failing])).generated_at, failing.last_success_at);
 });

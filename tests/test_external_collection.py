@@ -46,6 +46,10 @@ class MemoryStore:
         keys = [f"{source_id}/{n}" for n in numbers]
         return {key: self.rows[key] for key in keys if key in self.rows}
 
+    def fetched_external_numbers(self, source_id, limit=300):
+        return [r["article_no"] for r in self.rows.values()
+                if r["source_id"] == source_id and r.get("fetched_at")]
+
     def unfetched_external(self, source_id, limit=50):
         return [r for r in self.rows.values() if r["source_id"] == source_id and not r.get("fetched_at")]
 
@@ -141,21 +145,21 @@ def test_career_center_parse_failure_is_counted_and_does_not_raise(monkeypatch):
 
 
 def test_paused_external_board_is_not_requested_and_is_listed_for_clearing():
-    jasoseol = {"id": "jasoseol-intern", "kind": "jasoseol", "name": "자소설닷컴",
-                "url": "https://jasoseol.com/recruit", "external": True, "paused": True}
-    settings = {**SETTINGS, "sources": [*SETTINGS["sources"], jasoseol]}
-    post = fake_post(count=1)
+    paused = {"id": "x-intern", "kind": "linkareer", "name": "멈춤", "url": "https://linkareer.com/x",
+              "external": True, "paused": True}
+    settings = {**SETTINGS, "sources": [*SETTINGS["sources"], paused]}
     store = MemoryStore()
-    # 자소설닷컴 수집기가 돌았다면 가짜 post가 모르는 요청이라 실패로 셌을 것이다.
-    assert collection.run_external_collection(settings, store, NOW, post) == (1, 0)
-    assert "jasoseol-intern" not in store.sources
-    assert collection.paused_sources(settings) == ["jasoseol-intern"]
+    assert collection.run_external_collection(settings, store, NOW, fake_post(count=1)) == (1, 0)
+    assert "x-intern" not in store.sources
+    assert collection.paused_sources(settings) == ["x-intern"]
 
 
-def test_jasoseol_is_paused_in_the_real_config():
+def test_jasoseol_is_active_in_the_real_config_with_relay_settings():
     import yaml
     config = yaml.safe_load((Path(__file__).parents[1] / "config" / "sources.yaml").read_text())
-    assert collection.paused_sources(config) == ["jasoseol-intern"]
+    assert collection.paused_sources(config) == []
+    source = next(s for s in config["sources"] if s["id"] == "jasoseol-intern")
+    assert source["relay"]["workflow"] == "jasoseol-relay.yml"
 
 
 def _stored(number, **over):

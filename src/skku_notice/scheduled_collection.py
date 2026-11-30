@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp
+from skku_notice import aibootcamp, jasoseol_relay
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import FetchError, fetch_detail, fetch_json_post, fetch_list
@@ -85,6 +85,15 @@ class NoticeStore:
         return self._request("GET", "platform_notices", params={
             "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": "*",
             "order": "first_seen.desc", "limit": str(limit)}).json()
+
+    def fetched_external_numbers(self, source_id: str, limit: int = 300) -> list[str]:
+        """본문을 이미 읽은 이 게시판의 최근 글 번호."""
+        if not re.fullmatch(r"[a-z0-9-]+", source_id):
+            raise ValueError("invalid source id")
+        rows = self._request("GET", "platform_notices", params={
+            "source_id": f"eq.{source_id}", "fetched_at": "not.is.null", "select": "article_no",
+            "order": "first_seen.desc", "limit": str(limit)}).json()
+        return [str(row["article_no"]) for row in rows]
 
     def recheck_pool(self, source_ids: list[str], recent_since: str) -> tuple[list[dict], set[str]]:
         """다시 읽을 후보 글과 "중요한 글" 번호(누군가 저장했거나 AI 판정이 관련 있음·확인 필요인 글)."""
@@ -476,11 +485,18 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                     continue
             except (TypeError, ValueError):
                 pass
+            source_post, source_detail = post, fetch_detail
+            if source["kind"] == "jasoseol":
+                # 서버 IP는 Cloudflare가 막는다. GitHub Actions를 거쳐 목록과 본문을 한 번에 받는다.
+                relayed = _relay_jasoseol(source, store, previous_source, now)
+                if relayed is None:
+                    continue
+                source_post, source_detail = relayed.post, relayed.detail
             pace()
             if source["kind"] == "skku-career-intern":
                 postings = skku_career_list(fetch_list(source["url"], agent, timeout), now, source_id)
             else:
-                postings = COLLECTORS[source["kind"]](post, now, source_id)
+                postings = COLLECTORS[source["kind"]](source_post, now, source_id)
             numbers = [notice.article_no for notice, _ in postings]
             previous = store.notices(source_id, numbers)
             source_row = {
@@ -541,7 +557,7 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                         data = post(LK_API, query, LK_HEADERS)
                         detail = parse_linkareer_detail(data, row["article_no"], row["url"])
                     else:
-                        html = fetch_detail(row["url"], agent, timeout)
+                        html = source_detail(row["url"], agent, timeout)
                         detail = parse_job_detail(html, source["kind"], row["article_no"], row["url"])
                     row.update(
                         {
@@ -565,6 +581,27 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
             failed += 1
             print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__})", flush=True)
     return total, failed
+
+
+def _relay_jasoseol(source: dict, store: NoticeStore, previous_source: dict, now: datetime):
+    """Actions 중계 결과. 토큰이 없으면 None(건너뜀), 실패는 FetchError로 올린다."""
+    try:
+        cfg = jasoseol_relay.load_config(source)
+    except ValueError as exc:
+        raise FetchError("중계 설정 오류") from exc
+    if cfg is None:
+        print(f"{source['id']}: 중계 토큰이 없어 건너뛰어요", flush=True)
+        return None
+    source_id = source["id"]
+    stored = store.unfetched_external(source_id)
+    have_rows = store.fetched_external_numbers(source_id, jasoseol_relay.MAX_HAVE_IDS)
+    have = [n for n in have_rows if jasoseol_relay.ID_RE.fullmatch(str(n))]
+    extra = [r["article_no"] for r in _stale_unfetched(stored, set(), now)
+             if jasoseol_relay.ID_RE.fullmatch(str(r["article_no"]))][:EXTERNAL_DETAILS_PER_RUN]
+    try:
+        return jasoseol_relay.run_relay(cfg, have, extra)
+    except jasoseol_relay.RelayError as exc:
+        raise FetchError(str(exc)) from None
 
 
 def _first_posted_on(old: dict, listed: date) -> date:
