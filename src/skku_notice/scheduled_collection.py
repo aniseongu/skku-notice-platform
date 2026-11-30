@@ -78,6 +78,14 @@ class NoticeStore:
         rows = self._request("GET", "platform_notices", params={"id": f"in.({ids})", "select": "*"}).json()
         return {row["id"]: row for row in rows}
 
+    def unfetched_external(self, source_id: str, limit: int = 50) -> list[dict]:
+        """본문을 아직 못 읽은 이 게시판의 저장된 글(현재 목록에서 빠진 글 포함), 최신 순."""
+        if not re.fullmatch(r"[a-z0-9-]+", source_id):
+            raise ValueError("invalid source id")
+        return self._request("GET", "platform_notices", params={
+            "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": "*",
+            "order": "first_seen.desc", "limit": str(limit)}).json()
+
     def recheck_pool(self, source_ids: list[str], recent_since: str) -> tuple[list[dict], set[str]]:
         """다시 읽을 후보 글과 "중요한 글" 번호(누군가 저장했거나 AI 판정이 관련 있음·확인 필요인 글)."""
         cols = ("id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,fetched_at,"
@@ -519,6 +527,12 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                 key=lambda r: (r["posted_on"], r["first_seen"]),
                 reverse=True,
             )[:EXTERNAL_DETAILS_PER_RUN]
+            # 목록에서 빠진 뒤에도 본문이 빈 저장 글은 남는 몫으로 다시 읽는다(판정 대기열은 본문이 필요).
+            listed_ids = {r["id"] for r in rows}
+            stale = _stale_unfetched(store.unfetched_external(source_id), listed_ids, now)
+            stale = stale[: EXTERNAL_DETAILS_PER_RUN - len(waiting)]
+            rows.extend(stale)
+            waiting = waiting + stale
             for row in waiting:
                 try:
                     pace()
@@ -559,6 +573,26 @@ def _first_posted_on(old: dict, listed: date) -> date:
         return date.fromisoformat(str(old["posted_on"])[:10])
     except (KeyError, TypeError, ValueError):
         return listed
+
+
+def _stale_unfetched(stored: list[dict], listed_ids: set[str], now: datetime) -> list[dict]:
+    keep = ("id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
+            "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
+            "change_kind", "previous_title")
+    today = now.astimezone(KST).date().isoformat()
+    out = []
+    for old in stored:
+        if old.get("id") in listed_ids or old.get("fetched_at"):
+            continue
+        deadline = old.get("deadline")
+        if deadline and str(deadline)[:10] < today:
+            continue
+        seen = _when(old.get("first_seen"))
+        fresh = seen is not None and now - seen <= timedelta(days=14)
+        if not (fresh or _recent(str(old.get("posted_on") or ""), now)):
+            continue
+        out.append({k: old.get(k) for k in keep})
+    return sorted(out, key=lambda r: (str(r["posted_on"]), str(r["first_seen"])), reverse=True)
 
 
 def _recent(posted_on: str, now: datetime) -> bool:

@@ -37,6 +37,10 @@ class MemoryStore:
         rows = [r.copy() for r in self.rows.values() if r["source_id"] in source_ids and r.get("fetched_at")]
         return rows, set(self.important)
 
+    def unfetched_external(self, source_id, limit=50):
+        return [r.copy() for r in self.rows.values()
+                if r["source_id"] == source_id and not r.get("fetched_at")]
+
     def source(self, source_id):
         return self.sources.get(source_id)
 

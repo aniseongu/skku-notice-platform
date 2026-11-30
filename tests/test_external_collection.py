@@ -46,6 +46,9 @@ class MemoryStore:
         keys = [f"{source_id}/{n}" for n in numbers]
         return {key: self.rows[key] for key in keys if key in self.rows}
 
+    def unfetched_external(self, source_id, limit=50):
+        return [r for r in self.rows.values() if r["source_id"] == source_id and not r.get("fetched_at")]
+
     def upsert(self, table, rows):
         self.upserts.append((table, rows))
         for row in rows:
@@ -153,3 +156,42 @@ def test_jasoseol_is_paused_in_the_real_config():
     import yaml
     config = yaml.safe_load((Path(__file__).parents[1] / "config" / "sources.yaml").read_text())
     assert collection.paused_sources(config) == ["jasoseol-intern"]
+
+
+def _stored(number, **over):
+    row = {"id": f"linkareer-intern/{number}", "source_id": "linkareer-intern", "article_no": str(number),
+           "title": "옛 목록 글", "category": None, "url": f"https://linkareer.com/activity/{number}",
+           "posted_on": (NOW - timedelta(days=3)).date().isoformat(), "pinned": False,
+           "deadline": (NOW + timedelta(days=30)).date().isoformat(),
+           "first_seen": (NOW - timedelta(days=3)).isoformat(), "fetched_at": None, "body": None}
+    return {**row, **over}
+
+
+def test_unfetched_notice_missing_from_the_listing_is_fetched_with_leftover_quota():
+    store = MemoryStore(notices={"linkareer-intern/9": _stored(9)})
+    post = fake_post(count=2)
+    collection.run_external_collection(SETTINGS, store, NOW, post)
+    row = store.rows["linkareer-intern/9"]
+    assert row["fetched_at"] and "서버 개발" in row["body"]
+    assert row["first_seen"] == (NOW - timedelta(days=3)).isoformat() and row["title"] == "옛 목록 글"
+
+
+def test_stale_retry_respects_cap_and_skips_expired_or_old():
+    stored = {f"linkareer-intern/{n}": _stored(n) for n in (11, 12, 13)}
+    stored["linkareer-intern/20"] = _stored(20, deadline=(NOW - timedelta(days=1)).date().isoformat())
+    old = (NOW - timedelta(days=90)).isoformat()
+    stored["linkareer-intern/21"] = _stored(21, posted_on=old[:10], first_seen=old)
+    store = MemoryStore(notices=stored)
+    post = fake_post(count=3)  # 3 listed bodies use 3 of 5, leaving 2 for stale ones
+    collection.run_external_collection(SETTINGS, store, NOW, post)
+    assert sum(1 for c in post.calls if "activities" not in c["query"]) == 5
+    assert sum(1 for n in (11, 12, 13) if store.rows[f"linkareer-intern/{n}"]["fetched_at"]) == 2
+    assert not store.rows["linkareer-intern/20"]["fetched_at"]
+    assert not store.rows["linkareer-intern/21"]["fetched_at"]
+
+
+def test_stale_fetch_failure_keeps_it_unfetched_and_logs(capsys):
+    store = MemoryStore(notices={"linkareer-intern/9": _stored(9)})
+    collection.run_external_collection(SETTINGS, store, NOW, fake_post(count=0, detail_ok=False))
+    assert store.rows["linkareer-intern/9"]["fetched_at"] is None
+    assert "linkareer-intern/9: 본문 실패" in capsys.readouterr().out
