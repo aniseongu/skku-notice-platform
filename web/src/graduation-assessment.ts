@@ -1,6 +1,7 @@
 // 소프트웨어학과 인턴십 졸업요건과 학교 신3품 인턴십 판정을 읽고 요청한다. 판정은 OCI 워커가 만들고(src/skku_notice/grad_intern_*),
 // 이 모듈은 본인 행만 읽고 "확인 요청"만 쓴다. 결과를 "인정"이라고 말하지 않는다(최종 인증은 학과와 학교가 한다).
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readAllRows } from './paged-rows.ts';
 import type { UserProfile } from './profile.ts';
 import type { WorkPeriod } from './keyword-match.ts';
 
@@ -194,8 +195,8 @@ export function gradParts(statuses: GraduationStatuses | undefined, tracks: Visi
 
 /** 내 판정 결과의 요약만 한 번에 읽는다(목록 표지와 "인턴십 충족만 보기"에 쓴다). */
 export async function loadGraduationStatuses(client: SupabaseClient, userId: string): Promise<Map<string, GraduationStatuses>> {
-  const { data, error } = await client.from('user_notice_graduation_assessments').select('notice_id,department,university_3p,facts')
-    .eq('user_id', userId).eq('status', 'READY').limit(1000);
+  const { data, error } = await readAllRows<Record<string, unknown>>((from, to) => client.from('user_notice_graduation_assessments').select('notice_id,department,university_3p,facts')
+    .eq('user_id', userId).eq('status', 'READY').order('notice_id', { ascending: true }).range(from, to));
   if (error) throw error;
   // 상세와 같은 기준(displayStatus)으로 읽는다: 조건부라도 확인할 것이 남았으면 확인 필요, 통과한 검사뿐이면 가능.
   const read = (value: unknown): Status | null => {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Notice, NoticeBody, NoticesFile } from './data';
 import { PAUSED_SOURCES } from './notice-scope.ts';
+import { readAllRows } from './paged-rows.ts';
 
 // 로그인한 사용자만 읽는다(공지 표는 authenticated 전용). 개인 설정과 개인 응답은 오프라인 캐시에 넣지 않는다.
 const NOTICE_COLUMNS = 'id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,changed_at,change_kind,previous_title,dup_key,dup_text_key';
@@ -18,8 +19,9 @@ export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFil
   // expires_at 컬럼이 없는 데이터베이스에서는 빼고 다시 읽는다.
   const readNotices = async () => {
     // 같은 날짜 안의 순서를 원본(alert)처럼 (게시일, 처음 본 시각, 번호) 내림차순으로 고정한다. 정렬은 게시일만 보므로 이 입력 순서가 그대로 남는다.
-    const read = (columns: string) => client.from('platform_notices').select(columns)
-      .order('posted_on', { ascending: false }).order('first_seen', { ascending: false }).order('id', { ascending: false }).limit(1000);
+    // 1000개(서버 최대 행 수)씩 나눠 끝까지 읽는다. 최신 1000개만 읽으면 게시일이 오래됐지만 마감이 남은 글이 빠진다.
+    const read = (columns: string) => readAllRows((from, to) => client.from('platform_notices').select(columns)
+      .order('posted_on', { ascending: false }).order('first_seen', { ascending: false }).order('id', { ascending: false }).range(from, to));
     const withExpiry = await read(`${NOTICE_COLUMNS},expires_at`);
     return withExpiry.error ? read(NOTICE_COLUMNS) : withExpiry;
   };

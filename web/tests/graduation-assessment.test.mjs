@@ -176,7 +176,7 @@ test('목록 표지는 상세와 같은 기준이다: 조건부라도 확인할 
     { notice_id: 'a', department: { status: 'CONDITIONAL', checks: [{ result: 'pass' }, { result: 'unknown' }] }, university_3p: { status: 'CONDITIONAL', checks: [{ result: 'unknown' }] }, facts: null },
     { notice_id: 'b', department: { status: 'LIKELY', checks: [] }, university_3p: { status: 'CONDITIONAL', checks: [{ result: 'pass' }] }, facts: null },
   ];
-  const query = { select: () => query, eq: () => query, limit: async () => ({ data: rows, error: null }) };
+  const query = { select: () => query, eq: () => query, order: () => query, range: async (from, to) => ({ data: rows.slice(from, to + 1), error: null }) };
   const map = await loadGraduationStatuses({ from: () => query }, 'u');
   assert.deepEqual([map.get('a').dept, map.get('a').p3], ['NEEDS_REVIEW', 'NEEDS_REVIEW']);
   assert.deepEqual([map.get('b').dept, map.get('b').p3], ['LIKELY', 'LIKELY']);

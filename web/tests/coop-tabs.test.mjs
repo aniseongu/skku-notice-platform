@@ -36,6 +36,7 @@ function fakeClient({ missing = [] } = {}) {
       select: (cols) => { q.cols = cols; return api; },
       order: () => api,
       limit: () => api,
+      range: () => api,
       then: (resolve) => {
         calls.push([name, q.cols]);
         const bad = missing.find((col) => q.cols.split(',').includes(col));
