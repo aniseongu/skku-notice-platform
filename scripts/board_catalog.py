@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # (id, 이름, 주소). 기본 게시판과 별도 파서가 필요한 게시판은 sources.yaml에 따로 있다.
 BOARDS: list[tuple[str, str, str]] = [
-    ("liberalarts-notice", "문과대학 공지", "https://liberalarts.skku.edu/liberal/community/under_notice.do"),
+    ("liberalarts-notice", "문과대학 공지", "https://skb.skku.edu/liberal/community/under_notice.do"),
     ("sscience-notice", "사회과학대학 공지", "https://sscience.skku.edu/sscience/community/under_notice.do"),
     ("ecostat-notice", "경제대학 공지", "https://ecostat.skku.edu/ecostat/notice_total.do"),
     ("biz-notice", "경영대학 공지", "https://biz.skku.edu/bizskk/notice.do"),

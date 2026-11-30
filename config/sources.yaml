@@ -66,7 +66,7 @@ sources:
   - id: liberalarts-notice
     name: 문과대학 공지
     kind: skku-cms
-    url: https://liberalarts.skku.edu/liberal/community/under_notice.do
+    url: https://skb.skku.edu/liberal/community/under_notice.do
     on_demand: true
 
   - id: sscience-notice
