@@ -14,7 +14,14 @@ import yaml
 from skku_notice import aibootcamp, jasoseol_relay
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
-from skku_notice.fetch import FetchError, fetch_detail, fetch_json_post, fetch_list
+from skku_notice.fetch import (
+    FetchError,
+    fetch_detail,
+    fetch_detail_stdlib,
+    fetch_json_post,
+    fetch_json_post_stdlib,
+    fetch_list,
+)
 from skku_notice.jobs import (
     COLLECTORS,
     EXTERNAL_DETAIL_WINDOW,
@@ -460,20 +467,33 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
     only because
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
 
-    jasoseol: "include"(기본) / "skip"(학교 수집 서비스, 자소설은 별도 서비스) / "only"(자소설 중계 서비스).
+    jasoseol: "include"(기본) / "skip"(학교 수집 서비스: Actions 중계가 켜진 자소설만 뺀다) /
+    "only"(자소설 중계 서비스: 중계가 켜진 자소설만 다룬다). 중계가 꺼져 있으면(sources.yaml의
+    relay.enabled: false) 자소설도 링커리어처럼 학교 수집 서비스가 직접 받되, Cloudflare가 httpx를
+    막으므로 표준 urllib 요청(fetch_*_stdlib)으로 보낸다.
     """
+    def uses_relay(s: dict) -> bool:
+        return s.get("kind") == "jasoseol" and jasoseol_relay.relay_enabled(s)
+
+
     sources = [
         s for s in settings["sources"]
         if s.get("external") and not s.get("paused")
-        and (jasoseol == "include" or (s.get("kind") == "jasoseol") == (jasoseol == "only"))
+        and (jasoseol == "include" or uses_relay(s) == (jasoseol == "only"))
         and (s.get("kind") in COLLECTORS or s.get("kind") == "skku-career-intern")
     ]
     stamp = now.astimezone(KST).isoformat()
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
+    injected_post = post
     post = post or (lambda url, body, headers: fetch_json_post(url, body, agent, timeout, headers))
+    stdlib_post = injected_post or (
+        lambda url, body, headers: fetch_json_post_stdlib(url, body, agent, timeout, headers))
     last_request = None
     total, failed = 0, 0
+    if jasoseol == "only" and not any(uses_relay(s) for s in settings["sources"]
+                                      if s.get("external") and not s.get("paused")):
+        print("자소설 중계가 꺼져 있어 건너뛰어요", flush=True)
 
     def pace():
         nonlocal last_request
@@ -492,7 +512,9 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
             except (TypeError, ValueError):
                 pass
             source_post, source_detail = post, fetch_detail
-            if source["kind"] == "jasoseol":
+            if source["kind"] == "jasoseol" and not uses_relay(source):
+                source_post, source_detail = stdlib_post, fetch_detail_stdlib
+            elif source["kind"] == "jasoseol":
                 # 서버 IP는 Cloudflare가 막는다. GitHub Actions를 거쳐 목록과 본문을 한 번에 받는다.
                 relayed = _relay_jasoseol(source, store, previous_source, now)
                 if relayed is None:
@@ -581,7 +603,7 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                     )
                 except (FetchError, ParseError, ValueError) as exc:
                     print(f"{row['id']}: 본문 실패 ({type(exc).__name__})", flush=True)
-            if source["kind"] == "jasoseol" and waiting and not relayed_ok:
+            if source["kind"] == "jasoseol" and uses_relay(source) and waiting and not relayed_ok:
                 print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
             store.upsert("platform_notices", rows)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])

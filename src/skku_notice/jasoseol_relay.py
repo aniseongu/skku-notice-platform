@@ -154,8 +154,16 @@ class RelayConfig:
         return f"RelayConfig(repo={self.repo!r}, workflow={self.workflow!r})"
 
 
+def relay_enabled(source: dict) -> bool:
+    """`relay` 블록이 있고 enabled가 false가 아니면 Actions 중계를 쓴다. 꺼져 있으면 OCI가 직접 수집한다."""
+    relay = source.get("relay")
+    return isinstance(relay, dict) and relay.get("enabled", True) is not False
+
+
 def load_config(source: dict, env: dict | None = None) -> RelayConfig | None:
     """토큰이 없으면 None(그 소스만 건너뜀). 설정이 잘못됐으면 ValueError."""
+    if not relay_enabled(source):
+        return None
     token = (env if env is not None else os.environ).get(TOKEN_ENV, "").strip()
     if not token:
         return None

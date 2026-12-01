@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from skku_notice import jasoseol_relay
 from skku_notice import scheduled_collection as collection
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -160,6 +161,56 @@ def test_jasoseol_is_active_in_the_real_config_with_relay_settings():
     assert collection.paused_sources(config) == []
     source = next(s for s in config["sources"] if s["id"] == "jasoseol-intern")
     assert source["relay"]["workflow"] == "jasoseol-relay.yml"
+    assert source["relay"]["enabled"] is False
+    assert jasoseol_relay.relay_enabled(source) is False
+    assert jasoseol_relay.relay_enabled({**source, "relay": {**source["relay"], "enabled": True}}) is True
+    assert jasoseol_relay.load_config(source, {jasoseol_relay.TOKEN_ENV: "t"}) is None
+    cfg = jasoseol_relay.load_config({**source, "relay": {**source["relay"], "enabled": True}},
+                                     {jasoseol_relay.TOKEN_ENV: "t"})
+    assert cfg is not None and cfg.workflow == "jasoseol-relay.yml"
+
+
+JSS_DIRECT = {"id": "jasoseol-intern", "kind": "jasoseol", "name": "자소설닷컴", "url": "https://jasoseol.com/recruit",
+              "external": True, "relay": {"enabled": False, "repo": "o/r", "workflow": "jasoseol-relay.yml"}}
+
+
+def _direct_setup(monkeypatch):
+    calls = {"stdlib_post": 0, "stdlib_detail": 0, "httpx_post": 0}
+
+    def stdlib_post(url, body, agent, timeout, headers=None):
+        calls["stdlib_post"] += 1
+        return {"employment": []}
+
+    def stdlib_detail(url, agent, timeout):
+        calls["stdlib_detail"] += 1
+        return "<html></html>"
+
+    def httpx_post(url, body, agent, timeout, headers=None):
+        calls["httpx_post"] += 1
+        return fake_post(count=1)(url, body, headers)
+
+    monkeypatch.setattr(collection, "fetch_json_post_stdlib", stdlib_post)
+    monkeypatch.setattr(collection, "fetch_detail_stdlib", stdlib_detail)
+    monkeypatch.setattr(collection, "fetch_json_post", httpx_post)
+    return calls
+
+
+def test_relay_off_skip_mode_collects_jasoseol_directly_with_stdlib(monkeypatch):
+    calls = _direct_setup(monkeypatch)
+    settings = {**SETTINGS, "sources": [JSS_DIRECT, SETTINGS["sources"][1]]}
+    store = MemoryStore()
+    collection.run_external_collection(settings, store, NOW, jasoseol="skip")
+    assert calls["stdlib_post"] == 1 and calls["httpx_post"] >= 1
+    assert "jasoseol-intern" in store.sources and "linkareer-intern" in store.sources
+
+
+def test_relay_off_only_mode_does_nothing(monkeypatch):
+    calls = _direct_setup(monkeypatch)
+    settings = {**SETTINGS, "sources": [JSS_DIRECT, SETTINGS["sources"][1]]}
+    store = MemoryStore()
+    assert collection.run_external_collection(settings, store, NOW, jasoseol="only") == (0, 0)
+    assert calls == {"stdlib_post": 0, "stdlib_detail": 0, "httpx_post": 0}
+    assert store.sources == {}
 
 
 def _stored(number, **over):
