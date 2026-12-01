@@ -18,7 +18,13 @@ import yaml
 from skku_notice import aibootcamp
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
+# 내려받는 동안 bytearray와 bytes 복사본이 함께 있어 최대 약 24MiB이고, 512MiB 한도에는 여유가 있다.
+MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+
+class ImageTooLarge(ValueError):
+    """그림이 바이트 상한을 넘는다. 다시 받아도 같으므로 영구 실패다."""
 SOURCES_PATH = Path("config/sources.yaml")
 LOGGER = logging.getLogger(__name__)
 # Exact public image hosts observed in collected internship notices; no wildcard CDN host matching.
@@ -133,7 +139,8 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     return response.text
 
 
-def fetch_image(url: str, user_agent: str, *, allow_external: bool = False) -> ImageData | None:
+def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
+                raise_too_large: bool = False) -> ImageData | None:
     try:
         hosts = _source_hosts() - _external_source_hosts()
         if allow_external:
@@ -148,13 +155,19 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False) -> I
                     return None
                 size = response.headers.get("Content-Length")
                 if size is not None and int(size) > MAX_IMAGE_BYTES:
+                    if raise_too_large:
+                        raise ImageTooLarge("content-length")
                     return None
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > MAX_IMAGE_BYTES:
+                        if raise_too_large:
+                            raise ImageTooLarge("body")
                         return None
                 return ImageData(bytes(data), mime_type)
+    except ImageTooLarge:
+        raise
     except (UnsafeURL, httpx.HTTPError, ValueError, OSError, yaml.YAMLError):
         return None
 

@@ -296,3 +296,82 @@ def test_a_duplicate_with_readable_body_skips_image_text_but_an_image_only_dupli
     assert skips_as_duplicate(Store(True), readable) is True    # 먼저 본 글이 있고 본문이 있다
     assert skips_as_duplicate(Store(False), readable) is False   # 대표 글은 읽는다
     assert skips_as_duplicate(Store(True), image_only) is False  # 본문이 비면 그림이 내용이라 읽는다
+
+
+def test_logo_image_is_skipped_without_fetch(monkeypatch, capsys):
+    store = MemoryStore()
+    store.image["image_url"] = (
+        "https://www.skku.edu/x/business_employment_companies/images/1/logo.png"
+    )
+    monkeypatch.setattr(
+        job, "fetch_image", lambda *_, **__: (_ for _ in ()).throw(AssertionError("fetched"))
+    )
+    assert job.run_one(store, "test", NOW) == "skipped"
+    assert job.run_one(store, "test", NOW) == "idle"
+    assert "non-content image" in capsys.readouterr().out
+    assert job.is_non_content_image("https://x.com/a/business_employment_companies/b.png")
+    assert not job.is_non_content_image("https://x.com/a/notice/b.png")
+
+
+def test_oversized_download_is_permanent_with_log(monkeypatch, capsys):
+    from skku_notice.fetch import ImageTooLarge
+
+    store = MemoryStore()
+
+    def too_large(*_, **kwargs):
+        assert kwargs.get("raise_too_large") is True
+        raise ImageTooLarge("body")
+
+    monkeypatch.setattr(job, "fetch_image", too_large)
+    assert job.run_one(store, "test", NOW) == "skipped"
+    assert job.run_one(store, "test", NOW) == "idle"
+    out = capsys.readouterr().out
+    assert "file too large" in out and "image.png" in out
+
+
+def test_only_permanent_skips_keep_exit_code_zero(monkeypatch):
+    store = MemoryStore()
+    monkeypatch.setattr(job, "fetch_image", lambda *_, **__: None)
+    assert job.run_batch(store, "test", NOW, limit=1)["failed"] == 1  # 일시 실패만 exit 1
+    store = MemoryStore()
+    store.image["image_url"] = "https://x.com/business_employment_companies/l.png"
+    assert job.run_batch(store, "test", NOW)["failed"] == 0  # 영구 건너뜀은 exit 0
+
+
+def test_download_limit_raises_only_when_asked(monkeypatch):
+    from skku_notice import fetch
+
+    assert fetch.MAX_IMAGE_BYTES >= 10 * 1024 * 1024
+
+    class Resp:
+        headers = {"Content-Type": "image/webp", "Content-Length": str(fetch.MAX_IMAGE_BYTES + 1)}
+
+        def raise_for_status(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def stream(self, *a, **k):
+            return Resp()
+
+    import pytest as _pt
+    monkeypatch.setattr(fetch, "_validate_notice_url", lambda *a, **k: None)
+    monkeypatch.setattr(fetch.httpx, "Client", Client)
+    if True:
+        assert fetch.fetch_image("https://www.skku.edu/a.webp", "ua") is None
+        with _pt.raises(fetch.ImageTooLarge):
+            fetch.fetch_image("https://www.skku.edu/a.webp", "ua", raise_too_large=True)

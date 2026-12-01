@@ -20,7 +20,7 @@ def notice(number: int) -> Notice:
 
 @pytest.mark.parametrize("content_type,chunks,accepted", [
     ("text/html", [b"small"], False),
-    ("image/png", [b"x" * (5 * 1024 * 1024), b"x"], False),
+    ("image/png", [b"x" * fetch.MAX_IMAGE_BYTES, b"x"], False),
     ("image/jpeg; charset=binary", [b"ok"], True),
 ])
 def test_fetch_image_type_and_stream_limit(monkeypatch, content_type, chunks, accepted) -> None:
