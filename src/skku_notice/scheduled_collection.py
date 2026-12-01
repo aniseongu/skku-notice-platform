@@ -589,7 +589,9 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
             print(f"{source_id}: 외부 목록 {len(rows)}건, 본문 {len(waiting)}건 시도", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
-            print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__})", flush=True)
+            # 자소설 중계 오류 문구는 토큰·응답 본문을 넣지 않게 만들어 두었으므로 원인을 같이 남긴다.
+            reason = f": {exc}" if source.get("kind") == "jasoseol" and isinstance(exc, FetchError) else ""
+            print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__}{reason})", flush=True)
     return total, failed
 
 

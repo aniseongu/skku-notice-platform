@@ -208,6 +208,7 @@ class Github:
             artifacts,
         )
         self.request_id = None
+        self.not_found_polls = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -230,6 +231,9 @@ class Github:
                 },
             )
         if path.endswith("/runs/77"):
+            if self.not_found_polls > 0:
+                self.not_found_polls -= 1
+                return httpx.Response(404)
             return httpx.Response(200, json={"status": self.status, "conclusion": self.conclusion})
         if path.endswith("/runs/77/artifacts"):
             items = [{"id": 9, "name": "jasoseol-relay", "expired": False}] * self.artifacts
@@ -260,6 +264,16 @@ def test_run_relay_happy_path_with_and_without_run_details(dispatch_status):
         for r in github.requests
         if r.url.host == "api.github.com"
     )
+
+
+def test_run_relay_waits_through_404_right_after_dispatch(monkeypatch):
+    monkeypatch.setattr(relay.time, "sleep", lambda _s: None)
+    github = Github()
+    github.not_found_polls = 2
+    github.archive = archive_for(github)
+    cfg = relay.RelayConfig(TOKEN, "owner/repo", "jasoseol-relay.yml", wait_seconds=300, poll_seconds=5)
+    result = relay.run_relay(cfg, [], [], NOW, github.client())
+    assert result.details == {"1000": "<p>x</p>"}
 
 
 def test_run_relay_workflow_failure_and_timeout_are_relay_errors_without_token():

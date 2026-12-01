@@ -261,7 +261,8 @@ def wait_for_run(client: httpx.Client, cfg: RelayConfig, run_id: int) -> None:
                 if run.get("conclusion") != "success":
                     raise RelayError(f"workflow 실패 ({run.get('conclusion')})")
                 return
-        elif response.status_code not in (500, 502, 503, 504):
+        # 실행 요청 직후에는 새 실행을 못 찾아 404가 잠깐 온다(2026-12-01 운영에서 1초 만에 실패).
+        elif response.status_code not in (404, 500, 502, 503, 504):
             raise RelayError(f"workflow 상태 확인 실패 (HTTP {response.status_code})")
         if time.monotonic() >= deadline:
             raise RelayError("workflow 시간 초과")
