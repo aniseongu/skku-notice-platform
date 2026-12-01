@@ -526,3 +526,160 @@ def test_jasoseol_mode_selects_sources(monkeypatch):
     store = Store()
     collection.run_external_collection(settings, store, NOW, linkareer_post, jasoseol="only")
     assert calls == [1] and "linkareer-intern" not in store.sources
+
+
+# ── urllib 전송(Actions 쪽) ──
+
+from skku_notice import fetch as fetch_mod  # noqa: E402
+from skku_notice.fetch import UnsafeURL  # noqa: E402
+
+JSS_URL = "https://jasoseol.com/employment/calendar_list.json"
+
+
+@pytest.fixture
+def public_dns(monkeypatch):
+    monkeypatch.setattr(fetch_mod, "_resolve_addresses", lambda host: {"93.184.216.34"})
+    monkeypatch.setattr(fetch_mod.time, "sleep", lambda _s: None)
+
+
+def script(monkeypatch, replies):
+    calls = []
+    queue = list(replies)
+
+    def fake(request, timeout):
+        calls.append(request)
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(fetch_mod, "_stdlib_open", fake)
+    return calls
+
+
+def test_stdlib_post_success_sends_expected_request(public_dns, monkeypatch):
+    calls = script(monkeypatch, [(200, b'{"ok": 1}')])
+    assert fetch_mod.fetch_json_post_stdlib(JSS_URL, {"a": 1}, "UA", 5, {"X-Y": "z"}) == {"ok": 1}
+    req = calls[0]
+    assert req.get_method() == "POST" and json.loads(req.data) == {"a": 1}
+    headers = {k.lower(): v for k, v in req.header_items()}
+    assert headers["user-agent"] == "UA" and headers["content-type"] == "application/json"
+    assert headers["x-y"] == "z" and "accept-encoding" not in headers
+
+
+def test_stdlib_post_403_is_not_retried(public_dns, monkeypatch):
+    calls = script(monkeypatch, [(403, b"")])
+    with pytest.raises(FetchError, match="jasoseol.com: HTTP 403"):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+    assert len(calls) == 1
+
+
+def test_stdlib_post_retries_503_then_succeeds(public_dns, monkeypatch):
+    calls = script(monkeypatch, [(503, b""), TimeoutError(), (200, b"{}")])
+    assert fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5) == {}
+    assert len(calls) == 3
+
+
+def test_stdlib_post_gives_up_after_three_attempts(public_dns, monkeypatch):
+    calls = script(monkeypatch, [(503, b"")] * 3)
+    with pytest.raises(FetchError, match="after 3 attempts"):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+    assert len(calls) == 3
+
+
+def test_stdlib_redirect_is_rejected_by_real_opener(public_dns):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "https://example.com/")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        request = fetch_mod.urllib.request.Request(f"http://127.0.0.1:{server.server_port}/")
+        status, _ = fetch_mod._stdlib_open(request, 5)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert status == 302
+
+
+def test_stdlib_redirect_status_is_fetch_error(public_dns, monkeypatch):
+    calls = script(monkeypatch, [(302, b"")])
+    with pytest.raises(FetchError, match="HTTP 302"):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.example/x", "http://jasoseol.com/x", "https://jasoseol.com:8443/x"],
+)
+def test_stdlib_post_rejects_unsafe_urls(public_dns, monkeypatch, url):
+    calls = script(monkeypatch, [])
+    with pytest.raises(UnsafeURL):
+        fetch_mod.fetch_json_post_stdlib(url, {}, "UA", 5)
+    assert not calls
+
+
+def test_stdlib_post_rejects_private_address(monkeypatch):
+    monkeypatch.setattr(fetch_mod, "_resolve_addresses", lambda host: {"10.0.0.5"})
+    calls = script(monkeypatch, [])
+    with pytest.raises(UnsafeURL):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+    assert not calls
+
+
+def test_stdlib_rejects_oversize_and_bad_json(public_dns, monkeypatch):
+    script(monkeypatch, [(200, b"x" * (fetch_mod.STDLIB_MAX_BYTES + 1))])
+    with pytest.raises(FetchError, match="too large"):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+    script(monkeypatch, [(200, b"<html>")])
+    with pytest.raises(FetchError, match="invalid JSON"):
+        fetch_mod.fetch_json_post_stdlib(JSS_URL, {}, "UA", 5)
+
+
+def test_stdlib_detail_success_and_403(public_dns, monkeypatch):
+    monkeypatch.setattr(fetch_mod, "_source_hosts", lambda: {"jasoseol.com"})
+    calls = script(monkeypatch, [(200, "<p>가</p>".encode()), (403, b"")])
+    assert fetch_mod.fetch_detail_stdlib("https://jasoseol.com/recruit/1", "UA", 5) == "<p>가</p>"
+    headers = {k.lower(): v for k, v in calls[0].header_items()}
+    assert headers["accept-language"] == "ko" and "accept-encoding" not in headers
+    with pytest.raises(FetchError, match="HTTP 403"):
+        fetch_mod.fetch_detail_stdlib("https://jasoseol.com/recruit/1", "UA", 5)
+
+
+def test_fetch_main_writes_list_error_and_returns_zero(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("REQUEST_ID", RID)
+    monkeypatch.setenv("HAVE_IDS", "")
+    monkeypatch.setenv("EXTRA_IDS", "")
+
+    def blocked(*a, **k):
+        raise FetchError("jasoseol.com: HTTP 403 " + "x" * 300)
+
+    monkeypatch.setattr(relay, "fetch_json_post_stdlib", blocked)
+    out = tmp_path / "relay.json"
+    assert relay._fetch_main(str(out)) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert set(data) == {"request_id", "fetched_at", "list_error"}
+    assert data["request_id"] == RID and len(data["list_error"]) <= 120
+    assert "HTTP 403" in capsys.readouterr().out
+
+
+def test_parse_archive_list_error_becomes_relay_error():
+    payload = {"request_id": RID, "fetched_at": NOW.isoformat(), "list_error": "jasoseol.com: HTTP 403\n"}
+    with pytest.raises(relay.RelayError, match=r"자소설 목록 실패 \(jasoseol.com: HTTP 403\)"):
+        relay.parse_archive(zip_of({"relay.json": json.dumps(payload).encode()}), RID, NOW)
+    with pytest.raises(relay.RelayError, match="요청과 맞지 않는"):
+        other = {**payload, "request_id": "b" * 32}
+        relay.parse_archive(zip_of({"relay.json": json.dumps(other).encode()}), RID, NOW)
+    stale = {**payload, "fetched_at": (NOW - timedelta(hours=2)).isoformat()}
+    with pytest.raises(relay.RelayError, match="오래된"):
+        relay.parse_archive(zip_of({"relay.json": json.dumps(stale).encode()}), RID, NOW)

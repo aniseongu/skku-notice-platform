@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice.fetch import FetchError, fetch_detail, fetch_json_post
+from skku_notice.fetch import FetchError, fetch_detail_stdlib, fetch_json_post_stdlib
 from skku_notice.jobs import JSS_CAL, jasoseol, pick_detail_numbers
 
 TOKEN_ENV = "SKKU_GITHUB_RELAY_TOKEN"
@@ -35,6 +35,7 @@ MAX_DETAILS = 5
 MAX_HAVE_IDS = 300
 MAX_ARCHIVE_BYTES = 5 * 1024 * 1024
 MAX_RESULT_BYTES = 8 * 1024 * 1024
+MAX_ERROR_CHARS = 120
 MAX_AGE = timedelta(minutes=20)
 API = "https://api.github.com"
 # 아티팩트 내려받기는 서명된 주소로 넘어간다. 이 호스트 계열로만 따라간다.
@@ -112,15 +113,26 @@ def _fetch_main(out: str) -> int:
     settings = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
-    result = build_result(
-        request_id,
-        have,
-        extra,
-        datetime.now(UTC),
-        lambda url, body, headers: fetch_json_post(url, body, agent, timeout, headers),
-        lambda url: fetch_detail(url, agent, timeout),
-        gap,
-    )
+    try:
+        result = build_result(
+            request_id,
+            have,
+            extra,
+            datetime.now(UTC),
+            lambda url, body, headers: fetch_json_post_stdlib(url, body, agent, timeout, headers),
+            lambda url: fetch_detail_stdlib(url, agent, timeout),
+            gap,
+        )
+    except FetchError as exc:  # UnsafeURL 포함. 실패로 끝내지 않고 서버가 읽을 수 있게 남긴다.
+        message = "".join(c for c in str(exc) if c.isprintable())[:MAX_ERROR_CHARS]
+        result = {
+            "request_id": request_id,
+            "fetched_at": datetime.now(UTC).isoformat(),
+            "list_error": message,
+        }
+        Path(out).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        print(f"목록 실패: {message}", flush=True)
+        return 0
     Path(out).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     print(f"목록 완료, 본문 {len(result['details'])}건, 실패 {len(result['errors'])}건", flush=True)
     return 0
@@ -315,16 +327,22 @@ def parse_archive(archive: bytes, request_id: str, now: datetime) -> RelayResult
         if len(raw) > MAX_RESULT_BYTES:
             raise RelayError("artifact 내용이 너무 커요")
         data = json.loads(raw)
-        if (
+        list_error = data.get("list_error") if isinstance(data, dict) else None
+        if list_error is None and (
             data["request_id"] != request_id
             or not isinstance(data["list"], dict)
             or not isinstance(data["details"], dict)
             or not isinstance(data["errors"], dict)
         ):
             raise RelayError("요청과 맞지 않는 결과예요")
+        if list_error is not None and data["request_id"] != request_id:
+            raise RelayError("요청과 맞지 않는 결과예요")
         fetched = datetime.fromisoformat(data["fetched_at"])
         if fetched.tzinfo is None or not (timedelta(minutes=-2) <= now - fetched <= MAX_AGE):
             raise RelayError("오래된 결과예요")
+        if list_error is not None:
+            message = "".join(c for c in str(list_error) if c.isprintable())[:MAX_ERROR_CHARS]
+            raise RelayError(f"자소설 목록 실패 ({message})")
         details = {k: v for k, v in data["details"].items() if ID_RE.fullmatch(str(k)) and isinstance(v, str)}
         return RelayResult(data["list"], details, {str(k): str(v) for k, v in data["errors"].items()})
     except RelayError:
