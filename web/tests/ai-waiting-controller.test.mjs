@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+import vm from 'node:vm';
+import { loadMyAiWaiting } from '../src/my-notices.ts';
+
+// "AI 확인 전"은 서버 규칙(my_ai_waiting_notices)을 따르고, 함수가 없으면 예전 추정으로 돌아간다.
+const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
+const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
+const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  judgePending(', '  private estimateWaiting(', '  async refreshMine('].map(method).join('\n')} })`)).runInNewContext({
+  Date,
+  authClient: {},
+});
+const recent = new Date(Date.now() - 3600_000).toISOString();
+function make() {
+  return Object.assign(new Controller(), {
+    authUserId: 'u', subscriptionsEpoch: 1, aiWaiting: null, aiWaitingAt: 0, myJudgments: new Map(), liveListFields: new Set(),
+    opportunitiesStatus: 'ok', refreshOpportunities() {}, userDataReady: () => true,
+    aiPrefs: { aiEnabled: true }, byokStatus: { disabled: false }, aiKeys: [],
+    judgement: () => undefined, isExternal: () => false,
+  });
+}
+
+test('judgePending follows the server set, including already-judged notices waiting for other AI work', async () => {
+  const app = make();
+  assert.equal(app.judgePending({ id: 'a', first_seen: recent }), true);      // 아직 못 읽음: 예전 추정
+  app.aiWaiting = new Set(['b']); app.aiWaitingAt = Date.now();
+  assert.equal(app.judgePending({ id: 'a', first_seen: recent }), false);
+  assert.equal(app.judgePending({ id: 'b', first_seen: recent }), true);
+  app.judgement = () => ({ ai: {} });
+  assert.equal(app.judgePending({ id: 'b', first_seen: recent }), true);      // 판정은 있고 번역·졸업요건이 남은 글
+  app.aiPrefs = { aiEnabled: false };
+  assert.equal(app.judgePending({ id: 'b', first_seen: recent }), true);      // 서버가 AI 설정까지 본다
+  app.userDataReady = () => false;
+  assert.equal(app.judgePending({ id: 'b', first_seen: recent }), false);
+});
+
+test('refreshMine stores the server set, falls back to null when the function fails, ignores an account switch', async () => {
+  const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
+  let result = new Set(['x']);
+  const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
+    loadGraduationStatuses: async () => new Map(), loadMyAiWaiting: async () => result });
+  const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, aiWaiting: null, liveListFields: new Set(), opportunitiesStatus: 'ok' });
+  await app.refreshMine('u', 1);
+  assert.deepEqual([...app.aiWaiting], ['x']);
+  result = null;
+  await app.refreshMine('u', 1);
+  assert.deepEqual([...app.aiWaiting], ['x']);                                 // 함수 실패 → 직전 집합 유지
+  result = new Set(['y']);
+  await app.refreshMine('other', 1);                                           // 계정이 바뀐 응답은 버린다
+  await app.refreshMine('u', 2);
+  assert.deepEqual([...app.aiWaiting], ['x']);
+});
+
+test('loadMyAiWaiting returns ids, and null when the rpc is missing or fails', async () => {
+  const ok = { rpc: async (name) => ({ data: name === 'my_ai_waiting_notices' ? ['a/1', 'a/2', 5] : [], error: null }) };
+  assert.deepEqual([...(await loadMyAiWaiting(ok))].sort(), ['a/1', 'a/2']);
+  assert.equal(await loadMyAiWaiting({ rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) }), null);
+});
+
+test('notices first seen after the server set use the estimate, and the estimate stops at 24 hours', () => {
+  const app = make();
+  const hours = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+  assert.equal(app.judgePending({ id: 'a', first_seen: hours(25) }), false);              // 24시간 상한
+  assert.equal(app.judgePending({ id: 'a', first_seen: hours(1), deadline: new Date(Date.now() + 5 * 3600_000).toISOString() }), false);   // 마감 24시간 안
+  assert.equal(app.judgePending({ id: 'a', first_seen: hours(1), deadline: new Date(Date.now() + 3 * 86400_000).toISOString() }), true);
+  app.aiWaiting = new Set(['b']); app.aiWaitingAt = Date.now() - 1800_000;
+  assert.equal(app.judgePending({ id: 'old', first_seen: hours(1) }), false);             // 서버 집합보다 먼저 본 글은 집합이 정답
+  assert.equal(app.judgePending({ id: 'new', first_seen: hours(0.1) }), true);            // 집합 이후의 새 글은 추정
+  assert.equal(app.judgePending({ id: 'b', first_seen: hours(1) }), true);
+});

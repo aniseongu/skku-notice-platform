@@ -40,3 +40,11 @@ export async function loadMyInterests(client: SupabaseClient): Promise<Map<strin
   }
   return map;
 }
+
+/** 내 AI 작업(관련 판정, 졸업요건, 번역)이 아직 끝나지 않아 목록에서 빼 둘 공지 번호. 서버가 알림과 같은 규칙으로 계산한다(my_ai_waiting_notices).
+ * 함수가 없거나 실패하면 null이라, 호출한 쪽이 예전 방식(판정 유무로 추정)으로 돌아간다. */
+export async function loadMyAiWaiting(client: SupabaseClient): Promise<Set<string> | null> {
+  const { data, error } = await client.rpc('my_ai_waiting_notices');
+  if (error || !Array.isArray(data)) return null;
+  return new Set(data.filter((id): id is string => typeof id === 'string'));
+}

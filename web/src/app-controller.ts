@@ -22,7 +22,7 @@ import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-ord
 import { loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
 import { connectionChain } from './connection-chain';
 import { composeSummaryTime, deleteDevice, loadDevices, loadSummaryTime, saveCanvasMode, saveDeviceAlertAll, saveDeviceName, saveSummaryTime, suggestDeviceName, type CanvasMode, type Device } from './devices';
-import { asJudgement, loadMyInterests, loadMyJudgments, type MyJudgment } from './my-notices';
+import { asJudgement, loadMyAiWaiting, loadMyInterests, loadMyJudgments, type MyJudgment } from './my-notices';
 import { CALENDAR_SCOPE, GoogleError, desiredEvents, ensureCalendar, googleReturnDenied, hasCalendarPending, markCalendarPending, syncCalendar, takeCalendarPending } from './google-calendar';
 import { AI_PROVIDERS, DEFAULT_AI_PREFERENCES, loadAiKeyStatuses, loadAiPreferences, registerAiKey, removeAiKey, saveAiPreferences, type AiKeyStatus, type AiPreferences, type AiProvider } from './ai-providers';
 import { sendFeedback, type FeedbackKind, type FeedbackResult } from './feedback';
@@ -309,6 +309,10 @@ export class AppController extends Reactive {
   /** 요약을 만드는 중인 공지 id와 마지막 오류 */
   /** 내 Gemini 키로 매긴 판정과 서버가 찾아 준 관심 키워드(원본의 matched.json 자리) */
   myJudgments = new Map<string, MyJudgment>();
+  /** 서버 규칙(my_ai_waiting_notices)으로 알아낸 "AI 확인 전" 공지 번호. 아직 못 읽었거나 함수가 없으면 null이고 judgePending이 예전 방식으로 센다. */
+  aiWaiting: Set<string> | null = null;
+  /** aiWaiting을 받은 시각(ms). 이 뒤에 처음 본 공지는 서버 집합에 없으므로 추정으로 판단한다. */
+  aiWaitingAt = 0;
   myInterests = new Map<string, string[]>();
   /** 기기 목록을 이 계정에서 한 번이라도 받았는지. 받기 전에는 알림 설정의 기기 구역 아래를 그리지 않는다(나중에 끼어들어 아래가 밀리지 않게). */
   devicesLoaded = false;
@@ -472,6 +476,11 @@ export class AppController extends Reactive {
     void saveSettingsCache(userId, { [field]: value });
   }
 
+  /** 키나 AI 설정이 바뀌면 서버 규칙의 "AI 확인 전" 집합도 달라지므로 같은 계정·epoch에서 다시 읽는다. */
+  private refreshWaitingAfterAiChange(userId: string, epoch: number) {
+    if (this.isCurrentAccount(userId, epoch)) void this.refreshMine(userId, epoch);
+  }
+
   private recordAiSettings(userId: string, epoch: number) {
     const status = this.byokStatus;
     this.recordSetting(userId, epoch, 'ai', {
@@ -617,7 +626,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
+          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null;
@@ -1464,19 +1473,29 @@ export class AppController extends Reactive {
     return this.matched?.items[notice.id] ?? (mine ? asJudgement(mine) : undefined);
   }
 
-  /** AI 키가 있는 사용자의 공지가 판정 차례를 기다리는 중인지. 서버가 키를 쓰는 대기 범위와 같다:
+  /** 공지가 이 사용자의 AI 작업(판정·졸업요건·번역)을 기다리는 중인지. 서버 규칙(aiWaiting)이 있으면 그대로 따르고,
+   * 서버 함수가 없는 옛 DB에서는 아래처럼 추정한다. 서버가 키를 쓰는 대기 범위와 같다:
    * 외부 인턴 공고는 처음 본 지 14일 안이고 마감 전, 학교 공지는 마감이 남았거나 마감이 없고 30일 안.
    * 이런 공지는 판정이 끝날 때까지 목록(성대 공지·인턴 탭)에서 빼고, 목록 위에 몇 개를 확인하는 중인지 한 줄로 알린다(waitingCount).
    * AI를 꺼 두었거나 키가 없으면, 범위 밖(오래됐거나 마감된 공지)이면 거짓이라 모두 그대로 보인다. */
   judgePending(notice: Notice): boolean {
-    if (!this.userDataReady() || !this.aiPrefs.aiEnabled) return false;
-    if (!this.authUserId || !(this.byokStatus && !this.byokStatus.disabled) && !this.aiKeys.some((key) => !key.disabled)) return false;
+    if (!this.userDataReady() || !this.authUserId) return false;
+    if (this.aiWaiting) {
+      if (this.aiWaiting.has(notice.id)) return true;   // 서버가 알림과 같은 규칙으로 정한 대기 목록(키·AI 설정도 서버가 본다)
+      if (!notice.first_seen || new Date(notice.first_seen).getTime() <= this.aiWaitingAt) return false;
+    }
+    return this.estimateWaiting(notice);
+  }
+
+  /** 서버 집합이 없거나 그보다 늦게 나타난 공지를 서버와 같은 기준으로 추정한다: 처음 본 지 24시간 안, 마감이 24시간 넘게 남았거나 없음. */
+  private estimateWaiting(notice: Notice): boolean {
+    if (!this.aiPrefs.aiEnabled) return false;
+    if (!(this.byokStatus && !this.byokStatus.disabled) && !this.aiKeys.some((key) => !key.disabled)) return false;
     if (this.judgement(notice) || !notice.first_seen) return false;
     const now = Date.now(), day = 24 * 3600 * 1000;
     const age = now - new Date(notice.first_seen).getTime();
-    const open = !notice.deadline || new Date(notice.deadline).getTime() >= now;
-    if (this.isExternal(notice)) return age >= 0 && age < 14 * day && open;
-    return notice.deadline ? open : age >= 0 && age < 30 * day;
+    if (age < 0 || age >= day) return false;
+    return !notice.deadline || new Date(notice.deadline).getTime() >= now + day;
   }
 
   /** 지금 보는 탭에서 판정을 기다리느라 목록에서 뺀 공지 수. 열어 둔 글은 목록에 남으므로 세지 않는다. */
@@ -1501,8 +1520,9 @@ export class AppController extends Reactive {
   async refreshMine(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     if (this.opportunitiesStatus === 'failed') void this.refreshOpportunities(userId, epoch);
-    const [judgments, interests, statuses] = await Promise.all([loadMyJudgments(authClient, userId).catch(() => null), loadMyInterests(authClient).catch(() => null), loadGraduationStatuses(authClient, userId).catch(() => null)]);
+    const [judgments, interests, statuses, waiting] = await Promise.all([loadMyJudgments(authClient, userId).catch(() => null), loadMyInterests(authClient).catch(() => null), loadGraduationStatuses(authClient, userId).catch(() => null), loadMyAiWaiting(authClient).catch(() => null)]);
     if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
+    if (waiting) { this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
     if (judgments) { this.liveListFields.add('judgments'); this.myJudgments = judgments; }
     if (interests) { this.liveListFields.add('interests'); this.myInterests = interests; }
     if (statuses) { this.liveListFields.add('graduation'); this.graduationStatuses = statuses; }
@@ -2053,6 +2073,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.byokStatus = status;
         this.recordAiSettings(userId, epoch);
+        this.refreshWaitingAfterAiChange(userId, epoch);
       }
       await this.refreshByokBackfill(userId, epoch);
     } catch (error) {
@@ -2416,6 +2437,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.aiKeys = keys;
         this.recordAiSettings(userId, epoch);
+        this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 저장하지 못했어요.';
@@ -2433,6 +2455,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.aiKeys = this.aiKeys.filter((key) => key.provider !== provider);
         this.recordAiSettings(userId, epoch);
+        this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 지우지 못했어요.';
@@ -2450,6 +2473,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.aiPrefs = next;
         this.recordAiSettings(userId, epoch);
+        this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : 'AI 설정을 저장하지 못했어요.';
@@ -2464,7 +2488,7 @@ export class AppController extends Reactive {
     this.byokBusy = true; this.byokError = '';
     try {
       await removeByokKey(authClient);
-      if (epoch === this.subscriptionsEpoch) { this.byokStatus = null; this.byokBackfill = 0; this.recordAiSettings(userId, epoch); }
+      if (epoch === this.subscriptionsEpoch) { this.byokStatus = null; this.byokBackfill = 0; this.recordAiSettings(userId, epoch); this.refreshWaitingAfterAiChange(userId, epoch); }
       if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 지우지 못했어요.';
