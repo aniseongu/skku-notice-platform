@@ -188,6 +188,17 @@ export async function fastEntryFixture(page, options = {}) {
         break;
       }
       case 'my_byok_backfill_count': case 'my_notice_save_counts': result = 0; break;
+      case 'my_ai_waiting_notices': {
+        // 서버 규칙(notice_ai_waiting)의 모의: 키가 있고 판정이 없으며 처음 본 지 24시간 안, 마감이 24시간 넘게 남았거나 없는 공지.
+        if (!hasKey) break;
+        const now = Date.now(), day = 24 * 3600 * 1000;
+        result = [first, extra, ...(settings.additionalNotices ?? [])]
+          .filter((notice) => notice.id !== settings.unrelatedId && notice.first_seen)
+          .filter((notice) => { const age = now - new Date(notice.first_seen).getTime(); return age >= 0 && age < day; })
+          .filter((notice) => !notice.deadline || new Date(notice.deadline).getTime() >= now + day)
+          .map((notice) => notice.id);
+        break;
+      }
     }
     if (Array.isArray(result) && request.headers().accept?.includes('vnd.pgrst.object')) result = result[0] ?? null;
     return route.fulfill({ headers, json: result });
