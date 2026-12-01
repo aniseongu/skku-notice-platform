@@ -73,7 +73,7 @@ test('external notice: waits for the relevance judgment with a Gemini or Groq ke
     await db.exec(`delete from user_notice_judgments; update platform_notices set deadline = now() - interval '1 day'`);
     assert.equal(await waiting(db, 'ext/1'), false);             // 마감된 공고에는 키를 쓰지 않는다
     await db.exec(`update platform_notices set deadline = null, fetched_at = null`);
-    assert.equal(await waiting(db, 'ext/1'), false);             // 본문을 아직 못 읽은 공고는 대기열에 없다
+    assert.equal(await waiting(db, 'ext/1'), true);              // 본문을 아직 못 읽은 공고도 AI 확인 전(대기열 준비와 별개)
   } finally { await db.close(); }
 });
 

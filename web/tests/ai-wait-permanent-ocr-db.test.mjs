@@ -36,7 +36,7 @@ test('temporary failure keeps waiting, permanent failure releases the notice to 
   try {
     await img(db, 'https://a/big.webp', 'failed', new Date().toISOString());
     await img(db, 'https://a/logo.png', 'failed', '9999-12-31T23:59:59Z');
-    assert.deepEqual(await pending(db), { queued: false, waiting: false });   // 일시 실패 하나가 남아 아직 대기열 밖
+    assert.deepEqual(await pending(db), { queued: false, waiting: true });    // 일시 실패 하나가 남아 아직 대기열 밖이지만 AI 확인 전으로 본다
     await db.exec(`update platform_notice_images set last_attempt_at = '9999-12-31T23:59:59Z'`);
     assert.deepEqual(await pending(db), { queued: true, waiting: true });     // 모두 영구 실패 → 제목만으로 판정
   } finally { await db.close(); }
