@@ -268,6 +268,8 @@ export class AppController extends Reactive {
   subscriptionsError = '';
   subscriptionsEpoch = 0;
   private cacheReady = false;
+  /** 계정을 알게 된 뒤 기기 캐시를 읽어 보기 전까지 true. 이 동안 목록을 그리면 "불러오고 있어요" 한 줄이 곧바로 최종 모양(줄바꿈 포함)으로 바뀌며 아래가 밀린다. */
+  private listCachePending = false;
   private liveFeedReady = false;
   private liveAccountReady = false;
   private savedTouched = new Set<string>();
@@ -612,7 +614,7 @@ export class AppController extends Reactive {
           }
           this.storedSettings = null;
           this.liveSettings.clear();
-          this.cacheReady = false; this.liveFeedReady = false; this.liveAccountReady = false;
+          this.cacheReady = false; this.listCachePending = !!userId; this.liveFeedReady = false; this.liveAccountReady = false;
           this.liveListFields.clear(); this.savedTouched.clear();
           this.detailRestores = new Map(); this.missingSummaries = new Set();
           this.opportunityWrites = new Map();
@@ -989,6 +991,12 @@ export class AppController extends Reactive {
   }
 
   private async restoreList(userId: string, epoch: number): Promise<void> {
+    try { await this.applyListCache(userId, epoch); } finally {
+      if (this.isCurrentAccount(userId, epoch) && this.listCachePending) { this.listCachePending = false; this.requestUpdate(); }
+    }
+  }
+
+  private async applyListCache(userId: string, epoch: number): Promise<void> {
     const keywords = this.keywords, boardOrder = this.boardOrder;
     const cached = await loadListCache(userId);
     if (!cached || !this.isCurrentAccount(userId, epoch)) return;
@@ -1536,6 +1544,8 @@ export class AppController extends Reactive {
   graduationOnly = remember('view-grad') === '1';
   /** 목록에 졸업요건 표지를 보여 줄 수 있는 사용자인지: 로그인했고 아직 채우지 않은 요건이 있다. */
   /** 첫 목록을 그려도 되는지. 로그인하지 않았으면 기다릴 계정 정보가 없다. */
+  /** 기기 캐시를 읽는 짧은 동안(수십 ms). 화면은 이 동안 목록 대신 불러오는 화면을 둔다. 서버 목록이 먼저 오면 캐시를 기다리지 않는다. */
+  cachePending(): boolean { return !!this.authUserId && this.listCachePending && !this.liveFeedReady; }
   listReady(): boolean { return !this.authUserId || this.hasKnownSubscriptions() || !this.subscriptionsLoading || this.settingsCapped; }
   userDataReady(): boolean { return !this.authUserId || this.cacheReady || (this.accountDataLoaded && this.aiStateLoaded); }
   /** 설정 화면은 이 기기 알림 상태, 기기 목록, 프로필까지 받은 뒤 한 번에 그린다. 먼저 그리면 새로고침 때 "확인하고 있어요"→"켜져 있어요",

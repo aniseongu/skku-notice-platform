@@ -103,7 +103,7 @@ export function NoticeShell({ app }: { app: AppController }) {
 
   if (!app.authReady) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
-  if (app.awaitingProfile() && app.view !== 'settings') return <LoginStatus />;
+  if ((app.awaitingProfile() || app.cachePending()) && app.view !== 'settings') return <LoginStatus />;
   // 첫 목록이 준비되기 전의 개수는 계정 정보가 오면 바뀌므로(판정 대기 공지가 빠진다) 보이지 않는다.
   const ready = app.userDataReady();
   const counts = Object.fromEntries(TABS.map((t) => [t.id, ready ? app.tabCount(t.id) : null]));
