@@ -271,7 +271,7 @@ export class AppController extends Reactive {
   private liveFeedReady = false;
   private liveAccountReady = false;
   private savedTouched = new Set<string>();
-  private liveListFields = new Set<'deadlines' | 'judgments' | 'interests' | 'translations' | 'graduation'>();
+  private liveListFields = new Set<'deadlines' | 'judgments' | 'interests' | 'translations' | 'graduation' | 'aiWaiting'>();
   seenAddedBoardRequests = new Set<string>();
   pushStatus: 'unsupported' | 'checking' | 'off' | 'on' | 'busy' | 'denied' = 'checking';
   pushError = '';
@@ -1006,6 +1006,8 @@ export class AppController extends Reactive {
     if (!this.liveListFields.has('interests')) this.myInterests = cached.interests;
     if (!this.liveListFields.has('translations')) this.myTranslations = cached.translations;
     if (!this.liveListFields.has('graduation')) this.graduationStatuses = cached.graduation;
+    // 서버 대기 상한(24시간)보다 오래된 AI 대기 집합은 쓰지 않는다.
+    if (!this.liveListFields.has('aiWaiting') && cached.aiWaiting && Date.now() - cached.aiWaiting.at < 24 * 3600 * 1000) { this.aiWaiting = cached.aiWaiting.ids; this.aiWaitingAt = cached.aiWaiting.at; }
     this.cacheReady = true;
     if (this.sharedDetail && !this.sharedFailure) {
       const shared = this.deepShown(this.sharedDetail);
@@ -1018,7 +1020,8 @@ export class AppController extends Reactive {
     if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId || !this.liveFeedReady || !this.liveAccountReady || !this.generatedAt) return;
     void saveListCache(userId, { generatedAt: this.generatedAt, sources: this.sources, notices: this.notices,
       subscriptions: this.subscriptions, keywords: this.keywords, boardOrder: this.boardOrder, deadlines: this.myDeadlines,
-      judgments: this.myJudgments, interests: this.myInterests, translations: this.myTranslations, graduation: this.graduationStatuses });
+      judgments: this.myJudgments, interests: this.myInterests, translations: this.myTranslations, graduation: this.graduationStatuses,
+      aiWaiting: this.aiWaiting ? { ids: this.aiWaiting, at: this.aiWaitingAt } : null });
   }
 
   /** 직접 누른 새로고침은 따로 진행 표시를 두지 않는다(받는 동안 단추만 흐려진다). 목록이 그대로여도 끝났는지 알 수 있게 결과를 토스트로 알린다(실패 안내는 refresh가 한다).
@@ -1522,7 +1525,7 @@ export class AppController extends Reactive {
     if (this.opportunitiesStatus === 'failed') void this.refreshOpportunities(userId, epoch);
     const [judgments, interests, statuses, waiting] = await Promise.all([loadMyJudgments(authClient, userId).catch(() => null), loadMyInterests(authClient).catch(() => null), loadGraduationStatuses(authClient, userId).catch(() => null), loadMyAiWaiting(authClient).catch(() => null)]);
     if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
-    if (waiting) { this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
+    if (waiting) { this.liveListFields.add('aiWaiting'); this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
     if (judgments) { this.liveListFields.add('judgments'); this.myJudgments = judgments; }
     if (interests) { this.liveListFields.add('interests'); this.myInterests = interests; }
     if (statuses) { this.liveListFields.add('graduation'); this.graduationStatuses = statuses; }

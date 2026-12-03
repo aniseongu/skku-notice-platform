@@ -11,6 +11,8 @@ export interface ListCache {
   deadlines: Map<string, Pick<MyNoticeInfo, 'deadline' | 'deadlineKind'>>;
   judgments: Map<string, MyJudgment>; interests: Map<string, string[]>;
   translations: Map<string, MyTranslationTitle>; graduation: Map<string, GraduationStatuses>;
+  /** 서버가 정한 AI 대기 공지 집합과 받은 시각. 옛 캐시에는 없다(null). 첫 화면이 최종 화면과 같은 공지를 숨기려고 함께 저장한다. */
+  aiWaiting?: { ids: Set<string>; at: number } | null;
 }
 const key = (userId: string) => `list-cache:v1:${userId}`;
 const noticeFields = ['id', 'source_id', 'article_no', 'title', 'category', 'url', 'posted_on', 'pinned', 'deadline', 'expires_at', 'first_seen', 'dup_key', 'dup_text_key', 'title_ko', 'deadline_kind', 'changed_at', 'change_kind', 'previous_title'] as const;
@@ -27,14 +29,21 @@ export async function saveListCache(userId: string, data: ListCache, store: Stor
       deadlines: entries(data.deadlines, (v) => pick(v, ['deadline', 'deadlineKind'])),
       judgments: entries(data.judgments, (v) => pick(v, ['verdict', 'reason', 'model', 'deadline', 'deadlineKind'])),
       interests: entries(data.interests, (v) => [...v]), translations: entries(data.translations, (v) => pick(v, ['title'])),
+      aiWaiting: data.aiWaiting ? { ids: [...data.aiWaiting.ids].filter((id) => ids.has(id)), at: data.aiWaiting.at } : null,
       graduation: entries(data.graduation, (v) => ({ dept: v.dept, p3: v.p3, ...(v.period ? { period: pick(v.period, ['start', 'end', 'days']) } : {}) })) });
   } catch { /* IndexedDB is optional. */ }
+}
+function parseAiWaiting(value: unknown): { ids: Set<string>; at: number } | null {
+  const v = value as { ids?: unknown; at?: unknown } | null | undefined;
+  if (!v || !Array.isArray(v.ids) || typeof v.at !== 'number') return null;
+  return { ids: new Set(v.ids.filter((id): id is string => typeof id === 'string')), at: v.at };
 }
 export async function loadListCache(userId: string, store: Store = defaultStore): Promise<ListCache | null> {
   try {
     const value = await store.get(key(userId)) as Record<string, unknown> | undefined;
     if (!value || value.version !== 1 || typeof value.generatedAt !== 'string' || !['sources', 'notices', 'subscriptions', 'keywords', 'boardOrder', 'deadlines', 'judgments', 'interests', 'translations', 'graduation'].every((field) => Array.isArray(value[field]))) return null;
-    return { ...value, deadlines: new Map(value.deadlines as never), judgments: new Map(value.judgments as never), interests: new Map(value.interests as never), translations: new Map(value.translations as never), graduation: new Map(value.graduation as never) } as unknown as ListCache;
+    return { ...value, deadlines: new Map(value.deadlines as never), judgments: new Map(value.judgments as never), interests: new Map(value.interests as never), translations: new Map(value.translations as never), graduation: new Map(value.graduation as never),
+      aiWaiting: parseAiWaiting(value.aiWaiting) } as unknown as ListCache;
   } catch { return null; }
 }
 export async function clearListCache(userId: string, store: Store = defaultStore): Promise<void> {
