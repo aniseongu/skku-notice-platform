@@ -600,6 +600,18 @@ test('pressable elements share one hover response: settings switch row and first
   await hoverChanges(dialog.getByRole('button', { name: '3학년' }));
 });
 
+test('option row buttons (select, sort, unread filter) show the same hover surface as the selection bar', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', '마우스 올림은 넓은 화면에서만 본다');
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  const hoverToken = await page.evaluate(() => { const d = document.createElement('i'); d.style.background = 'var(--color-hover)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+  for (const target of [page.getByRole('button', { name: '선택', exact: true }), page.getByRole('button', { name: /^정렬:/ }), page.getByRole('button', { name: '읽지 않은 공지만' })]) {
+    await page.mouse.move(0, 0);
+    await target.hover();
+    await expect.poll(() => target.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(hoverToken);
+  }
+});
+
 test('college tiles in first-run setup change color on mouse hover like other choices', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '마우스 올림은 넓은 화면에서만 본다');
   await page.goto('/?api=sample/api/v1');

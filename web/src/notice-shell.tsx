@@ -9,7 +9,7 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
+import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { SavedReorderList, reorderItems } from './saved-reorder';
@@ -488,7 +488,7 @@ function ViewFilters({ app }: { app: AppController }) {
       <div className="order-4"><SortSelect app={app} /></div>
     </div>;
   }
-  const select = <button type="button" className="read-all select-trigger inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[4px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]" disabled={!list.length}
+  const select = <button type="button" className={`read-all ${OPTION_ACTION}`} disabled={!list.length}
     onClick={(event) => {
       app.selecting = true; app.selectedReads = [];
       if (event.detail === 0) void app.updateComplete.then(() => document.querySelector<HTMLInputElement>('.select-all input')?.focus({ preventScroll: true }));
@@ -516,13 +516,13 @@ function ViewFilters({ app }: { app: AppController }) {
   </>;
 }
 
-const OPTION_ACTION = 'select-trigger inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[4px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]';
+const OPTION_ACTION = `select-trigger ${OPTION_HOVER} -mx-[4px] inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]`;
 const VIEW_ROW = 'flex flex-wrap items-center gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px] min-[720px]:pt-[4px] min-[720px]:pb-0';
 const VIEW_ACTIONS = 'view-actions ml-auto flex items-center gap-[4px] max-[359px]:gap-0';
-const VIEW_TOGGLE = 'view-toggle rounded-sm [@media(hover:hover)]:hover:bg-hover active:bg-hover group inline-flex min-h-[44px] items-center gap-[8px] border-0 bg-transparent py-0 pr-[8px] pl-0 text-[14px] font-medium text-ink-2 aria-pressed:font-semibold aria-pressed:text-ink';
+const VIEW_TOGGLE = `view-toggle ${OPTION_HOVER} group -ml-[8px] inline-flex min-h-[44px] items-center gap-[8px] border-0 bg-transparent py-0 pr-[8px] pl-[8px] text-[14px] font-medium text-ink-2 aria-pressed:font-semibold aria-pressed:text-ink`;
 // 체크 표시(::after의 마스크)는 base.css의 .check-mark가 맡는다.
 const FILTER_CHECK = 'filter-check check-mark relative size-[18px] flex-none rounded-sm border-[1.5px] border-ink-3 group-aria-pressed:border-ink group-aria-pressed:bg-ink';
-const MENU_TRIGGER = 'board-trigger group inline-flex min-h-[44px] items-center justify-end gap-[7px] border-0 bg-transparent py-0 pr-0 pl-[12px] text-[14px] whitespace-nowrap text-ink-2';
+const MENU_TRIGGER = `board-trigger ${OPTION_HOVER} group -mr-[8px] inline-flex min-h-[44px] items-center justify-end gap-[7px] border-0 bg-transparent py-0 pr-[8px] pl-[12px] text-[14px] whitespace-nowrap text-ink-2`;
 const MENU_CHEVRON = 'board-chevron size-[7px] border-r-[1.5px] border-b-[1.5px] border-current [transform:translateY(-2px)_rotate(45deg)] group-aria-expanded:[transform:translateY(2px)_rotate(225deg)]';
 const MENU_OPTIONS = 'board-options absolute top-[calc(100%+4px)] right-0 z-[4] rounded-md border border-line bg-surface p-[4px] [box-shadow:var(--shadow-pop)]';
 const MENU_OPTION = 'board-option flex min-h-[44px] w-full items-center justify-between gap-[12px] rounded-sm border-0 bg-transparent px-[12px] py-0 text-left text-[14px] font-medium whitespace-nowrap text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover focus-visible:bg-sunken aria-pressed:bg-sunken aria-pressed:font-semibold aria-pressed:text-ink';
@@ -611,7 +611,7 @@ function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: b
   return <div className={`board-picker narrow-only relative min-[720px]:hidden! ${toolbar ? 'min-w-[64px] flex-initial' : 'flex-none'}`} onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) app.boardMenuOpen = false;
   }}>
-    <button type="button" className={`${MENU_TRIGGER} font-semibold ${toolbar ? 'max-w-full min-w-0 justify-start! pl-0!' : ''}`} aria-label={`${aria}: ${current}`} aria-expanded={app.boardMenuOpen}
+    <button type="button" className={`${MENU_TRIGGER} font-semibold ${toolbar ? 'max-w-full min-w-0 justify-start! -ml-[8px] pl-[8px]!' : ''}`} aria-label={`${aria}: ${current}`} aria-expanded={app.boardMenuOpen}
       aria-controls="board-options" onClick={() => {
         app.boardMenuOpen = !app.boardMenuOpen;
         if (app.boardMenuOpen) void app.updateComplete.then(() => document.querySelector<HTMLButtonElement>('.board-option[aria-pressed="true"]')?.focus());
