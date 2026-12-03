@@ -1868,6 +1868,19 @@ test('selection mode click order: enter → tick → count → action → toast 
   await expect(bar.getByText('2개')).toBeVisible();
   await expect(bar.getByText('선택됨')).toBeVisible();
   expect(await bar.locator('.select-all input').evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
+  // 단추 반응 통일: 초록 채움은 어디에도 없고, 마우스를 올리면 배경만 bg-hover 토큰 색이 깔린다(글자색은 그대로).
+  {
+    const actions = bar.getByRole('button', { name: /으로 표시$/ });
+    const probe = actions.locator(':scope:enabled').first();
+    const accent = await page.evaluate(() => { const d = document.createElement('i'); d.style.background = 'var(--accent)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+    const hoverToken = await page.evaluate(() => { const d = document.createElement('i'); d.style.background = 'var(--color-hover)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; });
+    for (let i = 0; i < await actions.count(); i++) expect(await actions.nth(i).evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(accent);
+    const before = await probe.evaluate((el) => getComputedStyle(el).color);
+    await probe.hover();
+    await expect.poll(() => probe.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(hoverToken);
+    expect(await probe.evaluate((el) => getComputedStyle(el).color)).toBe(before);
+    await page.mouse.move(0, 0);
+  }
   await rowBoxes.nth(2).uncheck();
   await expect(bar.getByText('1개')).toBeVisible();
 

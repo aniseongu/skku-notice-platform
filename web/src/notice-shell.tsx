@@ -9,7 +9,7 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, SOLID_BUTTON } from './cls';
+import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { SavedReorderList, reorderItems } from './saved-reorder';
@@ -34,9 +34,6 @@ import { bodyInterests, withMyDeadline } from './notice-view';
 import './platform-settings';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 import './notice-detail';
-
-// 선택 모드의 단추: 터치 44px(넓은 화면 36px), 주 행동은 채운 단추, 보조는 옅은 면, 끝내기는 글자만.
-const SELECT_BTN = 'inline-flex items-center justify-center gap-[6px] [&_.i]:size-[18px] min-h-[44px] rounded-[10px] px-[14px] text-[15px] whitespace-nowrap min-[720px]:min-h-[40px] min-[720px]:text-[14px]';
 
 const SHORTCUTS: { group: string; items: [string, string[]][] }[] = [
   { group: '목록', items: [['다음 공지', ['J']], ['이전 공지', ['K']], ['원문 열기', ['Enter']], ['저장하기', ['S']], ['상세 칸 닫기', ['Esc']]] },
@@ -479,12 +476,12 @@ function ViewFilters({ app }: { app: AppController }) {
         onChange={(event) => { app.selectedReads = event.currentTarget.checked ? list.map((notice) => notice.id) : []; }} />
         <span aria-live="polite">{count ? `${count}개 선택됨` : '전체 선택'}</span>
 </label>
-      <button type="button" className={`${SELECT_BTN} order-2 ml-auto min-[720px]:ml-0 border-0 bg-transparent px-[4px]! font-medium text-ink-2 min-[720px]:order-3 min-[720px]:ml-[4px] min-[720px]:min-h-[44px]!`} onClick={() => app.closeSelection()}><Icon name="close" />선택 끝내기</button>
+      <button type="button" className={`${SELECT_BAR_TEXT} order-2 ml-auto min-[720px]:ml-0 min-[720px]:order-3 min-[720px]:ml-[4px]`} onClick={() => app.closeSelection()}><Icon name="close" />선택 끝내기</button>
       <div className={`order-3 flex gap-[8px] min-[720px]:gap-[4px] min-[720px]:order-2 min-[720px]:ml-auto ${count ? '' : 'max-[719px]:hidden'} max-[719px]:fixed max-[719px]:inset-x-0 max-[719px]:bottom-0 max-[719px]:pb-[calc(16px+env(safe-area-inset-bottom))] max-[719px]:z-[3] max-[719px]:bg-[var(--glass)] max-[719px]:backdrop-blur-[20px] max-[719px]:backdrop-saturate-[1.6] max-[719px]:border-t max-[719px]:border-line max-[719px]:px-[var(--gutter)] max-[719px]:pt-[8px] min-[720px]:order-2 min-[720px]:ml-auto`}>
-        <button type="button" className={`${SELECT_BTN} solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] border-0 bg-accent py-0 font-semibold text-on-accent no-underline select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 min-[720px]:disabled:border-0 min-[720px]:min-h-[44px] min-[720px]:min-w-[44px] min-[720px]:rounded-[var(--r-md)] min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:px-[8px] min-[720px]:text-[14px] min-[720px]:font-medium min-[720px]:text-ink-2 min-[720px]:disabled:text-ink-3 disabled:opacity-80 max-[719px]:flex-1`} disabled={!selectedUnread}
+        <button type="button" className={SELECT_BAR_GHOST} disabled={!selectedUnread}
           aria-label={`선택한 읽지 않은 공지 ${selectedUnread}개 읽음으로 표시`}
           onClick={() => app.markSelectedRead(true)}><Icon name="mail-open" />읽음으로 표시</button>
-        <button type="button" className={`${SELECT_BTN} ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover border border-line bg-surface py-0 font-semibold text-ink no-underline select-none [-webkit-user-select:none] disabled:border-line disabled:bg-transparent disabled:text-ink-3 min-[720px]:min-h-[44px] min-[720px]:min-w-[44px] min-[720px]:rounded-[var(--r-md)] min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:px-[8px] min-[720px]:text-[14px] min-[720px]:font-medium min-[720px]:text-ink-2 min-[720px]:disabled:text-ink-3 disabled:opacity-80 max-[719px]:flex-1`} disabled={!selectedRead}
+        <button type="button" className={SELECT_BAR_GHOST} disabled={!selectedRead}
           aria-label={`선택한 읽은 공지 ${selectedRead}개 읽지 않음으로 표시`}
           onClick={() => app.markSelectedRead(false)}><Icon name="mail" />읽지 않음으로 표시</button>
       </div>

@@ -80,3 +80,9 @@ export const SHEET_SOLID_BUTTON = 'mt-[16px] inline-flex min-h-[48px] w-full ite
 export const SHEET_GHOST_BUTTON = 'mt-[8px] inline-flex min-h-[48px] w-full items-center justify-center rounded-md border-0 bg-sunken px-[16px] text-[16px] font-semibold text-ink [@media(hover:hover)]:hover:bg-line active:bg-line';
 
 export const HEADER_ICON_BUTTON = 'icon-button grid place-items-center flex-none size-[44px] border-0 rounded-pill bg-transparent text-ink-2 active:bg-hover disabled:text-ink-3 min-[720px]:size-[36px] min-[720px]:rounded-sm [@media(hover:hover)]:[&:hover:not(:disabled)]:bg-hover';
+
+/** 선택 모드 단추(읽음·읽지 않음 표시, 끝내기): PC는 모두 같은 글자 단추, 휴대폰은 아래 고정 막대의 같은 무게의 테두리 단추 둘. */
+const BAR_BASE = 'inline-flex items-center justify-center gap-[6px] [&_.i]:size-[18px] min-h-[44px] rounded-[var(--r-md)] py-0 whitespace-nowrap no-underline select-none [-webkit-user-select:none] min-[720px]:min-w-[44px] min-[720px]:px-[8px] min-[720px]:text-[14px] min-[720px]:font-medium min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:text-ink-2 min-[720px]:[@media(hover:hover)]:enabled:hover:bg-hover min-[720px]:enabled:active:bg-hover min-[720px]:disabled:text-ink-3 max-[719px]:flex-1 max-[719px]:px-[14px] max-[719px]:text-[15px] max-[719px]:font-semibold max-[719px]:disabled:opacity-60';
+export const SELECT_BAR_GHOST = `ghost-button ${BAR_BASE} max-[719px]:border max-[719px]:border-line max-[719px]:bg-surface max-[719px]:text-ink max-[719px]:[@media(hover:hover)]:enabled:hover:bg-hover max-[719px]:enabled:active:bg-hover max-[719px]:disabled:bg-transparent max-[719px]:disabled:text-ink-3`;
+/** 선택 끝내기: 위 줄 글자 단추(TEXT_BUTTON과 같은 반응). */
+export const SELECT_BAR_TEXT = 'inline-flex min-h-[44px] items-center justify-center gap-[6px] [&_.i]:size-[18px] rounded-[var(--r-md)] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover';
