@@ -218,7 +218,7 @@ def _image_url(src: str, base_url: str) -> str | None:
     if (parsed.scheme not in {"http", "https"}
             or ((aibootcamp.is_origin(urlsplit(base_url)) or parsed.hostname == aibootcamp.HOST)
                 and not aibootcamp.is_image(parsed))
-            or (parsed.hostname == tollgate.HOST and not tollgate.is_file(parsed))
+            or ((parsed.hostname or "").rstrip(".") == tollgate.HOST and not tollgate.is_file(parsed))
             or re.search(r"/_res/[^/]+/img/common/", path)
             or re.search(r"(?:^|[/_-])(?:sns|icon|ico)(?:[/_.-]|$)", path)):
         return None

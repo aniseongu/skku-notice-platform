@@ -406,7 +406,8 @@ def _when(value: object) -> datetime | None:
     return parsed if parsed.tzinfo else None
 
 
-def recheck_candidates(rows: list[dict], important: set[str], now: datetime) -> list[dict]:
+def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
+                       body_left: dict[str, int] | None = None) -> list[dict]:
     """다시 읽을 글을 정한다(원본 _recheck_candidates와 같은 순서): 중요한 글, 그다음 갓 올라온 글(최신순)."""
     urgent: list[tuple[datetime, str, dict]] = []
     fresh: list[tuple[datetime, str, dict]] = []
@@ -434,7 +435,19 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime) -> 
     fresh.sort(key=lambda item: item[0], reverse=True)
     # 고정 공지는 가장 오래 안 본 것부터, 위 두 종류가 자리를 다 쓰지 않았을 때만 본다.
     stale.sort(key=lambda item: (item[0], item[1]))
-    return [row for _, _, row in (urgent + fresh + stale)][:RECHECK_PER_RUN]
+    # 실행당 본문 한도가 있는 게시판(body_left)은 남은 수만큼만 고르고, 빈자리는 다음 후보로 채운다.
+    left = dict(body_left or {})
+    chosen = []
+    for _, _, row in urgent + fresh + stale:
+        source_id = row.get("source_id")
+        if source_id in left:
+            if left[source_id] <= 0:
+                continue
+            left[source_id] -= 1
+        chosen.append(row)
+        if len(chosen) == RECHECK_PER_RUN:
+            break
+    return chosen
 
 
 def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime,
@@ -443,7 +456,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
 
     body_left: 실행당 본문 한도가 있는 게시판(현장실습지원센터)의 남은 수. 0이면 그 게시판 글은 건너뛴다."""
     body_left = {} if body_left is None else body_left
-    school = [s["id"] for s in sources if not s.get("external")]
+    # 한도를 다 쓴 게시판은 조회에서부터 빼 다른 게시판의 후보 자리를 차지하지 않게 한다.
+    school = [s["id"] for s in sources if not s.get("external") and body_left.get(s["id"], 1) > 0]
     if not school:
         return 0
     stamp = now.astimezone(KST).isoformat()
@@ -452,13 +466,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     done = 0
     source_by_id = {source["id"]: source for source in sources}
-    # 한도를 다 쓴 게시판의 글이 다른 게시판의 다시 읽기 자리를 차지하지 않게 먼저 뺀다.
-    rows = [row for row in rows if body_left.get(row.get("source_id"), 1) > 0]
-    for row in recheck_candidates(rows, important, now):
-        limited = row.get("source_id") in body_left
-        if limited and body_left[row["source_id"]] <= 0:
-            continue
-        if limited:
+    for row in recheck_candidates(rows, important, now, body_left):
+        if row.get("source_id") in body_left:
             body_left[row["source_id"]] -= 1
         time.sleep(gap)
         try:

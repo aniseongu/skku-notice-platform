@@ -602,3 +602,27 @@ def test_exhausted_tollgate_rows_do_not_take_other_boards_recheck_slots(monkeypa
     sources = [*TOLLGATE_SETTINGS["sources"], SOURCES[0]]
     assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 0}) == 3
     assert all("www.skku.edu" in url for url in read)
+
+
+def test_tollgate_limit_fills_remaining_recheck_slots_with_other_boards(monkeypatch):
+    from datetime import timedelta
+
+    store = MemoryStore()
+    read = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: read.append(url) or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    older, old = (NOW - timedelta(hours=20)).isoformat(), (NOW - timedelta(hours=13)).isoformat()
+    for n in range(1, 4):
+        store.rows[f"tollgate-notice/{n}"] = {
+            "id": f"tollgate-notice/{n}", "source_id": "tollgate-notice", "article_no": str(n),
+            "url": _tollgate_notice(n).url, "fetched_at": older, "first_seen": older}
+        store.rows[f"school/{n}"] = {
+            "id": f"school/{n}", "source_id": "school", "article_no": str(n),
+            "url": f"https://www.skku.edu/notice?articleNo={n}", "fetched_at": old, "first_seen": old}
+    store.important.update(store.rows)
+    sources = [*TOLLGATE_SETTINGS["sources"], SOURCES[0]]
+    left = {"tollgate-notice": 1}
+    assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, left) == 3
+    assert sum("tollgate" in url for url in read) == 1 and left == {"tollgate-notice": 0}
