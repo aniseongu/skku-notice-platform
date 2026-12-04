@@ -291,6 +291,9 @@ def run_collection(
                 source_row["shared_board"] = True
             store.upsert("platform_sources", [source_row])
             updates = []
+            if source_details is not None:
+                # 본문 한도가 있는 게시판은 새 글부터 본문을 받는다(처음 구독할 때 최신 글이 늦지 않게).
+                notices = sorted(notices, key=lambda n: (n.posted_on, n.pinned), reverse=True)
             for notice in notices:
                 notice_id = f"{source['id']}/{notice.article_no}"
                 old = previous.get(notice_id, {})
@@ -329,6 +332,11 @@ def run_collection(
                     "previous_title": old.get("title") if title_changed else old.get("previous_title"),
                 }
                 if needs_detail and (details_left <= 0 or source_details == 0):
+                    if source_details is not None and not old:
+                        # 한도가 있는 게시판의 새 글은 본문을 받은 실행에서 저장한다.
+                        # 먼저 저장하면 본문 없이 보이고 20분 뒤 제목만으로 AI 판정이 끝난다
+                        # (2026-12-05 첫 구독에서 실제로 생김).
+                        continue
                     # 이번 실행의 본문 한도를 넘었다. 본문 없이 저장하고 다음 실행에서 이어 받는다.
                     if title_changed:
                         row["fetched_at"] = None

@@ -525,10 +525,10 @@ TOLLGATE_SETTINGS = {
 }
 
 
-def _tollgate_notice(number):
+def _tollgate_notice(number, posted_on=date(2026, 11, 6)):
     return Notice("tollgate-notice", str(number), f"현장실습 {number}", None,
                   f"https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq={number:032x}",
-                  date(2026, 11, 6), False)
+                  posted_on, False)
 
 
 def test_tollgate_reads_the_list_hourly_and_at_most_five_bodies_per_run(monkeypatch):
@@ -546,7 +546,8 @@ def test_tollgate_reads_the_list_hourly_and_at_most_five_bodies_per_run(monkeypa
     follow = {"tollgate-notice"}
     assert job.run_collection(TOLLGATE_SETTINGS, store, NOW, follow) == (8, 0)
     assert calls == ["list"] + ["detail"] * 5
-    assert sum(1 for r in store.rows.values() if r.get("fetched_at")) == 5
+    # 본문을 받은 다섯 건만 저장한다(나머지는 다음 실행에서 본문과 함께 저장).
+    assert len(store.rows) == 5 and all(r.get("fetched_at") for r in store.rows.values())
 
     calls.clear()  # 30분 뒤 실행은 목록을 다시 읽지 않는다.
     assert job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(minutes=30), follow) == (0, 0)
@@ -626,3 +627,27 @@ def test_tollgate_limit_fills_remaining_recheck_slots_with_other_boards(monkeypa
     left = {"tollgate-notice": 1}
     assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, left) == 3
     assert sum("tollgate" in url for url in read) == 1 and left == {"tollgate-notice": 0}
+
+
+def test_tollgate_fetches_newest_bodies_first_and_title_changes_still_wait(monkeypatch):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    store = MemoryStore()
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_, **__: "list")
+    listed = [_tollgate_notice(n, date(2026, 11, n)) for n in range(1, 8)]  # 1일이 가장 오래된 글
+    monkeypatch.setattr(job, "parse_list", lambda *_: list(listed))
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    follow = {"tollgate-notice"}
+    job.run_collection(TOLLGATE_SETTINGS, store, NOW, follow)
+    assert sorted(store.rows) == sorted(f"tollgate-notice/{n}" for n in range(3, 8))
+
+    # 이미 저장된 글 다섯 건의 제목이 모두 바뀌고 새 글 두 건이 남았다: 한도 5건은 최신 글부터 쓰고,
+    # 본문을 못 받은 저장 글은 원래대로 본문 없이 저장해 다음에 받는다. 새 글은 저장하지 않는다.
+    listed[:] = [replace(n, title=f"바뀐 {n.article_no}") if int(n.article_no) >= 3 else n for n in listed]
+    job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(hours=1), follow)
+    assert "tollgate-notice/1" not in store.rows and "tollgate-notice/2" not in store.rows
+    assert all(store.rows[f"tollgate-notice/{n}"]["title"] == f"바뀐 {n}" for n in range(3, 8))
