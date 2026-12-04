@@ -227,3 +227,13 @@ def test_tollgate_detail_reads_body_images_and_only_its_download_links():
         ("붙임 2.jpg", files + "98bd0b3b4bc1eaa98ec94198254b82bc", "JPG", None),
     )
     assert "<img" in detail.body_html and "<script" not in detail.body_html
+
+
+def test_tollgate_body_keeps_only_its_download_images():
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=e0554e5ebe7a4c17652eaa9aaac237e1"
+    html = (FIXTURES / "tollgate_notice_view_2026-12-05.html").read_text(encoding="utf-8")
+    extra = '<img src="/common/upload/other.png"><img src="/download.do?fileSn=zz">'
+    html = html.replace('<div class="txt_wrap">', '<div class="txt_wrap">' + extra, 1)
+    detail = parse_detail(html, url)
+    assert detail.images == ("https://tollgate.skku.edu/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc",)
+    assert "other.png" not in detail.body_html and "fileSn=zz" not in detail.body_html

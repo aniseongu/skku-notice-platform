@@ -272,8 +272,8 @@ def run_collection(
             pace()
             if source.get("shared"):
                 html = fetch_shared_page(source["url"], source["url"])
-            elif source.get("kind") == "gnuboard":
-                html = fetch_list(source["url"], agent, timeout, bootcamp=True)
+            elif source.get("kind") in {"gnuboard", "tollgate"}:
+                html = fetch_list(source["url"], agent, timeout, strict=True)
             else:
                 html = fetch_list(source["url"], agent, timeout)
             notices = parse_list(html, source["id"], source["url"])
@@ -452,6 +452,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     done = 0
     source_by_id = {source["id"]: source for source in sources}
+    # 한도를 다 쓴 게시판의 글이 다른 게시판의 다시 읽기 자리를 차지하지 않게 먼저 뺀다.
+    rows = [row for row in rows if body_left.get(row.get("source_id"), 1) > 0]
     for row in recheck_candidates(rows, important, now):
         limited = row.get("source_id") in body_left
         if limited and body_left[row["source_id"]] <= 0:

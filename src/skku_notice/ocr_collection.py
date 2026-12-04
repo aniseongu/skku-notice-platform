@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from skku_notice import aibootcamp
+from skku_notice import aibootcamp, tollgate
 from skku_notice.board_probe import BoardProbeError, fetch_shared_image
 from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
@@ -76,6 +76,8 @@ def allowed_image_url(url: str, *, shared: bool) -> bool:
         host = parsed.hostname or ""
         if host == aibootcamp.HOST:
             return not shared and aibootcamp.is_image(parsed)
+        if host == tollgate.HOST:
+            return not shared and tollgate.is_file(parsed)
         hosts = set() if shared else (_source_hosts() - _external_source_hosts()) | EXTERNAL_IMAGE_HOSTS
         return (parsed.scheme == "https" and bool(host) and parsed.username is None
                 and parsed.password is None and parsed.port in (None, 443)

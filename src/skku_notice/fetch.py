@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp
+from skku_notice import aibootcamp, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -70,7 +70,7 @@ def _validate_notice_url(
         parsed = urlsplit(url)
         host = parsed.hostname
         safe_label = f"{parsed.scheme}://{host}" if host else "invalid URL"
-        if list_page and not aibootcamp.is_list(parsed):
+        if list_page and not (aibootcamp.is_list(parsed) or tollgate.is_list(parsed)):
             raise UnsafeURL(safe_label)
         if not list_page and host == aibootcamp.HOST:
             permitted = aibootcamp.is_image(parsed) if https_only else aibootcamp.article_no(parsed)
@@ -105,11 +105,12 @@ def _validate_notice_url(
 LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처리되지 않게 목록만 한 번 더 시도한다.
 
 
-def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, bootcamp: bool = False) -> str:
-    if bootcamp:
+def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
+    """strict: 허용한 목록 주소만 미리 검사하고 리디렉션을 따르지 않는다(부트캠프, 현장실습지원센터)."""
+    if strict:
         _validate_notice_url(url, list_page=True)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
-    with httpx.Client(headers=headers, timeout=timeout_seconds, follow_redirects=not bootcamp) as client:
+    with httpx.Client(headers=headers, timeout=timeout_seconds, follow_redirects=not strict) as client:
         for attempt in range(LIST_ATTEMPTS):
             try:
                 response = client.get(url)

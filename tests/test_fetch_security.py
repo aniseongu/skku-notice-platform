@@ -22,7 +22,7 @@ def test_aibootcamp_rejects_unsafe_authorities(monkeypatch, origin):
     image = f"{origin}/data/file/news/post.png"
     monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: pytest.fail("DNS queried"))
     with pytest.raises(UnsafeURL):
-        fetch.fetch_list(f"{origin}/news", "agent", 10, bootcamp=True)
+        fetch.fetch_list(f"{origin}/news", "agent", 10, strict=True)
     with pytest.raises(UnsafeURL):
         fetch.fetch_detail(article, "agent", 10)
     assert fetch.fetch_image(image, "agent") is None
@@ -64,8 +64,44 @@ def test_aibootcamp_list_does_not_follow_redirects(monkeypatch):
     )
     url = "https://aibootcamp-skku.co.kr/news"
     with pytest.raises(fetch.FetchError, match="HTTP 302"):
-        fetch.fetch_list(url, "agent", 10, bootcamp=True)
+        fetch.fetch_list(url, "agent", 10, strict=True)
     assert requests == [url]
+
+
+def test_tollgate_list_is_checked_and_does_not_follow_redirects(monkeypatch):
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"8.8.8.8"})
+    requests = []
+
+    def respond(request):
+        requests.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://evil.com/"})
+
+    transport = httpx.MockTransport(respond)
+    original_client = httpx.Client
+    monkeypatch.setattr(
+        fetch.httpx, "Client", lambda **kwargs: original_client(transport=transport, **kwargs)
+    )
+    url = "https://tollgate.skku.edu/main/board/notice/index.do"
+    with pytest.raises(fetch.FetchError, match="HTTP 302"):
+        fetch.fetch_list(url, "agent", 10, strict=True)
+    assert requests == [url]
+    for unsafe in ("http://tollgate.skku.edu/main/board/notice/index.do",
+                   "https://tollgate.skku.edu/main/board/qna/index.do",
+                   "https://tollgate.skku.edu.evil.com/main/board/notice/index.do"):
+        with pytest.raises(UnsafeURL):
+            fetch.fetch_list(unsafe, "agent", 10, strict=True)
+    assert requests == [url]
+
+
+def test_tollgate_images_are_only_its_download_files():
+    good = "https://tollgate.skku.edu/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc"
+    assert allowed_image_url(good, shared=False)
+    assert not allowed_image_url(good, shared=True)
+    for bad in ("https://tollgate.skku.edu/main/board/notice/index.do",
+                "https://tollgate.skku.edu/download.do?fileSn=../x",
+                "https://tollgate.skku.edu/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc&x=1",
+                "https://tollgate.skku.edu:443/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc"):
+        assert not allowed_image_url(bad, shared=False)
 
 
 @pytest.mark.parametrize("url", [

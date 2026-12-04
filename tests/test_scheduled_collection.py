@@ -537,7 +537,8 @@ def test_tollgate_reads_the_list_hourly_and_at_most_five_bodies_per_run(monkeypa
     store = MemoryStore()
     calls = []
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
-    monkeypatch.setattr(job, "fetch_list", lambda url, *_: calls.append("list") or "list")
+    # 목록은 검사하고 리디렉션을 따르지 않는 strict 방식으로만 읽는다.
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_, **kw: kw.get("strict") and calls.append("list"))
     monkeypatch.setattr(job, "parse_list", lambda *_: [_tollgate_notice(n) for n in range(1, 9)])
     monkeypatch.setattr(job, "fetch_detail", lambda url, *_: calls.append("detail") or "detail")
     monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
@@ -578,3 +579,26 @@ def test_tollgate_rechecks_share_the_five_body_limit(monkeypatch):
     assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 1}) == 1
     assert len(read) == 1
     assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 0}) == 0
+
+
+def test_exhausted_tollgate_rows_do_not_take_other_boards_recheck_slots(monkeypatch):
+    from datetime import timedelta
+
+    store = MemoryStore()
+    read = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: read.append(url) or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    older, old = (NOW - timedelta(hours=20)).isoformat(), (NOW - timedelta(hours=13)).isoformat()
+    for n in range(1, 4):
+        store.rows[f"tollgate-notice/{n}"] = {
+            "id": f"tollgate-notice/{n}", "source_id": "tollgate-notice", "article_no": str(n),
+            "url": _tollgate_notice(n).url, "fetched_at": older, "first_seen": older}
+        store.rows[f"school/{n}"] = {
+            "id": f"school/{n}", "source_id": "school", "article_no": str(n),
+            "url": f"https://www.skku.edu/notice?articleNo={n}", "fetched_at": old, "first_seen": old}
+    store.important.update(store.rows)
+    sources = [*TOLLGATE_SETTINGS["sources"], SOURCES[0]]
+    assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 0}) == 3
+    assert all("www.skku.edu" in url for url in read)
