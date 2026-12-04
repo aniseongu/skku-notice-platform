@@ -645,9 +645,43 @@ def test_tollgate_fetches_newest_bodies_first_and_title_changes_still_wait(monke
     job.run_collection(TOLLGATE_SETTINGS, store, NOW, follow)
     assert sorted(store.rows) == sorted(f"tollgate-notice/{n}" for n in range(3, 8))
 
-    # 이미 저장된 글 다섯 건의 제목이 모두 바뀌고 새 글 두 건이 남았다: 한도 5건은 최신 글부터 쓰고,
-    # 본문을 못 받은 저장 글은 원래대로 본문 없이 저장해 다음에 받는다. 새 글은 저장하지 않는다.
+    # 저장된 다섯 건의 제목이 모두 바뀌고 새 글 두 건이 남았다: 한도 5건은 새 글(2·1)이 먼저 쓰고
+    # 남은 3건은 최신 저장 글(7·6·5)에 쓴다. 본문을 못 받은 저장 글(4·3)은 제목만 바꿔
+    # 본문 없이 두고 다음에 받는다.
     listed[:] = [replace(n, title=f"바뀐 {n.article_no}") if int(n.article_no) >= 3 else n for n in listed]
     job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(hours=1), follow)
-    assert "tollgate-notice/1" not in store.rows and "tollgate-notice/2" not in store.rows
+    assert all(store.rows[f"tollgate-notice/{n}"]["fetched_at"] for n in (1, 2, 5, 6, 7))
+    assert all(store.rows[f"tollgate-notice/{n}"]["fetched_at"] is None for n in (3, 4))
     assert all(store.rows[f"tollgate-notice/{n}"]["title"] == f"바뀐 {n}" for n in range(3, 8))
+
+
+def test_tollgate_new_notice_whose_body_fails_is_not_stored_and_new_notices_go_first(monkeypatch):
+    from datetime import timedelta
+
+    store = MemoryStore()
+    read = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_, **__: "list")
+    listed = [_tollgate_notice(n, date(2026, 11, n)) for n in range(1, 8)]
+    monkeypatch.setattr(job, "parse_list", lambda *_: list(listed))
+    broken = {_tollgate_notice(n).url for n in (6, 7)}
+
+    def detail(url, *_):
+        read.append(url)
+        if url in broken:
+            raise FetchError("down")
+        return "detail"
+
+    monkeypatch.setattr(job, "fetch_detail", detail)
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    follow = {"tollgate-notice"}
+    job.run_collection(TOLLGATE_SETTINGS, store, NOW, follow)
+    # 7·6은 본문 실패라 저장하지 않고, 5·4·3만 본문과 함께 저장된다.
+    assert sorted(store.rows) == sorted(f"tollgate-notice/{n}" for n in (3, 4, 5))
+    assert all(r["fetched_at"] for r in store.rows.values())
+    read.clear()
+    job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(hours=1), follow)
+    # 저장되지 않은 새 글(7·6·2·1)이 먼저 한도를 쓴다.
+    assert read == [_tollgate_notice(n).url for n in (7, 6, 2, 1)]
+    assert sorted(store.rows) == sorted(f"tollgate-notice/{n}" for n in (1, 2, 3, 4, 5))

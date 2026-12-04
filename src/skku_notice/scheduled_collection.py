@@ -292,8 +292,12 @@ def run_collection(
             store.upsert("platform_sources", [source_row])
             updates = []
             if source_details is not None:
-                # 본문 한도가 있는 게시판은 새 글부터 본문을 받는다(처음 구독할 때 최신 글이 늦지 않게).
-                notices = sorted(notices, key=lambda n: (n.posted_on, n.pinned), reverse=True)
+                # 본문 한도가 있는 게시판은 아직 저장하지 않은 글을 먼저, 그 안에서 최신 글부터 본문을 받는다.
+                # 본문이 계속 실패하는 저장된 글이 한도를 다 쓰지 않게 하고, 같은 날짜는 목록 순서를 지킨다.
+                stored = {key.split("/", 1)[1] for key in previous}
+                notices = sorted(
+                    reversed(notices), reverse=True,
+                    key=lambda n, stored=stored: (n.article_no not in stored, n.posted_on, n.pinned))
             for notice in notices:
                 notice_id = f"{source['id']}/{notice.article_no}"
                 old = previous.get(notice_id, {})
@@ -374,9 +378,11 @@ def run_collection(
                             }
                         )
                     except (FetchError, ParseError, ValueError) as exc:
+                        print(f"{notice_id}: 본문 실패 ({type(exc).__name__})", flush=True)
+                        if source_details is not None and not old:
+                            continue  # 한도가 있는 게시판의 새 글은 본문을 받을 때까지 저장하지 않는다.
                         # Retry a changed notice on the next run without discarding its old body.
                         row["fetched_at"] = None
-                        print(f"{notice_id}: 본문 실패 ({type(exc).__name__})", flush=True)
                 updates.append(row)
             if source_details is not None:
                 body_left[source["id"]] = source_details
