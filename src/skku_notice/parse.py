@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import nh3
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from skku_notice import aibootcamp
+from skku_notice import aibootcamp, tollgate
 from skku_notice.model import Notice
 
 ROW_SELECTOR = "ul.board-list-wrap > li"
@@ -101,6 +101,8 @@ def parse_list(html: str, source_id: str, board_url: str) -> list[Notice]:
     tree = LexborHTMLParser(html)
     if aibootcamp.is_list(urlsplit(board_url)):
         return _parse_gnuboard_list(tree, source_id, board_url)
+    if tollgate.is_list(urlsplit(board_url)):
+        return _parse_tollgate_list(tree, source_id)
     if tree.css_first("ul.board-list-wrap") is None:
         table = tree.css_first("table.board_list")
         if table is not None:
@@ -165,6 +167,31 @@ def _parse_gnuboard_list(tree: LexborHTMLParser, source_id: str, board_url: str)
         notices.append(Notice(source_id, number, title, None, canonical_url, posted_on, pinned))
     if not notices:
         raise ParseError("Gnuboard list has no articles")
+    return notices
+
+
+def _parse_tollgate_list(tree: LexborHTMLParser, source_id: str) -> list[Notice]:
+    """현장실습지원센터 공지: 표의 번호 칸은 순번이라(지우면 밀린다) 글마다 고정인 encBbsSeq를 번호로 쓴다."""
+    notices = []
+    for row in tree.css(".table_type02 table tbody tr"):
+        cells = row.css("td")
+        link = cells[1].css_first("a[onclick]") if len(cells) >= 5 else None
+        found = tollgate.VIEW_CALL.search(link.attributes.get("onclick") or "") if link else None
+        title = _clean(link) if link else ""
+        date_found = DATE_RE.fullmatch(_clean(cells[4])) if len(cells) >= 5 else None
+        if not found or not title or not date_found:
+            raise ParseError("tollgate row without encBbsSeq, title or date")
+        try:
+            posted_on = date.fromisoformat(date_found.group())
+        except ValueError as exc:
+            raise ParseError("tollgate row with invalid date") from exc
+        target = _clean(cells[2])
+        seq = found.group(1)
+        notices.append(Notice(source_id, tollgate.article_no(seq), title,
+                              None if target in {"", "전체"} else target,
+                              tollgate.view_url(seq), posted_on, cells[0].css_first(".emp") is not None))
+    if not notices:
+        raise ParseError("tollgate board has no articles")
     return notices
 
 
@@ -273,7 +300,8 @@ def _unwrap_encoded_editor(body: LexborNode) -> LexborNode:
 def parse_detail(html: str, base_url: str) -> Detail:
     tree = LexborHTMLParser(html)
     number = aibootcamp.article_no(urlsplit(base_url))
-    selectors = ("#bo_v_con",) if number else DETAIL_SELECTORS
+    tollgate_view = tollgate.is_view(urlsplit(base_url))
+    selectors = ("#bo_v_con",) if number else (".v_wrap .txt_wrap",) if tollgate_view else DETAIL_SELECTORS
     body = next((tree.css_first(selector) for selector in selectors if tree.css_first(selector)), None)
     if body is None:
         raise ParseError("detail body not found")
@@ -293,6 +321,13 @@ def parse_detail(html: str, base_url: str) -> Detail:
         if _clean(link)
     )
     image_nodes = body.css("img[src]")
+    if tollgate_view:
+        attachments = tuple(
+            (_clean(link), url, _clean(link).rsplit(".", 1)[-1].upper() if "." in _clean(link) else "", None)
+            for link in tree.css(".v_wrap .att_wrap a[href]")
+            if _clean(link)
+            and tollgate.is_file(urlsplit(url := urljoin(base_url, link.attributes["href"].strip())))
+        )
     if number:
         # GnuBoard downloads require a page visit and a fresh nonce in the reader's session.
         attachments = tuple(

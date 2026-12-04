@@ -1,0 +1,42 @@
+<!DOCTYPE html><html><head><meta http-equiv="X-UA-Compatible" content="IE=Edge"><meta http-equiv="content-type" content="text/html; charset=UTF-8" /><link rel="shortcut icon" type="image/x-icon" href="/common/lib/design/icon/skku_favicon.png" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.smoothness/jquery-ui-1.10.3.custom.min.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.uploadfile.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.custom.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.fancytree/ui.fancytree.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery-ui-timepicker-addon.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/swiper.min.css" /><link type="text/css" rel="stylesheet" href="/common/css/examples.css"><link type="text/css" rel="stylesheet" href="/common/css/newMain.css"><!-- link type="text/css" rel="stylesheet" href="/common/css/main/board.css"/--><!-- link type="text/css" rel="stylesheet" href="/common/css/main/board/notice.css"/--><script type="text/javascript" src="/common/lib/jquery/jquery-1.9.1.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery-ui-1.10.3.custom.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.validate.js" charset="utf-8"></script><script type="text/javascript" charset="utf-8">var env = "real";var today = "2026-12-05 06:05:25";var isMobile = false;window.onload = function(){};</script><script type="text/javascript" src="/common/lib/jquery/jquery.uploadfile.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/smartEditor/js/HuskyEZCreator.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/smartEditor/SmartEditor.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.function.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.base64.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.toJSON.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.form.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.placeholder.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fancytree.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fancytree.dnd.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.ui-contextmenu.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery-ui-timepicker-addon.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.cookie.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fixedheadertable.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.event.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/swiper.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/common.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/common.function.main.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/jquery.flot.js"></script><script type="text/javascript" src="/common/js/jquery.flot.categories.js"></script><script type="text/javascript" src="/common/js/jquery.flot.pie.js"></script><script type="text/javascript" src="/common/js/jquery.flot.selection.js"></script><script src="https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script><script type="text/javascript" src="/common/js/service/indexNew.js" charset="utf-8"></script><script type="text/javascript">
+	$( document ).ready( function () {
+		/*메인메뉴 리턴URL 체크*/
+		var path = window.location.pathname;
+		if ( path == "/index.do" || path == "" ) {
+			//referrer 체크
+			var referrer = document.referrer;
+			if ( referrer ) {
+				var referrerUrl = new URL( referrer );
+				var referrerPath = referrerUrl.pathname + referrerUrl.search + referrerUrl.hash;
+				if ( referrerPath != $.cookie( 'mainRetUrl' ) ) {
+					//referrer 체크후 mainRetUrl 쿠키 삭제
+					$.cookie( 'mainRetUrl' ,null ,{
+						path : '/' ,
+						expires : -1
+					} );
+				}
+			}
+		} else {
+			//mainRetUrl 쿠키 삭제
+			$.cookie( 'mainRetUrl' ,null ,{
+				path : '/' ,
+				expires : -1
+			} );
+		}
+	} );
+</script><title>WESS2.0</title></head><script>
+  $( document ).ready( function () {
+    // 메뉴 on
+    var loc = window.location.pathname;
+    var now = null;
+    if ( loc.indexOf( "center" ) > 0 ) {
+      $( "#gn1" ).addClass( "on" );
+    } else if ( loc.indexOf( "info" ) > 0 ) {
+      $( "#gn2" ).addClass( "on" );
+    } else if ( loc.indexOf( "docu" ) > 0 ) {
+      $( "#gn3" ).addClass( "on" );
+    } else if ( loc.indexOf( "notice" ) > 0 ) {
+      $( "#gn4" ).addClass( "on" );
+    }
+  } );
+  </script><header><div id="nav"><h1><a href="/index.do"><img src="/common/lib/design/images/main/main_logo3.png" alt="성균관대학교" /></a></h1><ul><li id="gn1"><a href="/main/center/index.do">센터소개</a></li><li id="gn2"><a href="/main/info/index.do">현장실습 안내</a></li><li id="gn3"><a href="/main/great/index.do">자료실</a><ul><li><a href="/main/great/index.do">우수수기</a></li><li><a href="/main/review/index.do">현장실습후기</a></li><li><a href="/main/board/docu/index.do">자료서식</a></li></ul></li><li id="gn4"><a href="/main/board/notice/index.do">커뮤니티</a><ul><li><a href="/main/board/notice/index.do">공지사항</a></li><li><a href="/main/board/qna/index.do">Q&A</a></li></ul></li></ul></div><div class="bg_gnb"></div></header><div class="sub_bg bg4"><div><h2>공지사항</h2><p>공지사항을 조회할 수 있습니다.</p><ul class="nav"><li>HOME</li><li>커뮤니티</li><li>공지사항</li></ul></div></div><div class="sub_wrap"><section><div class="v_wrap"><div class="v_header"><h3>2026년 겨울학기 국립생물자원관 현장실습생 모집(~11.17)</h3><ul><li><dl><dt>조회수</dt><dd>191</dd></dl></li><li><dl><dt>등록일</dt><dd>2026-11-06</dd></dl></li><li><dl><dt>등록자</dt><dd>담당자</dd></dl></li></ul></div><div class="txt_wrap"><div><span style="font-size: 14pt;">기후에너지환경부 국립생물자원관에서는 생물다양성, 생물자원 분야 진로 탐색과 경력 형성 기회 제공을 위해 대학생 현장실습 프로그램을 운영하고 있습니다.</span></div><div><br></div><div><span style="font-size: 14pt;">대학생 현장실습(38기)프로그램을 아래와 같이 모집하오니, 관심있는 재학생들의 많은 신청 바랍니다.</span></div><div><span style="font-size: 14pt;">&nbsp;</span></div><div><span style="font-size: 14pt;">&nbsp; 가. 과&nbsp; 정&nbsp; 명 : 「국립생물자원관 대학생 현장실습(2027년 동계, 38기)」</span></div><div><span style="font-size: 14pt;">&nbsp; 나. 모집대상 : 생물다양성 관련 전공 4학기 이상 이수한 대학 재학생 11명</span></div><div><span style="font-size: 14pt;">&nbsp; 다. 모집기간 : <span style="color: rgb(255, 0, 0);">2026.11.4.(수) ~ 11.17.(화), 16:00시 마감</span></span></div><div><span style="font-size: 14pt;">&nbsp; 라. 선정자 발표: 2026.12.3.(목) 15:00&nbsp;</span></div><div><span style="font-size: 14pt;">&nbsp; 마. 실습기간 : <span style="color: rgb(255, 0, 0);">2027.1.5.(화) ~ 2.4.(목)</span>, 1일 8시간</span></div><div><span style="font-size: 14pt;">&nbsp; 바. 관련문의 : 생물다양성교육과 교육팀(032-590-7554)</span></div><div><span style="font-size: 14pt;">&nbsp; &nbsp; &nbsp; &nbsp;※ 운영방법, 부서별 실습내용 등 자세한 사항은 [붙임] 파일 참조</span></div><div><span style="font-size: 14pt;"><br></span></div><div><span style="font-size: 14pt;"><div><img src="/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc" alt="붙임 2.jpg"><div></div></div><br></span></div></div><div class="att_wrap"><ul><li><a href="/download.do?fileSn=f74c99b53914565a341440dcf2d71fd4">붙임 1.hwpx</a></li><li><a href="/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc">붙임 2.jpg</a></li></ul></div></div><form name="searchForm" action="/" method="get"><input type="hidden" name="page" value="1" /><input type="hidden" name="searchType" value=""/><input type="hidden" name="searchValue" value="" /></form><div class="mt_50 tac"><a href="#" class="btn_bot" onclick="return index.board.index()">목록</a></div></section></div><footer><div class="inner_box"><div class="footer01"><p>인문사회과학캠퍼스 (03063) 서울특별시 종로구 성균관로 25-2&nbsp;&nbsp;|&nbsp;&nbsp;자연과학캠퍼스 (16419) 경기도 수원시 장안구 서부로 2066</p><p>성균관대학교 COPYRIGHT 2018 SUNGKYUNKWAN UNIVERSITY. ALL RIGHTS RESERVED.</p></div></div></footer></html>

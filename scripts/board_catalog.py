@@ -125,6 +125,7 @@ OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("aibootcamp-news", "부트캠프", "교육생 모집과 특강 안내", ()),
     ("aiuniv-notice", "사업단", "AI 교육, 챌린지 안내", ("소프트웨어융합대학",)),
     ("skku-exchange-notice", "국제교류", "교환학생 선발·설명회·장학 안내", ()),
+    ("tollgate-notice", "현장실습", "현장실습 모집과 신청 안내", ()),
     ("ase-notice", "융합·연계전공", "차세대 반도체 교육과 인턴 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
     ("fabtech-notice", "융합·연계전공", "반도체 공정과 팹 교육, 학위 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
 ]
@@ -135,6 +136,7 @@ EXISTING = {
     "skku-notice01": "성균관대 공지", "cse-notice": "소프트웨어학과 공지", "sw-notice": "소프트웨어융합대학 공지",
     "futurecar-notice": "미래차 부트캠프 공지",
     "aibootcamp-news": "인공지능 부트캠프 공지",
+    "tollgate-notice": "현장실습지원센터 공지",
 }
 
 BOARD_NAMES = {**EXISTING, **{i: n for i, n, _ in BOARDS}}

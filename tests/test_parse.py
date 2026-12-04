@@ -177,3 +177,53 @@ def test_aibootcamp_list_reads_gnuboard_short_dates():
     html = Path("tests/fixtures/aibootcamp_news_list_2026-11-21.html").read_text(encoding="utf-8")
     notices = parse_list(html.replace("2026-11-20</td>", "09:15</td>", 1), "aibootcamp-news", BOOTCAMP)
     assert len(notices) == 15
+
+
+TOLLGATE = "https://tollgate.skku.edu/main/board/notice/index.do"
+FIXTURES = Path("tests/fixtures")
+
+
+def test_tollgate_list_uses_fixed_encbbsseq_as_decimal_numbers():
+    html = (FIXTURES / "tollgate_notice_list_2026-12-05.html").read_text(encoding="utf-8")
+    notices = parse_list(html, "tollgate-notice", TOLLGATE)
+    assert len(notices) == 10
+    first, regular = notices[0], notices[2]
+    assert first.pinned and not regular.pinned
+    assert first.title == "2027학년도 현장실습 운영 일정"
+    assert first.posted_on == date(2026, 12, 4)
+    assert first.article_no == str(int("5678d6272f7092b30e4a8db10fb638ef", 16))
+    assert first.url == ("https://tollgate.skku.edu/main/board/notice/view.do"
+                         "?encBbsSeq=5678d6272f7092b30e4a8db10fb638ef")
+    assert first.category is None  # 대상 "전체"는 분류로 보이지 않는다
+    assert notices[4].title == "2026년 겨울학기 '지속가능발전기업협의회[KBCSD]' 현장실습생 모집 안내(~11.22.)"
+    assert all(n.article_no.isdecimal() for n in notices)
+    assert len({n.article_no for n in notices}) == 10
+
+
+def test_tollgate_list_rejects_rows_without_a_fixed_sequence():
+    html = (FIXTURES / "tollgate_notice_list_2026-12-05.html").read_text(encoding="utf-8")
+    with pytest.raises(ParseError):
+        parse_list(html.replace("index.board.view('e6f3614ddc6d9b3be27a7c7c7c1588f8')",
+                                "index.board.view('../evil')"), "tollgate-notice", TOLLGATE)
+    with pytest.raises(ParseError):
+        parse_list("<html><body></body></html>", "tollgate-notice", TOLLGATE)
+
+
+def test_tollgate_detail_reads_body_images_and_only_its_download_links():
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=e0554e5ebe7a4c17652eaa9aaac237e1"
+    html = (FIXTURES / "tollgate_notice_view_2026-12-05.html").read_text(encoding="utf-8")
+    fake = "https://evil.example/download.do?fileSn=f74c99b53914565a341440dcf2d71fd4"
+    html = html.replace("</ul></div></div><form",
+                        f'<li><a href="{fake}">위장.pdf</a></li>'
+                        '<li><a href="/download.do?fileSn=x&amp;other=1">이상.pdf</a></li>'
+                        '</ul></div></div><form', 1)
+    detail = parse_detail(html, url)
+    assert "국립생물자원관" in detail.body_text
+    assert "조회수" not in detail.body_text and "목록" not in detail.body_text
+    assert detail.images == ("https://tollgate.skku.edu/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc",)
+    files = "https://tollgate.skku.edu/download.do?fileSn="
+    assert detail.attachments == (
+        ("붙임 1.hwpx", files + "f74c99b53914565a341440dcf2d71fd4", "HWPX", None),
+        ("붙임 2.jpg", files + "98bd0b3b4bc1eaa98ec94198254b82bc", "JPG", None),
+    )
+    assert "<img" in detail.body_html and "<script" not in detail.body_html

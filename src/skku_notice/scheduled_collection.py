@@ -212,6 +212,9 @@ class NoticeStore:
 # 처음 구독이 몰려도 서버가 오래 묶이지 않게, 한 번의 실행에서 받는 본문 수를 제한한다.
 # 못 받은 글은 다음 실행에 이어서 받는다.
 DETAIL_BUDGET = 60
+# 현장실습지원센터(tollgate.skku.edu)는 robots.txt가 막지만 소유자 지시(2026-12-05)로 공개 목록만 읽는다.
+# 외부 인턴과 같은 한도: 목록은 한 시간에 한 번, 본문은 실행당 최대 5건(docs/BLOCKERS.md).
+TOLLGATE_DETAILS = 5
 
 
 def paused_sources(settings: dict) -> list[str]:
@@ -222,7 +225,7 @@ def paused_sources(settings: dict) -> list[str]:
 
 def school_sources(settings: dict) -> list[dict]:
     sources = [s for s in settings["sources"]
-               if s.get("kind") in {"skku-cms", "gnuboard"} and not s.get("external")]
+               if s.get("kind") in {"skku-cms", "gnuboard", "tollgate"} and not s.get("external")]
     if not sources or len({s["id"] for s in sources}) != len(sources):
         raise ValueError("invalid school sources")
     return sources
@@ -250,6 +253,8 @@ def run_collection(
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
     last_request = None
     total, failed = 0, 0
+    # 실행당 본문 한도가 있는 게시판이 이번 실행에 남긴 본문 수(다시 읽기도 같은 한도를 쓴다).
+    body_left = {s["id"]: TOLLGATE_DETAILS for s in sources if s.get("kind") == "tollgate"}
 
     def pace():
         nonlocal last_request
@@ -259,6 +264,11 @@ def run_collection(
 
     for source in sources:
         try:
+            source_details = body_left.get(source["id"])
+            if source_details is not None:
+                last = _when((store.source(source["id"]) or {}).get("last_success_at"))
+                if last is not None and timedelta(0) <= now - last < EXTERNAL_INTERVAL:
+                    continue
             pace()
             if source.get("shared"):
                 html = fetch_shared_page(source["url"], source["url"])
@@ -318,13 +328,15 @@ def run_collection(
                     "change_kind": "제목" if title_changed else old.get("change_kind"),
                     "previous_title": old.get("title") if title_changed else old.get("previous_title"),
                 }
-                if needs_detail and details_left <= 0:
+                if needs_detail and (details_left <= 0 or source_details == 0):
                     # 이번 실행의 본문 한도를 넘었다. 본문 없이 저장하고 다음 실행에서 이어 받는다.
                     if title_changed:
                         row["fetched_at"] = None
                     needs_detail = False
                 if needs_detail:
                     details_left -= 1
+                    if source_details is not None:
+                        source_details -= 1
                     try:
                         pace()
                         html = (fetch_shared_page(source["url"], notice.url) if source.get("shared")
@@ -358,6 +370,8 @@ def run_collection(
                         row["fetched_at"] = None
                         print(f"{notice_id}: 본문 실패 ({type(exc).__name__})", flush=True)
                 updates.append(row)
+            if source_details is not None:
+                body_left[source["id"]] = source_details
             store.upsert("platform_notices", updates)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             total += len(notices)
@@ -366,7 +380,7 @@ def run_collection(
             failed += 1
             print(f"{source['id']}: 수집 실패 ({type(exc).__name__})", flush=True)
     try:
-        rechecked = run_recheck(sources, store, settings, now)
+        rechecked = run_recheck(sources, store, settings, now, body_left)
         if rechecked:
             print(f"본문 다시 읽기 {rechecked}건", flush=True)
     except (StoreError, KeyError, TypeError, ValueError) as exc:
@@ -423,8 +437,12 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime) -> 
     return [row for _, _, row in (urgent + fresh + stale)][:RECHECK_PER_RUN]
 
 
-def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime) -> int:
-    """고쳐졌을 수 있는 글의 본문을 다시 읽고, 바뀌었으면 "수정됨"으로 기록한다."""
+def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime,
+                body_left: dict[str, int] | None = None) -> int:
+    """고쳐졌을 수 있는 글의 본문을 다시 읽고, 바뀌었으면 "수정됨"으로 기록한다.
+
+    body_left: 실행당 본문 한도가 있는 게시판(현장실습지원센터)의 남은 수. 0이면 그 게시판 글은 건너뛴다."""
+    body_left = {} if body_left is None else body_left
     school = [s["id"] for s in sources if not s.get("external")]
     if not school:
         return 0
@@ -435,6 +453,11 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     done = 0
     source_by_id = {source["id"]: source for source in sources}
     for row in recheck_candidates(rows, important, now):
+        limited = row.get("source_id") in body_left
+        if limited and body_left[row["source_id"]] <= 0:
+            continue
+        if limited:
+            body_left[row["source_id"]] -= 1
         time.sleep(gap)
         try:
             source = source_by_id[row["source_id"]]

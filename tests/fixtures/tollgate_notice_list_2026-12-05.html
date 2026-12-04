@@ -1,0 +1,60 @@
+<!DOCTYPE html><html><head><meta http-equiv="X-UA-Compatible" content="IE=Edge"><meta http-equiv="content-type" content="text/html; charset=UTF-8" /><link rel="shortcut icon" type="image/x-icon" href="/common/lib/design/icon/skku_favicon.png" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.smoothness/jquery-ui-1.10.3.custom.min.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.uploadfile.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.custom.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery.fancytree/ui.fancytree.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/jquery-ui-timepicker-addon.css" /><link type="text/css" rel="stylesheet" href="/common/lib/design/swiper.min.css" /><link type="text/css" rel="stylesheet" href="/common/css/examples.css"><link type="text/css" rel="stylesheet" href="/common/css/newMain.css"><!-- link type="text/css" rel="stylesheet" href="/common/css/main/board.css"/--><!-- link type="text/css" rel="stylesheet" href="/common/css/main/board/notice.css"/--><script type="text/javascript" src="/common/lib/jquery/jquery-1.9.1.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery-ui-1.10.3.custom.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.validate.js" charset="utf-8"></script><script type="text/javascript" charset="utf-8">var env = "real";var today = "2026-12-05 06:04:57";var isMobile = false;window.onload = function(){};</script><script type="text/javascript" src="/common/lib/jquery/jquery.uploadfile.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/smartEditor/js/HuskyEZCreator.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/smartEditor/SmartEditor.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.function.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.base64.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.toJSON.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.form.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.placeholder.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fancytree.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fancytree.dnd.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.ui-contextmenu.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery-ui-timepicker-addon.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.cookie.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.fixedheadertable.js" charset="utf-8"></script><script type="text/javascript" src="/common/lib/jquery/jquery.event.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/swiper.min.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/common.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/common.function.main.js" charset="utf-8"></script><script type="text/javascript" src="/common/js/jquery.flot.js"></script><script type="text/javascript" src="/common/js/jquery.flot.categories.js"></script><script type="text/javascript" src="/common/js/jquery.flot.pie.js"></script><script type="text/javascript" src="/common/js/jquery.flot.selection.js"></script><script src="https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js"></script><script type="text/javascript" src="/common/js/service/indexNew.js" charset="utf-8"></script><script type="text/javascript">
+	$( document ).ready( function () {
+		/*메인메뉴 리턴URL 체크*/
+		var path = window.location.pathname;
+		if ( path == "/index.do" || path == "" ) {
+			//referrer 체크
+			var referrer = document.referrer;
+			if ( referrer ) {
+				var referrerUrl = new URL( referrer );
+				var referrerPath = referrerUrl.pathname + referrerUrl.search + referrerUrl.hash;
+				if ( referrerPath != $.cookie( 'mainRetUrl' ) ) {
+					//referrer 체크후 mainRetUrl 쿠키 삭제
+					$.cookie( 'mainRetUrl' ,null ,{
+						path : '/' ,
+						expires : -1
+					} );
+				}
+			}
+		} else {
+			//mainRetUrl 쿠키 삭제
+			$.cookie( 'mainRetUrl' ,null ,{
+				path : '/' ,
+				expires : -1
+			} );
+		}
+	} );
+</script><title>WESS2.0</title></head><script>
+  $( document ).ready( function () {
+    // 메뉴 on
+    var loc = window.location.pathname;
+    var now = null;
+    if ( loc.indexOf( "center" ) > 0 ) {
+      $( "#gn1" ).addClass( "on" );
+    } else if ( loc.indexOf( "info" ) > 0 ) {
+      $( "#gn2" ).addClass( "on" );
+    } else if ( loc.indexOf( "docu" ) > 0 ) {
+      $( "#gn3" ).addClass( "on" );
+    } else if ( loc.indexOf( "notice" ) > 0 ) {
+      $( "#gn4" ).addClass( "on" );
+    }
+  } );
+  </script><header><div id="nav"><h1><a href="/index.do"><img src="/common/lib/design/images/main/main_logo3.png" alt="성균관대학교" /></a></h1><ul><li id="gn1"><a href="/main/center/index.do">센터소개</a></li><li id="gn2"><a href="/main/info/index.do">현장실습 안내</a></li><li id="gn3"><a href="/main/great/index.do">자료실</a><ul><li><a href="/main/great/index.do">우수수기</a></li><li><a href="/main/review/index.do">현장실습후기</a></li><li><a href="/main/board/docu/index.do">자료서식</a></li></ul></li><li id="gn4"><a href="/main/board/notice/index.do">커뮤니티</a><ul><li><a href="/main/board/notice/index.do">공지사항</a></li><li><a href="/main/board/qna/index.do">Q&A</a></li></ul></li></ul></div><div class="bg_gnb"></div></header><div class="sub_bg bg4"><div><h2>공지사항</h2><p>공지사항을 조회할 수 있습니다.</p><ul class="nav"><li>HOME</li><li>커뮤니티</li><li>공지사항</li></ul></div></div><div class="sub_wrap"><section><div class="search_container"><form name="searchForm" id="searchForm"><div class="search_wrap"><input type="hidden" name="encBbsSeq"/><input type="hidden" name="page" value="1" /><input type="hidden" name="searchType" value="BBS_SEARCH3"/><input type="text" name="searchValue" placeholder="제목, 내용, 작성자를 입력하세요." value=""><a href="#" class="btn_search" onclick="return index.board.index();">검색</a><a href="#" class="btn_reset" onclick="return index.board.reset();">초기화</a></div></form></div><div class="table_type02 mt_30"><table><colgroup><col style="width: 8%"><col style="width:"><col style="width: 9%"><col style="width: 8%"><col style="width: 11%"><col style="width: 13%"></colgroup><thead><tr><th>번호</th><th>제목</th><th>대상</th><th>조회수</th><th>등록일</th><th>작성자</th></tr></thead><tbody><tr><td><span class="emp">중요</span></td><td class="tal"><a href="#" onclick="return index.board.view('5678d6272f7092b30e4a8db10fb638ef')">
+											2027학년도 현장실습 운영 일정</a></td><td>전체</td><td>57</td><td>2026-12-04</td><td>담당자</td></tr><tr><td><span class="emp">중요</span></td><td class="tal"><a href="#" onclick="return index.board.view('887243d6772330c1b70e71247126f265')">
+											2026학년도 현장실습 운영 일정</a></td><td>전체</td><td>4652</td><td>2025-12-30</td><td>담당자</td></tr><tr><td>
+										129</td><td class="tal"><a href="#" onclick="return index.board.view('e6f3614ddc6d9b3be27a7c7c7c1588f8')">
+											2026 현장실습(Co-op) 우수수기 공모전 수상자 발표<span class="ico_file"></span></a></td><td>전체</td><td>313</td><td>2026-11-17</td><td>담당자</td></tr><tr><td>
+										128</td><td class="tal"><a href="#" onclick="return index.board.view('e0554e5ebe7a4c17652eaa9aaac237e1')">
+											2026년 겨울학기 국립생물자원관 현장실습생 모집(~11.17)<span class="ico_file"></span></a></td><td>전체</td><td>190</td><td>2026-11-06</td><td>담당자</td></tr><tr><td>
+										127</td><td class="tal"><a href="#" onclick="return index.board.view('b276d1622733b43402e168536c996a31')">
+											2026년 겨울학기 &#39;지속가능발전기업협의회[KBCSD]&#39; 현장실습생 모집 안내(~11.22.)<span class="ico_file"></span></a></td><td>전체</td><td>200</td><td>2026-11-05</td><td>담당자</td></tr><tr><td>
+										126</td><td class="tal"><a href="#" onclick="return index.board.view('752bf05b2ee437580f211569c707bb2c')">
+											[공지]2026년 겨울학기 &#39;비상교육&#39; 현장실습생 모집 안내(~11.15.)<span class="ico_file"></span></a></td><td>전체</td><td>152</td><td>2026-11-03</td><td>담당자</td></tr><tr><td>
+										125</td><td class="tal"><a href="#" onclick="return index.board.view('8a439fc6bee187955c25d74b2fe74a61')">
+											2026학년도 겨울학기 현장실습 학생 지원 신청 안내(~11/29)<span class="ico_file"></span></a></td><td>전체</td><td>1915</td><td>2026-10-30</td><td>담당자</td></tr><tr><td>
+										124</td><td class="tal"><a href="#" onclick="return index.board.view('6ac374c5c2229e0f191bd5042dc4e132')">
+											2026학년도 겨울학기 표준 현장실습학기제 참여 기업 모집 안내(~11/11)<span class="ico_file"></span></a></td><td>전체</td><td>547</td><td>2026-10-20</td><td>담당자</td></tr><tr><td>
+										123</td><td class="tal"><a href="#" onclick="return index.board.view('1537344eb407951d165054b663b5fd50')">
+											2026 현장실습(Co-op) 우수수기 공모전 개최<span class="ico_file"></span></a></td><td>전체</td><td>155</td><td>2026-10-15</td><td>담당자</td></tr><tr><td>
+										122</td><td class="tal"><a href="#" onclick="return index.board.view('ee7e9f0109b4b08c998501c7f3d46500')">
+											2026학년도 2학기 현장실습 학생 지원 신청 안내(~8/9)<span class="ico_file"></span></a></td><td>전체</td><td>1858</td><td>2026-07-20</td><td>담당자</td></tr></tbody></table></div><div class="paging"><a href="#" class="paging_first" onclick="index.board.index(1); return false;"><span class="blind"></span></a>&nbsp;<a href="#" class="paging_pager on"><span>1</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(2); return false;"><span>2</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(3); return false;"><span>3</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(4); return false;"><span>4</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(5); return false;"><span>5</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(6); return false;"><span>6</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(7); return false;"><span>7</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(8); return false;"><span>8</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(9); return false;"><span>9</span></a>&nbsp;&nbsp;<a href="#" class="paging_pager" onclick="index.board.index(10); return false;"><span>10</span></a>&nbsp;<a href="#" class="paging_next" onclick="index.board.index(11); return false;"><span class="blind"></span></a></div></section></div><footer><div class="inner_box"><div class="footer01"><p>인문사회과학캠퍼스 (03063) 서울특별시 종로구 성균관로 25-2&nbsp;&nbsp;|&nbsp;&nbsp;자연과학캠퍼스 (16419) 경기도 수원시 장안구 서부로 2066</p><p>성균관대학교 COPYRIGHT 2018 SUNGKYUNKWAN UNIVERSITY. ALL RIGHTS RESERVED.</p></div></div></footer></html>

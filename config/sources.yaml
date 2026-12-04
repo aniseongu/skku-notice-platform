@@ -34,6 +34,15 @@ sources:
     url: https://aibootcamp-skku.co.kr/news
     on_demand: true
 
+  # 현장실습지원센터 공지. robots.txt가 첫 화면만 허용하지만 소유자 지시(2026-12-05)로 로그인 없이 열리는
+  # 공개 목록·본문만 일반 GET으로 읽는다(목록 한 시간에 한 번, 본문 실행당 최대 5건, docs/BLOCKERS.md).
+  # 학교 로그인이 필요한 기관조회(현장실습 탭)는 여전히 수동 가져오기만 한다(스킬 tollgate-coop-import).
+  - id: tollgate-notice
+    name: 현장실습지원센터 공지
+    kind: tollgate
+    url: https://tollgate.skku.edu/main/board/notice/index.do
+    on_demand: true
+
   # 외부 인턴 공고. 목록은 사이트마다 실행당 한 번, 상세는 게시판별 최대 5건(D-028).
   # 학생인재개발팀(job.skku.edu)은 robots.txt가 막지만 원본과 같게 공개 목록만 읽는다(로그인·접근 제한 우회 없음).
   # 프로젝트 소유자가 예외 수집을 명시 요청했다(원본 2026-11-06, 플랫폼 2026-11-08, docs/BLOCKERS.md).

@@ -515,3 +515,66 @@ def test_pinned_recheck_only_uses_the_slots_left_after_new_and_important_notices
     specs = [("1", 10, 4), ("2", 12, 5), ("3", 14, 6), ("4", 500, 40)]   # 갓 올라온 글 셋이 세 자리를 다 쓴다
     assert len(_recheck_requests(monkeypatch, specs, pinned=True)) == 3
     assert "https://www.skku.edu/notice?articleNo=4" not in _recheck_requests(monkeypatch, specs, pinned=True)
+
+
+TOLLGATE_SETTINGS = {
+    "sources": [{"id": "tollgate-notice", "name": "현장실습지원센터 공지", "kind": "tollgate",
+                 "on_demand": True, "url": "https://tollgate.skku.edu/main/board/notice/index.do"}],
+    "user_agent": "test",
+    "timeout_seconds": 2,
+}
+
+
+def _tollgate_notice(number):
+    return Notice("tollgate-notice", str(number), f"현장실습 {number}", None,
+                  f"https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq={number:032x}",
+                  date(2026, 11, 6), False)
+
+
+def test_tollgate_reads_the_list_hourly_and_at_most_five_bodies_per_run(monkeypatch):
+    from datetime import timedelta
+
+    store = MemoryStore()
+    calls = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_: calls.append("list") or "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: [_tollgate_notice(n) for n in range(1, 9)])
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: calls.append("detail") or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    follow = {"tollgate-notice"}
+    assert job.run_collection(TOLLGATE_SETTINGS, store, NOW, follow) == (8, 0)
+    assert calls == ["list"] + ["detail"] * 5
+    assert sum(1 for r in store.rows.values() if r.get("fetched_at")) == 5
+
+    calls.clear()  # 30분 뒤 실행은 목록을 다시 읽지 않는다.
+    assert job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(minutes=30), follow) == (0, 0)
+    assert calls == []
+
+    calls.clear()  # 한 시간 뒤에는 남은 세 건의 본문을 받는다.
+    assert job.run_collection(TOLLGATE_SETTINGS, store, NOW + timedelta(minutes=60), follow) == (8, 0)
+    assert calls == ["list"] + ["detail"] * 3
+
+
+def test_tollgate_rechecks_share_the_five_body_limit(monkeypatch):
+    from datetime import timedelta
+
+    store = MemoryStore()
+    read = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: read.append(url) or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    old = (NOW - timedelta(hours=13)).isoformat()
+    for n in range(1, 4):
+        notice = _tollgate_notice(n)
+        store.rows[f"tollgate-notice/{n}"] = {
+            "id": f"tollgate-notice/{n}", "source_id": "tollgate-notice", "article_no": str(n),
+            "url": notice.url,
+            "fetched_at": old, "first_seen": old, "body": "본문", "body_html": "<p>본문</p>",
+            "attachments": [], "images": []}
+        store.important.add(f"tollgate-notice/{n}")
+    sources = TOLLGATE_SETTINGS["sources"]
+    assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 1}) == 1
+    assert len(read) == 1
+    assert job.run_recheck(sources, store, TOLLGATE_SETTINGS, NOW, {"tollgate-notice": 0}) == 0
