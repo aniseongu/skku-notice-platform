@@ -338,6 +338,10 @@ def run_judging(
         )
         calls = 0
         for first_batch, judge, refill in phases:
+            # 학교 공지가 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
+            # (학교 공지가 늘 앞에 선다).
+            if judge is judge_internships and calls and refill_school_left(store, user_id):
+                break
             batch = first_batch
             for round_no in range(ROUNDS_PER_PHASE):
                 if round_no:
@@ -407,6 +411,14 @@ def run_judging(
                                     "attempts": item["attempts"] + 1, "updated_at": now.isoformat()})
             counts["translated" if translated else "translation_failed"] += 1
     return counts
+
+
+def refill_school_left(store, user_id: str) -> bool:
+    """판정을 기다리는 학교 공지가 아직 남았는지. 조회가 실패하면 남은 것으로 보고 외부 공고를 미룬다."""
+    try:
+        return bool(store.pending_school(user_id))
+    except StoreError:
+        return True
 
 
 def _users(store) -> list[tuple[str, dict | None]]:

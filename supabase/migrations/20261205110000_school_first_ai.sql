@@ -45,12 +45,13 @@ begin
     select a.user_id, a.notice_id
     from public.user_notice_graduation_assessments a
     join public.user_profiles p on p.user_id = a.user_id
+    join public.platform_notices sn on sn.id = a.notice_id
+    left join public.platform_sources ss on ss.id = sn.source_id
     left join public.user_byok_keys k on k.user_id = a.user_id and k.disabled_at is null
     where a.status = 'READY'
-      and (exists (select 1 from public.platform_notices sn join public.platform_sources ss on ss.id = sn.source_id
-                   where sn.id = a.notice_id and ss.external)
-           or exists (select 1 from public.platform_notices sn join public.user_source_subscriptions sub
-                      on sub.source_id = sn.source_id and sub.user_id = a.user_id where sn.id = a.notice_id))
+      and (coalesce(ss.external, false)
+           or exists (select 1 from public.user_source_subscriptions sub
+                      where sub.source_id = sn.source_id and sub.user_id = a.user_id))
       and (
         a.assessed_at < p.updated_at
         -- 판정한 뒤에 그림 글자(OCR)가 새로 나왔으면 그 글자까지 보고 다시 판정한다
@@ -60,19 +61,18 @@ begin
         -- 판정한 뒤에 이 사용자의 LLM 판정이 새로 생겼으면(소프트웨어 직무가 아니라는 이유 등) 그 이유까지 보고 다시 판정한다
         or exists (select 1 from public.user_notice_judgments j
                    where j.user_id = a.user_id and j.notice_id = a.notice_id and j.created_at > a.assessed_at)
-        -- AI 없이 끝난 결과는 최근 7일 안의 마감 전 공지만 다시 확인한다(오래된 공지에 한도를 쓰지 않는다).
-        or (a.ai_status in ('no_key', 'unavailable', 'limit') and k.user_id is not null
+        -- AI 없이 끝난 결과는 최근 7일 안의 마감 전 대표 공지만 다시 확인한다(오래된 공지·사본에 한도를 쓰지 않는다).
+        -- 키는 그 사용자 본인 것만: Gemini 키 행이 있으면 그 한도를, Groq만 있으면 워커가 한도를 본다.
+        or (a.ai_status in ('no_key', 'unavailable', 'limit')
             and a.assessed_at < now() - interval '1 hour'
-            and (k.used_on is distinct from current_date or k.used_today < 30)
-            and exists (select 1 from public.platform_notices rn where rn.id = a.notice_id
-                        and rn.first_seen >= now() - interval '7 days'
-                        and (rn.deadline is null or rn.deadline >= now())))
+            and ((k.user_id is not null and (k.used_on is distinct from current_date or k.used_today < 30))
+                 or (k.user_id is null and public.active_ai_key_since(a.user_id) is not null))
+            and sn.first_seen >= now() - interval '7 days'
+            and (sn.deadline is null or sn.deadline >= now())
+            and not public.dup_loser(a.notice_id, a.user_id))
       )
     -- 성균관대 공지 먼저, 그 안에서 새 글부터(옛 순서: 가장 오래 판정한 것부터)
-    order by (select coalesce(bool_or(ss.external), false) from public.platform_notices sn
-              join public.platform_sources ss on ss.id = sn.source_id where sn.id = a.notice_id),
-             (select sn.first_seen from public.platform_notices sn where sn.id = a.notice_id) desc nulls last,
-             a.assessed_at
+    order by coalesce(ss.external, false), sn.first_seen desc, a.assessed_at, a.notice_id, a.user_id
     limit 3
   ), requeue as (
     update public.user_notice_graduation_assessments a
@@ -115,3 +115,8 @@ revoke all on function public.enqueue_graduation_assessments(integer) from publi
 grant execute on function public.enqueue_graduation_assessments(integer) to service_role;
 revoke all on function public.list_graduation_requests(integer) from public, anon, authenticated;
 grant execute on function public.list_graduation_requests(integer) to service_role;
+
+-- 이미 쌓여 있는 외부 인턴 공고 그림은 뒤로(ocr_collection.discover가 새로 찾는 행과 같은 기준). 학교 그림은 그대로 0.
+update public.platform_notice_images i set priority = 1
+from public.platform_notices n join public.platform_sources s on s.id = n.source_id
+where n.id = i.notice_id and s.external and i.priority <> 1;

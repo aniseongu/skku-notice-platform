@@ -43,7 +43,8 @@ class FakeStore:
         return self._pending
 
     def pending_school(self, user_id):
-        return self._school
+        done = {row["notice_id"] for row in self.saved}   # 운영 DB처럼 판정이 저장된 글은 다시 나오지 않는다
+        return [item for item in self._school if item["notice_id"] not in done]
 
     def pending_translation(self, user_id):
         return self.translations
@@ -407,3 +408,16 @@ def test_school_notices_use_the_key_before_internship_postings_when_only_one_cal
     store = FakeStore([key_row("user-a", used_today=judge.DAILY_CALLS - 1)], school=school)
     judge.run_judging(store, MASTER, NOW, factory(reply))
     assert [row["notice_id"] for row in store.saved] == ["sw/1"]
+
+
+def test_internship_postings_wait_while_school_notices_are_still_left_after_this_run():
+    # 학교 공지가 실행 한 번에 다 끝나지 않으면 외부 공고는 다음 실행으로 미룬다.
+    class Endless(FakeStore):
+        def pending_school(self, user_id):
+            return [{"notice_id": f"sw/{len(self.saved) + 1}", "title": "학사 공지", "body": "재학생 대상"}]
+
+    reply = Reply('{"items": [{"id": "sw/1", "verdict": "relevant", "reason": "재학생 대상이에요"}]}')
+    store = Endless([key_row("user-a")])
+    judge.run_judging(store, MASTER, NOW, factory(reply))
+    assert store.saved and all(row["notice_id"].startswith("sw/") for row in store.saved)
+    assert "ext/1" not in {row["notice_id"] for row in store.saved}   # 외부 공고는 판정하지 않았다

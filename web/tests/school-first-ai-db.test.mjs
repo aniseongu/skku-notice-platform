@@ -64,3 +64,29 @@ test('limited checks are retried only for recent open notices, school first', as
     assert.deepEqual(order, ['school/4', 'ext/9']);
   } finally { await db.close(); }
 });
+
+test('a Groq-only account also gets its limited internship checks retried', async () => {
+  const db = await setup();
+  try {
+    await profile(db);
+    await db.exec(`delete from user_byok_keys`);   // Gemini 키 없이 Groq만
+    await add(db, 'ext/9', 'ext', 1);
+    await db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status,ai_status,assessed_at)
+      values ('${A}','ext/9','READY','limit',now() - interval '2 hours')`);
+    await asService(db, 'select public.enqueue_graduation_assessments(0)');
+    assert.equal((await db.query(`select status from user_notice_graduation_assessments`)).rows[0].status, 'PENDING');
+  } finally { await db.close(); }
+});
+
+test('existing internship posting pictures move behind school pictures in the OCR queue', async () => {
+  const db = await setup();
+  try {
+    await add(db, 'ext/9', 'ext', 1);
+    await add(db, 'school/4', 'school', 1);
+    await db.exec(`insert into platform_notice_images(notice_id,image_url,priority) values ('ext/9','https://a/x.png',0), ('school/4','https://a/y.png',0)`);
+    const file = new URL('../../supabase/migrations/20261205110000_school_first_ai.sql', import.meta.url);
+    await db.exec(await readFile(file, 'utf8'));   // 다시 적용해도 같다(멱등)
+    const rows = (await db.query('select notice_id, priority from platform_notice_images order by notice_id')).rows;
+    assert.deepEqual(rows.map((r) => [r.notice_id, r.priority]), [['ext/9', 1], ['school/4', 0]]);
+  } finally { await db.close(); }
+});
