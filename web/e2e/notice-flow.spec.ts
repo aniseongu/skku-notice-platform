@@ -514,6 +514,8 @@ test('first-run setup: choices only, department list follows the college, double
   await expect(dialog.getByRole('button', { name: '다음' })).toBeEnabled();
   const fab = etc.getByRole('switch', { name: /^지능형팹테크융합전공 공지/ });
   await etc.scrollIntoViewIfNeeded();
+  // 아래 고정 "다음" 단추에 가리지 않게 줄을 가운데로 둔 뒤 좌표를 잰다(게시판이 늘면 줄이 아래로 밀린다).
+  await fab.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const row = fab.locator('xpath=ancestor::*[contains(@class,"setting") or contains(@class,"switch-row")][1]');
   const box = (await fab.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
@@ -536,7 +538,7 @@ test('first-run setup: choices only, department list follows the college, double
   await expect(dialog.getByRole('group', { name: '사업단' }).getByRole('switch', { name: /^AI중심대학사업단 공지/ })).toHaveAttribute('aria-checked', 'true');   // 소프트웨어융합대학 전공 추천은 켜져 있다
   await expect(dialog.getByRole('group', { name: '융합·연계전공' }).getByRole('switch', { name: /^차세대반도체공학연계전공 공지/ })).toHaveAttribute('aria-checked', 'false');
   // 융합·연계전공은 차세대반도체가 팹테크보다 위에 있다(사용자 지시).
-  expect((await dialog.getByRole('group', { name: '융합·연계전공' }).getByRole('switch').allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['차세대반도체공학연계전공 공지', '지능형팹테크융합전공 공지', '바이오융합연계전공 공지']);
+  expect((await dialog.getByRole('group', { name: '융합·연계전공' }).getByRole('switch').allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['차세대반도체공학연계전공 공지', '지능형팹테크융합전공 공지', '바이오융합연계전공 공지', '바이오의약융합전공 공지']);
   await expect(dialog.getByRole('switch', { name: /수강 모집과 행사 안내/ })).toHaveAttribute('aria-checked', 'false');
   await dialog.getByRole('switch', { name: /수강 모집과 행사 안내/ }).click();
   // 참여 여부는 묻지 않는다(사용자 지시 2026-11-12).

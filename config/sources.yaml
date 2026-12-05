@@ -458,4 +458,10 @@ sources:
     url: https://bioconv.skku.edu/bioconv/notice.do
     on_demand: true
 
+  - id: biomedipharm-notice
+    name: 바이오의약융합전공 공지
+    kind: skku-cms
+    url: https://skb.skku.edu/biomedipharm/notice.do
+    on_demand: true
+
 # END catalog

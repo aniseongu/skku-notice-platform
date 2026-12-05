@@ -156,6 +156,17 @@ def test_bioconv_notice_list() -> None:
     assert all(notice.url.startswith(f"{url}?mode=view&articleNo=") for notice in notices)
 
 
+def test_biomedipharm_notice_list() -> None:
+    url = "https://skb.skku.edu/biomedipharm/notice.do"
+    html = Path("tests/fixtures/biomedipharm_notice_list_2026-12-05.html").read_text(encoding="utf-8")
+    notices = parse_list(html, "biomedipharm-notice", url)
+    assert len(notices) == 10
+    assert notices[0].title == "학위논문 공개 유예 신청 안내"
+    assert notices[0].category == "학사"
+    assert notices[0].posted_on == date(2026, 12, 4)
+    assert all(notice.url.startswith(f"{url}?mode=view&articleNo=") for notice in notices)
+
+
 def test_exchange_notice_table() -> None:
     url = "https://www.skku.edu/skku/international/globalComm/international01.do"
     html = Path("tests/fixtures/skku_exchange_notice_list.html").read_text(encoding="utf-8")
