@@ -39,6 +39,8 @@ FACTS_SCHEMA = copy.deepcopy(SCHEMA)
 FACTS_SCHEMA["properties"]["items"]["items"]["properties"]["facts"] = copy.deepcopy(grad_intern_facts.SCHEMA)
 FACTS_SCHEMA["properties"]["items"]["items"]["required"] = [
     *SCHEMA["properties"]["items"]["items"]["required"], "facts"]
+FACTS_BATCH = 3            # 사실을 함께 받는 호출의 공고 수
+FACTS_OUTPUT_TOKENS = 6000
 FACTS_RULE = (
     " 각 공고의 facts에는 판정과 따로, 졸업요건 확인에 쓸 그 공고의 사실을 넣으세요. facts는 판정 이유와 섞지 말고 "
     "다음 규칙만 따르세요: " + grad_intern_facts.SYSTEM
@@ -151,7 +153,9 @@ def judge_internships(
             model=model, contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM + LANGUAGE_RULE + SUMMARY_RULE + (FACTS_RULE if facts else ""),
-                response_mime_type="application/json", response_schema=FACTS_SCHEMA if facts else SCHEMA),
+                response_mime_type="application/json", response_schema=FACTS_SCHEMA if facts else SCHEMA,
+                # 사실까지 받으면 답이 길어 Groq 기본 상한(3,000)에서 잘릴 수 있다. 묶음은 FACTS_BATCH로 줄인다.
+                max_output_tokens=FACTS_OUTPUT_TOKENS if facts else None),
         )
         replies = json.loads(response.text)["items"]
         if not isinstance(replies, list):
@@ -178,7 +182,7 @@ def judge_internships(
                 clean = FALLBACK_REASON
             safe_verdict, safe_reason = preference_safe_decision(verdict, clean)
             found_facts = reply.get("facts") if facts else None
-            if not (isinstance(found_facts, dict) and set(grad_intern_facts.SCHEMA["required"]) <= set(found_facts)):
+            if not grad_intern_facts.valid_reply(found_facts):
                 found_facts = None   # 모양이 다르면 버린다: 졸업요건 워커가 따로 다시 묻는다
             judgments[key] = Judgment(safe_verdict, safe_reason, model, summary=clean_summary(reply.get("summary")),
                                       facts=found_facts)

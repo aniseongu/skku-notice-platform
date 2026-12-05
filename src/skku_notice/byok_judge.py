@@ -17,8 +17,9 @@ from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
 from skku_notice.ai_users import build_user_ai, gather_rows, used_today
 from skku_notice.gemini_client import gemini_client
+from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
-from skku_notice.intern_ai import BATCH, judge_internships
+from skku_notice.intern_ai import BATCH, FACTS_BATCH, judge_internships
 from skku_notice.scheduled_collection import NoticeStore, StoreError
 from skku_notice.school_ai import judge_school_notices
 from skku_notice.translate import translate_notice
@@ -359,17 +360,16 @@ def run_judging(
         # 한도가 모자라면 학교 공지가 먼저 끝나고, 새 학교 공지는 실행마다 대기 중인 인턴 공고보다 앞에 선다.
         # 졸업요건을 확인하는 사용자면 인턴 공고 판정 호출이 졸업요건 사실도 함께 뽑는다(호출 하나로 합침).
         wants_facts = bool(getattr(store, "needs_graduation_facts", lambda _u: False)(user_id))
-        intern_judge = functools.partial(judge_internships, facts=True) if wants_facts else judge_internships
         phases = (
             (school, judge_school_notices, store.pending_school),
-            (pending, intern_judge, store.pending),
+            (pending, judge_internships, store.pending),
         )
         calls = 0
         school_cut = False   # 학교 공지 판정이 실행 시간·묶음 상한으로 끊겼는지(판정할 것이 더 있었는지)
         for first_batch, judge, refill in phases:
             # 학교 공지가 상한 때문에 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
             # (학교 공지가 늘 앞에 선다). AI가 빈 결과만 주는 학교 공지는 외부 공고를 막지 않는다.
-            if judge is not judge_school_notices and school_cut and refill_school_left(store, user_id):
+            if judge is judge_internships and school_cut and refill_school_left(store, user_id):
                 break
             batch = first_batch
             for round_no in range(ROUNDS_PER_PHASE):
@@ -387,16 +387,29 @@ def run_judging(
                 only_groq = all(c.provider == "groq" for c in ai.candidates)
                 if only_groq:
                     items = [{**item, "body": (item["body"] or "")[:GROQ_BODY_CHARS]} for item in items]
+                # 졸업요건을 확인하는 사용자의 인턴 공고는 판정 호출이 졸업요건 사실도 함께 받는다
+                # (호출 하나로 합침). 모든 글의 사실이 이미 캐시에 있으면
+                # (졸업요건 워커가 먼저 뽑았으면) 판정만 받는다.
+                merged = (judge is judge_internships and wants_facts
+                          and not facts_all_cached(store, user_id, batch))
+                call = functools.partial(judge_internships, facts=True) if merged else judge
                 size = GROQ_BATCH if only_groq else len(items) or 1
+                if merged:
+                    size = min(size, FACTS_BATCH)
+                gap = GROQ_GAP_SECONDS if only_groq else PACE_SECONDS
                 chunks = [items[i:i + size] for i in range(0, len(items), size)]
                 found = {}
                 for number, chunk in enumerate(chunks):
                     if number:
-                        if clock() - started + GROQ_GAP_SECONDS > RUN_BUDGET_SECONDS:
+                        if clock() - started + gap > RUN_BUDGET_SECONDS:
                             school_cut = school_cut or judge is judge_school_notices
                             break   # 남은 글은 판정이 저장되지 않아 다음 실행에서 이어진다
-                        sleep(GROQ_GAP_SECONDS)
-                    found.update(judge_split(judge, chunk, ai.primary_model, profile, client))
+                        sleep(gap)
+                    part = judge_split(call, chunk, ai.primary_model, profile, client)
+                    if merged and not part and not client.failed:
+                        # 합친 답이 잘리거나 모양이 틀렸으면 판정만 다시 받는다(판정을 잃지 않게).
+                        part = judge_split(judge_internships, chunk, ai.primary_model, profile, client)
+                    found.update(part)
                     if client.failed:
                         break
                 ai.settle(store, now, counts)
@@ -419,7 +432,7 @@ def run_judging(
                     ]
                 )
                 counts["judged"] += len(found)
-                if judge is not judge_school_notices and wants_facts:
+                if merged:
                     counts["facts_saved"] = counts.get("facts_saved", 0) + save_joined_facts(
                         store, user_id, batch, found, client.model, truncated=only_groq)
                 # 가득 차지 않았거나 하나도 못 받았으면 더 이을 것이 없다.
@@ -447,6 +460,18 @@ def run_judging(
                                     "attempts": item["attempts"] + 1, "updated_at": now.isoformat()})
             counts["translated" if translated else "translation_failed"] += 1
     return counts
+
+
+def facts_all_cached(store, user_id: str, batch: list[dict]) -> bool:
+    """묶음의 모든 글에 이 사용자의 쓸 수 있는 졸업요건 사실이 이미 캐시에 있는지."""
+    lookup = getattr(store, "cached_ai_facts", None)
+    if lookup is None or not batch:
+        return False
+    for row in batch:
+        text_hash = hashlib.md5(f"{row['title']}|{row.get('body') or ''}".encode()).hexdigest()
+        if not valid_reply(lookup(user_id, row["notice_id"], text_hash, EXTRACTOR_VERSION)):
+            return False
+    return True
 
 
 def save_joined_facts(store, user_id: str, batch: list[dict], found: dict, model: str | None, *,

@@ -558,6 +558,28 @@ SYSTEM = (
     "찾을 수 없어 버려집니다. 시간은 24시간제로 바꿔 판단하되 quote는 원문 그대로입니다(예: \"9:00 AM - 6:00 PM\")."
 )
 
+def valid_reply(reply: object) -> bool:
+    """AI가 돌려준 사실이 SCHEMA 모양(키·타입·열거값·근거 목록)인지. 아니면 쓰지 않고 다시 묻는다.
+
+    판정 호출과 합쳐 받은 사실을 캐시에 넣기 전과 캐시에서 꺼낼 때 모두 확인한다(build_facts가 깨지지 않게)."""
+    if not isinstance(reply, dict) or not set(SCHEMA["required"]) <= set(reply):
+        return False
+    strings = ("organization_name", "start_date", "end_date")
+    numbers = ("explicitly_stated_hours", "duration_months", "academic_credit")
+    if not all(isinstance(reply[k], str) for k in strings):
+        return False
+    if not all(isinstance(reply[k], int | float) and not isinstance(reply[k], bool) for k in numbers):
+        return False
+    if (reply["organization_type"] not in ORG_TYPES or reply["work_mode"] not in WORK_MODES
+            or reply["task_category"] not in TASK_CATEGORIES):
+        return False
+    if not isinstance(reply["tasks"], list) or not all(isinstance(t, str) for t in reply["tasks"]):
+        return False
+    fields = SCHEMA["properties"]["evidence"]["items"]["properties"]["field"]["enum"]
+    return isinstance(reply["evidence"], list) and all(
+        isinstance(e, dict) and e.get("field") in fields and isinstance(e.get("quote"), str) for e in reply["evidence"])
+
+
 FIELD_OF = {"organization": ("organization_type",), "work_mode": ("work_mode",), "period": ("start_date", "end_date"),
             "hours": ("explicitly_stated_hours",), "tasks": ("task_category",), "credit": ("academic_credit",)}
 

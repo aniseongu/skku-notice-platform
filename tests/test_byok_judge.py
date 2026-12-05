@@ -1,9 +1,11 @@
 # ruff: noqa: E501  (모의 Gemini 답변 문자열이 한 줄에 있다)
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
 from skku_notice import byok_judge as judge
+from skku_notice import intern_ai as judge_intern
 from skku_notice.byok_crypto import b64encode, encrypt_api_key
 
 MASTER = b64encode(b"k" * 32)
@@ -40,10 +42,11 @@ class FakeStore:
 
     def pending(self, user_id):
         self.pending_calls.append(user_id)
-        return self._pending
+        done = {row["notice_id"] for row in self.saved if row["user_id"] == user_id}   # 운영 DB처럼 판정된 글은 빠진다
+        return [item for item in self._pending if item["notice_id"] not in done]
 
     def pending_school(self, user_id):
-        done = {row["notice_id"] for row in self.saved}   # 운영 DB처럼 판정이 저장된 글은 다시 나오지 않는다
+        done = {row["notice_id"] for row in self.saved if row["user_id"] == user_id}   # 운영 DB처럼 판정된 글은 빠진다
         return [item for item in self._school if item["notice_id"] not in done]
 
     def pending_translation(self, user_id):
@@ -490,8 +493,6 @@ def test_malformed_facts_are_dropped_but_the_judgment_is_kept():
 
 
 def test_facts_from_a_body_cut_for_groq_are_not_cached():
-    from types import SimpleNamespace
-
     long_row = {"notice_id": "ext/1", "title": "개발 인턴", "body": "가" * (judge.GROQ_BODY_CHARS + 1)}
     short_row = {"notice_id": "ext/2", "title": "개발 인턴", "body": "짧은 본문"}
     found = {key: SimpleNamespace(facts=FACTS, model="m") for key in ("ext/1", "ext/2")}
@@ -522,3 +523,65 @@ def test_needs_graduation_facts_follows_the_same_rule_as_the_graduation_queue():
     assert not store_for({**done, "programs": other}).needs_graduation_facts("u")
     assert store_for({"onboarded_at": "x", "programs": other, "university_3p_internship_selected": True}).needs_graduation_facts("u")
     assert not store_for({"programs": sw}).needs_graduation_facts("u")   # 첫 설정 전
+
+
+class Sequence:
+    """호출마다 다음 답을 준다(합친 답이 잘렸다가 판정만 다시 받는 경우를 흉내 낸다)."""
+
+    def __init__(self, texts):
+        self.texts, self.calls = list(texts), []
+
+    def generate_content(self, **kwargs):
+        self.calls.append(kwargs)
+        return Reply(self.texts.pop(0))
+
+
+def postings(count):
+    return [{"notice_id": f"ext/{n}", "title": f"개발 인턴 {n}", "body": "서버 개발"} for n in range(1, count + 1)]
+
+
+def merged_reply(ids):
+    import json
+    return json.dumps({"items": [{"id": i, "verdict": "relevant", "reason": "서버 개발 직무예요", "summary": "",
+                                  "facts": FACTS} for i in ids]}, ensure_ascii=False)
+
+
+def test_merged_calls_carry_at_most_three_postings_with_a_larger_output_limit():
+    models = Sequence([merged_reply(["ext/1", "ext/2", "ext/3"]), merged_reply(["ext/4", "ext/5", "ext/6"])])
+    store = FactsStore([key_row("user-a")], pending=postings(6))
+    judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models))
+    assert len(models.calls) == 2 and len(store.saved) == 6 and len(store.facts_saved) == 6
+    assert all(call["config"].max_output_tokens == judge_intern.FACTS_OUTPUT_TOKENS for call in models.calls)
+
+
+def test_a_cut_off_merged_reply_falls_back_to_plain_judging_so_judgments_are_not_lost():
+    plain = '{"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}'
+    models = Sequence(['{"items": [{"id": "ext/1", "verdict": "relev', plain])   # 첫 답이 중간에 잘렸다
+    store = FactsStore([key_row("user-a")], pending=postings(1))
+    judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models))
+    assert [row["notice_id"] for row in store.saved] == ["ext/1"] and store.facts_saved == []
+    assert "facts" not in models.calls[1]["config"].response_schema["properties"]["items"]["items"]["properties"]
+
+
+def test_postings_whose_facts_are_already_cached_get_the_plain_judging_call():
+    class Cached(FactsStore):
+        def cached_ai_facts(self, user_id, notice_id, text_hash, version):
+            return FACTS
+
+    plain = '{"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}'
+    models = Sequence([plain])
+    store = Cached([key_row("user-a")], pending=postings(1))
+    judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models))
+    assert "facts" not in models.calls[0]["config"].response_schema["properties"]["items"]["items"]["properties"]
+    assert store.facts_saved == []
+
+
+def test_valid_reply_checks_nested_types_and_enums():
+    from skku_notice.grad_intern_facts import valid_reply
+
+    assert valid_reply(FACTS)
+    assert not valid_reply({**FACTS, "evidence": 1})
+    assert not valid_reply({**FACTS, "evidence": [{"field": "salary", "quote": "x"}]})
+    assert not valid_reply({**FACTS, "task_category": "marketing"})
+    assert not valid_reply({**FACTS, "duration_months": "6"})
+    assert not valid_reply({**FACTS, "tasks": [1]})

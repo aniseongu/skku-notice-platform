@@ -12,7 +12,7 @@ import time
 from datetime import UTC, datetime
 
 from skku_notice.ai_users import build_user_ai, gather_rows, used_today
-from skku_notice.grad_intern_facts import build_facts, call_gemini, facts_from_dict
+from skku_notice.grad_intern_facts import build_facts, call_gemini, facts_from_dict, valid_reply
 from skku_notice.grad_intern_rules import GradProfile, assess_department, assess_university_3p
 from skku_notice.grad_intern_sources import DEPT_RULESET, EXTRACTOR_VERSION, P3_RULESET
 
@@ -112,6 +112,8 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         # 이 사용자가 이미 같은 공고 글에서 뽑아 둔 사실은 다시 묻지 않는다. 다른 사용자의 키로 뽑은 것은 쓰지 않는다.
         text_hash = hashlib.md5(f"{req['title']}|{req.get('body') or ''}".encode()).hexdigest()
         shared = store.cached_ai_facts(user_id, notice_id, text_hash, EXTRACTOR_VERSION) if hasattr(store, "cached_ai_facts") else None
+        if shared is not None and not valid_reply(shared):
+            shared = None   # 모양이 틀린 캐시는 쓰지 않고 다시 묻는다
         if shared is not None:
             ai, ai_status = shared, "used"
             counts["grad_shared"] = counts.get("grad_shared", 0) + 1

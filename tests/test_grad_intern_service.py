@@ -200,7 +200,7 @@ def test_같은_사용자가_이미_뽑은_공고_사실은_다시_쓰고_AI를_
            "admission_year": 2023, "university_3p_internship_selected": True, "input_hash": "h1"}
     models = Models(text="{}")
     store = SharedStore([req], key=None)
-    store.shared = {"organization_name": "넷마블네오", "organization_type": "incorporated_company", "evidence": []}
+    store.shared = {"organization_name": "넷마블네오", "organization_type": "incorporated_company", "work_mode": "unknown", "start_date": "", "end_date": "", "explicitly_stated_hours": 0, "duration_months": 0, "task_category": "unknown", "tasks": [], "academic_credit": 0, "evidence": []}
     counts = svc.run_graduation(store, MASTER, NOW, client_factory=lambda key: type("C", (), {"models": models})(), sleep=lambda s: None)
     assert models.calls == 0 and counts["grad_shared"] == 1 and store.saved[0]["ai_status"] == "used"
     assert store.asked_by == "u1"  # 캐시는 사용자별이다: 판정하는 사용자의 이름으로만 찾는다
@@ -340,7 +340,7 @@ def test_requeued_row_with_cleared_input_hash_skips_the_cached_shortcut_and_reus
     이 사용자의 AI 사실 캐시가 있으면 AI를 부르지 않고 그것을 쓴다."""
     class SharedStore(Store):
         def cached_ai_facts(self, user_id, notice_id, text_hash, version):
-            return {"organization_name": "넷마블네오", "organization_type": "incorporated_company", "evidence": []}
+            return {"organization_name": "넷마블네오", "organization_type": "incorporated_company", "work_mode": "unknown", "start_date": "", "end_date": "", "explicitly_stated_hours": 0, "duration_months": 0, "task_category": "unknown", "tasks": [], "academic_credit": 0, "evidence": []}
 
     previous = {"input_hash": None, "ruleset_version": DEPT_RULESET, "extractor_version": EXTRACTOR_VERSION, "ai_status": "used"}
     models = Models(text="{}")
@@ -367,7 +367,7 @@ def test_facts_saved_by_the_internship_judging_call_are_found_by_the_graduation_
             return cache.get((user_id, notice_id, text_hash, version))
 
     title, body = "[넥스트소프트] 서버 개발 인턴", "2027.01.04 ~ 2027.02.26 주 5일 근무"
-    facts = {"organization_name": "넥스트소프트", "organization_type": "incorporated_company", "evidence": []}
+    facts = {"organization_name": "넥스트소프트", "organization_type": "incorporated_company", "work_mode": "unknown", "start_date": "", "end_date": "", "explicitly_stated_hours": 0, "duration_months": 0, "task_category": "unknown", "tasks": [], "academic_credit": 0, "evidence": []}
     store = Shared([{"user_id": "u1", "notice_id": "ext/1", "title": title, "body": body, "programs": [],
                      "admission_year": 2023, "university_3p_internship_selected": True, "input_hash": "h1"}])
     byok_judge.save_joined_facts(store, "u1", [{"notice_id": "ext/1", "title": title, "body": body}],
@@ -376,3 +376,17 @@ def test_facts_saved_by_the_internship_judging_call_are_found_by_the_graduation_
     counts = svc.run_graduation(store, MASTER, NOW, client_factory=lambda key: type("C", (), {"models": models})(),
                                 sleep=lambda s: None)
     assert models.calls == 0 and counts["grad_shared"] == 1 and store.saved[0]["ai_status"] == "used"
+
+
+
+def test_malformed_cached_facts_are_ignored_and_asked_again():
+    # 교차 리뷰 지적: 모양이 틀린 캐시(evidence=1)가 build_facts를 깨뜨리지 않고 버려진다.
+    class Broken(Store):
+        def cached_ai_facts(self, user_id, notice_id, text_hash, version):
+            return {"organization_name": "넷마블네오", "evidence": 1}
+
+    req = {"user_id": "u1", "notice_id": "n1", "title": "[넷마블네오] AI 인턴십", "body": "5개월간 진행", "programs": [],
+           "admission_year": 2023, "university_3p_internship_selected": True, "input_hash": "h1"}
+    store = Broken([req], key=None)
+    counts = svc.run_graduation(store, MASTER, NOW, client_factory=lambda key: None, sleep=lambda s: None)
+    assert counts.get("grad_shared", 0) == 0 and store.saved[0]["ai_status"] == "no_key"
