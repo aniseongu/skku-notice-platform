@@ -102,6 +102,7 @@ class RoutedClient:
         self._candidates, self._prefs, self._factory = candidates, prefs or Preferences(), factory
         self.attempts: list[dict] = []  # 키와 내용은 넣지 않는다: 업체, 모델, 결과, 사유뿐
         self.usage: dict[str, int] = {}  # 업체별 이번 실행 호출 수(실패 포함)
+        self.cap_blocked: set[str] = set()
         self.rejected: set[str] = set()  # 키를 거부한 업체(401/403)
         self.limited: set[str] = set()  # 한도에 걸린 업체(429)
         self.cooldown: set[str] = set()  # 이번 실행에서 더 시도하지 않는 업체
@@ -114,8 +115,11 @@ class RoutedClient:
 
     def generate_content(self, **kwargs):
         ranked, reason = select_candidates(self._candidates, self._prefs, _has_image(kwargs.get("contents")))
-        ranked = [c for c in ranked if c.provider not in self.cooldown and c.provider not in self.rejected
-                  and (c.used_today + self.usage.get(c.provider, 0) < (c.cap or self._provider_cap or 10**9))]
+        eligible = [c for c in ranked if c.provider not in self.cooldown and c.provider not in self.rejected]
+        capped = {c.provider for c in eligible
+                  if c.used_today + self.usage.get(c.provider, 0) >= (c.cap or self._provider_cap or 10**9)}
+        self.cap_blocked.update(capped)
+        ranked = [c for c in eligible if c.provider not in capped]
         # 이번 실행에서 방금 쓴 호출도 비율에 넣어, 한 키만 계속 쓰다 상한에 닿지 않고 키들을 번갈아 쓴다.
         ranked.sort(key=lambda c: ((c.used_today + self.usage.get(c.provider, 0)) / c.cap if c.cap
                                    else float(c.used_today + self.usage.get(c.provider, 0)), PROVIDER_ORDER[c.provider]))

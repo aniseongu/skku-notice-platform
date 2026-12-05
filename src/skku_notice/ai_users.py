@@ -46,6 +46,8 @@ class UserAi:
     daily_calls: int
     today: str
     _attempts_seen: int = field(default=0, repr=False)
+    _cap_seen: set[str] = field(default_factory=set, repr=False)
+    _limit_counts: dict | None = field(default=None, repr=False)
 
     @property
     def primary_model(self) -> str | None:
@@ -53,7 +55,20 @@ class UserAi:
 
     def capped(self) -> bool:
         """등록한 모든 키가 오늘 상한(업체마다 다르다)에 닿았다."""
-        return all(self.used.get(c.provider, 0) + self.client.usage.get(c.provider, 0) >= (c.cap or self.daily_calls) for c in self.candidates)
+        capped = all(self.used.get(c.provider, 0) + self.client.usage.get(c.provider, 0) >= (c.cap or self.daily_calls) for c in self.candidates)
+        if capped:
+            self.record_caps({c.provider for c in self.candidates})
+        return capped
+
+    def record_caps(self, providers: set[str]) -> None:
+        for provider in providers - self._cap_seen:
+            self.record_limit(provider, "local_cap")
+        self._cap_seen.update(providers)
+
+    def record_limit(self, provider: str, reason: str) -> None:
+        if self._limit_counts is not None:
+            counts = self._limit_counts.setdefault((self.today, provider), {})
+            counts[reason] = counts.get(reason, 0) + 1
 
     def settle(self, store, now, counts: dict | None = None) -> None:
         """방금 호출을 키 행에 반영한다: 사용량, 거부된 키 비활성, 한도·오류 문구. 성공한 키는 오류 표시를 지운다."""
@@ -61,6 +76,11 @@ class UserAi:
         usage, self.client.usage = dict(self.client.usage), {}
         new_attempts = self.client.attempts[self._attempts_seen:]
         self._attempts_seen = len(self.client.attempts)
+        self.record_caps(self.client.cap_blocked)
+        self.client.cap_blocked.clear()
+        for attempt in new_attempts:
+            if attempt.get("code") == 429:
+                self.record_limit(attempt["provider"], "http_429")
         last_by_provider = {a["provider"]: a for a in new_attempts}
         rejected_now = {a["provider"] for a in new_attempts if a.get("kind") == "authentication"}
         for provider, calls in usage.items():
@@ -127,7 +147,7 @@ def build_user_ai(
     """키를 풀어 후보를 만든다. 읽지 못하는 키는 비활성으로 표시하고 후보에서 뺀다."""
     prefs_reader = getattr(store, "preferences", None)
     prefs = preferences_from_row(prefs_reader(user_id) if prefs_reader else None)
-    candidates, used = [], {}
+    candidates, used, capped = [], {}, set()
     for provider, row in rows.items():
         used[provider] = used_today(row, today)
         try:
@@ -142,6 +162,8 @@ def build_user_ai(
                 counts["errors"] = counts.get("errors", 0) + 1
             continue
         cap = cap_for(provider, daily_calls)
+        if used[provider] >= cap and prefs.ai_enabled and (prefs.auto or prefs.manual_provider in (None, provider)):
+            capped.add(provider)
         if used[provider] < cap and not _cooling(row, now):
             candidates.append(Candidate(provider, row.get("model") or DEFAULT_MODEL[provider], api_key, used[provider], cap))
 
@@ -149,4 +171,7 @@ def build_user_ai(
         return gemini_client_for(api_key) if provider == "gemini" else provider_client_for(provider, api_key)
 
     client = RoutedClient(candidates, prefs, factory=factory, provider_cap=daily_calls)
-    return UserAi(user_id, rows, used, candidates, client, daily_calls, today)
+    ai = UserAi(user_id, rows, used, candidates, client, daily_calls, today,
+                _limit_counts=getattr(store, "ops_ai_limits", None))
+    ai.record_caps(capped)
+    return ai

@@ -12,11 +12,12 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-from skku_notice.scheduled_collection import NoticeStore, StoreError
+from skku_notice.scheduled_collection import NoticeStore, WorkerRun, error_kind
 
 # 관리자 화면에 보일 워커. 타이머가 있는 것은 다음 실행 시각도 읽는다.
 UNITS: tuple[tuple[str, str, bool], ...] = (
     ("crawl", "skku-notice-crawl", True),
+    ("jasoseol", "skku-notice-jasoseol", True),
     ("ocr", "skku-notice-ocr", True),
     ("judge", "skku-notice-judge", True),
     ("push", "skku-notice-push", True),
@@ -24,12 +25,14 @@ UNITS: tuple[tuple[str, str, bool], ...] = (
     ("gcal", "skku-notice-gcal", True),
     ("indexnow", "skku-notice-indexnow", True),
     ("api", "skku-notice-api", False),
+    ("status", "skku-notice-status", True),
+    ("sampler", "skku-notice-sampler", False),
 )
 SERVICE_PROPS = (
     "ActiveState", "SubState", "Result", "ExecMainStatus",
     "ExecMainStartTimestamp", "ExecMainExitTimestamp", "MemoryCurrent", "MemoryPeak",
 )
-TIMER_PROPS = ("ActiveState", "NextElapseUSecRealtime")
+TIMER_PROPS = ("ActiveState", "ActiveEnterTimestamp", "NextElapseUSecRealtime")
 
 
 def meminfo(text: str) -> dict[str, int]:
@@ -86,6 +89,7 @@ def unit_status(service: dict[str, str], timer: dict[str, str] | None) -> dict[s
     }
     if timer is not None:
         status["timer_active"] = timer.get("ActiveState")
+        status["timer_started_at"] = _unix_to_iso(timer.get("ActiveEnterTimestamp", ""))
         status["next_run_at"] = _unix_to_iso(timer.get("NextElapseUSecRealtime", ""))
     return status
 
@@ -143,16 +147,24 @@ def save(store: NoticeStore, snapshot: dict[str, Any]) -> None:
 
 
 def main() -> int:
+    ops = WorkerRun("status")
     try:
         store = NoticeStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
     except ValueError:
         print("server status: invalid configuration", file=sys.stderr)
         return 1
     try:
-        save(store, collect())
-    except StoreError as exc:
-        print(f"server status: {exc}", file=sys.stderr)
+        ops.stage = "snapshot_collect"
+        snapshot = collect()
+        ops.stage = "snapshot_save"
+        save(store, snapshot)
+    except Exception as exc:
+        ops.fail(exc)
+        ops.record(store)
+        print(f"server status: {error_kind(exc)}", file=sys.stderr)
         return 1
+    finally:
+        store.close()
     print("server status: saved")
     return 0
 

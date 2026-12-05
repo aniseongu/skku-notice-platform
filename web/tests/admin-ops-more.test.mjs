@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const admin = '00000000-0000-0000-0000-000000000001';
+const member = '00000000-0000-0000-0000-000000000002';
+
+async function setup(t) {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create schema extensions;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
+    insert into auth.users values ('${admin}'), ('${member}');
+    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+  `);
+  const migrations = new URL('../../supabase/migrations/', import.meta.url);
+  for (const file of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {
+    await db.exec(await readFile(new URL(file, migrations), 'utf8'));
+  }
+  await db.exec(`insert into public.admin_users values ('${admin}');`);
+  return db;
+}
+
+const record = (db, worker, age, run) => db.query(
+  `select public.admin_record_ops_run($1, now() - $2::interval - interval '10 seconds',
+    now() - $2::interval, $3::jsonb)`,
+  [worker, age, JSON.stringify(run)],
+);
+const limits = (db, counts) => db.query('select public.admin_record_ops_ai_limits($1)', [JSON.stringify(counts)]);
+const read = async (db) => (await db.query('select public.admin_ops_more() as value')).rows[0].value;
+const asAdmin = (db) => db.exec(`set role authenticated; set request.jwt.claim.sub = '${admin}';`);
+
+test('admin gates and table ACLs also apply with permissive default privileges', async (t) => {
+  const db = await setup(t);
+  const tables = ['admin_ops_workers', 'admin_ops_run_events', 'admin_ops_storage', 'admin_ops_ai_days'];
+  for (const table of tables) {
+    const meta = (await db.query(`select relrowsecurity,
+      (select count(*)::int from pg_policy where polrelid = oid) as policies
+      from pg_class where oid = $1::regclass`, [`public.${table}`])).rows[0];
+    assert.deepEqual(meta, { relrowsecurity: true, policies: 0 });
+  }
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    await db.exec(`set role ${role}; set request.jwt.claim.sub = '${member}';`);
+    await assert.rejects(read(db), { code: '42501' });
+    for (const table of tables) {
+      await assert.rejects(db.query(`select * from public.${table}`), { code: '42501' });
+      const acl = (await db.query(`select has_table_privilege(current_user, $1,
+        'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as allowed`, [`public.${table}`])).rows[0];
+      assert.equal(acl.allowed, false);
+    }
+    await assert.rejects(db.query("select public.admin_observe_ops_workers('{}')"), { code: '42501' });
+    if (role !== 'service_role') {
+      await assert.rejects(record(db, 'push', '1 minute', {}), { code: '42501' });
+      await assert.rejects(limits(db, []), { code: '42501' });
+    }
+  }
+  await record(db, 'push', '1 minute', { duration_ms: 7, candidate_ms: 4 });
+  await limits(db, []);
+  await asAdmin(db);
+  assert.equal((await read(db)).workers.push.candidate_ms, 4);
+  await assert.rejects(record(db, 'push', '1 minute', {}), { code: '42501' });
+});
+
+test('retains the last failure, uses systemd for missed runs, and detects sampler gaps and recovery', async (t) => {
+  const db = await setup(t);
+  await db.exec('set role service_role');
+  await record(db, 'push', '85 minutes', { stage: 'candidate_lookup', kind: 'StoreError',
+    sqlstate: '57014', duration_ms: 8032, candidate_ms: 8001, message: 'redaction-marker' });
+  await record(db, 'push', '80 minutes', { duration_ms: 42, candidate_ms: 12 });
+  await record(db, 'push', '90 minutes', { stage: 'claim', kind: 'StoreError', sqlstate: 'unlisted' });
+  await record(db, 'status', '5 minutes', { stage: 'snapshot_save', kind: 'StoreError', sqlstate: '57014' });
+  await record(db, 'jasoseol', '1 minute', { stage: 'redaction-marker', kind: 'redaction-marker', sqlstate: 'redaction-marker' });
+  await db.exec(`
+    select public.admin_record_server_status(jsonb_build_object('units', jsonb_build_object(
+      'judge', jsonb_build_object('active', 'failed', 'result', 'timeout',
+        'started_at', now() - interval '30 minutes', 'finished_at', now() - interval '25 minutes'),
+      'sampler', jsonb_build_object('active', 'active', 'started_at', now() - interval '5 minutes'),
+      'gcal', jsonb_build_object('timer_started_at', now() - interval '3 hours')
+    )));
+  `);
+  await asAdmin(db);
+  let result = await read(db);
+  assert.equal(result.workers.push.overdue, true);
+  assert.equal(result.workers.push.candidate_ms, 12);
+  assert.ok(result.workers.push.last_success_at);
+  assert.deepEqual(result.workers.push.last_failure, {
+    at: result.workers.push.last_failure.at,
+    stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014', duration_ms: 8032, candidate_ms: 8001,
+  });
+  assert.equal(result.workers.judge.last_failure.kind, 'Timeout');
+  assert.equal(result.workers.status.overdue, false);
+  assert.equal(result.workers.status.last_failure.stage, 'snapshot_save');
+  assert.equal(result.workers.gcal.overdue, true);
+  assert.equal(result.workers.sampler.overdue, true);
+  assert.equal(result.workers.sampler.last_failure.kind, 'SampleMissing');
+  assert.equal(result.workers.jasoseol.last_failure.kind, 'OtherError');
+  assert.equal(JSON.stringify(result).includes('redaction-marker'), false);
+
+  await db.exec(`
+    set role service_role;
+    select public.admin_record_server_sample(30, 40, 0.5);
+    select public.admin_record_server_status(jsonb_build_object('units', jsonb_build_object(
+      'judge', jsonb_build_object('active', 'inactive', 'result', 'success',
+        'started_at', now() - interval '5 minutes', 'finished_at', now() - interval '4 minutes'),
+      'push', jsonb_build_object('active', 'inactive', 'result', 'success',
+        'started_at', now() - interval '80 minutes 11 seconds', 'finished_at', now() - interval '79 minutes')
+    )));
+  `);
+  await asAdmin(db);
+  result = await read(db);
+  assert.equal(result.workers.sampler.overdue, false);
+  assert.equal(result.workers.sampler.last_failure.kind, 'SampleMissing');
+  assert.equal(result.workers.judge.overdue, false);
+  assert.ok(result.workers.judge.last_success_at);
+  assert.equal(result.workers.judge.last_failure.kind, 'Timeout');
+  assert.equal(result.workers.push.candidate_ms, 12);
+});
+
+test('delivery reasons, rolling expiry buckets and recent collection failures use bounded aggregates', async (t) => {
+  const db = await setup(t);
+  await db.exec(`
+    insert into public.platform_sources(id, name, url) values ('school','school','https://example.test/');
+    insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen)
+      select 'school/' || n, 'school', n::text, 'fixture', 'https://example.test/', now(), now()
+      from generate_series(1, 4) n;
+    insert into public.user_push_subscriptions(id,user_id,endpoint,p256dh,auth_secret)
+      values ('00000000-0000-0000-0000-000000000003','${member}','https://fcm.googleapis.com/fixture',
+        repeat('A',87),repeat('A',22));
+    insert into public.user_notification_history(user_id,subscription_id,notice_id,kind,status,deferred_at,updated_at)
+      values ('${member}','00000000-0000-0000-0000-000000000003','school/1','new_notice','pending',null,now()),
+       ('${member}','00000000-0000-0000-0000-000000000003','school/2','new_notice','pending',now(),now()),
+       ('${member}','00000000-0000-0000-0000-000000000003','school/3','new_notice','failed',null,now()),
+       ('${member}','00000000-0000-0000-0000-000000000003','school/4','new_notice','failed',null,now()-interval '25 hours');
+    set role service_role;
+  `);
+  await record(db, 'push', '1 hour', { expired_404: 2, expired_410: 1 });
+  await record(db, 'push', '2 days 2 hours', { expired_410: 4 });
+  await record(db, 'push', '8 days', { expired_404: 9 });
+  // Retries with the same original start should not double count an event.
+  await db.exec(`
+    begin;
+    select public.admin_record_ops_run('push', now() - interval '12 minutes', now(), '{"expired_404":1}');
+    select public.admin_record_ops_run('push', now() - interval '12 minutes', now(), '{"expired_404":1}');
+    commit;
+  `);
+  await record(db, 'crawl', '15 minutes', { board_failures: {
+    school: 'ParseError', other: 'FetchError', bad_value: 'secret', 'https://device.example/secret': 'StoreError',
+  } });
+  await record(db, 'crawl', '2 hours', { board_failures: { school: 'FetchError' } });
+  await record(db, 'crawl', '25 hours', { board_failures: { school: 'StoreError', old: 'StoreError' } });
+  await record(db, 'crawl', '10 minutes', {});
+  await asAdmin(db);
+  const result = await read(db);
+  const { expiry_daily: bins, ...reasons } = result.push;
+  assert.deepEqual(reasons, {
+    failed_24h: 1, expired_404_24h: 3, expired_410_24h: 1, expired_404_7d: 3, expired_410_7d: 5,
+  });
+  assert.deepEqual(bins.map(bin => bin.slice(1)), [[0, 0], [0, 0], [0, 0], [0, 0], [0, 4], [0, 0], [3, 1]]);
+  assert.deepEqual(result.boards.map(b => [b.source_id, b.failures_24h, b.last_failure_kind]),
+    [['school', 2, 'ParseError'], ['other', 1, 'FetchError']]);
+  assert.equal(JSON.stringify(result).includes('secret'), false);
+  assert.equal((await db.query("select public.admin_ops_status() -> 'push' ->> 'not_sent_24h' as value")).rows[0].value, '3');
+});
+
+test('storage snapshots include zero and failed purges, UTC AI counters, and retention', async (t) => {
+  const db = await setup(t);
+  await db.exec(`
+    set timezone to 'Pacific/Kiritimati';
+    insert into public.user_byok_keys(user_id, ciphertext, key_hint, model, used_today, used_on)
+    values ('${admin}', repeat('redaction-marker',4), '1234', 'model', 60, (now() at time zone 'UTC')::date),
+           ('${member}', repeat('redaction-marker',4), '1234', 'model', 99, (now() at time zone 'UTC')::date - 1);
+    insert into public.user_ai_keys(user_id, provider, ciphertext, key_hint, model, used_today, used_on)
+    values ('${member}', 'groq', repeat('redaction-marker',4), '1234', 'model', 9, (now() at time zone 'UTC')::date);
+    insert into public.admin_ops_ai_days values ((now() at time zone 'UTC')::date - 15, 'groq', 2, 2);
+    set role service_role;
+  `);
+  const [[day]] = (await db.query("select (now() at time zone 'UTC')::date::text as day", [], { rowMode: 'array' })).rows;
+  await limits(db, [{ day, provider: 'gemini', http_429: 2 }, { day, provider: 'groq', local_cap: 4 }]);
+  await limits(db, [{ day, provider: 'gemini', http_429: 1, local_cap: 2 }]);
+  await record(db, 'push', '15 days', { expired_404: 4 });
+
+  const counts = (await db.query('select public.purge_expired_data() as value')).rows[0].value;
+  assert.equal(counts.ops_run_events, 1);
+  assert.equal(counts.ops_ai_days, 1);
+  const zero = (await db.query('select public.purge_expired_data() as value')).rows[0].value;
+  await record(db, 'crawl', '1 minute', { purge: { at: new Date().toISOString(), ok: true, counts: zero } });
+  await asAdmin(db);
+  let result = await read(db);
+  assert.equal(result.purge.ok, true);
+  assert.equal(result.purge.deleted, 0);
+  assert.equal(result.database.limit_bytes, 500_000_000);
+  assert.ok(result.database.bytes > 0);
+  assert.ok(result.database.measured_at);
+  const measured = result.database.measured_at;
+
+  await db.exec('set role service_role');
+  await record(db, 'crawl', '0 seconds', { purge: { at: new Date().toISOString(), ok: false, kind: 'StoreError',
+    sqlstate: '57014', message: 'redaction-marker' } });
+  await asAdmin(db);
+  result = await read(db);
+  assert.equal(result.purge.ok, false);
+  assert.equal(result.purge.sqlstate, '57014');
+  assert.equal(result.database.measured_at, measured);
+  assert.equal(result.ai.day_utc, day);
+  assert.deepEqual(result.ai.providers, {
+    gemini: { calls_today: 60, http_429_today: 3, local_cap_blocks_today: 2, keys_at_judge_cap_today: 1 },
+    groq: { calls_today: 9, http_429_today: 0, local_cap_blocks_today: 4, keys_at_judge_cap_today: 0 },
+  });
+  assert.equal(JSON.stringify(result).includes('redaction-marker'), false);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int as n from public.admin_ops_run_events')).rows[0].n, 0);
+  assert.equal((await db.query('select count(*)::int as n from public.admin_ops_ai_days')).rows[0].n, 2);
+});

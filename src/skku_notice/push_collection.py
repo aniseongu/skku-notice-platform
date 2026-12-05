@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from datetime import UTC, datetime
 from urllib.parse import urljoin, urlsplit
 
@@ -12,8 +13,7 @@ from py_vapid import Vapid
 
 from skku_notice import aibootcamp, platform_push
 from skku_notice.deadline import KST
-from skku_notice.platform_push import send_one
-from skku_notice.scheduled_collection import NoticeStore
+from skku_notice.scheduled_collection import NoticeStore, WorkerRun
 
 
 class PushStore(NoticeStore):
@@ -245,6 +245,26 @@ def _subscription(candidate: dict) -> dict:
     }
 
 
+def send_one(
+    subscription: dict, private_key: str, subject: str, *, user_id: str, title: str,
+    url: str, tag: str, silent: bool = False, body: str = "새 공지",
+) -> str:
+    payload = json.dumps({
+        "title": title[:180], "body": body[:600], "url": url, "tag": tag, "silent": silent,
+        "to": hashlib.sha256(f"skku-inbox:{user_id}".encode()).hexdigest()[:16],
+    }, ensure_ascii=False)
+    return _send_payload(subscription, payload, private_key, subject)
+
+
+def _remove_if_expired(store: PushStore, outcome: str, subscription_id: str, user_id: str) -> bool:
+    if outcome not in ("expired", "expired_404", "expired_410"):
+        return False
+    if (ops := getattr(store, "ops", None)) is not None and outcome != "expired":
+        ops.data[outcome] = ops.data.get(outcome, 0) + 1
+    store.remove_expired(subscription_id, user_id)
+    return True
+
+
 def _send_notice(candidate: dict, private_key: str, subject: str) -> str:
     if not safe_notice_url(candidate["url"]):
         return "retry"
@@ -256,16 +276,32 @@ def _send_notice(candidate: dict, private_key: str, subject: str) -> str:
     )
 
 
-def run_batch(store: PushStore, private_key: str, subject: str, now: datetime) -> dict[str, int]:
+def run_batch(
+    store: PushStore, private_key: str, subject: str, now: datetime, ops: WorkerRun | None = None,
+) -> dict[str, int]:
     counts = {"sent": 0, "expired": 0, "retry": 0, "skipped": 0}
-    for candidate in store.candidates()[:20]:
+    if ops is not None:
+        ops.stage = "candidate_lookup"
+    lookup_started = time.monotonic()
+    try:
+        candidates = store.candidates()[:20]
+    finally:
+        if ops is not None:
+            ops.data["candidate_ms"] = int((time.monotonic() - lookup_started) * 1000)
+    for candidate in candidates:
+        if ops is not None:
+            ops.stage = "claim"
         claim = store.claim(candidate)
         if claim is None:
             counts["skipped"] += 1
             continue
+        if ops is not None:
+            ops.stage = "notice_delivery"
         outcome = _send_notice(candidate, private_key, subject)
-        if outcome == "expired":
-            store.remove_expired(candidate["subscription_id"], candidate["user_id"])
+        if ops is not None:
+            ops.stage = "delivery_record"
+        if _remove_if_expired(store, outcome, candidate["subscription_id"], candidate["user_id"]):
+            outcome = "expired"
         else:
             store.mark(claim, "sent" if outcome == "sent" else "failed", now)
         counts[outcome] += 1
@@ -284,8 +320,8 @@ def run_saved_deadline_batch(
             counts["skipped"] += 1
             continue
         outcome = _send_notice(claim, private_key, subject)
-        if outcome == "expired":
-            store.remove_expired(claim["subscription_id"], claim["user_id"])
+        if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
+            outcome = "expired"
         else:
             store.mark_saved_deadline(claim, "sent" if outcome == "sent" else "failed")
         counts[outcome] += 1
@@ -319,8 +355,7 @@ def run_canvas_batch(store: PushStore, private_key: str, subject: str, now: date
                 user_id=device["user_id"],
                 tag=f"canvas:{alert['id']}",
             )
-            if outcome == "expired":
-                store.remove_expired(device["id"], alert["user_id"])
+            _remove_if_expired(store, outcome, device["id"], alert["user_id"])
             outcomes.append(outcome)
         attempts = alert["attempts"] + 1
         if not outcomes:
@@ -392,15 +427,20 @@ def _digest_payload(candidates: list[dict], tag: str, inbox_url: str) -> bytes |
 
 
 def _send_digest(candidates: list[dict], tag: str, inbox_url: str, private_key: str, subject: str) -> str:
-    subscription = _subscription(candidates[0])
     payload = _digest_payload(candidates, tag, inbox_url)
-    if payload is None or not platform_push.valid_subscription(subscription):
+    if payload is None:
+        return "retry"
+    return _send_payload(_subscription(candidates[0]), payload.decode(), private_key, subject)
+
+
+def _send_payload(subscription: dict, payload: str, private_key: str, subject: str) -> str:
+    if not platform_push.valid_subscription(subscription):
         return "retry"
     try:
         with platform_push.NoRedirectSession() as session:
             response = platform_push.webpush(
                 subscription_info=subscription,
-                data=payload.decode(),
+                data=payload,
                 vapid_private_key=private_key,
                 vapid_claims={"sub": subject},
                 ttl=86400,
@@ -415,7 +455,7 @@ def _send_digest(candidates: list[dict], tag: str, inbox_url: str, private_key: 
         return "retry"
     if 200 <= response.status_code < 300:
         return "sent"
-    return "expired" if response.status_code in (404, 410) else "retry"
+    return f"expired_{response.status_code}" if response.status_code in (404, 410) else "retry"
 
 
 def run_deferred_batch(
@@ -434,8 +474,8 @@ def run_deferred_batch(
             else:
                 tag = f"digest:{date}:{group['claim_token'][:8]}"
                 outcome = _send_digest(candidates, tag, inbox_url, private_key, subject)
-            if outcome == "expired":
-                store.remove_expired(first["subscription_id"], first["user_id"])
+            if _remove_if_expired(store, outcome, first["subscription_id"], first["user_id"]):
+                outcome = "expired"
             else:
                 store.mark_deferred_pushes(group["claim_token"], "sent" if outcome == "sent" else "failed")
             counts[outcome] += 1
@@ -464,8 +504,7 @@ def run_required_batch(
                 private_key, subject, title=title, body=body, url=url, tag="required",
                 user_id=device["user_id"],
             )
-            if outcome == "expired":
-                store.remove_expired(device["id"], row["user_id"])
+            _remove_if_expired(store, outcome, device["id"], row["user_id"])
             outcomes.append(outcome)
         if "sent" in outcomes:
             store.mark_required(row["user_id"], row["missing_key"])
@@ -541,38 +580,61 @@ def run_feedback_batch(
 def main() -> int:
     private_key = os.environ.get("VAPID_PRIVATE_KEY", "")
     subject = os.environ.get("VAPID_SUBJECT", "")
+    ops = WorkerRun("push")
     try:
-        subject = normalize_subject(subject)
-        Vapid.from_string(private_key)
         store = PushStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
+        store.ops = ops
         try:
+            subject = normalize_subject(subject)
+            Vapid.from_string(private_key)
             now = datetime.now(UTC)
             app_url = os.environ.get("APP_URL") or APP_URL
+            ops.stage = "deferred"
             try:
                 deferred = run_deferred_batch(store, private_key, subject, now, app_url)
+                if deferred["retry"]:
+                    ops.fail("DeliveryFailed")
             except Exception as error:
+                ops.fail(error)
                 print(f"Deferred push batch error: {type(error).__name__}", flush=True)
                 deferred = {"sent": 0, "expired": 0, "retry": -1}
-            counts = run_batch(store, private_key, subject, now)
+            counts = run_batch(store, private_key, subject, now, ops)
+            if counts["retry"] and not ops.failure:
+                ops.stage = "notice_delivery"
+                ops.fail("DeliveryFailed")
+            ops.stage = "canvas"
             canvas = run_canvas_batch(store, private_key, subject, now)
+            ops.stage = "required"
             try:
                 required = run_required_batch(store, private_key, subject, now, app_url)
+                if required["required_failed"] and not ops.failure:
+                    ops.fail("DeliveryFailed")
             except Exception as error:
                 # 필수 정보 알림이 실패해도(예: DB 함수 미적용) 공지 알림 결과와 문의 메일은 이어서 처리하고,
                 # 끝에서 실패로 알린다.
                 # 예외 내용은 키나 기기 주소를 담을 수 있어 종류 이름만 남긴다.
+                ops.fail(error)
                 print(f"Required reminder batch error: {type(error).__name__}", flush=True)
                 required = {"required_sent": 0, "required_failed": -1}
+            ops.stage = "saved_deadline"
             try:
                 saved = run_saved_deadline_batch(store, private_key, subject, datetime.now(UTC))
+                if saved["retry"] and not ops.failure:
+                    ops.fail("DeliveryFailed")
             except Exception as error:
+                ops.fail(error)
                 print(f"Saved deadline reminder batch error: {type(error).__name__}", flush=True)
                 saved = {"sent": 0, "expired": 0, "retry": -1}
+            ops.stage = "feedback"
             feedback = run_feedback_batch(
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
                 os.environ.get("FEEDBACK_MAIL_FROM", "성공 <onboarding@resend.dev>"), now,
             )
+        except Exception as error:
+            ops.fail(error)
+            raise
         finally:
+            ops.record(store)
             store.close()
     except Exception:
         # Never include exception text: third-party failures may contain keys or endpoint URLs.
