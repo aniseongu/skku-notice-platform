@@ -413,11 +413,20 @@ def test_school_notices_use_the_key_before_internship_postings_when_only_one_cal
 def test_internship_postings_wait_while_school_notices_are_still_left_after_this_run():
     # 학교 공지가 실행 한 번에 다 끝나지 않으면 외부 공고는 다음 실행으로 미룬다.
     class Endless(FakeStore):
-        def pending_school(self, user_id):
-            return [{"notice_id": f"sw/{len(self.saved) + 1}", "title": "학사 공지", "body": "재학생 대상"}]
+        def pending_school(self, user_id):   # 판정해도 학교 공지가 묶음 가득 계속 남아 있다
+            return [{"notice_id": f"sw/{n}", "title": "학사 공지", "body": "재학생 대상"} for n in range(1, judge.BATCH + 1)]
 
-    reply = Reply('{"items": [{"id": "sw/1", "verdict": "relevant", "reason": "재학생 대상이에요"}]}')
+    items = ", ".join(f'{{"id": "sw/{n}", "verdict": "relevant", "reason": "재학생 대상이에요"}}' for n in range(1, judge.BATCH + 1))
+    reply = Reply('{"items": [' + items + ', {"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}')
     store = Endless([key_row("user-a")])
     judge.run_judging(store, MASTER, NOW, factory(reply))
     assert store.saved and all(row["notice_id"].startswith("sw/") for row in store.saved)
     assert "ext/1" not in {row["notice_id"] for row in store.saved}   # 외부 공고는 판정하지 않았다
+
+
+def test_a_school_notice_the_ai_keeps_returning_nothing_for_does_not_block_internship_postings():
+    school = [{"notice_id": "sw/1", "title": "학사 공지", "body": "재학생 대상"}]
+    reply = Reply('{"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}')
+    store = FakeStore([key_row("user-a")], school=school)   # 학교 공지는 판정이 안 나온다(빈 결과)
+    judge.run_judging(store, MASTER, NOW, factory(reply))
+    assert [row["notice_id"] for row in store.saved] == ["ext/1"]

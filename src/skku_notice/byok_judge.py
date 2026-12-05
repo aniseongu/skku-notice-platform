@@ -337,15 +337,17 @@ def run_judging(
             (pending, judge_internships, store.pending),
         )
         calls = 0
+        school_cut = False   # 학교 공지 판정이 실행 시간·묶음 상한으로 끊겼는지(판정할 것이 더 있었는지)
         for first_batch, judge, refill in phases:
-            # 학교 공지가 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
-            # (학교 공지가 늘 앞에 선다).
-            if judge is judge_internships and calls and refill_school_left(store, user_id):
+            # 학교 공지가 상한 때문에 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
+            # (학교 공지가 늘 앞에 선다). AI가 빈 결과만 주는 학교 공지는 외부 공고를 막지 않는다.
+            if judge is judge_internships and school_cut and refill_school_left(store, user_id):
                 break
             batch = first_batch
             for round_no in range(ROUNDS_PER_PHASE):
                 if round_no:
                     if clock() - started > RUN_BUDGET_SECONDS:
+                        school_cut = judge is judge_school_notices
                         break
                     batch = refill(user_id)
                 if not batch or ai.capped():
@@ -391,6 +393,8 @@ def run_judging(
                 # 가득 차지 않았거나 하나도 못 받았으면 더 이을 것이 없다.
                 if len(batch) < BATCH or not found:
                     break
+            else:
+                school_cut = judge is judge_school_notices   # 묶음 상한까지 다 썼다
             if client.failed:
                 break
         if client.failed:
