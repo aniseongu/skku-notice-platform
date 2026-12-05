@@ -181,7 +181,7 @@ def judge_internships(
             if not has_hangul(clean):
                 clean = FALLBACK_REASON
             safe_verdict, safe_reason = preference_safe_decision(verdict, clean)
-            found_facts = reply.get("facts") if facts else None
+            found_facts = grad_intern_facts.drop_bad_evidence(reply.get("facts")) if facts else None
             if not grad_intern_facts.valid_reply(found_facts):
                 found_facts = None   # 모양이 다르면 버린다: 졸업요건 워커가 따로 다시 묻는다
             judgments[key] = Judgment(safe_verdict, safe_reason, model, summary=clean_summary(reply.get("summary")),

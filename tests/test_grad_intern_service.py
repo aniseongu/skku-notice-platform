@@ -66,7 +66,7 @@ def factory(models):
 
 AI = json.dumps({
     "organization_name": "(주)예시", "organization_type": "incorporated_company", "work_mode": "full_time",
-    "start_date": "2026-12-21", "end_date": "2027-02-28", "explicitly_stated_hours": 0, "task_category": "software_qa",
+    "start_date": "2026-12-21", "end_date": "2027-02-28", "explicitly_stated_hours": 0, "duration_months": 0, "task_category": "software_qa",
     "tasks": ["OTA 업데이트 테스트 자동화"], "academic_credit": 0,
     "evidence": [{"field": "organization", "quote": "(주)예시"}, {"field": "tasks", "quote": "OTA 업데이트 테스트 자동화"},
                  {"field": "work_mode", "quote": "전일제 근무"}],

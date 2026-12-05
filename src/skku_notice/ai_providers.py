@@ -103,8 +103,20 @@ def _detail(response, api_key: str) -> str:
         message = error.get("message") if isinstance(error, dict) else error
     except (ValueError, AttributeError):
         return ""
-    text = " ".join(str(message or "").split())[:160]
-    return text.replace(api_key, "***") if api_key else text
+    # 키를 먼저 지우고 자른다. 자른 뒤 지우면 경계에 걸린 키 앞부분이 남는다.
+    text = " ".join(str(message or "").split())
+    if api_key:
+        text = text.replace(api_key, "***")
+    return text[:160]
+
+
+def _schema_retryable(detail: str) -> bool:
+    """스키마 모드 때문에 난 400만 다시 보낸다: 모델이 스키마 모드를 못 받거나(response_format·json_schema 지원 안 함),
+    만든 답이 스키마 밖이라 거절됐을 때(json_validate_failed). 콘텍스트·토큰 초과처럼 다시 보내도 같은 실패는 제외한다."""
+    if re.search(r"context|token", detail, re.I):
+        return False
+    return bool(re.search(r"response_format|json_schema|json_validate_failed|does not match the expected schema"
+                          r"|(?:not|n't) support\w* structured", detail, re.I))
 
 
 class _Models:
@@ -154,8 +166,9 @@ class _Models:
             # 예외 문구에는 요청 주소와 헤더가 들어갈 수 있어 종류만 남긴다.
             raise ProviderError(None, "network") from exc
         if (response.status_code == 400 and body.get("response_format", {}).get("type") == "json_schema"
-                and re.search(r"response_format|json_schema|structured", _detail(response, self._api_key), re.I)):
-            # 이 모델이 스키마 모드를 받지 않는다. JSON 모드로 한 번만 다시 보낸다(호출한 쪽이 형식을 검증한다).
+                and _schema_retryable(_detail(response, self._api_key))):
+            # 이 모델이 스키마 모드를 받지 않거나, 만든 답이 스키마에 맞지 않아 Groq가 거절했다(json_validate_failed,
+            # 2026-12-05 졸업요건 사실 추출에서 실제로 났다). JSON 모드로 한 번만 다시 보낸다(호출한 쪽이 형식을 검증한다).
             body = self._body(model, contents, config, json_mode_only=True)
             try:
                 response = http.post(f"{BASE_URL[self._provider]}/chat/completions", json=body, headers=headers)

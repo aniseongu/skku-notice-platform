@@ -17,7 +17,7 @@ BODY = (
 def ai_reply(**over):
     base = {
         "organization_name": "(주)예시모빌리티", "organization_type": "incorporated_company", "work_mode": "full_time",
-        "start_date": "2026-12-21", "end_date": "2027-02-28", "explicitly_stated_hours": 0,
+        "start_date": "2026-12-21", "end_date": "2027-02-28", "explicitly_stated_hours": 0, "duration_months": 0,
         "task_category": "software_qa", "tasks": ["OTA 업데이트 테스트 자동화 및 차량 진단 SW 오류 분석"], "academic_credit": 0,
         "evidence": [
             {"field": "organization", "quote": "(주)예시모빌리티"},
@@ -681,3 +681,20 @@ def test_sw_task_phrase_reads_like_a_duty_not_a_tool_list_or_team():
     assert gf._tidy("지원을 위한 데이터 분석 업무 지원") == "데이터 분석 업무 지원"
     assert gf._tidy("스크립트(Python,Bash 등)업무 자동화") == "스크립트 업무 자동화"
     assert gf.title_role("[카카오뱅크] DevOps 엔지니어링팀 정규직 전환형 인턴 채용") == "DevOps 엔지니어링팀"
+
+
+def test_bad_evidence_items_are_dropped_not_the_whole_reply():
+    from skku_notice.grad_intern_facts import drop_bad_evidence, valid_reply
+
+    reply = {
+        "organization_name": "주식회사 예시", "organization_type": "incorporated_company", "work_mode": "full_time",
+        "start_date": "", "end_date": "", "explicitly_stated_hours": 0, "duration_months": 2,
+        "task_category": "application_embedded", "tasks": ["백엔드 개발"], "academic_credit": 0,
+        "evidence": [{"field": "tasks", "quote": "백엔드 개발"}, {"field": "salary", "quote": "월 200만 원"}, "x"],
+    }
+    assert not valid_reply(reply)
+    cleaned = drop_bad_evidence(reply)
+    assert valid_reply(cleaned)
+    assert cleaned["evidence"] == [{"field": "tasks", "quote": "백엔드 개발"}]
+    assert len(reply["evidence"]) == 3, "input is not mutated"
+    assert drop_bad_evidence(None) is None and drop_bad_evidence({"a": 1}) == {"a": 1}

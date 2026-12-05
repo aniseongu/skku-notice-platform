@@ -171,6 +171,64 @@ def test_a_400_about_json_schema_is_retried_once_in_json_mode():
     assert calls == ["json_schema", "json_object"] and json.loads(reply.text) == {"items": []}
 
 
+def test_a_generated_json_that_misses_the_schema_is_retried_once_in_json_mode():
+    """Groq json_validate_failed: 모델이 만든 답이 스키마 밖이면 한 번만 JSON 모드로 다시 묻는다(2026-12-05 운영에서 실제로 남)."""
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body["response_format"]["type"])
+        if body["response_format"]["type"] == "json_schema":
+            return httpx.Response(400, json={"error": {"code": "json_validate_failed", "message": (
+                "Generated JSON does not match the expected schema. Please adjust your prompt. "
+                "Error: jsonschema: '/evidence/8/field' does not validate")}})
+        return httpx.Response(200, json=ok_body('{"items": []}'))
+
+    reply = client_for("groq", handler).models.generate_content(
+        model="openai/gpt-oss-20b", contents="x", config=types.GenerateContentConfig(response_schema=SCHEMA))
+    assert calls == ["json_schema", "json_object"] and json.loads(reply.text) == {"items": []}
+
+
+def test_other_400_errors_are_not_retried():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["response_format"]["type"])
+        return httpx.Response(400, json={"error": {"message": "context length exceeded"}})
+
+    try:
+        client_for("groq", handler).models.generate_content(
+            model="openai/gpt-oss-20b", contents="x", config=types.GenerateContentConfig(response_schema=SCHEMA))
+    except Exception:
+        pass
+    assert calls == ["json_schema"]
+
+
+def test_context_errors_that_mention_structured_outputs_are_not_retried():
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content)["response_format"]["type"])
+        return httpx.Response(400, json={"error": {"code": "context_length_exceeded",
+                                                   "message": "Please reduce the length of the messages for structured outputs"}})
+
+    try:
+        client_for("groq", handler).models.generate_content(
+            model="openai/gpt-oss-20b", contents="x", config=types.GenerateContentConfig(response_schema=SCHEMA))
+    except Exception:
+        pass
+    assert calls == ["json_schema"]
+
+
+def test_error_detail_removes_the_key_before_truncating():
+    from skku_notice.ai_providers import _detail
+
+    key = "gsk_" + "A" * 60
+    response = httpx.Response(400, json={"error": {"message": "x" * 140 + " key " + key}})
+    detail = _detail(response, key)
+    assert "gsk_" not in detail and "AAAA" not in detail and len(detail) <= 160
+
+
 def test_gemini_client_is_built_with_bounded_retries_and_no_network():
     """서버 워커가 키마다 만드는 Gemini 클라이언트. 만들 때 네트워크를 쓰지 않고 재시도는 3번으로 제한한다."""
     from skku_notice.gemini_client import gemini_client

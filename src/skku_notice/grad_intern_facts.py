@@ -558,6 +558,17 @@ SYSTEM = (
     "찾을 수 없어 버려집니다. 시간은 24시간제로 바꿔 판단하되 quote는 원문 그대로입니다(예: \"9:00 AM - 6:00 PM\")."
 )
 
+def drop_bad_evidence(reply: object) -> object:
+    """근거 목록에서 모양이 틀린 항목(정해 둔 field 밖, quote가 글이 아님)만 뺀다. 근거 하나가 틀렸다고 답 전체를 버리지 않는다.
+
+    근거가 빠진 항목은 build_facts가 확인 못 함으로 다루므로 판정이 느슨해지지 않는다(2026-12-05 Groq가 field를 잘못 써서 실제로 났다)."""
+    if not isinstance(reply, dict) or not isinstance(reply.get("evidence"), list):
+        return reply
+    fields = SCHEMA["properties"]["evidence"]["items"]["properties"]["field"]["enum"]
+    kept = [e for e in reply["evidence"] if isinstance(e, dict) and e.get("field") in fields and isinstance(e.get("quote"), str)]
+    return reply if len(kept) == len(reply["evidence"]) else {**reply, "evidence": kept}
+
+
 def valid_reply(reply: object) -> bool:
     """AI가 돌려준 사실이 SCHEMA 모양(키·타입·열거값·근거 목록)인지. 아니면 쓰지 않고 다시 묻는다.
 
@@ -601,8 +612,9 @@ def call_gemini(title: str, body: str, model: str, api_key: str, client: object 
             config=types.GenerateContentConfig(system_instruction=SYSTEM,
                                                response_mime_type="application/json", response_schema=SCHEMA),
         )
-        data = json.loads(response.text)
-        return data if isinstance(data, dict) else None
+        data = drop_bad_evidence(json.loads(response.text))
+        # 캐시에서 꺼낼 때와 같은 검사를 새 답에도 한다. 모양이 틀리면 None(미완료)으로 두어 다음 실행에 다시 묻는다.
+        return data if valid_reply(data) else None
     except Exception as exc:
         code = getattr(exc, "code", None)
         print(f"졸업요건 사실 추출 대기: {f'HTTP {code}' if isinstance(code, int) else type(exc).__name__}", file=sys.stderr)
