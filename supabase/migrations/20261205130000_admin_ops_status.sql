@@ -58,7 +58,8 @@ begin
       'pending', (select count(*) from public.platform_notice_images i where i.status = 'pending'),
       'failed', (select count(*) from public.platform_notice_images i where i.status = 'failed'),
       'ready', (select count(*) from public.platform_notice_images i where i.status = 'ready'),
-      'tried_1h', (select count(*) from public.platform_notice_images i where i.last_attempt_at > now() - interval '1 hour')),
+      -- 영구 실패한 그림은 last_attempt_at을 먼 미래로 두므로 지금 이후 시각은 세지 않는다.
+      'tried_1h', (select count(*) from public.platform_notice_images i where i.last_attempt_at > now() - interval '1 hour' and i.last_attempt_at <= now())),
     'ai', jsonb_build_object(
       'judged_1h', (select count(*) from public.user_notice_judgments j where j.created_at > now() - interval '1 hour'),
       'judged_24h', (select count(*) from public.user_notice_judgments j where j.created_at > now() - interval '24 hours'),
@@ -101,7 +102,7 @@ begin
     'server', coalesce((
       select jsonb_agg(jsonb_build_array(extract(epoch from b.t)::bigint, b.mem, b.swap, b.load) order by b.t)
       from (
-        select date_bin(bucket, h.collected_at, timestamptz '2000-01-01') as t,
+        select date_bin(bucket, h.collected_at, timestamptz '2000-01-01 00:00:00+00') as t,
                round(avg(h.mem_used_pct)::numeric, 1) as mem, round(avg(h.swap_used_pct)::numeric, 1) as swap,
                round(avg(h.load1)::numeric, 2) as load
         from public.admin_server_history h where h.collected_at >= since group by 1
@@ -112,7 +113,7 @@ begin
       j as (select date_trunc('hour', x.created_at) as h, count(*) as c from public.user_notice_judgments x
             where x.created_at >= hour_since group by 1),
       o as (select date_trunc('hour', x.last_attempt_at) as h, count(*) as c from public.platform_notice_images x
-            where x.last_attempt_at >= hour_since group by 1),
+            where x.last_attempt_at >= hour_since and x.last_attempt_at <= now() group by 1),
       p as (select date_trunc('hour', x.updated_at) as h, count(*) as c from public.user_notification_history x
             where x.status = 'sent' and x.updated_at >= hour_since group by 1),
       n as (select date_trunc('hour', x.first_seen) as h, count(*) as c from public.platform_notices x

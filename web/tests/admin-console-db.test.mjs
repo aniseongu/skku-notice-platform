@@ -174,6 +174,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
     select public.admin_record_server_status('{"memory_kb":{"total":1000,"available":250,"swap_total":100,"swap_free":50},"load":[0.5,0.4,0.3]}');
     reset role;
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/a.png', 'pending', now());
+    insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/b.png', 'failed', '9999-12-31');
     insert into public.user_notice_judgments(user_id, notice_id) values ('${member}', 'school/1');
     insert into public.user_notification_history(user_id, status) values ('${member}', 'sent');
   `);
