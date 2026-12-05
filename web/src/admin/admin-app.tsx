@@ -220,25 +220,55 @@ const pct = (v: number) => `${Math.round(v)}%`;
 const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const load = (v: number) => v.toFixed(2);
 
-/** 그래프는 1분마다 새 값을 받아 그 자리에서 움직인다. 서버 기록도 1분마다 한 점이다. */
+type ServerPoint = [number, number | null, number | null, number | null];
+const dedupe = (points: ServerPoint[], since: number): ServerPoint[] => {
+  const byTime = new Map<number, ServerPoint>();
+  for (const p of points) if (p[0] >= since) byTime.set(p[0], p);
+  return [...byTime.values()].sort((p, q) => p[0] - q[0]);
+};
+
+/** 시간별 그래프는 1분마다, 서버 그래프는 10초마다 새 점을 받아 그 자리에서 움직인다. */
 function OpsCharts() {
   const [range, setRange] = useState<Range>(6);
+  const [extra, setExtra] = useState<ServerPoint[]>([]);
+  const [now, setNow] = useState(() => Date.now() / 1000);
   const series = useCustom<Series>({
     url: 'admin_ops_timeseries', method: 'post', config: { payload: { p_hours: range } },
     queryOptions: { refetchInterval: 60_000, placeholderData: (previous) => previous },
   });
   const data = series.query.data?.data;
+  const history = data?.server;
+  const server = useMemo(() => dedupe([...(history ?? []), ...extra], now - range * 3600), [history, extra, range, now]);
+  const lastAt = server.at(-1)?.[0];
+  const recent = useCustom<ServerPoint[]>({
+    url: 'admin_server_recent', method: 'post',
+    config: { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() } },
+    queryOptions: { refetchInterval: 10_000, enabled: lastAt != null },
+  });
+  const fresh = recent.query.data?.data;
+  useEffect(() => {
+    if (!Array.isArray(fresh) || !fresh.length) return;
+    setExtra((previous) => dedupe([...previous, ...fresh], Date.now() / 1000 - 72 * 3600));
+  }, [fresh]);
+  useEffect(() => { setNow(Date.now() / 1000); }, [fresh, history]);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
+    return () => clearInterval(timer);
+  }, []);
   const cols = useMemo(() => {
-    const server = data?.server ?? [];
     const hourly = data?.hourly ?? [];
     return {
       sx: server.map((p) => p[0]), mem: server.map((p) => p[1]), swap: server.map((p) => p[2]), load: server.map((p) => p[3]),
       hx: hourly.map((p) => p[0]), judged: hourly.map((p) => p[1]), ocr: hourly.map((p) => p[2]), push: hourly.map((p) => p[3]), notices: hourly.map((p) => p[4]),
     };
-  }, [data]);
+  }, [data, server]);
+  const liveNow = lastAt != null && now - lastAt < 60;
   const grid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-3';
+  const status = lastAt == null ? null : liveNow
+    ? <span className="inline-flex items-center gap-[6px] text-[13px] font-normal text-ink-2"><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
+    : <span className="text-[13px] font-normal text-ink-2">멈춤</span>;
   return <>
-    <Section title="서버 그래프" action={<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} />}>
+    <Section title="서버 그래프" action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
       {series.query.isError ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <Loading /> : <div className={grid}>
         <Chart title="메모리 사용률" kind="line" x={cols.sx} y={cols.mem} max={100} format={pct} />
         <Chart title="스왑 사용률" kind="line" x={cols.sx} y={cols.swap} max={100} format={pct} />

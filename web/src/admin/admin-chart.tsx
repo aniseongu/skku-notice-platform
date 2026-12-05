@@ -1,9 +1,13 @@
+import { BarChart, LineChart } from 'echarts/charts';
+import { GridComponent, TooltipComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
-import uPlot from 'uplot';
-import 'uplot/dist/uPlot.min.css';
 
-/* 관리자 그래프: 한 그래프에 계열 하나(축 하나), 색은 사이트 강조색 하나, 선 2px, 눈금선은 흐린 선 색.
-   마우스·손가락을 올리면 세로선과 그 시각의 값이 보인다. 다크 모드가 바뀌면 색을 다시 읽어 그린다. */
+echarts.use([LineChart, BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
+
+/* 관리자 그래프(Apache ECharts): 한 그래프에 계열 하나, 색은 사이트 강조색 하나, 선 2px, 눈금선은 흐린 선 색.
+   그래프는 한 번만 만들고 새 값은 setOption으로 넣어 부드럽게 움직인다. 다크 모드가 바뀌면 색을 다시 읽어 새로 만든다. */
 
 export interface ChartProps {
   title: string;
@@ -58,57 +62,79 @@ function useColorScheme(): string {
 
 export function Chart({ title, x, y, kind, format, max, height = 150, headline = 'latest' }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
-  const plot = useRef<uPlot | null>(null);
-  const tip = useRef<HTMLDivElement>(null);
+  const chart = useRef<echarts.ECharts | null>(null);
   const scheme = useColorScheme();
   const span = x.length > 1 ? x[x.length - 1] - x[0] : 0;
+  // 글자 만드는 함수는 매번 바뀌어도 그래프를 새로 만들지 않도록 ref로 읽는다.
+  const live = useRef({ x, y, span, format });
+  live.current = { x, y, span, format };
 
-  // 색과 모양이 바뀔 때만 새로 만들고, 값만 바뀌면 setData로 움직인다.
+  const dataOption = () => {
+    const { x: xs, y: ys } = live.current;
+    return kind === 'line'
+      ? { series: [{ data: xs.map((t, i) => [t * 1000, ys[i]]) }] }
+      : { xAxis: { data: xs.map((t) => t * 1000) }, series: [{ data: ys }] };
+  };
+
+  // 색과 모양이 바뀔 때만 새로 만든다.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const accent = tokenColor('--accent');
     const ink2 = tokenColor('--text-2');
     const line = tokenColor('--line');
-    const font = `12px ${getComputedStyle(document.body).fontFamily}`;
-    const axis: uPlot.Axis = { stroke: ink2, font, grid: { stroke: line, width: 1 }, ticks: { show: false }, size: 36 };
-    const bars = kind === 'bars' ? uPlot.paths.bars?.({ size: [0.7, 24], radius: 0.25, align: 0 }) : undefined;
-    const opts: uPlot.Options = {
-      width: el.clientWidth || 300,
-      height,
-      legend: { show: false },
-      cursor: { drag: { x: false, y: false }, points: { size: 8, fill: accent, stroke: tokenColor('--surface'), width: 2 } },
-      scales: { x: { time: true }, y: { range: (_u, _min, dataMax) => [0, max ?? Math.max(1, dataMax * 1.15)] } },
-      axes: [
-        { ...axis, grid: { show: false }, space: 64, values: (_u, splits) => splits.map((s) => axisLabel(s, span)) },
-        { ...axis, values: (_u, splits) => splits.map((s) => format(s)), size: 48 },
-      ],
-      series: [{}, {
-        stroke: accent, width: 2, fill: kind === 'bars' ? accent : undefined, paths: bars,
-        points: { show: false }, spanGaps: false,
-      }],
-      hooks: {
-        setCursor: [(u) => {
-          const t = tip.current;
-          if (!t) return;
-          const i = u.cursor.idx;
-          const value = i == null ? null : u.data[1][i];
-          if (i == null || value == null) { t.hidden = true; return; }
-          t.hidden = false;
-          t.textContent = `${tipLabel(u.data[0][i])} · ${format(value)}`;
-          const left = Math.min(Math.max((u.cursor.left ?? 0) + u.over.offsetLeft - t.offsetWidth / 2, 0), el.clientWidth - t.offsetWidth);
-          t.style.left = `${left}px`;
-        }],
+    const surface = tokenColor('--surface');
+    const toast = tokenColor('--toast');
+    const onToast = tokenColor('--on-toast');
+    const fontFamily = getComputedStyle(document.body).fontFamily;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const label = { color: ink2, fontSize: 12, fontFamily };
+    const instance = echarts.init(el, undefined, { renderer: 'canvas', height });
+    chart.current = instance;
+    const xLabel = (value: number | string) => axisLabel(Number(value) / 1000, live.current.span);
+    instance.setOption({
+      animation: !still,
+      animationDuration: 400,
+      animationDurationUpdate: 600,
+      animationEasingUpdate: 'cubicOut',
+      grid: { left: 44, right: 8, top: 8, bottom: 22 },
+      tooltip: {
+        trigger: 'axis', confine: true, backgroundColor: toast, borderWidth: 0, padding: [4, 8],
+        textStyle: { color: onToast, fontSize: 12, fontFamily },
+        axisPointer: kind === 'line'
+          ? { type: 'line', lineStyle: { color: ink2, width: 1, type: 'solid' } }
+          : { type: 'shadow', shadowStyle: { color: line, opacity: 0.5 } },
+        formatter: (params: unknown) => {
+          const p = (Array.isArray(params) ? params[0] : params) as { value: number | [number, number | null] | null };
+          const [t, v] = Array.isArray(p.value) ? p.value : [Number.NaN, p.value];
+          return v == null ? '' : `${tipLabel(t / 1000)} · ${live.current.format(v)}`;
+        },
       },
-    };
-    plot.current = new uPlot(opts, [x, y] as uPlot.AlignedData, el);
-    const resize = new ResizeObserver(() => plot.current?.setSize({ width: el.clientWidth, height }));
+      xAxis: kind === 'line'
+        ? { type: 'time', min: 'dataMin', max: 'dataMax', axisLine: { lineStyle: { color: line } }, axisTick: { show: false }, splitLine: { show: false },
+            axisLabel: { ...label, hideOverlap: true, formatter: xLabel } }
+        : { type: 'category', data: [], boundaryGap: true, axisLine: { lineStyle: { color: line } }, axisTick: { show: false }, splitLine: { show: false },
+            axisLabel: { ...label, hideOverlap: true, formatter: xLabel } },
+      yAxis: {
+        type: 'value', min: 0, ...(max != null ? { max, interval: max / 2 } : { splitNumber: 3 }),
+        axisLine: { show: false }, axisTick: { show: false },
+        splitLine: { lineStyle: { color: line, width: 1 } },
+        axisLabel: { ...label, formatter: (value: number) => live.current.format(value) },
+      },
+      series: [kind === 'line'
+        ? { type: 'line', smooth: false, showSymbol: false, sampling: 'lttb', connectNulls: false, symbolSize: 8, lineStyle: { color: accent, width: 2 },
+            itemStyle: { color: accent, borderColor: surface, borderWidth: 2 },
+            emphasis: { focus: 'none', lineStyle: { width: 2, color: accent } }, data: [] }
+        : { type: 'bar', barMaxWidth: 24, barCategoryGap: '30%', itemStyle: { color: accent, borderRadius: [4, 4, 0, 0] }, data: [] }],
+    });
+    instance.setOption(dataOption());
+    const resize = new ResizeObserver(() => instance.resize({ width: el.clientWidth, height }));
     resize.observe(el);
-    return () => { resize.disconnect(); plot.current?.destroy(); plot.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 값은 아래 효과가 setData로 넣는다.
-  }, [scheme, kind, max, height, span > 30 * 3600, span > 8 * 3600]);
+    return () => { resize.disconnect(); instance.dispose(); chart.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 값은 아래 효과가 setOption으로 넣는다.
+  }, [scheme, kind, max, height]);
 
-  useEffect(() => { plot.current?.setData([x, y] as uPlot.AlignedData); }, [x, y]);
+  useEffect(() => { chart.current?.setOption(dataOption()); }, [x, y]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const values = y.filter((v): v is number => v != null);
   const latest = values.at(-1);
@@ -125,8 +151,7 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
         : <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink"><span className="mr-[4px] text-[12px] font-normal text-ink-2">지금</span>{latest != null ? format(latest) : '–'}</span>}
     </figcaption>
     <div className="relative mt-[6px]" role="img" aria-label={summary}>
-      <div ref={box} className="w-full" />
-      <div ref={tip} hidden className="pointer-events-none absolute top-0 z-[1] whitespace-nowrap rounded-sm bg-toast px-[8px] py-[4px] text-[12px] leading-[16px] text-on-toast tabular-nums" />
+      <div ref={box} className="w-full" style={{ height }} />
       {values.length === 0 ? <p className="absolute inset-0 m-0 grid place-items-center text-[13px] text-ink-2">아직 기록이 없어요</p> : null}
     </div>
   </figure>;
