@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-// 모든 AI 결과가 끝난 뒤에 보이고 알린다(20261205100000): 학교 판정 대기열은 본문·그림을 24시간 기다리고,
+// 모든 AI 결과가 끝난 뒤에 보이고 알린다(20261205100000): 학교 판정 대기열은 본문·그림을 6시간 기다리고(목록 상한 24시간보다 먼저 판정),
 // AI 한도로 AI 없이 끝난 인턴십 요건은 다시 확인할 때까지 기다린다.
 const A = '00000000-0000-0000-0000-00000000000a';
 const long = 'x'.repeat(60);
@@ -47,13 +47,14 @@ test('school judging waits for the body instead of judging the title after 20 mi
   const db = await setup();
   try {
     await add(db, 'school/1', 'school', 1, { fetched: false });
-    await add(db, 'school/2', 'school', 25, { fetched: false });
-    assert.deepEqual(await queue(db), ['school/2']);   // 24시간이 지나면 제목만으로라도 판정한다
+    await add(db, 'school/2', 'school', 7, { fetched: false });
+    assert.deepEqual(await queue(db), ['school/2']);   // 6시간이 지나면 제목만으로라도 판정한다(목록 상한 24시간 전에)
     assert.equal((await state(db, 'school/1')).w, true);
+    assert.equal((await state(db, 'school/2')).w, true);   // 판정이 생기기 전에는 여전히 숨기고 알리지 않는다
   } finally { await db.close(); }
 });
 
-test('school judging waits for picture reading up to 24 hours, not 2 hours', async () => {
+test('school judging waits for picture reading up to 6 hours, not 2 hours', async () => {
   const db = await setup();
   try {
     await add(db, 'school/1', 'school', 3, { images: '["https://a/p.png"]' });
@@ -88,5 +89,19 @@ test('the 24 hour limit still ends waiting for a limited internship check', asyn
     await add(db, 'school/1', 'school', 25, { body: '본문이 있는 공지입니다' });
     await db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status,ai_status,assessed_at) values ('${A}','school/1','READY','limit',now())`);
     assert.equal((await state(db, 'school/1')).w, false);
+  } finally { await db.close(); }
+});
+
+test('a body arriving after a title-only judgment clears the judgment so it is judged again', async () => {
+  const db = await setup();
+  try {
+    await add(db, 'school/1', 'school', 7, { fetched: false });
+    await db.exec(`update platform_notices set body = null where id = 'school/1';
+      insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','school/1','relevant','제목만 봤어요','m')`);
+    await db.exec(`update platform_notices set body = '' , fetched_at = now() where id = 'school/1'`);   // 빈 본문은 지우지 않는다
+    assert.equal((await db.query('select count(*)::int as n from user_notice_judgments')).rows[0].n, 1);
+    await db.exec(`update platform_notices set body = '모집 기간과 대상이 적힌 본문' where id = 'school/1'`);
+    assert.equal((await db.query('select count(*)::int as n from user_notice_judgments')).rows[0].n, 0);
+    assert.equal((await state(db, 'school/1')).w, true);
   } finally { await db.close(); }
 });
