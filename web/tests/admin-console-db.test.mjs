@@ -63,6 +63,7 @@ async function setup(t) {
   `);
   await db.exec(await migration('20261205120000_admin_console.sql'));
   await db.exec(await migration('20261205130000_admin_ops_status.sql'));
+  await db.exec(await migration('20261205140000_admin_live_samples.sql'));
   await db.exec(`
     insert into public.admin_users(user_id) values ('${admin}');
     insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
@@ -124,7 +125,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 14);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -172,6 +173,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
     reset role;
     set role service_role;
     select public.admin_record_server_status('{"memory_kb":{"total":1000,"available":250,"swap_total":100,"swap_free":50},"load":[0.5,0.4,0.3]}');
+    select public.admin_record_server_sample(75, 50, 0.5);
     reset role;
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/a.png', 'pending', now());
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/b.png', 'failed', '9999-12-31');
@@ -192,8 +194,19 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   assert.deepEqual(series.hourly.at(-1).slice(1), [1, 1, 1, 1], 'judged, ocr, push, new notices this hour');
   assert.equal((await db.query('select public.admin_ops_timeseries(1000) as v')).rows[0].v.hours, 72);
   await assert.rejects(db.query("select public.admin_record_server_status('{}')"), { code: '42501' });
+  await assert.rejects(db.query('select public.admin_record_server_sample(1, 1, 1)'), { code: '42501' });
+  const recent = (await db.query("select public.admin_server_recent(now() - interval '1 minute') as v")).rows[0].v;
+  assert.deepEqual(recent.map((p) => p.slice(1)), [[75, 50, 0.5]]);
+  assert.deepEqual((await db.query("select public.admin_server_recent(now() + interval '1 minute') as v")).rows[0].v, []);
+  await db.exec('reset role; set role service_role');
+  for (const bad of ['101, 0, 0', '-1, 0, 0', '50, 120, 0', '50, 0, -1', 'null, 0, 0']) {
+    await assert.rejects(db.query(`select public.admin_record_server_sample(${bad})`), { code: '22023' }, bad);
+  }
+  await db.query('select public.admin_record_server_sample(10, null, 0.1)');
+  await as(db, 'authenticated', admin);
   await as(db, 'authenticated', member);
   await assert.rejects(db.query('select public.admin_ops_timeseries(6)'), { code: '42501' });
+  await assert.rejects(db.query('select public.admin_server_recent(null)'), { code: '42501' });
   await assert.rejects(db.query('select * from public.admin_server_history'), { code: '42501' });
   await as(db, 'authenticated', admin);
   const feedback = (await db.query('select body, user_email from public.admin_list_feedback()')).rows;

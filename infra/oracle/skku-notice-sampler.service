@@ -1,0 +1,22 @@
+[Unit]
+Description=Sample server memory and load every 10 seconds for the admin graphs
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=skku
+EnvironmentFile=/etc/skku-notice/worker.env
+ExecStart=/opt/skku-notice-platform/bin/skku-notice-sampler.sh
+Restart=always
+RestartSec=30
+MemoryMax=16M
+CPUQuota=5%
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
