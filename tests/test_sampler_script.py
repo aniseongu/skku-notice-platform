@@ -44,3 +44,19 @@ def test_refuses_bad_url(tmp_path):
 def test_refuses_non_secret_key(tmp_path):
     result, log = run(tmp_path, {"SUPABASE_SECRET_KEY": "sb_publishable_x"})
     assert result.returncode == 1 and not log.exists()
+
+
+def test_refuses_url_with_suffix_tricks(tmp_path):
+    result, log = run(tmp_path, {"SUPABASE_URL": "https://example.invalid/?x=.supabase.co"})
+    assert result.returncode == 1 and not log.exists()
+
+
+def test_refuses_key_that_could_add_curl_options(tmp_path):
+    result, log = run(tmp_path, {"SUPABASE_SECRET_KEY": 'sb_secret_x"\nurl = "https://evil'})
+    assert result.returncode == 1 and not log.exists()
+
+
+def test_skips_and_reports_unreadable_sample(tmp_path):
+    result, log = run(tmp_path, {"SAMPLER_MEMINFO": str(tmp_path / "missing")})
+    assert result.returncode == 0 and not log.exists()
+    assert "sample failed" in result.stderr

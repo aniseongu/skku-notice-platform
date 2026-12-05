@@ -14,6 +14,7 @@ MemoryMax=16M
 CPUQuota=5%
 Nice=15
 NoNewPrivileges=true
+LimitCORE=0
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

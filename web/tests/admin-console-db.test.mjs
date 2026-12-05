@@ -125,7 +125,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 15);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -203,6 +203,14 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
     await assert.rejects(db.query(`select public.admin_record_server_sample(${bad})`), { code: '22023' }, bad);
   }
   await db.query('select public.admin_record_server_sample(10, null, 0.1)');
+  // 3일 넘은 점은 다음 기록 때 지워지고, 샘플러 점이 있으면 1분 워커는 이력을 더하지 않는다.
+  await db.exec(`reset role; insert into public.admin_server_history values (now() - interval '4 days', 1, 1, 1), (now() - interval '2 days', 2, 2, 2)`);
+  await db.exec('set role service_role');
+  await db.query('select public.admin_record_server_sample(11, 1, 0.2)');
+  const kept = (await db.query("select count(*)::int as n, min(collected_at) > now() - interval '3 days' as fresh from public.admin_server_history")).rows[0];
+  assert.equal(kept.fresh, true, 'points older than 3 days are trimmed');
+  await db.query(`select public.admin_record_server_status('{"memory_kb":{"total":1000,"available":900}}')`);
+  assert.equal((await db.query('select count(*)::int as n from public.admin_server_history')).rows[0].n, kept.n, 'no extra point while samples are fresh');
   await as(db, 'authenticated', admin);
   await as(db, 'authenticated', member);
   await assert.rejects(db.query('select public.admin_ops_timeseries(6)'), { code: '42501' });
