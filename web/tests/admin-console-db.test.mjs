@@ -52,7 +52,17 @@ async function setup(t) {
     create table public.user_feedback(id uuid primary key default gen_random_uuid(), user_id uuid, kind text,
       body text, reply_email text, created_at timestamptz default now());
   `);
+  await db.exec(`
+    alter table public.user_ai_keys add column error_at timestamptz;
+    alter table platform_sources add column if not exists external boolean not null default false;
+    alter table platform_sources add column if not exists coop boolean not null default false;
+    create table if not exists public.platform_notice_images(notice_id text, image_url text, status text, last_attempt_at timestamptz);
+    create table if not exists public.user_notice_judgments(user_id uuid, notice_id text, created_at timestamptz default now());
+    create table if not exists public.user_notice_graduation_assessments(user_id uuid, notice_id text, status text);
+    create table if not exists public.user_notification_history(id bigserial, user_id uuid, status text, updated_at timestamptz default now());
+  `);
   await db.exec(await migration('20261205120000_admin_console.sql'));
+  await db.exec(await migration('20261205130000_admin_ops_status.sql'));
   await db.exec(`
     insert into public.admin_users(user_id) values ('${admin}');
     insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
@@ -87,6 +97,7 @@ const CALLS = [
   ['select * from public.admin_list_board_requests()', []],
   ['select * from public.admin_list_feedback()', []],
   ['select public.admin_set_hidden($1, $2, $3)', ['question', question, true]],
+  ['select public.admin_ops_status()', []],
 ];
 
 test('admin functions refuse anonymous and ordinary accounts and keep admin_users closed', async (t) => {
@@ -103,6 +114,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
   await assert.rejects(db.query(`insert into public.admin_users values ('${member}')`), { code: '42501' });
   await assert.rejects(db.query('select public.admin_require()'), { code: '42501' });
   await assert.rejects(db.query(`select public.admin_last_active('${member}')`), { code: '42501' });
+  await assert.rejects(db.query('select * from public.admin_server_snapshots'), { code: '42501' });
   await as(db, 'anon');
   await assert.rejects(db.query('select public.is_admin()'), { code: '42501' });
   await db.exec('reset role');
@@ -112,7 +124,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 9);
+  assert.equal(rows.length, 10);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -155,6 +167,19 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
 
   const requests = (await db.query('select name, requester_email from public.admin_list_board_requests()')).rows;
   assert.deepEqual(requests, [{ name: '학과', requester_email: 'member@example.com' }]);
+  await db.exec(`
+    reset role;
+    insert into public.admin_server_snapshots(snapshot) values ('{"memory_kb":{"total":1000}}');
+    insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/a.png', 'pending', now());
+    insert into public.user_notice_judgments(user_id, notice_id) values ('${member}', 'school/1');
+    insert into public.user_notification_history(user_id, status) values ('${member}', 'sent');
+  `);
+  await as(db, 'authenticated', admin);
+  const ops = (await db.query('select public.admin_ops_status() as v')).rows[0].v;
+  assert.equal(ops.server.snapshot.memory_kb.total, 1000);
+  assert.deepEqual([ops.ocr.pending, ops.ocr.tried_1h, ops.ai.judged_1h, ops.ai.keys_active, ops.push.sent_24h, ops.notices.new_24h],
+    [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(ops.stale_sources.map((s) => s.id), ['school'], 'subscribed source never collected');
   const feedback = (await db.query('select body, user_email from public.admin_list_feedback()')).rows;
   assert.deepEqual(feedback, [{ body: '알림이 안 와요', user_email: 'member@example.com' }]);
 });
