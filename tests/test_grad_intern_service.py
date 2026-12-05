@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 import json
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from skku_notice import grad_intern_facts as gf
 from skku_notice import grad_intern_service as svc
@@ -231,32 +232,26 @@ def test_stale_assessments_are_requeued_each_run_for_the_current_ruleset():
     assert svc.run_graduation(Store([]), MASTER, NOW)["grad_stale"] == 0
 
 
-def test_requeue_stale_only_flips_ready_rows_of_an_old_ruleset_one_by_one():
+def test_requeue_stale_only_flips_active_ready_rows_of_an_old_ruleset():
     from skku_notice.byok_judge import JudgeStore as RealStore
 
     calls = []
 
-    class Resp:
-        def __init__(self, data):
-            self._data = data
-
-        def json(self):
-            return self._data
-
     class Fake(RealStore):
-        def __init__(self):
-            pass
+        dormant_users = frozenset({"dormant"})
 
-        def _request(self, method, path, **kwargs):
-            calls.append((method, path, kwargs.get("params"), kwargs.get("json")))
-            return Resp([{"user_id": "u1", "notice_id": "n1"}, {"user_id": "u2", "notice_id": "n2"}] if method == "GET" else [])
+        def _request(self, method, path, *, params, json=None):
+            assert path == "user_notice_graduation_assessments"
+            calls.append((method, params, json))
+            rows = [{"user_id": user, "notice_id": "n1"} for user in ("dormant", "u1", "u2")]
+            return SimpleNamespace(json=lambda: rows if method == "GET" and params["offset"] == "0" else [])
 
-    assert Fake().requeue_stale("r3", 5) == 2
-    get = calls[0]
-    assert get[0] == "GET" and get[2]["status"] == "eq.READY" and get[2]["ruleset_version"] == "neq.r3" and get[2]["limit"] == "5"
-    patches = [c for c in calls if c[0] == "PATCH"]
-    assert len(patches) == 2 and all(c[2]["status"] == "eq.READY" and c[3]["status"] == "PENDING" for c in patches)
-    assert {c[2]["user_id"] for c in patches} == {"eq.u1", "eq.u2"}   # 사용자마다 따로, 그 사용자의 판정만
+    assert Fake.__new__(Fake).requeue_stale("r3", 5) == 2
+    assert calls[0][1]["status"] == "eq.READY" and calls[0][1]["ruleset_version"] == "neq.r3"
+    patches = [call for call in calls if call[0] == "PATCH"]
+    assert len(patches) == 2
+    assert {params["user_id"] for _, params, _ in patches} == {"eq.u1", "eq.u2"}
+    assert all(params["status"] == "eq.READY" and payload["status"] == "PENDING" for _, params, payload in patches)
 
 
 def test_rule_text_change_reruns_rules_from_stored_facts_without_any_ai_call():
@@ -287,26 +282,26 @@ def test_judgments_that_ended_without_ai_are_retried_after_twelve_hours_with_the
 
     calls = []
 
-    class Resp:
-        def __init__(self, data):
-            self._data = data
-
-        def json(self):
-            return self._data
+    users = ["dormant", "u1", "u2", "u3", "u4", "u5", "u6"]
+    rows = [{"user_id": user, "notice_id": "n1"} for user in users]
 
     class Fake(RealStore):
-        def __init__(self):
-            pass
+        dormant_users = frozenset({"dormant"})
 
-        def _request(self, method, path, **kwargs):
-            calls.append((method, kwargs.get("params"), kwargs.get("json")))
-            return Resp([{"user_id": "u1", "notice_id": "n1"}] if method == "GET" else [])
+        def _request(self, method, path, *, params, json=None):
+            assert path == "user_notice_graduation_assessments"
+            calls.append((method, params, json))
+            if method == "GET":
+                offset = int(params["offset"])
+                return SimpleNamespace(json=lambda: rows[offset:offset + 3])
 
-    assert Fake().requeue_retryable(12, 5) == 1
+    assert Fake.__new__(Fake).requeue_retryable(12, 5) == 5
     get = calls[0]
-    assert get[1]["ai_status"] == "in.(limit,unavailable)" and get[1]["assessed_at"].startswith("lt.") and get[1]["limit"] == "5"
-    patch = calls[1]
-    assert patch[0] == "PATCH" and patch[1]["user_id"] == "eq.u1" and patch[2]["status"] == "PENDING"   # 그 사용자의 행만
+    assert get[1]["ai_status"] == "in.(limit,unavailable)" and get[1]["assessed_at"].startswith("lt.")
+    patches = [c for c in calls if c[0] == "PATCH"]
+    assert len(patches) == 5
+    assert [params["user_id"] for _, params, _ in patches] == ["eq.u1", "eq.u2", "eq.u3", "eq.u4", "eq.u5"]
+    assert all(params["status"] == "eq.READY" and payload["status"] == "PENDING" for _, params, payload in patches)
 
     class RetryStore(Store):
         def requeue_retryable(self, hours, limit):

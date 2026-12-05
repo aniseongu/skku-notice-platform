@@ -12,6 +12,7 @@ import re
 import sys
 import time
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 
 from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
@@ -76,24 +77,33 @@ REJECTED_CODES = {400, 401, 403}
 
 
 class JudgeStore(NoticeStore):
+    dormant_users: frozenset[str] = frozenset()
+
+    def load_dormant_users(self) -> None:
+        """Replace the previous run's snapshot, including the empty fallback on lookup failure."""
+        self.dormant_users = self.dormant_user_ids()
+
+    def _active_rows(self, table: str, params: dict[str, str], limit: int) -> list[dict]:
+        rows = self._paged_rows(table, params)
+        return list(islice((row for row in rows if row["user_id"] not in self.dormant_users), limit))
+
     def keys(self) -> list[dict]:
-        return self._request(
-            "GET",
+        return self._active_rows(
             "user_byok_keys",
-            params={
+            {
                 "select": "user_id,ciphertext,model,used_on,used_today,last_error,error_at",
                 "disabled_at": "is.null",
                 "order": "user_id",
-                "limit": str(MAX_USERS_PER_RUN),
             },
-        ).json()
+            MAX_USERS_PER_RUN,
+        )
 
     # Groq 키와 AI 설정. 표가 없는 환경이면 비어 있는 것으로 읽어 Gemini 동작을 그대로 둔다.
     def ai_key_users(self) -> list[str]:
         try:
-            rows = self._request("GET", "user_ai_keys", params={
-                "select": "user_id", "disabled_at": "is.null", "order": "user_id",
-                "limit": str(MAX_USERS_PER_RUN)}).json()
+            rows = self._active_rows("user_ai_keys", {
+                "select": "user_id", "disabled_at": "is.null", "order": "user_id,provider",
+            }, MAX_USERS_PER_RUN)
         except StoreError:
             return []
         return list(dict.fromkeys(r["user_id"] for r in rows))
@@ -124,17 +134,19 @@ class JudgeStore(NoticeStore):
         rows = self._request("GET", "user_profiles", params=params).json()
         return build_judge_profile(rows[0] if rows else {})
 
+    def _queue_rpc(self, name: str, limit: int, **params):
+        return self._request("POST", f"rpc/{name}", json={
+            "p_limit": limit, "p_dormant_users": sorted(self.dormant_users), **params,
+        }).json()
+
     def reuse_duplicates(self, limit: int = 200) -> int:
         """같은 공지의 사본에 있는 판정·번역·졸업요건을 대표 글에 복사한다(AI를 다시 부르지 않는다)."""
-        response = self._request("POST", "rpc/reuse_duplicate_ai", json={"p_limit": limit})
-        return int(response.json() or 0)
+        return int(self._queue_rpc("reuse_duplicate_ai", limit) or 0)
 
     def enqueue_graduation(self, limit: int) -> int:
-        response = self._request("POST", "rpc/enqueue_graduation_assessments", json={"p_limit": limit})
-        total = int(response.json() or 0)
+        total = int(self._queue_rpc("enqueue_graduation_assessments", limit) or 0)
         try:  # 판정 뒤에 요약이 생긴 글을 다시 판정한다(함수가 아직 없으면 건너뛴다)
-            again = self._request("POST", "rpc/requeue_graduation_after_summary", json={"p_limit": 3})
-            total += int(again.json() or 0)
+            total += int(self._queue_rpc("requeue_graduation_after_summary", 3) or 0)
         except StoreError:
             pass
         return total
@@ -144,25 +156,20 @@ class JudgeStore(NoticeStore):
         사용자가 아무것도 하지 않아도 새 문장으로 바뀐다. 한 번에 조금씩만 대기로 돌려
         화면에서 판정이 사라지는 시간을 짧게 하고, 대기로 돌린 건은 같은 실행에서 바로 처리한다.
         각 사용자의 판정은 그 사용자의 키로만 다시 만든다."""
-        rows = self._request("GET", "user_notice_graduation_assessments", params={
-            "status": "eq.READY", "ruleset_version": f"neq.{ruleset}", "select": "user_id,notice_id",
-            "order": "assessed_at.asc", "limit": str(max(1, limit))}).json()
-        now = datetime.now(UTC).isoformat()
-        for row in rows:
-            where = {"user_id": f"eq.{row['user_id']}", "notice_id": f"eq.{row['notice_id']}",
-                     "status": "eq.READY"}
-            self._request("PATCH", "user_notice_graduation_assessments", params=where,
-                          json={"status": "PENDING", "requested_at": now})
-        return len(rows)
+        return self._requeue_ready({"ruleset_version": f"neq.{ruleset}"}, limit)
 
     def requeue_retryable(self, older_than_hours: int, limit: int) -> int:
         """한도나 장애로 AI 없이 끝난 판정을 시간이 지난 뒤 다시 시도한다(화면의 "내일 다시 확인해요").
         다시 한도에 걸리면 완료 시각이 새로 찍혀 다시 기다린다. 쓰는 것은 그 사용자의 키뿐이다."""
         cutoff = (datetime.now(UTC) - timedelta(hours=older_than_hours)).isoformat()
-        rows = self._request("GET", "user_notice_graduation_assessments", params={
-            "status": "eq.READY", "ai_status": "in.(limit,unavailable)", "assessed_at": f"lt.{cutoff}",
-            "select": "user_id,notice_id", "order": "assessed_at.asc",
-            "limit": str(max(1, limit))}).json()
+        filters = {"ai_status": "in.(limit,unavailable)", "assessed_at": f"lt.{cutoff}"}
+        return self._requeue_ready(filters, limit)
+
+    def _requeue_ready(self, filters: dict[str, str], limit: int) -> int:
+        rows = self._active_rows("user_notice_graduation_assessments", {
+            **filters, "status": "eq.READY",
+            "select": "user_id,notice_id", "order": "assessed_at,user_id,notice_id",
+        }, max(1, limit))
         now = datetime.now(UTC).isoformat()
         for row in rows:
             where = {"user_id": f"eq.{row['user_id']}", "notice_id": f"eq.{row['notice_id']}",
@@ -172,7 +179,7 @@ class JudgeStore(NoticeStore):
         return len(rows)
 
     def graduation_requests(self, limit: int) -> list[dict]:
-        return self._request("POST", "rpc/list_graduation_requests", json={"p_limit": limit}).json()
+        return self._queue_rpc("list_graduation_requests", limit)
 
     def key_for(self, user_id: str) -> dict | None:
         rows = self._request("GET", "user_byok_keys", params={
@@ -328,6 +335,9 @@ def run_judging(
               "rejected": 0, "limited": 0, "errors": 0, "dup_reused": 0}
     today = now.astimezone(UTC).date().isoformat()
     started = clock()
+    load_dormant_users = getattr(store, "load_dormant_users", None)
+    if load_dormant_users:
+        load_dormant_users()
     reuse = getattr(store, "reuse_duplicates", None)
     if reuse:
         try:

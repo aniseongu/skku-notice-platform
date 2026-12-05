@@ -117,6 +117,74 @@ def test_judges_with_the_users_own_key_and_saves_per_user_results():
     assert store.updates[-1][1] == cleared
 
 
+@pytest.mark.parametrize("snapshot_fails", [False, True], ids=["refresh", "rpc-failure"])
+def test_worker_skips_dormant_users_before_caps_and_refreshes_the_snapshot(snapshot_fails, capsys):
+    dormant, active = "dormant", "notification-only"
+    snapshots = [[dormant], []]
+    skipped_prefix = [{"user_id": f"asleep-{i:02}"} for i in range(judge.MAX_USERS_PER_RUN)]
+    snapshots[0].extend(row["user_id"] for row in skipped_prefix)
+    keys = [*skipped_prefix, key_row(dormant), key_row(active)]
+    items = ITEMS.copy()
+    saved, pending_calls, queue_calls = [], [], []
+    store = judge.JudgeStore.__new__(judge.JudgeStore)
+
+    def request(method, path, *, params=None, json=None, **kwargs):
+        if path == "rpc/dormant_user_snapshot":
+            snapshot = snapshots.pop(0)
+            if snapshot_fails and not snapshots:
+                raise judge.StoreError("private request details")
+            return SimpleNamespace(json=lambda: snapshot)
+        if path == "user_byok_keys" and method == "GET":
+            offset = int(params["offset"])
+            return SimpleNamespace(json=lambda: keys[offset:offset + judge.MAX_USERS_PER_RUN])
+        if path in {"user_ai_keys", "user_ai_preferences", "user_profiles"}:
+            return SimpleNamespace(json=lambda: [])
+        if path.startswith("rpc/list_byok_pending"):
+            user = json["p_user_id"]
+            pending_calls.append((path, user))
+            done = {row["notice_id"] for row in saved if row["user_id"] == user}
+            pending = [item for item in items if item["notice_id"] not in done]
+            return SimpleNamespace(json=lambda: pending if path == "rpc/list_byok_pending" else [])
+        if path.startswith("rpc/"):
+            queue_calls.append((path, json["p_dormant_users"]))
+            return SimpleNamespace(json=lambda: [] if path.endswith("list_graduation_requests") else 0)
+        if path == "user_notice_judgments":
+            saved.extend(json)
+        else:
+            assert method == "PATCH" and path == "user_byok_keys"
+        return None
+
+    store._request = request
+    reply = Reply('{"items": [{"id": "ext/1", "verdict": "relevant", "reason": "개발 직무"}]}')
+    expected_snapshot = sorted(snapshots[0])
+    assert judge.run_judging(store, MASTER, NOW, factory(reply))["judged"] == 1
+    assert [row["user_id"] for row in saved] == [active]
+    assert {user for _, user in pending_calls} == {active}
+    assert len(snapshots) == 1
+
+    store.enqueue_graduation(10)
+    store.graduation_requests(40)
+    assert {path for path, _ in queue_calls} == {
+        "rpc/reuse_duplicate_ai", "rpc/enqueue_graduation_assessments", "rpc/requeue_graduation_after_summary",
+        "rpc/list_graduation_requests",
+    }
+    assert all(ids == expected_snapshot for _, ids in queue_calls)
+    keys[:] = keys[-2:]
+    items[:] = [{**ITEMS[0], "notice_id": "ext/2"}]
+    queue_calls.clear()
+    next_reply = Reply('{"items": [{"id": "ext/2", "verdict": "relevant", "reason": "개발 직무"}]}')
+    assert judge.run_judging(store, MASTER, NOW, factory(next_reply))["judged"] == 2
+    assert [(row["user_id"], row["notice_id"]) for row in saved] == [
+        (active, "ext/1"), (dormant, "ext/2"), (active, "ext/2"),
+    ]
+    assert snapshots == []
+    store.enqueue_graduation(10)
+    store.graduation_requests(40)
+    assert all(ids == [] for _, ids in queue_calls)
+    warning = capsys.readouterr().err.splitlines()
+    assert warning == (["경고: 휴면 사용자 조회 실패 (StoreError)"] if snapshot_fails else [])
+
+
 def test_a_key_is_never_used_for_another_user():
     other = key_row("user-b")
     other["ciphertext"] = key_row("user-a")["ciphertext"]  # moved to another user's row

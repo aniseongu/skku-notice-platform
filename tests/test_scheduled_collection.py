@@ -1,4 +1,5 @@
-from datetime import date, datetime
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -373,6 +374,79 @@ def test_catalog_boards_are_collected_only_when_someone_follows_them(monkeypatch
     assert job.run_collection(CATALOG, store, NOW, {"dept-b"}) == (2, 0)
     assert fetched == ["https://www.skku.edu/notice", "https://b.skku.edu/notice.do"]
     assert set(store.sources) == {"school", "dept-b"}
+
+
+@pytest.mark.parametrize("snapshot_fails", [False, True], ids=["dormant-filter", "rpc-failure"])
+def test_collection_targets_use_the_dormant_snapshot_when_available(snapshot_fails, monkeypatch, capsys):
+    store = job.NoticeStore.__new__(job.NoticeStore)
+    subscriptions = [
+        {"user_id": "dormant", "source_id": "dept-a"},
+        {"user_id": "dormant", "source_id": "dept-b"},
+        {"user_id": "notification-only", "source_id": "dept-b"},
+    ]
+    requests = []
+
+    def request(method, path, **kwargs):
+        requests.append((method, path))
+        if path == "rpc/dormant_user_snapshot":
+            if snapshot_fails:
+                raise job.StoreError("private request details")
+            return SimpleNamespace(json=lambda: ["dormant"])
+        assert path == "user_source_subscriptions"
+        assert kwargs["params"]["order"] == "user_id,source_id"
+        offset = int(kwargs["params"]["offset"])
+        return SimpleNamespace(json=lambda: subscriptions[offset:offset + 2])
+
+    store._request = request
+    subscribed = store.subscribed_source_ids()
+    assert subscribed == ({"dept-a", "dept-b"} if snapshot_fails else {"dept-b"})
+    assert requests.count(("POST", "rpc/dormant_user_snapshot")) == 1
+    assert capsys.readouterr().err.splitlines() == (
+        ["경고: 휴면 사용자 조회 실패 (StoreError)"] if snapshot_fails else []
+    )
+
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
+    monkeypatch.setattr(job, "parse_list", lambda _html, source_id, _url: [_notice(source_id, 1)])
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    collected = MemoryStore()
+    source_ids = {"school", *subscribed}
+    assert job.run_collection(CATALOG, collected, NOW, subscribed) == (len(source_ids), 0)
+    assert set(collected.sources) == source_ids
+
+
+def test_resuming_an_on_demand_board_preserves_old_post_push_guards(monkeypatch):
+    store = MemoryStore()
+    settings = {**CATALOG, "sources": [CATALOG["sources"][1]]}
+    existing = replace(_notice("dept-a", 1), posted_on=(NOW - timedelta(days=23)).date())
+    unseen_old = replace(_notice("dept-a", 2), posted_on=(NOW - timedelta(days=4)).date())
+    new = replace(_notice("dept-a", 3), posted_on=NOW.date())
+    listing = [existing]
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: listing)
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    previous_run = NOW - timedelta(days=22)
+    assert job.run_collection(settings, store, previous_run, {"dept-a"}) == (1, 0)
+    assert job.run_collection(settings, store, NOW, set()) == (0, 0)
+    store.sources["dept-a"]["last_success_at"] = None  # clear_dormant clears only this column.
+
+    first_device = NOW - timedelta(minutes=1)
+    listing[:] = [replace(existing, posted_on=NOW.date()), unseen_old, new]
+    assert job.run_collection(settings, store, NOW, {"dept-a"}) == (3, 0)
+    old_row, unseen_row, new_row = (store.rows[f"dept-a/{i}"] for i in (1, 2, 3))
+    # The separate PGlite test drives the actual notice_push_eligible SQL with these input cases.
+    assert datetime.fromisoformat(old_row["first_seen"]) < first_device
+    assert old_row["posted_on"] == existing.posted_on.isoformat()
+    assert datetime.fromisoformat(unseen_row["first_seen"]) > first_device
+    assert date.fromisoformat(unseen_row["posted_on"]) < NOW.date() - timedelta(days=3)
+    assert unseen_row["changed_at"] is None
+    assert datetime.fromisoformat(new_row["first_seen"]) > first_device
+    assert new_row["posted_on"] == NOW.date().isoformat()
 
 
 def test_catalog_registration_makes_boards_subscribable_without_collecting():

@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -147,12 +148,31 @@ class NoticeStore:
                 "id": f"in.({ids})", "fetched_at": "not.is.null", "select": cols}).json()
         return rows, important
 
+    def _paged_rows(self, table: str, params: dict[str, str]) -> Iterator[dict]:
+        offset = 0
+        while True:
+            page = {**params, "offset": str(offset), "limit": "1000"}
+            rows = self._request("GET", table, params=page).json()
+            if not rows:
+                return
+            yield from rows
+            offset += len(rows)
+
+    def dormant_user_ids(self) -> frozenset[str]:
+        # A scalar array keeps the whole snapshot even when PostgREST caps the number of rows.
+        try:
+            return frozenset(self._request("POST", "rpc/dormant_user_snapshot", json={}).json())
+        except (StoreError, ValueError, TypeError) as exc:
+            print(f"경고: 휴면 사용자 조회 실패 ({type(exc).__name__})", file=sys.stderr, flush=True)
+            return frozenset()
+
     def subscribed_source_ids(self) -> set[str]:
-        """Boards that at least one user follows. Only these on-demand boards are collected."""
-        rows = self._request(
-            "GET", "user_source_subscriptions", params={"select": "source_id", "limit": "20000"}
-        ).json()
-        return {row["source_id"] for row in rows}
+        """Boards followed by at least one non-dormant user."""
+        dormant_users = self.dormant_user_ids()
+        rows = self._paged_rows("user_source_subscriptions", {
+            "select": "user_id,source_id", "order": "user_id,source_id",
+        })
+        return {row["source_id"] for row in rows if row["user_id"] not in dormant_users}
 
     def shared_sources(self) -> list[dict]:
         rows = self._request("GET", "platform_sources", params={
