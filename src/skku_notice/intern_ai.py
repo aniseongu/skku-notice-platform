@@ -2,6 +2,7 @@
 # 출처: https://github.com/googleapis/python-genai#json-response-schema
 """Judge public internship postings for a software undergraduate using Gemini."""
 
+import copy
 import hashlib
 import json
 import re
@@ -9,6 +10,7 @@ import sys
 
 from google.genai import types
 
+from skku_notice import grad_intern_facts
 from skku_notice.eligibility import ELIGIBILITY_RULE
 from skku_notice.fetch import ImageData
 from skku_notice.gemini_client import gemini_client
@@ -31,6 +33,17 @@ SCHEMA = {
             "reason": {"type": "STRING"}, "summary": {"type": "STRING"}}, "required": ["id", "verdict", "reason", "summary"]}}},
     "required": ["items"],
 }
+# 판정과 졸업요건 사실 추출을 한 번에(2026-12-05): 인턴 공고 판정 호출이 공고마다 facts도 함께 채운다.
+# 졸업요건 워커는 같은 사용자·같은 공고 글의 사실 캐시(platform_notice_ai_facts)를 찾아 AI를 다시 부르지 않는다.
+FACTS_SCHEMA = copy.deepcopy(SCHEMA)
+FACTS_SCHEMA["properties"]["items"]["items"]["properties"]["facts"] = copy.deepcopy(grad_intern_facts.SCHEMA)
+FACTS_SCHEMA["properties"]["items"]["items"]["required"] = [
+    *SCHEMA["properties"]["items"]["items"]["required"], "facts"]
+FACTS_RULE = (
+    " 각 공고의 facts에는 판정과 따로, 졸업요건 확인에 쓸 그 공고의 사실을 넣으세요. facts는 판정 이유와 섞지 말고 "
+    "다음 규칙만 따르세요: " + grad_intern_facts.SYSTEM
+)
+
 SYSTEM = (
     "소프트웨어학과 학부생에게 지원할 만한 인턴 공고인지 본문과 첨부된 공고 이미지를 함께 판정하세요. "
     "실제 모집 직무, 담당 업무, 지원 자격을 근거로 IT 개발, 데이터, 인공지능, 보안, QA 등 "
@@ -118,7 +131,7 @@ def intern_fingerprint(title: str, body: str, images: list[str], model: str, pro
 
 def judge_internships(
     items: list[dict], model: str, api_key: str, profile: dict | None = None,
-    images: dict[str, list[ImageData]] | None = None, client: object | None = None,
+    images: dict[str, list[ImageData]] | None = None, client: object | None = None, facts: bool = False,
 ) -> dict[str, Judgment]:
     """One bounded batch. Failure and invalid outputs return no decision and must be retried."""
     batch = items[:BATCH]
@@ -136,8 +149,9 @@ def judge_internships(
         client = client or gemini_client(api_key)
         response = client.models.generate_content(
             model=model, contents=contents,
-            config=types.GenerateContentConfig(system_instruction=SYSTEM + LANGUAGE_RULE + SUMMARY_RULE,
-                                               response_mime_type="application/json", response_schema=SCHEMA),
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM + LANGUAGE_RULE + SUMMARY_RULE + (FACTS_RULE if facts else ""),
+                response_mime_type="application/json", response_schema=FACTS_SCHEMA if facts else SCHEMA),
         )
         replies = json.loads(response.text)["items"]
         if not isinstance(replies, list):
@@ -163,5 +177,9 @@ def judge_internships(
             if not has_hangul(clean):
                 clean = FALLBACK_REASON
             safe_verdict, safe_reason = preference_safe_decision(verdict, clean)
-            judgments[key] = Judgment(safe_verdict, safe_reason, model, summary=clean_summary(reply.get("summary")))
+            found_facts = reply.get("facts") if facts else None
+            if not (isinstance(found_facts, dict) and set(grad_intern_facts.SCHEMA["required"]) <= set(found_facts)):
+                found_facts = None   # 모양이 다르면 버린다: 졸업요건 워커가 따로 다시 묻는다
+            judgments[key] = Judgment(safe_verdict, safe_reason, model, summary=clean_summary(reply.get("summary")),
+                                      facts=found_facts)
     return judgments

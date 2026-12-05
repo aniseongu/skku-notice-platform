@@ -430,3 +430,95 @@ def test_a_school_notice_the_ai_keeps_returning_nothing_for_does_not_block_inter
     store = FakeStore([key_row("user-a")], school=school)   # 학교 공지는 판정이 안 나온다(빈 결과)
     judge.run_judging(store, MASTER, NOW, factory(reply))
     assert [row["notice_id"] for row in store.saved] == ["ext/1"]
+
+
+FACTS = {"organization_name": "넥스트소프트", "organization_type": "incorporated_company", "work_mode": "full_time",
+         "start_date": "2027-01-04", "end_date": "2027-02-26", "explicitly_stated_hours": 0, "duration_months": 0,
+         "task_category": "application_embedded", "tasks": ["서버 개발"], "academic_credit": 0,
+         "evidence": [{"field": "organization", "quote": "넥스트소프트"}]}
+
+
+class FactsStore(FakeStore):
+    def __init__(self, *args, needs=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.needs, self.facts_saved = needs, []
+
+    def needs_graduation_facts(self, user_id):
+        return self.needs
+
+    def save_ai_facts(self, user_id, notice_id, text_hash, version, reply, model):
+        self.facts_saved.append((user_id, notice_id, text_hash, version, reply, model))
+
+
+def test_internship_judging_also_fills_the_graduation_facts_cache_in_the_same_call():
+    import hashlib
+    import json
+
+    from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
+
+    reply = Reply(json.dumps({"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요",
+                                         "summary": "", "facts": FACTS}]}, ensure_ascii=False))
+    client = FakeClient(reply)
+    store = FactsStore([key_row("user-a")])
+    judge.run_judging(store, MASTER, NOW, lambda _key: client)
+    assert len(client.models.calls) == 1   # 판정과 사실 추출이 호출 하나
+    config = client.models.calls[0]["config"]
+    assert "facts" in config.response_schema["properties"]["items"]["items"]["properties"]
+    expected_hash = hashlib.md5(f"{ITEMS[0]['title']}|{ITEMS[0]['body']}".encode()).hexdigest()
+    assert store.facts_saved == [("user-a", "ext/1", expected_hash, EXTRACTOR_VERSION, FACTS, "gemini-3.1-flash-lite")]
+
+
+def test_users_who_do_not_need_graduation_checks_keep_the_plain_judging_call():
+    reply = Reply('{"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}')
+    client = FakeClient(reply)
+    store = FactsStore([key_row("user-a")], needs=False)
+    judge.run_judging(store, MASTER, NOW, lambda _key: client)
+    config = client.models.calls[0]["config"]
+    assert "facts" not in config.response_schema["properties"]["items"]["items"]["properties"]
+    assert store.facts_saved == [] and len(store.saved) == 1
+
+
+def test_malformed_facts_are_dropped_but_the_judgment_is_kept():
+    import json
+
+    broken = {k: v for k, v in FACTS.items() if k != "evidence"}
+    reply = Reply(json.dumps({"items": [{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요",
+                                         "summary": "", "facts": broken}]}, ensure_ascii=False))
+    store = FactsStore([key_row("user-a")])
+    judge.run_judging(store, MASTER, NOW, factory(reply))
+    assert store.facts_saved == [] and [row["notice_id"] for row in store.saved] == ["ext/1"]
+
+
+def test_facts_from_a_body_cut_for_groq_are_not_cached():
+    from types import SimpleNamespace
+
+    long_row = {"notice_id": "ext/1", "title": "개발 인턴", "body": "가" * (judge.GROQ_BODY_CHARS + 1)}
+    short_row = {"notice_id": "ext/2", "title": "개발 인턴", "body": "짧은 본문"}
+    found = {key: SimpleNamespace(facts=FACTS, model="m") for key in ("ext/1", "ext/2")}
+    store = FactsStore([])
+    assert judge.save_joined_facts(store, "user-a", [long_row, short_row], found, "m", truncated=True) == 1
+    assert [row[1] for row in store.facts_saved] == ["ext/2"]
+    assert judge.save_joined_facts(store, "user-a", [long_row], found, "m", truncated=False) == 1
+
+
+def test_needs_graduation_facts_follows_the_same_rule_as_the_graduation_queue():
+    class Resp:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def json(self):
+            return self.rows
+
+    def store_for(row):
+        s = judge.JudgeStore.__new__(judge.JudgeStore)
+        s._request = lambda *_a, **_k: Resp([row])
+        return s
+
+    sw = [{"college": "소프트웨어융합대학", "department": "소프트웨어학과"}]
+    other = [{"college": "경영대학", "department": "경영학과"}]
+    done = {"onboarded_at": "x", "university_3p_internship_done": True}
+    assert store_for({**done, "programs": sw, "dept_internship_done": False}).needs_graduation_facts("u")
+    assert not store_for({**done, "programs": sw, "dept_internship_done": True}).needs_graduation_facts("u")
+    assert not store_for({**done, "programs": other}).needs_graduation_facts("u")
+    assert store_for({"onboarded_at": "x", "programs": other, "university_3p_internship_selected": True}).needs_graduation_facts("u")
+    assert not store_for({"programs": sw}).needs_graduation_facts("u")   # 첫 설정 전

@@ -5,6 +5,8 @@ One batch of at most six postings per user per run, a daily cap per user, and er
 are recorded on the key row without any secret material.
 """
 
+import functools
+import hashlib
 import os
 import re
 import sys
@@ -15,6 +17,7 @@ from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
 from skku_notice.ai_users import build_user_ai, gather_rows, used_today
 from skku_notice.gemini_client import gemini_client
+from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
 from skku_notice.intern_ai import BATCH, judge_internships
 from skku_notice.scheduled_collection import NoticeStore, StoreError
 from skku_notice.school_ai import judge_school_notices
@@ -206,6 +209,28 @@ class JudgeStore(NoticeStore):
         except StoreError:
             pass
 
+    def needs_graduation_facts(self, user_id: str) -> bool:
+        """졸업요건(학과·3품 인턴십)을 아직 확인하는 사용자인지.
+        enqueue_graduation_assessments와 같은 기준이다."""
+        try:
+            rows = self._request("GET", "user_profiles", params={
+                "user_id": f"eq.{user_id}", "limit": "1",
+                "select": "programs,onboarded_at,dept_internship_done,university_3p_internship_done,"
+                          "university_3p_internship_selected"}).json()
+        except StoreError:
+            return False
+        row = rows[0] if rows else {}
+        if not row.get("onboarded_at"):
+            return False
+        programs = row.get("programs") or []
+        first = programs[0] if programs and isinstance(programs[0], dict) else {}
+        software = (first.get("college") == "소프트웨어융합대학"
+                    and first.get("department") == "소프트웨어학과"
+                    and row.get("dept_internship_done") is not True)
+        three_p = (row.get("university_3p_internship_done") is not True
+                   and row.get("university_3p_internship_selected") is not False)
+        return software or three_p
+
     def save_assessment(self, row: dict) -> None:
         self._request(
             "POST", "user_notice_graduation_assessments", params={"on_conflict": "user_id,notice_id"},
@@ -332,16 +357,19 @@ def run_judging(
         profile = store.profile(user_id)
         # 성균관대 공지를 인턴 공고보다 먼저 판정한다(사용자 규칙, 2026-12-05).
         # 한도가 모자라면 학교 공지가 먼저 끝나고, 새 학교 공지는 실행마다 대기 중인 인턴 공고보다 앞에 선다.
+        # 졸업요건을 확인하는 사용자면 인턴 공고 판정 호출이 졸업요건 사실도 함께 뽑는다(호출 하나로 합침).
+        wants_facts = bool(getattr(store, "needs_graduation_facts", lambda _u: False)(user_id))
+        intern_judge = functools.partial(judge_internships, facts=True) if wants_facts else judge_internships
         phases = (
             (school, judge_school_notices, store.pending_school),
-            (pending, judge_internships, store.pending),
+            (pending, intern_judge, store.pending),
         )
         calls = 0
         school_cut = False   # 학교 공지 판정이 실행 시간·묶음 상한으로 끊겼는지(판정할 것이 더 있었는지)
         for first_batch, judge, refill in phases:
             # 학교 공지가 상한 때문에 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
             # (학교 공지가 늘 앞에 선다). AI가 빈 결과만 주는 학교 공지는 외부 공고를 막지 않는다.
-            if judge is judge_internships and school_cut and refill_school_left(store, user_id):
+            if judge is not judge_school_notices and school_cut and refill_school_left(store, user_id):
                 break
             batch = first_batch
             for round_no in range(ROUNDS_PER_PHASE):
@@ -391,6 +419,9 @@ def run_judging(
                     ]
                 )
                 counts["judged"] += len(found)
+                if judge is not judge_school_notices and wants_facts:
+                    counts["facts_saved"] = counts.get("facts_saved", 0) + save_joined_facts(
+                        store, user_id, batch, found, client.model, truncated=only_groq)
                 # 가득 차지 않았거나 하나도 못 받았으면 더 이을 것이 없다.
                 if len(batch) < BATCH or not found:
                     break
@@ -416,6 +447,27 @@ def run_judging(
                                     "attempts": item["attempts"] + 1, "updated_at": now.isoformat()})
             counts["translated" if translated else "translation_failed"] += 1
     return counts
+
+
+def save_joined_facts(store, user_id: str, batch: list[dict], found: dict, model: str | None, *,
+                      truncated: bool) -> int:
+    """판정과 함께 뽑은 졸업요건 사실을 그 사용자의 사실 캐시에 넣는다(졸업요건 워커가 AI를 다시 부르지 않게).
+
+    캐시 키는 졸업요건 워커와 같은 md5(제목|본문)다
+    (list_byok_pending과 list_graduation_requests의 본문이 같다).
+    Groq용으로 본문을 잘라 보냈으면 잘린 뒤의 사실을 놓쳤을 수 있으니 넣지 않는다(워커가 따로 묻는다)."""
+    saved = 0
+    by_id = {row["notice_id"]: row for row in batch}
+    for notice_id, judgment in found.items():
+        row = by_id.get(notice_id)
+        facts = getattr(judgment, "facts", None)
+        body = (row or {}).get("body") or ""
+        if row is None or not isinstance(facts, dict) or (truncated and len(body) > GROQ_BODY_CHARS):
+            continue
+        text_hash = hashlib.md5(f"{row['title']}|{body}".encode()).hexdigest()
+        store.save_ai_facts(user_id, notice_id, text_hash, EXTRACTOR_VERSION, facts, model or judgment.model)
+        saved += 1
+    return saved
 
 
 def refill_school_left(store, user_id: str) -> bool:

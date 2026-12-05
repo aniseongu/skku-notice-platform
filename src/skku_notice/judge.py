@@ -188,6 +188,8 @@ class Judgment:
     image_text: str = ""
     deadline: str | None = None
     deadline_kind: str | None = None
+    # 인턴 판정과 같은 호출에서 함께 뽑은 졸업요건용 공고 사실(grad_intern_facts.SCHEMA 모양). 없으면 None.
+    facts: dict | None = None
 
 
 def decide_priority(

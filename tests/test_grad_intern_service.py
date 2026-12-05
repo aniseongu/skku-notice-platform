@@ -349,3 +349,30 @@ def test_requeued_row_with_cleared_input_hash_skips_the_cached_shortcut_and_reus
     assert counts["grad_cached"] == 0 and counts["grad_assessed"] == 1 and counts["grad_ai"] == 0 and models.calls == 0
     assert store.saved[0]["status"] == "READY" and store.saved[0]["input_hash"] == request()["input_hash"]
     assert store.saved[0]["ai_status"] == "used"
+
+
+def test_facts_saved_by_the_internship_judging_call_are_found_by_the_graduation_worker():
+    # 판정 호출이 넣은 사실 캐시(byok_judge.save_joined_facts)를 졸업요건 워커가 같은 키로 찾는다(AI 호출 0번).
+    from types import SimpleNamespace
+
+    from skku_notice import byok_judge
+
+    cache = {}
+
+    class Shared(Store):
+        def save_ai_facts(self, user_id, notice_id, text_hash, version, reply, model):
+            cache[(user_id, notice_id, text_hash, version)] = reply
+
+        def cached_ai_facts(self, user_id, notice_id, text_hash, version):
+            return cache.get((user_id, notice_id, text_hash, version))
+
+    title, body = "[넥스트소프트] 서버 개발 인턴", "2027.01.04 ~ 2027.02.26 주 5일 근무"
+    facts = {"organization_name": "넥스트소프트", "organization_type": "incorporated_company", "evidence": []}
+    store = Shared([{"user_id": "u1", "notice_id": "ext/1", "title": title, "body": body, "programs": [],
+                     "admission_year": 2023, "university_3p_internship_selected": True, "input_hash": "h1"}])
+    byok_judge.save_joined_facts(store, "u1", [{"notice_id": "ext/1", "title": title, "body": body}],
+                                 {"ext/1": SimpleNamespace(facts=facts, model="m")}, "m", truncated=False)
+    models = Models(text="{}")
+    counts = svc.run_graduation(store, MASTER, NOW, client_factory=lambda key: type("C", (), {"models": models})(),
+                                sleep=lambda s: None)
+    assert models.calls == 0 and counts["grad_shared"] == 1 and store.saved[0]["ai_status"] == "used"
