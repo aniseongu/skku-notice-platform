@@ -109,8 +109,8 @@ function Failed({ onRetry }: { onRetry: () => void }) {
   return <div className="flex flex-wrap items-center gap-[8px] py-[16px]" role="alert"><p className={NOTE_TEXT}>불러오지 못했어요.</p><button type="button" className={TEXT_BUTTON} onClick={onRetry}>다시 시도</button></div>;
 }
 
-function Tile({ label, value, tone }: { label: string; value: ReactNode; tone?: keyof typeof TONE }) {
-  return <div className={TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p></div>;
+function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; tone?: keyof typeof TONE; sub?: string }) {
+  return <div className={TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
 }
 
 interface Overview {
@@ -197,18 +197,19 @@ function ServerSection({ server }: { server: Ops['server'] }) {
   const disk = snap.disk_bytes;
   return <>
     <Section title="서버" action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{late ? `${ago(server.collected_at)} 기록, 기록이 멈췄어요` : `${ago(server.collected_at)} 기록`}</span>}>
-      <div className={TILE_GRID}>
-        <Tile label="메모리" value={memUsed != null && mem.total ? `${Math.round((memUsed / (mem.total * 1024)) * 100)}%` : '–'} tone={memUsed != null && mem.total && memUsed / (mem.total * 1024) > 0.85 ? 'warn' : undefined} />
-        <Tile label="메모리 사용" value={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : '–'} />
-        <Tile label="스왑 사용" value={swapUsed != null && mem.swap_total ? `${bytes(swapUsed)} / ${bytes(mem.swap_total * 1024)}` : '–'} tone={swapUsed != null && mem.swap_total && swapUsed / (mem.swap_total * 1024) > 0.5 ? 'warn' : undefined} />
-        <Tile label="디스크 남음" value={disk ? bytes(disk.free) : '–'} />
-        <Tile label="부하(1·5·15분)" value={snap.load ? snap.load.map((v) => v.toFixed(2)).join(' · ') : '–'} />
+      <div className={TILE_GRID_5}>
+        <Tile label="메모리" value={memUsed != null && mem.total ? `${Math.round((memUsed / (mem.total * 1024)) * 100)}%` : '–'}
+          sub={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : undefined}
+          tone={memUsed != null && mem.total && memUsed / (mem.total * 1024) > 0.85 ? 'warn' : undefined} />
+        <Tile label="스왑" value={swapUsed != null && mem.swap_total ? `${Math.round((swapUsed / (mem.swap_total * 1024)) * 100)}%` : '–'}
+          sub={swapUsed != null && mem.swap_total ? `${bytes(swapUsed)} / ${bytes(mem.swap_total * 1024)}` : undefined}
+          tone={swapUsed != null && mem.swap_total && swapUsed / (mem.swap_total * 1024) > 0.5 ? 'warn' : undefined} />
+        <Tile label="부하(1분)" value={snap.load ? snap.load[0].toFixed(2) : '–'} sub={snap.load ? `5분 ${snap.load[1].toFixed(2)} · 15분 ${snap.load[2].toFixed(2)}` : undefined} />
+        <Tile label="디스크 남음" value={disk ? bytes(disk.free) : '–'} sub={disk ? `전체 ${bytes(disk.total)}` : undefined} />
         <Tile label="켜진 지" value={snap.uptime_seconds != null ? `${Math.floor(snap.uptime_seconds / 86400)}일` : '–'} />
       </div>
     </Section>
-    <Section title="워커">
-      <div className={BOX}>{WORKERS.map(([key, label]) => <WorkerRow key={key} label={label} unit={snap.units?.[key]} />)}</div>
-    </Section>
+    <Workers units={snap.units} />
   </>;
 }
 
@@ -255,6 +256,27 @@ function OpsCharts() {
   </>;
 }
 
+/** 실패·꺼짐·실행 중인 워커만 위에 보이고, 정상인 워커는 한 줄로 접는다(눌러 펼침). */
+function Workers({ units }: { units?: Record<string, UnitStatus> }) {
+  const [open, setOpen] = useState(false);
+  const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], state: units?.[key]?.active ? workerState(units[key]) : { text: '상태 모름', tone: 'warn' as const } }));
+  const order = { bad: 0, warn: 1, run: 2, ok: 3 } as const;
+  const shown = rows.filter((row) => row.state.tone !== 'ok').sort((a, b) => order[a.state.tone] - order[b.state.tone]);
+  const quiet = rows.filter((row) => row.state.tone === 'ok');
+  const problems = shown.filter((row) => row.state.tone === 'bad' || row.state.tone === 'warn').length;
+  return <Section title={problems ? `워커 · 확인 필요 ${problems}개` : '워커'}>
+    <div className={BOX}>
+      {shown.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />)}
+      {quiet.length ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover [&:not(:first-child)]:border-t [&:not(:first-child)]:border-line">
+        <span className="inline-flex items-center gap-[6px]"><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT.ok}`} />정상 {quiet.length}개{open ? '' : ` · ${quiet.map((row) => row.label).join(', ')}`}</span>
+        <span aria-hidden="true" className={`size-[8px] flex-none mr-[4px] border-b-[1.5px] border-r-[1.5px] border-ink-3 ${open ? '[transform:rotate(225deg)]' : '[transform:rotate(45deg)]'}`} />
+      </button> : null}
+      {open ? quiet.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />) : null}
+    </div>
+  </Section>;
+}
+
 function workerState(unit: UnitStatus): { text: string; tone: keyof typeof TONE } {
   if (unit.active === 'activating' || (unit.active === 'active' && unit.sub === 'running')) return { text: '실행 중', tone: 'run' };
   if (unit.active === 'failed' || (unit.result && unit.result !== 'success')) return { text: '실패', tone: 'bad' };
@@ -265,12 +287,13 @@ function workerState(unit: UnitStatus): { text: string; tone: keyof typeof TONE 
 function WorkerRow({ label, unit }: { label: string; unit?: UnitStatus }) {
   if (!unit || !unit.active) return <div className={ROW}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p></div><p className={ROW_META}>상태를 못 읽었어요</p></div>;
   const state = workerState(unit);
+  const tint = state.tone === 'bad' ? ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:-mx-[12px] min-[720px]:px-[12px]' : '';
   const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
     unit.memory_bytes ? `메모리 ${bytes(unit.memory_bytes)}` : null,
   ].filter(Boolean).join(' · ');
-  return <div className={ROW}>
+  return <div className={`${ROW}${tint}`}>
     <div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{meta ? <p className={ROW_META}>{meta}</p> : null}</div>
     <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
   </div>;

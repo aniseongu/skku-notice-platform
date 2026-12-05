@@ -31,16 +31,19 @@ revoke all on function public.admin_require() from public, anon, authenticated;
 -- 세션은 로그아웃하면 지워지므로 마지막 로그인으로 보완한다. refreshed_at은 UTC 기준 timestamp다.
 create or replace function public.admin_activity()
 returns table (user_id uuid, last_active_at timestamptz)
-language sql stable security definer set search_path = '' as $$
+-- plpgsql: 만들 때 auth.sessions를 확인하지 않아 auth 표가 없는 시험 DB에서도 migration이 적용된다.
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return query
   select u.id,
          greatest(u.last_sign_in_at, s.at)
   from auth.users u
   left join (
-    select ss.user_id, max(greatest(ss.refreshed_at at time zone 'UTC', ss.updated_at, ss.created_at)) as at
+    select ss.user_id as uid, max(greatest(ss.refreshed_at at time zone 'UTC', ss.updated_at, ss.created_at)) as at
     from auth.sessions ss group by ss.user_id
-  ) s on s.user_id = u.id
-  where u.deleted_at is null
-$$;
+  ) s on s.uid = u.id
+  where u.deleted_at is null;
+end $$;
 revoke all on function public.admin_activity() from public, anon, authenticated;
 
 create or replace function public.admin_overview() returns jsonb
