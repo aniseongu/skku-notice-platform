@@ -156,7 +156,7 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
 }
 
 function ServerSection({ server }: { server: Ops['server'] }) {
-  if (!server) return <Section title="서버"><p className={`${NOTE_TEXT} py-[8px]`}>서버 상태가 아직 안 왔어요. 5분마다 기록해요.</p></Section>;
+  if (!server) return <Section title="서버"><p className={`${NOTE_TEXT} py-[8px]`}>서버 상태가 아직 안 왔어요. 1분마다 기록해요.</p></Section>;
   const snap = server.snapshot;
   const mem = snap.memory_kb ?? {};
   const memUsed = mem.total != null && mem.available != null ? (mem.total - mem.available) * 1024 : null;
