@@ -140,7 +140,8 @@ const RICH = 'rich text-[15px] leading-[26px] text-ink [overflow-wrap:anywhere] 
 /** 본문에 붙여 넣은 그림(data: 주소)만 있는 글도 내용이 있는 본문으로 본다(톨게이트 운영 일정 글). */
 const hasPastedImage = (html: string | null | undefined): boolean => /<img\b[^>]*\bsrc="data:image\//i.test(html ?? '');
 /** OCR이 원문 쪽에서 그림을 다시 꺼내려고 쓰는 내부 주소. 화면에 그리지 않는다. */
-const embeddedImageRef = (url: string): boolean => /#embedded-image-[0-9]+$/.test(url);
+const embeddedImageRef = (url: string): boolean =>
+  /^https:\/\/tollgate\.skku\.edu\/main\/board\/notice\/view\.do\?encBbsSeq=[0-9a-f]{32}#embedded-image-[0-9a-f]{16}$/.test(url);
 
 function Body({ body: rawBody, heading = '본문' }: { body: NoticeBody; heading?: string }) {
   const empty = !readable(rawBody.body) && !readable(rawBody.body_html) && !hasPastedImage(rawBody.body_html);

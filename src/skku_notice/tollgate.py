@@ -5,6 +5,8 @@ value returns the same public page, so that address is stored. The app and the d
 number, so the hex value is stored as its decimal integer; the conversion is exact in both directions.
 """
 
+import base64
+import hashlib
 import re
 from urllib.parse import SplitResult, parse_qs
 
@@ -57,27 +59,44 @@ def is_file(url: SplitResult) -> bool:
 # 래스터 그림만, base64만 받는다. 너무 큰 그림은 본문에 싣지 않는다(DB·화면 부담).
 DATA_IMAGE = re.compile(r"data:image/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})")
 DATA_IMAGE_MAX_CHARS = 4 * 1024 * 1024
-EMBEDDED = re.compile(r"embedded-image-([1-9][0-9]?)")
+DATA_IMAGES_TOTAL_CHARS = 6 * 1024 * 1024  # 한 글 본문에 싣는 data: 그림 합계
+EMBEDDED = re.compile(r"embedded-image-([0-9a-f]{16})")
+SIGNATURES = {"png": (b"\x89PNG\r\n\x1a\n",), "jpeg": (b"\xff\xd8\xff",), "gif": (b"GIF87a", b"GIF89a")}
 
 
 def data_image(src: str) -> str | None:
-    """정상적인 data: 그림이면 공백을 뺀 주소를, 아니면 None."""
+    """정상적인 래스터 data: 그림이면 공백을 뺀 주소를, 아니면 None. 파일 머리가 선언한 형식과 맞아야 한다."""
     compact = re.sub(r"\s+", "", src or "")
     match = DATA_IMAGE.fullmatch(compact)
     if not match or len(compact) > DATA_IMAGE_MAX_CHARS or len(match.group(2)) % 4:
         return None
-    return compact
+    try:
+        head = base64.b64decode(match.group(2)[:24], validate=True)
+    except ValueError:
+        return None
+    kind = match.group(1)
+    if kind == "webp":
+        return compact if head[:4] == b"RIFF" and head[8:12] == b"WEBP" else None
+    ok = head.startswith(SIGNATURES[kind])
+    return compact if ok else None
 
 
-def embedded_ref(view: str, number: int) -> str:
-    """OCR이 원문 쪽을 다시 읽어 number번째 data: 그림을 찾게 하는 내부 주소."""
-    return f"{view}#embedded-image-{number}"
+def data_image_hash(data: str) -> str:
+    """data: 그림을 가리키는 짧은 해시(내부 주소에 쓴다)."""
+    return hashlib.sha256(data.encode("ascii")).hexdigest()[:16]
+
+
+def embedded_ref(view: str, data: str) -> str:
+    """OCR이 원문 쪽을 다시 읽어 같은 내용의 data: 그림을 찾게 하는 내부 주소.
+
+    순서가 아니라 내용 해시로 가리켜, 원문 그림이 바뀌거나 순서가 달라져도 다른 그림을 읽지 않는다."""
+    return f"{view}#embedded-image-{data_image_hash(data)}"
 
 
 def is_embedded(url: SplitResult) -> bool:
-    return bool(EMBEDDED.fullmatch(url.fragment)) and is_view(url._replace(fragment=""))
+    return embedded_hash(url) is not None
 
 
-def embedded_number(url: SplitResult) -> int | None:
+def embedded_hash(url: SplitResult) -> str | None:
     match = EMBEDDED.fullmatch(url.fragment)
-    return int(match.group(1)) if match and is_view(url._replace(fragment="")) else None
+    return match.group(1) if match and is_view(url._replace(fragment="")) else None

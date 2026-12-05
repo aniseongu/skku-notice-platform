@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from skku_notice.parse import ParseError, parse_detail, parse_list
+from skku_notice import tollgate
+from skku_notice.parse import ParseError, parse_detail, parse_list, tollgate_embedded_image
 
 BOOTCAMP = "https://aibootcamp-skku.co.kr/news"
 
@@ -251,10 +252,30 @@ def test_tollgate_keeps_pasted_data_images_for_display_and_ocr():
             '<img src="data:image/svg+xml;base64,PHN2Zz4=">'
             '<a href="data:text/html;base64,PHNjcmlwdD4=">x</a></div></div>')
     detail = parse_detail(html, url)
-    assert detail.images == (url + "#embedded-image-1",)
-    assert f'<img src="data:image/png;base64,{png}">' in detail.body_html
+    data = f"data:image/png;base64,{png}"
+    assert detail.images == (tollgate.embedded_ref(url, data),)
+    assert f'<img src="{data}">' in detail.body_html
     assert "svg" not in detail.body_html and "data:text" not in detail.body_html
     # 다른 게시판 본문의 data: 그림은 예전처럼 버린다.
     other = parse_detail(html.replace('class="v_wrap"', 'class="board-view-content-wrap"'),
                          "https://www.skku.edu/skku/notice.do?mode=view&articleNo=1")
     assert "data:" not in other.body_html and other.images == ()
+
+
+def test_tollgate_data_images_dedupe_check_their_format_and_restore_only_real_images():
+    import base64
+
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=5678d6272f7092b30e4a8db10fb638ef"
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n1234").decode()
+    gif = "data:image/gif;base64," + base64.b64encode(b"GIF89a12345678").decode()
+    bmp_as_png = "data:image/png;base64," + base64.b64encode(b"BM" + b"0" * 30).decode()
+    text = "https://tollgate.skku.edu/__embedded__/1"
+    html = ('<div class="v_wrap"><div class="txt_wrap">'
+            f'<p>src="{text}"</p><img src="{png}"><img src="{png}"><img src="{bmp_as_png}"><img src="{gif}">'
+            '</div></div>')
+    detail = parse_detail(html, url)
+    assert detail.images == (tollgate.embedded_ref(url, png), tollgate.embedded_ref(url, gif))
+    assert detail.body_html.count(png) == 2 and gif in detail.body_html and "BM" not in detail.body_html
+    assert text in detail.body_html  # 본문 글자 속 비슷한 주소는 그대로 둔다
+    assert tollgate_embedded_image(html, tollgate.data_image_hash(gif)) == b"GIF89a12345678"
+    assert tollgate_embedded_image(html, "0" * 16) is None

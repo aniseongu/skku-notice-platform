@@ -309,8 +309,11 @@ def run_collection(
                 # 본문이 계속 실패하는 저장된 글이 한도를 다 쓰지 않게 하고, 같은 날짜는 목록 순서를 지킨다.
                 stored = {key.split("/", 1)[1] for key in previous}
                 # 보관 기간이 지나 지운 글은 저장해도 DB가 버리므로 본문 한도를 쓰지 않게 뺀다.
-                gone = store.deleted_numbers(
-                    source["id"], [n.article_no for n in notices if n.article_no not in stored])
+                try:
+                    gone = store.deleted_numbers(
+                        source["id"], [n.article_no for n in notices if n.article_no not in stored])
+                except StoreError:
+                    gone = set()  # 조회만 실패하면 그대로 수집한다(지운 글은 DB 트리거가 다시 넣지 않는다).
                 notices = [n for n in notices if n.article_no not in gone]
                 notices = sorted(
                     reversed(notices), reverse=True,

@@ -65,7 +65,7 @@ test('pasted data images show in the body but other data addresses are removed',
     const view = 'https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=' + 'a'.repeat(32);
     el.model = { notice: { id: 'tollgate-notice/1', source_id: 'tollgate-notice', article_no: '1', title: '운영 일정', category: null, url: view, posted_on: '2026-12-04', pinned: false, deadline: null, first_seen: null }, source: '현장실습지원센터', today: '2026-12-05',
       body: { version: 1, id: 'tollgate-notice/1', summary: null, body: '', body_html: `<div><img src="data:image/png;base64,${png}"></div><img src="data:image/svg+xml;base64,PHN2Zz4="><a href="data:text/html;base64,PHA+">x</a>`,
-        images: [view + '#embedded-image-1'], attachments: [], ocr_text: [], fetched_at: '2026-12-05' }, interests: [], ai: null, rule: null, notified: false, retry() {} };
+        images: [view + '#embedded-image-0123456789abcdef'], attachments: [], ocr_text: [], fetched_at: '2026-12-05' }, interests: [], ai: null, rule: null, notified: false, retry() {} };
   }, png);
   const detail = page.locator('#data-image-check');
   await expect(detail.locator('.rich img[src^="data:image/png;base64,"]')).toHaveCount(1);

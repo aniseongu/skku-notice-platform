@@ -703,3 +703,20 @@ def test_tollgate_skips_notices_the_database_already_deleted(monkeypatch):
         body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
     job.run_collection(TOLLGATE_SETTINGS, store, NOW, {"tollgate-notice"})
     assert read == [_tollgate_notice(2).url] and sorted(store.rows) == ["tollgate-notice/2"]
+
+
+def test_tollgate_keeps_collecting_when_the_deleted_notice_lookup_fails(monkeypatch):
+    store = MemoryStore()
+
+    def fail(*_):
+        raise job.StoreError("down")
+
+    store.deleted_numbers = fail
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_, **__: "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: [_tollgate_notice(1)])
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    assert job.run_collection(TOLLGATE_SETTINGS, store, NOW, {"tollgate-notice"}) == (1, 0)
+    assert "tollgate-notice/1" in store.rows

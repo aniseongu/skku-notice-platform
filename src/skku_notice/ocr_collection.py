@@ -310,8 +310,8 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
             image_data = fetch_shared_image(image_url)
         except BoardProbeError:
             image_data = None
-    elif (embedded := tollgate.embedded_number(urlsplit(image_url))) is not None:
-        # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 같은 순서의 그림을 꺼낸다.
+    elif (embedded := tollgate.embedded_hash(urlsplit(image_url))) is not None:
+        # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 내용 해시가 같은 그림을 꺼낸다.
         try:
             page = fetch_detail(image_url.split("#", 1)[0], user_agent, 20)
             image_data = tollgate_embedded_image(page, embedded)

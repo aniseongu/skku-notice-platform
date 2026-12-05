@@ -3,6 +3,7 @@
 
 import base64
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import date, datetime
 from html import escape, unescape
@@ -263,16 +264,19 @@ def _html_body(body: LexborNode, base_url: str) -> str:
     markup = re.sub(r"<pre\b[^>]*>(.*?)</pre>",
                     lambda match: _pre_html(unescape(match.group(1))), body.html, flags=re.I | re.S)
     fragment = LexborHTMLParser(markup)
-    # 톨게이트 본문의 data: 그림은 nh3가 지우므로 자리표 주소로 바꿔 두었다가 정제 뒤 되돌린다.
+    # 톨게이트 본문의 data: 그림은 nh3가 지우므로 자리표 주소로 바꿔 두었다가
+    # 정제 뒤 그림 태그에서만 되돌린다.
+    # 자리표에는 호출마다 새 난수를 넣어 본문 글자와 겹치지 않게 한다. 한 글에 싣는 합계에도 상한을 둔다.
     embedded: list[str] = []
     keep_data = tollgate.is_view(urlsplit(base_url))
+    marker = f"{tollgate.ORIGIN}/__embedded__/{secrets.token_hex(8)}/"
     for node in fragment.css("a[href], img[src]"):
         attr = "href" if node.tag == "a" else "src"
         raw = node.attrs.get(attr, "").strip()
         data = tollgate.data_image(raw) if keep_data and node.tag == "img" else None
-        if data:
+        if data and sum(map(len, embedded)) + len(data) <= tollgate.DATA_IMAGES_TOTAL_CHARS:
             embedded.append(data)
-            node.attrs[attr] = f"{tollgate.ORIGIN}/__embedded__/{len(embedded)}"
+            node.attrs[attr] = f"{marker}{len(embedded)}"
             continue
         url = urljoin(base_url, raw)
         parsed = urlsplit(url)
@@ -290,8 +294,9 @@ def _html_body(body: LexborNode, base_url: str) -> str:
                        tags=HTML_TAGS, attributes=HTML_ATTRIBUTES,
                        url_schemes={"http", "https", "mailto"}, clean_content_tags={"script", "style"},
                        link_rel=None)
-    for number, data in enumerate(embedded, 1):
-        result = result.replace(f'src="{tollgate.ORIGIN}/__embedded__/{number}"', f'src="{data}"', 1)
+    if embedded:
+        result = re.sub(r'(<img\b[^>]*\bsrc=")' + re.escape(marker) + r'([0-9]+)(")',
+                        lambda m: m.group(1) + embedded[int(m.group(2)) - 1] + m.group(3), result)
     return re.sub(r"<p>\s*(?:&nbsp;|<br\s*/?>)*\s*</p>", "", result, flags=re.I).strip()
 
 
@@ -351,14 +356,14 @@ def parse_detail(html: str, base_url: str) -> Detail:
         )
         image_nodes = [*tree.css("#bo_v_img img[src]"), *image_nodes]
     images = []
-    embedded = 0
     for image in image_nodes:
         src = image.attributes["src"].strip()
         if not src:
             continue
-        if tollgate_view and tollgate.data_image(src):
-            embedded += 1
-            images.append(tollgate.embedded_ref(base_url, embedded))
+        if tollgate_view and (data := tollgate.data_image(src)):
+            ref = tollgate.embedded_ref(base_url, data)
+            if ref not in images:
+                images.append(ref)
             if len(images) == 10:
                 break
             continue
@@ -390,14 +395,13 @@ def parse_external_fragment(markup: str, base_url: str) -> Detail:
     return Detail(text, (), tuple(images), cleaned)
 
 
-def tollgate_embedded_image(html: str, number: int) -> bytes | None:
-    """톨게이트 원문 쪽 본문에서 number번째 data: 그림(parse_detail과 같은 순서)의 바이트."""
-    tree = LexborHTMLParser(html)
-    body = tree.css_first(".v_wrap .txt_wrap")
-    if body is None or number < 1:
+def tollgate_embedded_image(html: str, digest: str) -> bytes | None:
+    """톨게이트 원문 쪽 본문에서 내용 해시가 digest인 data: 그림의 바이트(없거나 바뀌었으면 None)."""
+    body = LexborHTMLParser(html).css_first(".v_wrap .txt_wrap")
+    if body is None:
         return None
-    found = [data for image in body.css("img[src]")
-             if (data := tollgate.data_image(image.attributes.get("src") or ""))]
-    if number > len(found):
-        return None
-    return base64.b64decode(found[number - 1].split(",", 1)[1], validate=True)
+    for image in _unwrap_encoded_editor(body).css("img[src]"):
+        data = tollgate.data_image(image.attributes.get("src") or "")
+        if data and tollgate.data_image_hash(data) == digest:
+            return base64.b64decode(data.split(",", 1)[1], validate=True)
+    return None

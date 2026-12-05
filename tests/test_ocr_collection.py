@@ -386,7 +386,9 @@ def test_tollgate_embedded_image_is_read_from_the_page(monkeypatch):
             f'<img src="data:image/png;base64,{base64.b64encode(png).decode()}"></div></div>')
     store = MemoryStore()
     store.image["notice_id"] = "tollgate-notice/1"
-    store.image["image_url"] = view + "#embedded-image-1"
+    from skku_notice import tollgate
+    data = f"data:image/png;base64,{base64.b64encode(png).decode()}"
+    store.image["image_url"] = tollgate.embedded_ref(view, data)
     requested = []
     def no_url_fetch(*_a, **_k):
         raise AssertionError("no url fetch")
@@ -402,8 +404,9 @@ def test_tollgate_embedded_image_is_read_from_the_page(monkeypatch):
 
 def test_tollgate_embedded_references_must_point_at_a_view_page():
     view = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=" + "a" * 32
-    assert job.allowed_image_url(view + "#embedded-image-1", shared=False)
-    assert not job.allowed_image_url(view + "#embedded-image-1", shared=True)
-    for bad in (view + "#embedded-image-0", view + "#other",
-                "https://tollgate.skku.edu/main/board/notice/index.do#embedded-image-1"):
+    ref = view + "#embedded-image-" + "0123456789abcdef"
+    assert job.allowed_image_url(ref, shared=False)
+    assert not job.allowed_image_url(ref, shared=True)
+    for bad in (view + "#embedded-image-1", view + "#other", ref + "0",
+                "https://tollgate.skku.edu/main/board/notice/index.do#embedded-image-0123456789abcdef"):
         assert not job.allowed_image_url(bad, shared=False)
