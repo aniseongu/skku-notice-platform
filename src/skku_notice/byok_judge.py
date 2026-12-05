@@ -399,11 +399,13 @@ def run_judging(
                 gap = GROQ_GAP_SECONDS if only_groq else PACE_SECONDS
                 chunks = [items[i:i + size] for i in range(0, len(items), size)]
                 found = {}
+                out_of_time = False   # 실행 시간 예산 때문에 멈췄으면 받은 것만 저장하고 이 단계를 끝낸다
                 for number, chunk in enumerate(chunks):
                     if number:
                         if ai.capped():
                             break   # 오늘 한도를 다 썼다. 이미 받은 판정은 아래에서 저장한다
                         if clock() - started + gap > RUN_BUDGET_SECONDS:
+                            out_of_time = True
                             school_cut = school_cut or judge is judge_school_notices
                             break   # 남은 글은 판정이 저장되지 않아 다음 실행에서 이어진다
                         sleep(gap)
@@ -412,6 +414,7 @@ def run_judging(
                         # 합친 답이 잘리거나 모양이 틀렸으면 판정만 다시 받는다(판정을 잃지 않게).
                         # 다시 보낼 때도 업체 간격과 남은 시간을 지킨다.
                         if clock() - started + gap > RUN_BUDGET_SECONDS:
+                            out_of_time = True
                             break
                         sleep(gap)
                         part = judge_split(judge_internships, chunk, ai.primary_model, profile, client)
@@ -441,7 +444,7 @@ def run_judging(
                 if merged:
                     counts["facts_saved"] = counts.get("facts_saved", 0) + save_joined_facts(
                         store, user_id, batch, found, client.model, truncated=only_groq)
-                if client.failed:
+                if client.failed or out_of_time:
                     break   # 앞 묶음에서 받은 판정은 저장했다. 이 사용자는 다음 실행에서 이어 간다
                 # 가득 차지 않았거나 하나도 못 받았으면 더 이을 것이 없다.
                 if len(batch) < BATCH or not found:

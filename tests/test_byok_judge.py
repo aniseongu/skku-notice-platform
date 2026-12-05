@@ -594,3 +594,17 @@ def test_judgments_from_an_earlier_chunk_are_saved_when_the_daily_cap_runs_out()
     judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models))
     assert len(models.calls) == 1
     assert [row["notice_id"] for row in store.saved] == ["ext/1", "ext/2", "ext/3"] and len(store.facts_saved) == 3
+
+
+def test_running_out_of_time_during_a_retry_saves_what_was_received_and_stops(monkeypatch):
+    # 교차 리뷰 지적: 첫 묶음 성공 → 둘째 묶음 합친 답이 잘림 → 재판정할 시간이 없으면
+    # 받은 3건만 저장하고, 다음 묶음을 새로 가져와 AI를 부르지 않는다.
+    plain_cut = '{"items": [{"id": "ext/4", "verdict": "relev'
+    models = Sequence([merged_reply(["ext/1", "ext/2", "ext/3"]), plain_cut])
+    store = FactsStore([key_row("user-a")], pending=postings(6))
+    monkeypatch.setattr(judge, "PACE_SECONDS", 5)   # 재판정 전 간격(5초)을 넣으면 예산을 넘는 시점
+    clock = lambda: 0 if len(models.calls) < 2 else judge.RUN_BUDGET_SECONDS - 2   # noqa: E731
+    judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models), sleep=lambda _s: None,
+                      clock=clock)
+    assert len(models.calls) == 2
+    assert [row["notice_id"] for row in store.saved] == ["ext/1", "ext/2", "ext/3"]
