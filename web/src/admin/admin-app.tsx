@@ -382,7 +382,7 @@ function RequestsPage() {
           return <div key={row.id} className={ROW}>
             <div className={ROW_MAIN}>
               <p className={ROW_TITLE}>{row.name}</p>
-              <p className={ROW_META}><a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all">{row.url}</a></p>
+              <p className={ROW_META}>{/^https:\/\//i.test(row.url) ? <a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all">{row.url}</a> : <span className="break-all">{row.url}</span>}</p>
               <p className={ROW_META}>{[row.requester_email, `${ago(row.created_at)} 요청`, row.source_id].filter(Boolean).join(' · ')}</p>
             </div>
             <p className={`m-0 text-[14px] font-semibold ${TONE[status.tone]}`}>{status.text}</p>
