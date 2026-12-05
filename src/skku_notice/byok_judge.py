@@ -365,6 +365,7 @@ def run_judging(
                 for number, chunk in enumerate(chunks):
                     if number:
                         if clock() - started + GROQ_GAP_SECONDS > RUN_BUDGET_SECONDS:
+                            school_cut = school_cut or judge is judge_school_notices
                             break   # 남은 글은 판정이 저장되지 않아 다음 실행에서 이어진다
                         sleep(GROQ_GAP_SECONDS)
                     found.update(judge_split(judge, chunk, ai.primary_model, profile, client))
