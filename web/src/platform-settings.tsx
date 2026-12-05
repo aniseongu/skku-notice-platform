@@ -1,7 +1,8 @@
 // 설정 화면. 구조와 문구는 원본(첫 쪽 → 하위 쪽)을 따르고, 계정·게시판·내 정보는 다중 사용자 구조에 맞췄다.
 // 스위치는 바로 반영되는 설정에만 쓰고(role="switch"), 켜짐·꺼짐을 글자로도 알린다(색에만 의존하지 않는다).
 import { createRoot, type Root } from 'react-dom/client';
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { MANUAL_INSTALL_HINT, type ManualInstallMode } from './install-hint';
 import { isSoftwareOriginal, threePAnswer, threePFields, type ThreePAnswer } from './graduation-assessment';
 import { AiRows } from './ai-connect';
@@ -19,7 +20,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, type FeedbackKind, type FeedbackResult } from './feedback';
-import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
+import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
@@ -27,7 +28,12 @@ import { ExploreMapPage, type ExploreModel } from './explore-map-view';
 import type { SettingsDevice } from './settings-cache';
 import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
 
+/** 관리자 화면은 관리자 계정이 열 때만 내려받는다(Refine·ECharts가 본 번들에 섞이지 않게 따로 나눈다). */
+const AdminConsole = lazy(() => import('./admin/admin-console'));
+
 export interface SettingsModel {
+  isAdmin?: boolean;
+  authClient?: SupabaseClient | null;
   configured: boolean;
   pending?: boolean;
   userId: string | null;
@@ -259,6 +265,9 @@ function Overview({ model }: { model: SettingsModel }) {
         <button type="button" className={GHOST_BUTTON} aria-keyshortcuts="?" onClick={model.showShortcuts}>단축키 보기</button>
       </Setting>
     </Section>
+    {model.isAdmin ? <Section id="s-admin" title="운영">
+      <SettingsLink model={model} label="관리자" help="사용자·서버·신고를 한곳에서 봐요" section="admin" />
+    </Section> : null}
     <Section id="s-info" label="안내">
         <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="privacy.html">
         <span><span className="setting-name text-[15px] leading-[22px] font-medium">개인정보 처리방침</span>
@@ -1006,6 +1015,7 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'feedback': return <Feedback model={model} />;
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;
+    case 'admin': return model.isAdmin && model.authClient ? <Suspense fallback={<div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>}><AdminConsole client={model.authClient} /></Suspense> : <Overview model={model} />;
     case 'blocks': return model.questionBlocks ? <BlockedAuthors key={model.questionBlocks.key} model={model.questionBlocks} /> : <Overview model={model} />;
     default: return <Overview model={model} />;
   }

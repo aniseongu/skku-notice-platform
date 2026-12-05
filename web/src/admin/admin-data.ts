@@ -1,4 +1,4 @@
-import type { AuthProvider, DataProvider } from '@refinedev/core';
+import type { DataProvider } from '@refinedev/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /** 관리자 화면의 목록 이름 → DB 함수. 모든 함수는 DB에서 관리자인지 다시 확인한다(admin_require). */
@@ -22,7 +22,7 @@ class AdminError extends Error {
 }
 
 function fail(error: { message?: string; code?: string } | null): never {
-  // 42501: 관리자가 아니거나 로그인이 풀렸다. 화면은 이 코드를 보고 로그인 화면으로 돌아간다.
+  // 42501: 관리자가 아니거나 로그인이 풀렸다. 
   throw new AdminError(error?.message || 'request failed', error?.code === '42501' ? 403 : 500);
 }
 
@@ -56,35 +56,5 @@ export function adminDataProvider(client: SupabaseClient): DataProvider {
     create: unsupported,
     update: unsupported,
     deleteOne: unsupported,
-  };
-}
-
-export type AdminCheck = 'signed-out' | 'not-admin' | 'admin';
-
-/** 로그인 여부와 관리자 여부를 한 번에 확인한다. 관리자가 아니면 화면에 아무 데이터도 부르지 않는다. */
-export async function checkAdmin(client: SupabaseClient): Promise<{ state: AdminCheck; email?: string }> {
-  const { data: { session } } = await client.auth.getSession();
-  if (!session) return { state: 'signed-out' };
-  const { data, error } = await client.rpc('is_admin');
-  return { state: !error && data === true ? 'admin' : 'not-admin', email: session.user.email ?? undefined };
-}
-
-export function adminAuthProvider(client: SupabaseClient): AuthProvider {
-  return {
-    login: async () => {
-      const redirectTo = `${location.origin}${location.pathname}`;
-      const { error } = await client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo, queryParams: { prompt: 'select_account' } } });
-      return error ? { success: false, error: new AdminError('로그인을 시작하지 못했어요', 500) } : { success: true };
-    },
-    logout: async () => { await client.auth.signOut(); return { success: true }; },
-    check: async () => {
-      const { state } = await checkAdmin(client);
-      return state === 'admin' ? { authenticated: true } : { authenticated: false, logout: state === 'not-admin' };
-    },
-    onError: async (error: { statusCode?: number }) => (error?.statusCode === 403 ? { logout: true } : {}),
-    getIdentity: async () => {
-      const { data: { session } } = await client.auth.getSession();
-      return session ? { id: session.user.id, email: session.user.email } : null;
-    },
   };
 }

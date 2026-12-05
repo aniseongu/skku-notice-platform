@@ -1,14 +1,23 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const ADMIN_SPEC = /admin-settings\.spec\.ts/;
+const ADMIN_URL = 'http://127.0.0.1:5191';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   use: { baseURL: 'http://127.0.0.1:5173' },
   projects: [
-    { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } } },
+    { name: 'mobile', testIgnore: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
+    { name: 'desktop', testIgnore: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } } },
+    // 관리자 설정 쪽은 로그인한 계정이 있어야 해서, 가짜 Supabase 주소로 띄운 두 번째 서버(5191)에서 요청을 모두 가로채 시험한다.
+    { name: 'admin-mobile', testMatch: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], baseURL: ADMIN_URL, viewport: { width: 390, height: 844 } } },
+    { name: 'admin-desktop', testMatch: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], baseURL: ADMIN_URL, viewport: { width: 1366, height: 768 } } },
   ],
   // 로그인 화면이 앱 전체를 막으므로, e2e는 Supabase 환경 변수를 비워 로그인 없는 개발 모드로 띄운다(.env.local이 있어도 셸 값이 이긴다).
-  webServer: { command: 'VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npm run dev -- --host 127.0.0.1', url: 'http://127.0.0.1:5173', reuseExistingServer: !process.env.CI, timeout: 30000 },
+  webServer: [
+    { command: 'VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npm run dev -- --host 127.0.0.1', url: 'http://127.0.0.1:5173', reuseExistingServer: !process.env.CI, timeout: 30000 },
+    { command: 'VITE_SUPABASE_URL=https://mock-admin.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_mock npm run dev -- --host 127.0.0.1 --port 5191 --strictPort', url: ADMIN_URL, reuseExistingServer: !process.env.CI, timeout: 30000 },
+  ],
 });

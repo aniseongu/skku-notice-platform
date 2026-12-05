@@ -9,8 +9,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test",
-    "build:admin": "vite build -c vite.admin.config.ts && mkdir -p dist-admin/fonts && cp public/fonts/pretendard-common.woff2 dist-admin/fonts/ && cp public/favicon.svg dist-admin/ && mv dist-admin/admin.html dist-admin/index.html"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

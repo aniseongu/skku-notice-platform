@@ -66,7 +66,7 @@ export default defineConfig({
         importScripts: ['push-handler.js', 'purge-legacy-cache.js'],
         globPatterns: ['**/*.{html,js,css,svg,png}', 'fonts/*.woff2'],
         // 암호화 라이브러리(약 420KB)는 설정에서 키를 저장할 때만 불러오므로 미리 저장하지 않는다.
-        globIgnores: ['**/libsodium*.js', '**/*-dark.png', '**/icons/notify/**', '**/screenshots/**'],
+        globIgnores: ['**/libsodium*.js', '**/admin-console*.js', '**/*-dark.png', '**/icons/notify/**', '**/screenshots/**'],
         navigateFallback: 'index.html',
         // 구글 연결에서 돌아오는 페이지는 주소 뒤에 code가 붙어 미리 저장본과 안 맞는다. 첫 화면으로 바꾸지 않는다.
         navigateFallbackDenylist: [/\/api\//],

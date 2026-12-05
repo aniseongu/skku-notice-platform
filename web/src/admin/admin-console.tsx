@@ -1,10 +1,10 @@
 import { Refine, useCustom, useCustomMutation, useList } from '@refinedev/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON } from '../cls';
+import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, SKELETON_BAR, TEXT_BUTTON } from '../cls';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
-import { PAGE_SIZE, adminAuthProvider, adminDataProvider, checkAdmin, type AdminCheck } from './admin-data';
+import { PAGE_SIZE, adminDataProvider } from './admin-data';
 import { Chart } from './admin-chart';
 import { ago, bytes, until } from './admin-format';
 
@@ -22,6 +22,7 @@ const TILE_VALUE = 'm-0 mt-[4px] whitespace-nowrap text-[18px] leading-[24px] fo
 const TONE = { ok: 'text-ink-2', run: 'text-accent', bad: 'text-danger', warn: 'text-soon' } as const;
 const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon' } as const;
 const TILE_GRID_5 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-3 min-[1280px]:grid-cols-5';
+const TILE_GRID_7 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-7';
 const ROW_STACKED = 'flex flex-col gap-[4px] py-[14px] [&+&]:border-t [&+&]:border-line';
 
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
@@ -31,68 +32,33 @@ const tabFromUrl = (): Tab => {
   return TABS.some(([tab]) => tab === value) ? value as Tab : 'ops';
 };
 
-export function AdminApp({ client }: { client: SupabaseClient | null }) {
-  const [check, setCheck] = useState<{ state: AdminCheck | 'loading'; email?: string }>({ state: 'loading' });
-  useEffect(() => {
-    if (!client) return;
-    let alive = true;
-    const run = () => { void checkAdmin(client).then((result) => { if (alive) setCheck(result); }); };
-    run();
-    const { data } = client.auth.onAuthStateChange((event) => { if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') run(); });
-    // 로그인 뒤 주소에 남은 ?code=를 지운다(새로고침 때 다시 쓰지 않게).
-    const url = new URL(location.href);
-    if (url.searchParams.has('code')) { url.searchParams.delete('code'); history.replaceState(null, '', url); }
-    return () => { alive = false; data.subscription.unsubscribe(); };
-  }, [client]);
-
-  if (!client) return <Gate title="연결 설정이 없어요" note="이 빌드에 Supabase 공개 값이 없어요." />;
-  if (check.state === 'loading') return <Gate title="확인하고 있어요" />;
-  if (check.state !== 'admin') {
-    const signIn = () => { void adminAuthProvider(client).login({}); };
-    return check.state === 'signed-out'
-      ? <Gate title="관리자 로그인" note="관리자로 등록된 계정만 들어올 수 있어요."><button type="button" className={`${SOLID_BUTTON} w-full`} onClick={signIn}>Google로 계속하기</button></Gate>
-      : <Gate title="관리자 계정이 아니에요" note={`${check.email ?? '이 계정'}은 관리자로 등록되어 있지 않아요.`}>
-          <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => { void client.auth.signOut().then(signIn); }}>다른 계정으로 로그인</button>
-        </Gate>;
-  }
-  return <Refine dataProvider={adminDataProvider(client)} authProvider={adminAuthProvider(client)}
+/** 설정의 하위 쪽 안에서 쓰는 관리자 화면. 제목·뒤로 가기·여백은 설정 틀이 맡는다. 탭은 주소만 바꿔(replaceState) 뒤로 가기 한 번에 설정으로 돌아가게 한다. */
+export default function AdminConsole({ client }: { client: SupabaseClient }) {
+  const dataProvider = useMemo(() => adminDataProvider(client), [client]);
+  return <Refine dataProvider={dataProvider}
     options={{ disableTelemetry: true, reactQuery: { clientConfig: { defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 30_000 } } } } }}>
-    <Shell email={check.email} onLogout={() => { void client.auth.signOut(); }} />
+    <Shell />
   </Refine>;
 }
 
-function Gate({ title, note, children }: { title: string; note?: string; children?: ReactNode }) {
-  return <main className="mx-auto grid min-h-dvh w-full max-w-[400px] content-center gap-[12px] px-[24px]">
-    <h1 className="m-0 text-[22px] leading-[30px] font-bold">{title}</h1>
-    {note ? <p className={NOTE_TEXT}>{note}</p> : null}
-    {children ? <div className="mt-[12px]">{children}</div> : null}
-  </main>;
-}
-
-function Shell({ email, onLogout }: { email?: string; onLogout: () => void }) {
+function Shell() {
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const pick = (next: Tab) => {
     setTab(next);
     const url = new URL(location.href);
     if (next === 'ops') url.searchParams.delete('tab'); else url.searchParams.set('tab', next);
-    history.replaceState(null, '', url);
+    history.replaceState(history.state, '', url);
   };
-  return <div className="min-h-dvh pb-[48px]">
-    <header className="flex min-h-[64px] items-center justify-between gap-[12px] px-[var(--gutter)] min-[720px]:px-[32px]">
-      <h1 className="m-0 text-[20px] leading-[28px] font-bold">성공 관리자</h1>
-      <div className="flex min-w-0 items-center gap-[4px]">
-        <span className="hidden truncate text-[13px] text-ink-2 min-[720px]:inline">{email}</span>
-        <button type="button" className={TEXT_BUTTON} onClick={onLogout}>로그아웃</button>
-      </div>
-    </header>
-    <nav className="px-[var(--gutter)] min-[720px]:px-[32px]" aria-label="관리 메뉴">
+  return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+    <nav aria-label="관리 메뉴" className="pt-[8px]">
       <SegmentedChoice label="관리 메뉴" options={TABS} value={tab} onPick={pick} grid columns={4} touchHeight />
     </nav>
-    <main className="px-[var(--gutter)] min-[720px]:px-[32px]">
+    <div>
       {tab === 'ops' ? <OpsPage onOpen={pick} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
-    </main>
+    </div>
   </div>;
 }
+
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return <section aria-label={title}>
@@ -123,7 +89,7 @@ interface UnitStatus {
 }
 interface Ops {
   server: { collected_at: string; snapshot: { memory_kb?: Record<string, number | null>; load?: number[] | null; disk_bytes?: { total: number; free: number }; uptime_seconds?: number; units?: Record<string, UnitStatus> } } | null;
-  ocr: { pending: number; failed: number; ready: number; tried_1h: number };
+  ocr: { pending: number; failed: number; failed_permanent: number; failed_retry: number; image_only_7d: number; ready: number; tried_1h: number };
   ai: { judged_1h: number; judged_24h: number; graduation_pending: number; key_errors_24h: number; keys_active: number };
   push: { sent_24h: number; not_sent_24h: number };
   notices: { new_24h: number; total: number };
@@ -154,7 +120,7 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
           <Tile label="알림 켠 사람" value={`${o.push_users}`} />
           <Tile label="AI 키 연결" value={o.ai_key_users} />
         </div>
-        <p className={`${NOTE_TEXT} mt-[8px]`}>사용은 로그인 상태가 갱신되었거나 로그인한 시각으로 세요. 방문자 수는 Cloudflare Web Analytics에서 봐요.</p>
+        <p className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 Cloudflare Web Analytics에서 봐요.</p>
       </>}
     </Section>
     {o && (o.reported_posts || o.board_requests_open || o.feedback_7d) ? <Section title="확인할 일">
@@ -168,9 +134,11 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
       <ServerSection server={s.server} />
       <OpsCharts />
       <Section title="처리 대기">
-        <div className={TILE_GRID_5}>
+        <div className={TILE_GRID_7}>
           <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > 20 ? 'warn' : undefined} />
-          <Tile label="OCR 실패 누적" value={s.ocr.failed} />
+          <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
+          <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
+          <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
           <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > 20 ? 'warn' : undefined} />
           <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
           <Tile label="알림 못 보냄 24시간" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
@@ -337,8 +305,10 @@ function LinkRow({ label, onClick }: { label: string; onClick: () => void }) {
 
 interface UserRow {
   user_id: string; email: string | null; name: string | null; created_at: string; last_sign_in_at: string | null; last_active_at: string | null;
-  onboarded: boolean; department: string | null; subscriptions: number; devices: number; saved: number; has_ai_key: boolean;
+  onboarded: boolean; department: string | null; subscriptions: number; devices: number; saved: number; ai_providers: string[]; ai_key_error: boolean;
 }
+
+const AI_PROVIDER_NAME: Record<string, string> = { gemini: 'Gemini', groq: 'Groq' };
 
 function UsersPage() {
   const [draft, setDraft] = useState('');
@@ -365,7 +335,8 @@ function UsersPage() {
         </div>
         <div className="flex flex-wrap items-center gap-[6px]">
           {!user.onboarded ? <span className={`${BADGE} text-soon`}>첫 설정 전</span> : null}
-          {user.has_ai_key ? <span className={BADGE}>AI 키</span> : null}
+          {user.ai_providers?.length ? user.ai_providers.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>) : <span className={ROW_META}>AI 키 없음</span>}
+          {user.ai_key_error ? <span className={`${BADGE} text-soon`}>키 오류</span> : null}
           <span className={ROW_META}>{user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음'} · {ago(user.created_at)} 가입</span>
         </div>
       </div>)}</div>}

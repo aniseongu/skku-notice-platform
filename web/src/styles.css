@@ -1,4 +1,3 @@
-/* 본 사이트 CSS 입구. 토큰·@theme은 theme.css, 유틸리티는 본 사이트 파일에서만 모은다(src/admin 제외). */
+/* 본 사이트 CSS 입구. 토큰·@theme은 theme.css, 유틸리티는 src 전체(관리자 화면 포함)에서 모은다. 관리자 클래스를 따로 나누면 층 순서 때문에 반응형 규칙이 져서 한 장으로 둔다. */
 @import './theme.css';
 @import 'tailwindcss/utilities.css' layer(utilities);
-@source not "./admin";

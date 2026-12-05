@@ -44,6 +44,11 @@ function axisLabel(seconds: number, span: number): string {
   return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }
 /** 값 안내 글자: 날짜와 분까지. */
+/** 막대(한 시간 묶음) 안내 글자: "12월 5일 18시". */
+function hourLabel(seconds: number): string {
+  const d = new Date((seconds + KST) * 1000);
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${d.getUTCHours()}시`;
+}
 function tipLabel(seconds: number): string {
   const d = new Date((seconds + KST) * 1000);
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
@@ -105,9 +110,11 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
           ? { type: 'line', lineStyle: { color: ink2, width: 1, type: 'solid' } }
           : { type: 'shadow', shadowStyle: { color: line, opacity: 0.5 } },
         formatter: (params: unknown) => {
-          const p = (Array.isArray(params) ? params[0] : params) as { value: number | [number, number | null] | null };
-          const [t, v] = Array.isArray(p.value) ? p.value : [Number.NaN, p.value];
-          return v == null ? '' : `${tipLabel(t / 1000)} · ${live.current.format(v)}`;
+          // 선 그래프는 값이 [시각, 값]이고, 막대 그래프는 시각이 가로축 칸 이름(axisValue)에 있다.
+          const p = (Array.isArray(params) ? params[0] : params) as { value: number | [number, number | null] | null; axisValue?: string | number };
+          const [t, v] = Array.isArray(p.value) ? p.value : [Number(p.axisValue), p.value];
+          if (v == null || !Number.isFinite(t)) return '';
+          return `${kind === 'bars' ? hourLabel(t / 1000) : tipLabel(t / 1000)} · ${live.current.format(v)}`;
         },
       },
       xAxis: kind === 'line'
