@@ -277,6 +277,9 @@ def _html_body(body: LexborNode, base_url: str) -> str:
         raw = node.attrs.get(attr, "").strip()
         data = tollgate.data_image(raw) if keep_data and node.tag == "img" else None
         if data and tollgate.data_image_hash(data) in kept:
+            if sum(map(len, embedded)) + len(data) > tollgate.DATA_IMAGES_TOTAL_CHARS:
+                node.decompose()  # 같은 그림을 여러 번 붙여도 본문 합계 상한을 넘기지 않는다.
+                continue
             embedded.append(data)
             node.attrs[attr] = f"{marker}{len(embedded)}"
             continue

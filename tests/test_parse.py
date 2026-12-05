@@ -294,3 +294,13 @@ def test_tollgate_data_images_over_the_total_limit_are_neither_shown_nor_ocr_can
     assert detail.images == (tollgate.embedded_ref(url, images[0]),)
     assert images[0] in detail.body_html
     assert images[1] not in detail.body_html and images[2] not in detail.body_html
+
+
+def test_tollgate_repeated_data_image_does_not_grow_the_body_past_the_limit(monkeypatch):
+    import base64
+
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=5678d6272f7092b30e4a8db10fb638ef"
+    data = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 60).decode()
+    monkeypatch.setattr(tollgate, "DATA_IMAGES_TOTAL_CHARS", len(data) * 2)
+    html = '<div class="v_wrap"><div class="txt_wrap">' + f'<img src="{data}">' * 5 + "</div></div>"
+    assert parse_detail(html, url).body_html.count(data) == 2
