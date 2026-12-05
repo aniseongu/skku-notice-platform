@@ -43,10 +43,7 @@ def test_collect_and_save_use_one_upsert(monkeypatch):
         def _request(self, method, path, **kwargs):
             calls.append((method, path, kwargs))
 
-    from datetime import UTC, datetime
-    now = datetime(2026, 12, 5, tzinfo=UTC)
-    server_status.save(Store(), snapshot, now)
+    server_status.save(Store(), snapshot)
     [(method, path, kwargs)] = calls
-    assert (method, path, kwargs["params"]) == ("POST", "admin_server_snapshots", {"on_conflict": "id"})
-    body = json.loads(kwargs["content"])
-    assert body["id"] == 1 and body["collected_at"] == now.isoformat() and body["snapshot"] == snapshot
+    assert (method, path) == ("POST", "rpc/admin_record_server_status")
+    assert json.loads(kwargs["content"]) == {"p_snapshot": snapshot}

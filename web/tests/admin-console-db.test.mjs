@@ -124,7 +124,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 10);
+  assert.equal(rows.length, 12);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -170,7 +170,9 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   assert.deepEqual(requests, [{ name: '학과', requester_email: 'member@example.com' }]);
   await db.exec(`
     reset role;
-    insert into public.admin_server_snapshots(snapshot) values ('{"memory_kb":{"total":1000}}');
+    set role service_role;
+    select public.admin_record_server_status('{"memory_kb":{"total":1000,"available":250,"swap_total":100,"swap_free":50},"load":[0.5,0.4,0.3]}');
+    reset role;
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/a.png', 'pending', now());
     insert into public.user_notice_judgments(user_id, notice_id) values ('${member}', 'school/1');
     insert into public.user_notification_history(user_id, status) values ('${member}', 'sent');
@@ -181,6 +183,18 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   assert.deepEqual([ops.ocr.pending, ops.ocr.tried_1h, ops.ai.judged_1h, ops.ai.keys_active, ops.push.sent_24h, ops.notices.new_24h],
     [1, 1, 1, 1, 1, 1]);
   assert.deepEqual(ops.stale_sources.map((s) => s.id), ['school'], 'subscribed source never collected');
+  const series = (await db.query('select public.admin_ops_timeseries(6) as v')).rows[0].v;
+  assert.equal(series.hours, 6);
+  assert.equal(series.server.length, 1);
+  assert.deepEqual(series.server[0].slice(1), [75, 50, 0.5]);
+  assert.equal(series.hourly.length, 24, 'last 24 hours, one bucket per hour');
+  assert.deepEqual(series.hourly.at(-1).slice(1), [1, 1, 1, 1], 'judged, ocr, push, new notices this hour');
+  assert.equal((await db.query('select public.admin_ops_timeseries(1000) as v')).rows[0].v.hours, 72);
+  await assert.rejects(db.query("select public.admin_record_server_status('{}')"), { code: '42501' });
+  await as(db, 'authenticated', member);
+  await assert.rejects(db.query('select public.admin_ops_timeseries(6)'), { code: '42501' });
+  await assert.rejects(db.query('select * from public.admin_server_history'), { code: '42501' });
+  await as(db, 'authenticated', admin);
   const feedback = (await db.query('select body, user_email from public.admin_list_feedback()')).rows;
   assert.deepEqual(feedback, [{ body: '알림이 안 와요', user_email: 'member@example.com' }]);
 });

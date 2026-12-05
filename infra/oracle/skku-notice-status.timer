@@ -1,10 +1,10 @@
 [Unit]
-Description=Save server status every five minutes
+Description=Save server status every minute
 
 [Timer]
-OnCalendar=*-*-* *:00/5:30
+OnCalendar=*-*-* *:*:30
 Persistent=false
-RandomizedDelaySec=20
+RandomizedDelaySec=5
 Unit=skku-notice-status.service
 
 [Install]

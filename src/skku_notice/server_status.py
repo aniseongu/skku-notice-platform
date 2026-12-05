@@ -1,4 +1,4 @@
-"""서버 메모리·디스크·워커 상태를 한 줄로 모아 관리자 화면용 표(admin_server_snapshots)에 덮어쓴다.
+"""서버 메모리·디스크·워커 상태를 모아 관리자 화면용 표(최신 한 줄 + 그래프 이력)에 남긴다.
 
 /proc과 `systemctl show`만 읽는다. 다른 워커를 건드리거나 기다리지 않고, 실패해도 다음 실행에서 다시 쓴다.
 """
@@ -133,12 +133,12 @@ def _read(path: str, default: str) -> str:
         return default
 
 
-def save(store: NoticeStore, snapshot: dict[str, Any], now: datetime) -> None:
+def save(store: NoticeStore, snapshot: dict[str, Any]) -> None:
+    """최신 상태 덮어쓰기, 그래프 이력 한 점 추가, 3일 지난 점 지우기를 DB 함수 하나로 한다."""
     store._request(
-        "POST", "admin_server_snapshots",
-        params={"on_conflict": "id"},
-        headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
-        content=json.dumps({"id": 1, "collected_at": now.isoformat(), "snapshot": snapshot}),
+        "POST", "rpc/admin_record_server_status",
+        headers={"Prefer": "return=minimal"},
+        content=json.dumps({"p_snapshot": snapshot}),
     )
 
 
@@ -148,9 +148,8 @@ def main() -> int:
     except ValueError:
         print("server status: invalid configuration", file=sys.stderr)
         return 1
-    now = datetime.now(UTC)
     try:
-        save(store, collect(), now)
+        save(store, collect())
     except StoreError as exc:
         print(f"server status: {exc}", file=sys.stderr)
         return 1
