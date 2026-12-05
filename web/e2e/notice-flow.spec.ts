@@ -1853,7 +1853,9 @@ test('software original major is asked for the admission year and the internship
   await criteria.click();
   await expect(criteria).toHaveAttribute('aria-expanded', 'true');
   await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인해요')).toBeVisible();
-  await expect(notes.getByText('공고에 없어 확인하지 못한 내용: 담당 업무')).toBeVisible();   // 무엇을 못 읽었는지 보인다
+  // AI가 돌지 않았으면 담당 업무를 "공고에 없다"고 하지 않는다(아래 AI 안내가 이유를 말한다, 2026-12-05 사용자 제보).
+  await expect(notes.getByText(/확인하지 못한 내용/)).toHaveCount(0);
+  await expect(notes.getByText('AI를 연결하면 담당 업무까지 확인해요')).toBeVisible();
   await expect(notes.getByText('솦은 소프트웨어 업무인지와 근무 기간·시간을 확인해요')).toBeVisible();
   await expect(section.getByText('솦 인턴십 확인 필요', { exact: true })).toBeVisible();
   const p3 = section.getByText('3품 인턴십 어려움', { exact: true });

@@ -86,6 +86,16 @@ function parseTrack(value: unknown): Track | null {
   return { status, label: text(row.label), checks, unknowns: list(row.unknowns), afterCompletion: list(row.after_completion), notes: list(row.notes) };
 }
 
+/** "판정 근거"의 확인 못 한 내용 한 줄. AI가 못 돌았으면 담당 업무는 공고에 없는 게 아니라 아직 못 본 것이고
+ *  (아래 AI 안내가 이유를 말한다), 근무 형태는 적혀 있지 않으면 전일제로 보므로 넣지 않는다. 보일 것이 없으면 빈 문자열. */
+export function missingNote(assessment: Pick<GraduationAssessment, 'aiStatus' | 'facts'>): string {
+  const aiChecked = !assessment.aiStatus || assessment.aiStatus === 'used';
+  const missing = (assessment.facts?.missing ?? [])
+    .filter((name) => name !== '근무 형태' && (aiChecked || name !== '담당 업무'));
+  if (!missing.length) return '';
+  return `${aiChecked ? '공고에 없어 확인하지 못한 내용' : '아직 확인하지 못한 내용'}: ${missing.join(', ')}`;
+}
+
 export function parseAssessment(row: Record<string, unknown> | null): GraduationAssessment | null {
   if (!row) return null;
   const facts = row.facts && typeof row.facts === 'object' ? row.facts as Record<string, unknown> : null;

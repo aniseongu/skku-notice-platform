@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AFTER_COMPLETION, inquiryText, isInternshipNotice, isSoftwareOriginal, loadGraduation, parseAssessment, requestGraduation, STATUS_TEXT } from '../src/graduation-assessment.ts';
+import { AFTER_COMPLETION, inquiryText, missingNote, isInternshipNotice, isSoftwareOriginal, loadGraduation, parseAssessment, requestGraduation, STATUS_TEXT } from '../src/graduation-assessment.ts';
 
 const track = (status, extra = {}) => ({ status, label: '라벨', checks: [{ rule_id: 'DEPT-WORK', result: 'pass', note: '업무 확인' }], unknowns: ['법인 여부'], after_completion: ['DEPT-EVALUATION'], notes: [], ...extra });
 
@@ -210,4 +210,14 @@ test('학과 요건에는 관련 있어 보이는 직무 이름을 한 문장으
   assert.equal(jobNote(track('pass', '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보여요(심의는 따로 있어요)')), '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보여요');
   assert.equal(jobNote(track('fail', '공고의 담당 업무가 IT·SW와 거리가 있어요')), '');
   assert.equal(jobNote({ ...track('pass', 'x'), checks: [] }), '');
+});
+
+
+test('missing facts note does not blame the notice for what AI has not checked yet', () => {
+  const facts = { missing: ['근무 형태', '담당 업무'] };
+  // 사용자 제보(2026-12-05): 한도로 AI가 못 돌았는데 "공고에 없어 확인하지 못한 내용: 근무 형태, 담당 업무"가 함께 보였다.
+  assert.equal(missingNote({ aiStatus: 'limit', facts }), '');
+  assert.equal(missingNote({ aiStatus: 'used', facts }), '공고에 없어 확인하지 못한 내용: 담당 업무');
+  assert.equal(missingNote({ aiStatus: 'no_key', facts: { missing: ['기관 종류', '담당 업무'] } }), '아직 확인하지 못한 내용: 기관 종류');
+  assert.equal(missingNote({ aiStatus: null, facts: null }), '');
 });

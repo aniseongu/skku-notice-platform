@@ -2,7 +2,7 @@
 // 영역 이름, 판정 키워드(되면 초록·안 되면 빨강), 이유가 한 문단에 이어진다. 색만으로 구분하지 않도록 판정도 글로 쓴다.
 import { useState } from 'react';
 import { COLLAPSE_HEAD, DETAIL_SECTION, SECTION_TITLE } from './cls';
-import { STATUS_TEXT, displayStatus, jobNote, reasonOf, type GraduationAssessment, type Track, type VisibleTracks } from './graduation-assessment';
+import { STATUS_TEXT, displayStatus, jobNote, missingNote, reasonOf, type GraduationAssessment, type Track, type VisibleTracks } from './graduation-assessment';
 
 export interface GraduationModel {
   /** 연결한 AI 키 개수. 한도로 끝났을 때 다른 키를 더 연결하라고 안내할지 정한다. */
@@ -80,7 +80,7 @@ export function GraduationNotes({ model }: { model: GraduationModel }) {
       : null}
     {open ? <div id="grad-criteria" className="mt-[8px]">
       {readFacts(ready.facts) ? <p className="m-0">공고에서 읽은 내용: {readFacts(ready.facts)}</p> : null}
-      {ready.facts?.missing.length ? <p className="m-0">공고에 없어 확인하지 못한 내용: {ready.facts.missing.join(', ')}</p> : null}
+      {missingNote(ready) ? <p className="m-0">{missingNote(ready)}</p> : null}
       {hasP3 ? <p className="m-0">3품은 근무 시간이 280시간 이상인지 확인해요</p> : null}
       {hasDept ? <p className="m-0">솦은 소프트웨어 업무인지와 근무 기간·시간을 확인해요</p> : null}
     </div> : null}
