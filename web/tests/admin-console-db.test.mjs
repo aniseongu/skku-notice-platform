@@ -45,6 +45,7 @@ async function setup(t) {
     create table public.user_profiles(user_id uuid primary key, programs jsonb, onboarded_at timestamptz);
     create table public.user_push_subscriptions(id uuid primary key default gen_random_uuid(), user_id uuid);
     create table public.user_ai_keys(user_id uuid, provider text, disabled_at timestamptz);
+    create table public.user_byok_keys(user_id uuid primary key, ciphertext text, key_hint text, disabled_at timestamptz, error_at timestamptz);
     create table public.user_source_subscriptions(user_id uuid, source_id text);
     create table public.user_notice_states(user_id uuid, notice_id text, is_saved boolean);
     create table public.shared_board_requests(id uuid primary key default gen_random_uuid(), user_id uuid,
@@ -64,11 +65,13 @@ async function setup(t) {
   await db.exec(await migration('20261205120000_admin_console.sql'));
   await db.exec(await migration('20261205130000_admin_ops_status.sql'));
   await db.exec(await migration('20261205140000_admin_live_samples.sql'));
+  await db.exec(await migration('20261205150000_admin_keys_ocr_detail.sql'));
   await db.exec(`
     insert into public.admin_users(user_id) values ('${admin}');
     insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
     insert into public.user_push_subscriptions(user_id) values ('${member}'), ('${member}');
     insert into public.user_ai_keys values ('${member}', 'groq', null);
+    insert into public.user_byok_keys values ('${reporter}', 'cipher-secret', 'AIza...xyz', null, now());
     insert into public.user_source_subscriptions values ('${member}', 'school');
     insert into public.user_notice_states values ('${member}', 'school/1', true), ('${member}', 'school/2', false);
     insert into public.shared_board_requests(user_id, name, url, status) values ('${member}', '학과', 'https://www.skku.edu/a', 'pending');
@@ -125,7 +128,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 15);
+  assert.equal(rows.length, 16);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -140,7 +143,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   assert.equal(overview.active_7d, 2, 'last sign-in counts when the session is gone');
   assert.equal(overview.push_devices, 2);
   assert.equal(overview.push_users, 1);
-  assert.equal(overview.ai_key_users, 1);
+  assert.equal(overview.ai_key_users, 2, 'Gemini legacy keys are counted');
   assert.equal(overview.reported_posts, 1);
   assert.equal(overview.board_requests_open, 1);
   assert.equal(overview.feedback_7d, 1);
@@ -153,6 +156,11 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
     ['소프트웨어학과', 1, 2, 1, true, true, 3],
   );
   assert.ok(users[0].last_active_at > new Date(Date.now() - 2 * 3600_000));
+  assert.deepEqual([users[0].ai_providers, users[0].ai_key_error], [['groq'], false]);
+  assert.deepEqual([users[1].ai_providers, users[1].ai_key_error, users[1].has_ai_key], [['gemini'], true, true], 'legacy Gemini table counts');
+  assert.deepEqual(users[2].ai_providers, []);
+  assert.equal(JSON.stringify(users).includes('cipher-secret') || JSON.stringify(users).includes('AIza'), false, 'no key material');
+  assert.equal(Object.keys(users[0]).some((key) => /cipher|hint|secret/.test(key)), false, 'no key material');
   const found = (await db.query("select email, total from public.admin_list_users('홍길', 50, 0)")).rows;
   assert.deepEqual(found.map((r) => [r.email, Number(r.total)]), [['member@example.com', 1]]);
   assert.equal((await db.query("select * from public.admin_list_users('', 1, 1)")).rows.length, 1);
@@ -183,8 +191,9 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   await as(db, 'authenticated', admin);
   const ops = (await db.query('select public.admin_ops_status() as v')).rows[0].v;
   assert.equal(ops.server.snapshot.memory_kb.total, 1000);
+  assert.deepEqual([ops.ocr.failed_permanent, ops.ocr.failed_retry, ops.ocr.image_only_7d], [1, 0, 1]);
   assert.deepEqual([ops.ocr.pending, ops.ocr.tried_1h, ops.ai.judged_1h, ops.ai.keys_active, ops.push.sent_24h, ops.notices.new_24h],
-    [1, 1, 1, 1, 1, 1]);
+    [1, 1, 1, 2, 1, 1]);
   assert.deepEqual(ops.stale_sources.map((s) => s.id), ['school'], 'subscribed source never collected');
   const series = (await db.query('select public.admin_ops_timeseries(6) as v')).rows[0].v;
   assert.equal(series.hours, 6);
