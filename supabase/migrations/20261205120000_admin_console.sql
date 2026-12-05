@@ -27,23 +27,28 @@ begin
 end $$;
 revoke all on function public.admin_require() from public, anon, authenticated;
 
--- 로그인 상태가 갱신된 마지막 시각(앱을 연 시각에 가깝다). refreshed_at은 UTC 기준 timestamp다.
-create or replace function public.admin_last_active(p_user_id uuid) returns timestamptz
+-- 사용자별 마지막 사용 시각: 로그인 상태가 갱신된 시각(앱을 연 시각에 가깝다)과 마지막 로그인 중 늦은 것.
+-- 세션은 로그아웃하면 지워지므로 마지막 로그인으로 보완한다. refreshed_at은 UTC 기준 timestamp다.
+create or replace function public.admin_activity()
+returns table (user_id uuid, last_active_at timestamptz)
 language sql stable security definer set search_path = '' as $$
-  select max(greatest(s.refreshed_at at time zone 'UTC', s.updated_at, s.created_at))
-  from auth.sessions s where s.user_id = p_user_id
+  select u.id,
+         greatest(u.last_sign_in_at, s.at)
+  from auth.users u
+  left join (
+    select ss.user_id, max(greatest(ss.refreshed_at at time zone 'UTC', ss.updated_at, ss.created_at)) as at
+    from auth.sessions ss group by ss.user_id
+  ) s on s.user_id = u.id
+  where u.deleted_at is null
 $$;
-revoke all on function public.admin_last_active(uuid) from public, anon, authenticated;
+revoke all on function public.admin_activity() from public, anon, authenticated;
 
 create or replace function public.admin_overview() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare result jsonb;
 begin
   perform public.admin_require();
-  with active as (
-    select s.user_id, max(greatest(s.refreshed_at at time zone 'UTC', s.updated_at, s.created_at)) as at
-    from auth.sessions s group by s.user_id
-  )
+  with active as (select a.user_id, a.last_active_at as at from public.admin_activity() a)
   select jsonb_build_object(
     'users_total', (select count(*) from auth.users u where u.deleted_at is null),
     'users_new_7d', (select count(*) from auth.users u where u.deleted_at is null and u.created_at > now() - interval '7 days'),
@@ -78,19 +83,22 @@ declare q text := nullif(btrim(coalesce(p_query, '')), '');
 begin
   perform public.admin_require();
   return query
-  with base as (
+  with page as (
     select u.id, u.email::text as email,
            coalesce(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name') as name,
-           u.created_at, u.last_sign_in_at
+           u.created_at, u.last_sign_in_at, a.last_active_at,
+           count(*) over () as total
     from auth.users u
+    join public.admin_activity() a on a.user_id = u.id
     where u.deleted_at is null
       and (q is null
            or strpos(lower(coalesce(u.email, '')), lower(q)) > 0
            or strpos(lower(coalesce(u.raw_user_meta_data->>'full_name', u.raw_user_meta_data->>'name', '')), lower(q)) > 0)
-  ), enriched as (
-    select b.*, public.admin_last_active(b.id) as last_active_at
-    from base b
+    order by a.last_active_at desc nulls last, u.created_at desc, u.id
+    limit least(greatest(coalesce(p_limit, 50), 1), 100)
+    offset greatest(coalesce(p_offset, 0), 0)
   )
+  -- 구독·기기·저장 수는 이 쪽에 보일 사용자만 센다.
   select e.id, e.email, e.name, e.created_at, e.last_sign_in_at, e.last_active_at,
          (p.onboarded_at is not null),
          p.programs->0->>'department',
@@ -98,12 +106,10 @@ begin
          (select count(*)::integer from public.user_push_subscriptions d where d.user_id = e.id),
          (select count(*)::integer from public.user_notice_states n where n.user_id = e.id and n.is_saved),
          exists (select 1 from public.user_ai_keys k where k.user_id = e.id and k.disabled_at is null),
-         count(*) over ()
-  from enriched e
+         e.total
+  from page e
   left join public.user_profiles p on p.user_id = e.id
-  order by e.last_active_at desc nulls last, e.created_at desc, e.id
-  limit least(greatest(coalesce(p_limit, 50), 1), 100)
-  offset greatest(coalesce(p_offset, 0), 0);
+  order by e.last_active_at desc nulls last, e.created_at desc, e.id;
 end $$;
 revoke all on function public.admin_list_users(text, integer, integer) from public, anon;
 grant execute on function public.admin_list_users(text, integer, integer) to authenticated;

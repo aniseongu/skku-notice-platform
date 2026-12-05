@@ -27,10 +27,10 @@ async function setup(t) {
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
-    insert into auth.users(id, email, raw_user_meta_data) values
-      ('${admin}', 'admin@example.com', '{"full_name":"관리자"}'),
-      ('${member}', 'member@example.com', '{"full_name":"홍길동"}'),
-      ('${reporter}', 'reporter@example.com', '{}');
+    insert into auth.users(id, email, raw_user_meta_data, last_sign_in_at) values
+      ('${admin}', 'admin@example.com', '{"full_name":"관리자"}', null),
+      ('${member}', 'member@example.com', '{"full_name":"홍길동"}', now() - interval '5 days'),
+      ('${reporter}', 'reporter@example.com', '{}', now() - interval '2 days');
     insert into auth.sessions(user_id, created_at, updated_at, refreshed_at) values
       ('${member}', now() - interval '3 days', now() - interval '3 days', (now() at time zone 'UTC') - interval '1 hour');
   `);
@@ -113,7 +113,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
   await assert.rejects(db.query('select * from public.admin_users'), { code: '42501' });
   await assert.rejects(db.query(`insert into public.admin_users values ('${member}')`), { code: '42501' });
   await assert.rejects(db.query('select public.admin_require()'), { code: '42501' });
-  await assert.rejects(db.query(`select public.admin_last_active('${member}')`), { code: '42501' });
+  await assert.rejects(db.query('select * from public.admin_activity()'), { code: '42501' });
   await assert.rejects(db.query('select * from public.admin_server_snapshots'), { code: '42501' });
   await as(db, 'anon');
   await assert.rejects(db.query('select public.is_admin()'), { code: '42501' });
@@ -136,6 +136,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   const overview = (await db.query('select public.admin_overview() as v')).rows[0].v;
   assert.equal(overview.users_total, 3);
   assert.equal(overview.active_1d, 1);
+  assert.equal(overview.active_7d, 2, 'last sign-in counts when the session is gone');
   assert.equal(overview.push_devices, 2);
   assert.equal(overview.push_users, 1);
   assert.equal(overview.ai_key_users, 1);
@@ -145,7 +146,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
 
   const users = (await db.query("select * from public.admin_list_users('', 50, 0)")).rows;
   assert.equal(users.length, 3);
-  assert.equal(users[0].user_id, member, 'most recently active first');
+  assert.deepEqual(users.map((u) => u.user_id), [member, reporter, admin], 'most recently active first');
   assert.deepEqual(
     [users[0].department, users[0].subscriptions, users[0].devices, users[0].saved, users[0].has_ai_key, users[0].onboarded, Number(users[0].total)],
     ['소프트웨어학과', 1, 2, 1, true, true, 3],
