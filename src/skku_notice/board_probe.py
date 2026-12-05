@@ -11,14 +11,17 @@ import socket
 import ssl
 import time
 from dataclasses import dataclass
-from urllib.parse import parse_qs, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
+
+from selectolax.lexbor import LexborHTMLParser
 
 from skku_notice.model import Notice
 from skku_notice.parse import ParseError, parse_detail, parse_list
 
 MAX_BODY = 2 * 1024 * 1024
 AGENT = "SKKUNoticePlatform"
+HOME_PAGES = {"index.do", "main.do"}
 
 
 class BoardProbeError(ValueError):
@@ -165,6 +168,30 @@ def fetch_shared_page(board_url: str, page_url: str) -> str:
     return _get(board.host, page.path + (f"?{page.query}" if page.query else ""))
 
 
+def _find_notice_board(candidate: Candidate, html: str) -> Candidate | None:
+    section = candidate.path.split("/", 2)[1]
+    best = None
+    best_rank = (False, False)
+    for link in LexborHTMLParser(html).css("a[href]"):
+        label = " ".join(link.text().split())
+        href = (link.attributes["href"] or "").strip()
+        if "공지" not in label or not href or "?" in href or "#" in href:
+            continue
+        try:
+            address = urlsplit(href)
+            if address.scheme and (address.scheme != "https" or not address.netloc):
+                continue
+            linked = validate_candidate(urljoin(candidate.url, href))
+        except ValueError:
+            continue
+        if linked.host != candidate.host or linked.path.split("/", 2)[1] != section or linked == candidate:
+            continue
+        rank = (label == "공지사항", "notice" in linked.path.lower())
+        if best is None or rank > best_rank:
+            best, best_rank = linked, rank
+    return best
+
+
 def probe_board(url: str) -> tuple[Candidate, list[Notice]]:
     candidate = validate_candidate(url)
     robots = _get(candidate.host, "/robots.txt", limit=128 * 1024)
@@ -172,7 +199,25 @@ def probe_board(url: str) -> tuple[Candidate, list[Notice]]:
         raise BoardProbeError("collection not allowed")
     try:
         time.sleep(1.5)
-        notices = parse_list(_get(candidate.host, candidate.path), "candidate", candidate.url)
+        html = _get(candidate.host, candidate.path)
+        parse_error = None
+        try:
+            notices = parse_list(html, "candidate", candidate.url)
+        except ParseError as exc:
+            parse_error = exc
+            notices = []
+        # 학과 홈 주소(index.do 등)를 넣었을 때만 그 페이지의 공지 링크를 한 번 따라간다.
+        # 비어 있는 진짜 게시판에서 따라가면 요청과 다른 게시판이 공용으로 등록될 수 있다(교차 리뷰 지적).
+        linked = (_find_notice_board(candidate, html)
+                  if not notices and candidate.path.rsplit("/", 1)[-1] in HOME_PAGES else None)
+        if linked is not None:
+            if not _robots_allows(robots, linked.url):
+                raise BoardProbeError("collection not allowed")
+            candidate = linked
+            time.sleep(1.5)
+            notices = parse_list(_get(candidate.host, candidate.path), "candidate", candidate.url)
+        elif parse_error is not None:
+            raise parse_error
         if not notices or len(notices) > 100:
             raise BoardProbeError("empty board")
         detail = notices[0].url
