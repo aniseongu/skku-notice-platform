@@ -144,6 +144,18 @@ def test_aiuniv_notice_board_2026_11_12() -> None:
     assert all(notice.url.startswith(f"{url}?mode=view&articleNo=") for notice in notices)
 
 
+def test_bioconv_notice_list() -> None:
+    url = "https://bioconv.skku.edu/bioconv/notice.do"
+    html = Path("tests/fixtures/bioconv_notice_list_2026-12-05.html").read_text(encoding="utf-8")
+    notices = parse_list(html, "bioconv-notice", url)
+    assert len(notices) == 10
+    assert notices[0].article_no == "229226"
+    assert notices[0].title.startswith("[바이오융합연계전공] 복수전공 학생 모집")
+    assert notices[0].category == "채용/모집"
+    assert notices[0].posted_on == date(2026, 11, 30)
+    assert all(notice.url.startswith(f"{url}?mode=view&articleNo=") for notice in notices)
+
+
 def test_exchange_notice_table() -> None:
     url = "https://www.skku.edu/skku/international/globalComm/international01.do"
     html = Path("tests/fixtures/skku_exchange_notice_list.html").read_text(encoding="utf-8")

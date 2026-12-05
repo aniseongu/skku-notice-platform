@@ -79,6 +79,7 @@ BOARDS: list[tuple[str, str, str]] = [
     ("skku-exchange-notice", "교환학생 공지", "https://www.skku.edu/skku/international/globalComm/international01.do"),
     ("fabtech-notice", "지능형팹테크융합전공 공지", "https://skb.skku.edu/FabTech/notice.do"),
     ("ase-notice", "차세대반도체공학연계전공 공지", "https://skb.skku.edu/ase/notice.do"),
+    ("bioconv-notice", "바이오융합연계전공 공지", "https://bioconv.skku.edu/bioconv/notice.do"),
 ]
 
 # 단과대학 이름 -> 게시판 id (이미 있는 sw-notice 포함)
@@ -128,6 +129,7 @@ OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("tollgate-notice", "현장실습", "현장실습 모집과 신청 안내", ()),
     ("ase-notice", "융합·연계전공", "차세대 반도체 교육과 인턴 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
     ("fabtech-notice", "융합·연계전공", "반도체 공정과 팹 교육, 학위 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
+    ("bioconv-notice", "융합·연계전공", "바이오 인턴, 특강, 복수전공 모집 안내", ()),
 ]
 
 # sources.yaml의 자동 생성 구역 바깥에서 관리하는 게시판.

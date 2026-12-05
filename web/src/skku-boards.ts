@@ -67,6 +67,7 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'skku-exchange-notice', name: '교환학생 공지', url: 'https://www.skku.edu/skku/international/globalComm/international01.do' },
   { id: 'fabtech-notice', name: '지능형팹테크융합전공 공지', url: 'https://skb.skku.edu/FabTech/notice.do' },
   { id: 'ase-notice', name: '차세대반도체공학연계전공 공지', url: 'https://skb.skku.edu/ase/notice.do' },
+  { id: 'bioconv-notice', name: '바이오융합연계전공 공지', url: 'https://bioconv.skku.edu/bioconv/notice.do' },
 ];
 
 /** 전공과 상관없이 고르는 게시판(부트캠프 등). */
@@ -80,6 +81,7 @@ export const OTHER_BOARDS: readonly OtherBoard[] = [
   { id: 'tollgate-notice', name: '현장실습지원센터 공지', group: '현장실습', help: '현장실습 모집과 신청 안내', recommendFor: [] },
   { id: 'ase-notice', name: '차세대반도체공학연계전공 공지', group: '융합·연계전공', help: '차세대 반도체 교육과 인턴 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
   { id: 'fabtech-notice', name: '지능형팹테크융합전공 공지', group: '융합·연계전공', help: '반도체 공정과 팹 교육, 학위 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
+  { id: 'bioconv-notice', name: '바이오융합연계전공 공지', group: '융합·연계전공', help: '바이오 인턴, 특강, 복수전공 모집 안내', recommendFor: [] },
 ];
 
 export const COLLEGE_BOARD: Readonly<Record<string, string>> = {

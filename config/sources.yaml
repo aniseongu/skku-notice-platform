@@ -452,4 +452,10 @@ sources:
     url: https://skb.skku.edu/ase/notice.do
     on_demand: true
 
+  - id: bioconv-notice
+    name: 바이오융합연계전공 공지
+    kind: skku-cms
+    url: https://bioconv.skku.edu/bioconv/notice.do
+    on_demand: true
+
 # END catalog
