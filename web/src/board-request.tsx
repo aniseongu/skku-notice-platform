@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { AlertIcon } from './alert-icon';
 import { SETTINGS_INPUT, SOLID_BUTTON, GHOST_BUTTON } from './cls';
 import { Setting } from './platform-settings';
-import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
+import { markBoardRequestsSeen, unseenAddedBoardRequests, type BoardRequestResult, type BoardRequestState } from './shared-board-requests';
 
 export const BOARD_TRAILING_ROW = 'flex min-h-[52px] items-center justify-between gap-[8px] px-0';
 
@@ -37,7 +37,10 @@ export function BoardRequest({ toast, userId, listRequests, submitRequest, onAdd
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [requestState, setRequestState] = useState<{ owner: string | null; rows: BoardRequestState[] }>({ owner: userId, rows: [] });
-  const requests = requestState.owner === userId ? requestState.rows : [];
+  const requests = requestState.owner === userId ? requestState.rows : null;
+  useEffect(() => {
+    if (userId && requests) markBoardRequestsSeen(userId, unseenAddedBoardRequests(userId, requests));
+  }, [userId, requests]);
   const applyRows = (owner: string, rows: BoardRequestState[]) => {
     for (const row of rows) {
       if (row.status === 'added' && row.source_id && requestStatuses.current.get(row.id) === 'pending') {
@@ -107,7 +110,7 @@ export function BoardRequest({ toast, userId, listRequests, submitRequest, onAdd
       </div> : null}
       {open ? null : <button type="button" aria-expanded={false} disabled={busy} onClick={() => setOpen(true)} className={GHOST_BUTTON}>추가 요청</button>}
     </Setting>
-    {(open || requests.some((request) => request.status === 'pending' || request.status === 'added')) && requests.length ? <><p className="m-0 pt-[12px] pb-[6px] text-[14px] leading-[20px] text-ink-2">요청한 게시판</p><ul className="m-0 list-none border-t border-line p-0 pb-[12px] [&>li]:flex [&>li]:min-h-[44px] [&>li]:items-center [&>li]:justify-between [&>li]:gap-[12px] [&>li]:border-b [&>li]:border-line [&>li]:text-[15px] [&>li:last-child]:border-b-0" aria-live="polite">
+    {requests?.length && (open || requests.some((request) => request.status === 'pending' || request.status === 'added')) ? <><p className="m-0 pt-[12px] pb-[6px] text-[14px] leading-[20px] text-ink-2">요청한 게시판</p><ul className="m-0 list-none border-t border-line p-0 pb-[12px] [&>li]:flex [&>li]:min-h-[44px] [&>li]:items-center [&>li]:justify-between [&>li]:gap-[12px] [&>li]:border-b [&>li]:border-line [&>li]:text-[15px] [&>li:last-child]:border-b-0" aria-live="polite">
       {requests.map((request) => <li key={request.id}><span className="min-w-0 py-[10px] font-normal text-ink">{request.name}</span><span className={`shrink-0 text-[14px] leading-[20px] ${request.status === 'added' ? 'font-semibold text-accent' : 'text-ink-2'}`}>{request.status === 'added' ? '추가됨' : request.status === 'review' ? '개발자 확인 중' : request.status === 'failed' ? '보내지 못함' : '확인 중'}</span></li>)}
     </ul></> : null}
   </div>;

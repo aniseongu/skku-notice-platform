@@ -2401,6 +2401,14 @@ export class AppController extends Reactive {
   /** 계정과 모든 정보를 지우고 이 기기에서도 로그아웃한다. 화면에서 두 번 확인한 뒤에만 부른다. */
   /** 앱 안 문의를 보낸다. 화면(설정의 문의하기)이 결과를 문구로 바꿔 보여 준다. */
   sendFeedback(kind: FeedbackKind, body: string, email: string): Promise<FeedbackResult> { return sendFeedback(authClient, kind, body, email); }
+  async listAddedBoardRequests(userId: string) {
+    const epoch = this.subscriptionsEpoch;
+    if (!authClient || !this.isCurrentAccount(userId, epoch)) return null;
+    const abort = new AbortController();
+    const rows = await withTimeout(listBoardRequests(authClient, userId, { now: Date.now(), signal: abort.signal }),
+      AppController.FIRST_LOAD_LIMIT_MS, () => abort.abort()).catch(() => null);
+    return this.isCurrentAccount(userId, epoch) ? rows : null;
+  }
   async listBoardRequests(userId: string) {
     const epoch = this.subscriptionsEpoch;
     const rows = await listBoardRequests(authClient, userId);

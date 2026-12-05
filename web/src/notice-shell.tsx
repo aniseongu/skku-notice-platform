@@ -5,6 +5,7 @@ import { aiConnectModel } from './ai-connect';
 import { visibleTracks } from './graduation-assessment';
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { applyBoardOrder } from './board-order';
+import { BoardRequestNotice, useBoardRequestNotice } from './board-request-notice';
 import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, deadlinePassed, kstDateOf, postedGroup, safeUrl, todayKst } from './data';
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
@@ -33,6 +34,8 @@ import type { CanvasMode } from './devices';
 import { bodyInterests, withMyDeadline } from './notice-view';
 import './platform-settings';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
+
+const ACCOUNT_WAIT_LIMIT_MS = 8000;
 import './notice-detail';
 
 const SHORTCUTS: { group: string; items: [string, string[]][] }[] = [
@@ -100,6 +103,17 @@ export function NoticeShell({ app }: { app: AppController }) {
     if (!app.authReady || app.gated) return;
     document.title = app.view === 'settings' ? `${settingsTitle()} - ${APP_NAME}` : APP_NAME;
   });
+  const onboarding = app.needsOnboarding();
+  const accountReady = app.authReady && app.accountDataLoaded && app.aiStateLoaded && app.profileStatus === 'ready' && !onboarding;
+  // 계정 정보가 끝내 준비되지 않아도(프로필 조회가 멈춤 등) 업데이트 줄·알림 패널을 계속 막지 않는다(교차 리뷰 지적).
+  const [accountWaitOver, setAccountWaitOver] = useState(false);
+  useEffect(() => {
+    setAccountWaitOver(false);
+    if (!app.authUserId) return;
+    const timer = window.setTimeout(() => setAccountWaitOver(true), ACCOUNT_WAIT_LIMIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [app.authUserId]);
+  const boardRequestNotice = useBoardRequestNotice(app, accountReady ? app.authUserId : null);
 
   if (!app.authReady) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
@@ -128,7 +142,9 @@ export function NoticeShell({ app }: { app: AppController }) {
   const missing = !settings && app.sharedFailure ? <SharedNoticeEmpty failed={app.sharedDetail === 'error'} onAction={app.closeSharedDetail} /> : null;
   const mobileReading = !usesDetailPane && (reading || missing);
   // 첫 로그인 설정 창이 떠 있는 동안 뒤쪽 화면은 비활성으로 두어 Tab 키 포커스와 화면 낭독기가 새지 않게 한다.
-  const onboarding = app.needsOnboarding();
+  const entryPanelsAllowed = !!app.authUserId && !onboarding && !settings && !mobileReading && !app.selecting;
+  const noticeShown = entryPanelsAllowed && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && boardRequestNotice.rows.length > 0;
+  const entryPanelsBlocked = entryPanelsAllowed && (noticeShown || boardRequestNotice.pending || (!accountReady && !accountWaitOver && app.profileStatus !== 'unavailable'));
   const noDetail = usesDetailPane && (!app.detailOpen || (!selected && !missing));
   const classes = [settings ? 'is-settings' : '', noDetail ? 'no-detail' : '', mobileReading ? 'is-reading' : ''].join(' ');
   // 1080px 이상에서는 목록·상세 두 칸, 설정이거나 상세를 닫았으면 한 칸이다.
@@ -231,8 +247,9 @@ export function NoticeShell({ app }: { app: AppController }) {
       {app.shownTabs().map((t) => <button type="button" key={t.id} className="flex min-h-[44px] min-w-[44px] flex-1 flex-col items-center justify-center gap-[2px] border-0 bg-transparent text-[13px] leading-[18px] font-semibold text-ink-2 aria-[current=page]:font-bold aria-[current=page]:text-accent" aria-current={app.view === t.id ? 'page' : 'false'}
         onClick={() => app.openTab(t.id)}><Icon name={t.icon} /><span>{t.label}</span></button>)}
     </nav>
-    <UpdateBar />
-    {app.authUserId && !onboarding && !settings && !mobileReading && !app.selecting ? <BottomSheets app={app} /> : null}
+    {entryPanelsBlocked ? null : <UpdateBar />}
+    {entryPanelsAllowed ? <BottomSheets app={app} blocked={entryPanelsBlocked} /> : null}
+    {noticeShown ? <BoardRequestNotice rows={boardRequestNotice.rows} onClose={boardRequestNotice.dismiss} /> : null}
     {/* 토스트는 모든 화면 폭에서 아래 가운데(TDS Toast의 아래 위치: 동작 단추를 둘 수 있다). 휴대폰은 탭 바 위, 넓은 화면은 바닥에서 24px. */}
     <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
       <a className={`${TOAST_ACTION} underline`} href={app.toastLink} target={app.toastLink.startsWith('?') ? '_self' : '_blank'} rel="noopener noreferrer">{app.toastLinkLabel}</a>
@@ -246,11 +263,11 @@ export function NoticeShell({ app }: { app: AppController }) {
 }
 
 /** 알림 패널이 먼저, 켜져 있거나 쉬는 중이면 설치 배너. 둘을 함께 보이지 않는다. */
-function BottomSheets({ app }: { app: AppController }) {
+function BottomSheets({ app, blocked }: { app: AppController; blocked: boolean }) {
   const update = useSyncExternalStore(subscribeUpdate, updateAvailable, () => false);
   const [closed, setClosed] = useState(false);
   // 알림 상태를 확인하는 동안에는 둘 다 보류한다(설치 배너가 떴다가 알림 패널로 바뀌지 않게).
-  if (app.pushStatus === 'checking') return null;
+  if (blocked || app.pushStatus === 'checking') return null;
   return pushSheetShown(app, update, closed) ? <PushSheet app={app} onClose={() => setClosed(true)} /> : <InstallBanner app={app} />;
 }
 
