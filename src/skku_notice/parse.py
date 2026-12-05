@@ -269,12 +269,14 @@ def _html_body(body: LexborNode, base_url: str) -> str:
     # 자리표에는 호출마다 새 난수를 넣어 본문 글자와 겹치지 않게 한다. 한 글에 싣는 합계에도 상한을 둔다.
     embedded: list[str] = []
     keep_data = tollgate.is_view(urlsplit(base_url))
+    kept = {tollgate.data_image_hash(data) for data in tollgate.kept_data_images(
+        [node.attrs.get("src", "") for node in fragment.css("img[src]")])} if keep_data else set()
     marker = f"{tollgate.ORIGIN}/__embedded__/{secrets.token_hex(8)}/"
     for node in fragment.css("a[href], img[src]"):
         attr = "href" if node.tag == "a" else "src"
         raw = node.attrs.get(attr, "").strip()
         data = tollgate.data_image(raw) if keep_data and node.tag == "img" else None
-        if data and sum(map(len, embedded)) + len(data) <= tollgate.DATA_IMAGES_TOTAL_CHARS:
+        if data and tollgate.data_image_hash(data) in kept:
             embedded.append(data)
             node.attrs[attr] = f"{marker}{len(embedded)}"
             continue
@@ -356,13 +358,15 @@ def parse_detail(html: str, base_url: str) -> Detail:
         )
         image_nodes = [*tree.css("#bo_v_img img[src]"), *image_nodes]
     images = []
+    kept = {tollgate.data_image_hash(data) for data in tollgate.kept_data_images(
+        [image.attributes.get("src") or "" for image in image_nodes])} if tollgate_view else set()
     for image in image_nodes:
         src = image.attributes["src"].strip()
         if not src:
             continue
         if tollgate_view and (data := tollgate.data_image(src)):
             ref = tollgate.embedded_ref(base_url, data)
-            if ref not in images:
+            if tollgate.data_image_hash(data) in kept and ref not in images:
                 images.append(ref)
             if len(images) == 10:
                 break

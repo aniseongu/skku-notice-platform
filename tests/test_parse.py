@@ -279,3 +279,18 @@ def test_tollgate_data_images_dedupe_check_their_format_and_restore_only_real_im
     assert text in detail.body_html  # 본문 글자 속 비슷한 주소는 그대로 둔다
     assert tollgate_embedded_image(html, tollgate.data_image_hash(gif)) == b"GIF89a12345678"
     assert tollgate_embedded_image(html, "0" * 16) is None
+
+
+def test_tollgate_data_images_over_the_total_limit_are_neither_shown_nor_ocr_candidates(monkeypatch):
+    import base64
+
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=5678d6272f7092b30e4a8db10fb638ef"
+    head = b"\x89PNG\r\n\x1a\n"
+    images = ["data:image/png;base64," + base64.b64encode(head + bytes([n]) * 60).decode() for n in range(3)]
+    monkeypatch.setattr(tollgate, "DATA_IMAGES_TOTAL_CHARS", len(images[0]) + 5)
+    tags = "".join(f'<img src="{d}">' for d in images)
+    html = f'<div class="v_wrap"><div class="txt_wrap">{tags}</div></div>'
+    detail = parse_detail(html, url)
+    assert detail.images == (tollgate.embedded_ref(url, images[0]),)
+    assert images[0] in detail.body_html
+    assert images[1] not in detail.body_html and images[2] not in detail.body_html

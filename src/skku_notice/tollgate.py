@@ -82,8 +82,28 @@ def data_image(src: str) -> str | None:
 
 
 def data_image_hash(data: str) -> str:
-    """data: 그림을 가리키는 짧은 해시(내부 주소에 쓴다)."""
-    return hashlib.sha256(data.encode("ascii")).hexdigest()[:16]
+    """data: 그림을 가리키는 짧은 해시(내부 주소에 쓴다). base64 표기가 달라도 같은 그림이면 같다."""
+    return hashlib.sha256(base64.b64decode(data.split(",", 1)[1], validate=True)).hexdigest()[:16]
+
+
+def kept_data_images(sources: list[str]) -> list[str]:
+    """본문 순서대로 실을 data: 그림(중복 없이, 합계 상한 안). 본문 표시와 OCR 후보가 같은 결과를 쓴다."""
+    kept: list[str] = []
+    seen: set[str] = set()
+    total = 0
+    for source in sources:
+        data = data_image(source)
+        if not data:
+            continue
+        digest = data_image_hash(data)
+        if digest in seen:
+            continue
+        if total + len(data) > DATA_IMAGES_TOTAL_CHARS:
+            continue
+        seen.add(digest)
+        total += len(data)
+        kept.append(data)
+    return kept
 
 
 def embedded_ref(view: str, data: str) -> str:
