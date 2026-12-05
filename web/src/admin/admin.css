@@ -5,3 +5,6 @@
 @source "../cls.ts";
 @source "../segmented-choice.tsx";
 @source "../team-section.tsx";
+
+/* 본 사이트 PC 화면은 칸마다 따로 스크롤하려고 body 스크롤을 막는다(desktop.css). 관리자 사이트는 한 장짜리라 다시 연다. */
+body { overflow-y: auto; }
