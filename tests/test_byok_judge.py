@@ -585,3 +585,12 @@ def test_valid_reply_checks_nested_types_and_enums():
     assert not valid_reply({**FACTS, "task_category": "marketing"})
     assert not valid_reply({**FACTS, "duration_months": "6"})
     assert not valid_reply({**FACTS, "tasks": [1]})
+
+
+def test_judgments_from_an_earlier_chunk_are_saved_when_the_daily_cap_runs_out():
+    # 교차 리뷰 지적: 한도 59/60에서 첫 묶음 3건이 성공하면 다음 묶음 전에 멈추고 3건은 저장한다.
+    models = Sequence([merged_reply(["ext/1", "ext/2", "ext/3"])])
+    store = FactsStore([key_row("user-a", used_today=judge.DAILY_CALLS - 1)], pending=postings(6))
+    judge.run_judging(store, MASTER, NOW, lambda _key: SimpleNamespace(models=models))
+    assert len(models.calls) == 1
+    assert [row["notice_id"] for row in store.saved] == ["ext/1", "ext/2", "ext/3"] and len(store.facts_saved) == 3
