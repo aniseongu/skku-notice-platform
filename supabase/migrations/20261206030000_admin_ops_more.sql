@@ -9,7 +9,9 @@ create table public.admin_ops_workers (
   candidate_ms bigint,
   last_success_at timestamptz,
   failure_started_at timestamptz,
-  last_failure jsonb
+  last_failure jsonb,
+  invocation_id text check (invocation_id ~ '^[0-9a-f]{32}$'),
+  prev_success_at timestamptz
 );
 create table public.admin_ops_run_events (
   worker text not null,
@@ -53,6 +55,7 @@ declare
   sqlstate_code text := p_run->>'sqlstate';
   duration bigint := (p_run->>'duration_ms')::bigint;
   candidate bigint := (p_run->>'candidate_ms')::bigint;
+  invocation text := case when p_run->>'invocation_id' ~ '^[0-9a-f]{32}$' then p_run->>'invocation_id' end;
   failure jsonb;
   boards jsonb;
   gone_404 integer := 0;
@@ -76,7 +79,7 @@ begin
   if kind is not null then
     if stage is null or stage not in ('configuration', 'board_collection', 'candidate_lookup', 'claim',
          'notice_delivery', 'delivery_record', 'deferred', 'canvas', 'required', 'saved_deadline', 'feedback',
-         'snapshot_collect', 'snapshot_save', 'systemd', 'sample') then
+         'snapshot_collect', 'snapshot_save', 'systemd', 'sample', 'canvas_send', 'feedback_mail') then
       stage := null;
     end if;
     if not (kind = any(error_kinds))
@@ -86,18 +89,25 @@ begin
     failure := jsonb_build_object('at', p_finished_at, 'stage', stage, 'kind', kind,
       'sqlstate', case when sqlstate_code = any(sqlstates) then sqlstate_code end,
       'duration_ms', duration, 'candidate_ms', candidate);
+    if p_run->>'partial' = 'true' then
+      failure := failure || '{"partial":true}'::jsonb;
+    end if;
   end if;
 
   insert into public.admin_ops_workers as w
-    (worker, started_at, finished_at, duration_ms, candidate_ms, last_success_at, failure_started_at, last_failure)
+    (worker, started_at, finished_at, duration_ms, candidate_ms, last_success_at, failure_started_at, last_failure,
+     invocation_id)
   values (p_worker, p_started_at, p_finished_at, duration, candidate,
           case when kind is null then p_finished_at end,
-          case when kind is not null then p_started_at end, failure)
+          case when kind is not null then p_started_at end, failure, invocation)
   on conflict (worker) do update set
     started_at = greatest(w.started_at, excluded.started_at),
     finished_at = case when excluded.started_at >= w.started_at then excluded.finished_at else w.finished_at end,
     duration_ms = case when excluded.started_at >= w.started_at then excluded.duration_ms else w.duration_ms end,
     candidate_ms = case when excluded.started_at >= w.started_at then excluded.candidate_ms else w.candidate_ms end,
+    prev_success_at = case when excluded.last_success_at > coalesce(w.last_success_at, '-infinity')
+                           and excluded.started_at > w.started_at then w.last_success_at else w.prev_success_at end,
+    invocation_id = case when excluded.started_at >= w.started_at then excluded.invocation_id else w.invocation_id end,
     last_success_at = greatest(w.last_success_at, excluded.last_success_at),
     failure_started_at = greatest(w.failure_started_at, excluded.failure_started_at),
     last_failure = case when w.failure_started_at is null or excluded.failure_started_at > w.failure_started_at
@@ -186,6 +196,7 @@ declare
   latest_sample timestamptz;
   sample_baseline timestamptz;
   kind text;
+  invocation text;
 begin
   for unit in
     select u.key, u.value from jsonb_each(p_units) u
@@ -193,6 +204,23 @@ begin
   loop
     started := (unit.value->>'started_at')::timestamptz;
     finished := (unit.value->>'finished_at')::timestamptz;
+    invocation := case when unit.value->>'invocation_id' ~ '^[0-9a-f]{32}$' then unit.value->>'invocation_id' end;
+    if invocation is not null and started is not null and finished >= started
+       and unit.value->>'active' in ('inactive', 'failed') and unit.value->>'result' <> 'success' then
+      -- The worker reported success but systemd then ended the same run in failure (timeout, SIGKILL):
+      -- the final unit result wins and the earlier success is rolled back.
+      kind := case unit.value->>'result'
+        when 'timeout' then 'Timeout' when 'signal' then 'Killed' when 'exit-code' then 'ExitCode'
+        else 'UnitFailure' end;
+      update public.admin_ops_workers w set
+        last_failure = jsonb_build_object('at', finished, 'stage', 'systemd', 'kind', kind, 'sqlstate', null,
+          'duration_ms', (extract(epoch from finished - w.started_at) * 1000)::bigint),
+        failure_started_at = greatest(w.failure_started_at, w.started_at),
+        last_success_at = case when w.last_success_at >= w.started_at then w.prev_success_at else w.last_success_at end
+      where w.worker = unit.key and w.invocation_id = invocation and w.last_success_at >= w.started_at
+        and w.last_failure is distinct from jsonb_build_object('at', finished, 'stage', 'systemd', 'kind', kind,
+          'sqlstate', null, 'duration_ms', (extract(epoch from finished - w.started_at) * 1000)::bigint);
+    end if;
     if started is null or started <= (select w.started_at from public.admin_ops_workers w where w.worker = unit.key) then
       continue;
     end if;

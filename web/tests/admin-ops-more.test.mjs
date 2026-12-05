@@ -218,3 +218,43 @@ test('storage snapshots include zero and failed purges, UTC AI counters, and ret
   assert.equal((await db.query('select count(*)::int as n from public.admin_ops_run_events')).rows[0].n, 0);
   assert.equal((await db.query('select count(*)::int as n from public.admin_ops_ai_days')).rows[0].n, 2);
 });
+
+test('a systemd failure of the same invocation overrides the worker success it already recorded', async (t) => {
+  const db = await setup(t);
+  const same = '0123456789abcdef0123456789abcdef';
+  const other = 'fedcba9876543210fedcba9876543210';
+  await db.exec('set role service_role');
+  await record(db, 'push', '3 hours', { duration_ms: 5 });
+  await record(db, 'push', '40 minutes', { duration_ms: 7, invocation_id: same });
+  const observe = (invocation, result) => db.query(
+    `select public.admin_record_server_status(jsonb_build_object('units', jsonb_build_object('push', jsonb_build_object(
+      'active', 'failed', 'result', $2::text, 'invocation_id', $1::text,
+      'started_at', now() - interval '41 minutes', 'finished_at', now() - interval '35 minutes'))))`,
+    [invocation, result]);
+  await observe(other, 'timeout');           // another run: ignored, success is kept
+  await asAdmin(db);
+  let push = (await read(db)).workers.push;
+  assert.equal(push.last_failure, null);
+  assert.ok(push.last_success_at);
+  await db.exec('set role service_role');
+  await observe(same, 'signal');
+  await observe(same, 'signal');             // repeat observation is harmless
+  await asAdmin(db);
+  push = (await read(db)).workers.push;
+  assert.equal(push.last_failure.kind, 'Killed');
+  assert.equal(push.last_failure.stage, 'systemd');
+  assert.ok(push.last_success_at);           // the earlier run's success is restored
+  assert.ok(new Date(push.last_success_at) < new Date(Date.now() - 2 * 3600e3));
+});
+
+test('a partial worker failure keeps its marker and an unlisted stage is dropped', async (t) => {
+  const db = await setup(t);
+  await db.exec('set role service_role');
+  await record(db, 'push', '5 minutes', { stage: 'canvas_send', kind: 'DeliveryFailed', partial: true });
+  await record(db, 'crawl', '5 minutes', { stage: 'canvas_send', kind: 'DeliveryFailed' });
+  await asAdmin(db);
+  const { workers } = await read(db);
+  assert.equal(workers.push.last_failure.partial, true);
+  assert.equal(workers.push.last_failure.stage, 'canvas_send');
+  assert.equal('partial' in workers.crawl.last_failure, false);
+});

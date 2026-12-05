@@ -16,7 +16,7 @@ from itertools import islice
 
 from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
-from skku_notice.ai_users import build_user_ai, gather_rows, used_today
+from skku_notice.ai_users import build_user_ai, gather_rows, record_local_caps, used_today
 from skku_notice.gemini_client import gemini_client
 from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
@@ -350,6 +350,7 @@ def run_judging(
         rows = gather_rows(store, user_id, gemini_row)
         if rows and all(used_today(r, today) >= cap_for(name, DAILY_CALLS) for name, r in rows.items()):
             counts["limited"] += 1
+            record_local_caps(store, today, rows)
             continue
         if not rows:
             continue

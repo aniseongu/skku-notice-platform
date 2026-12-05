@@ -676,3 +676,10 @@ def test_running_out_of_time_during_a_retry_saves_what_was_received_and_stops(mo
                       clock=clock)
     assert len(models.calls) == 2
     assert [row["notice_id"] for row in store.saved] == ["ext/1", "ext/2", "ext/3"]
+
+
+def test_capped_user_skipped_before_routing_is_still_counted_per_provider():
+    store = FakeStore([key_row("user-a", used_today=judge.DAILY_CALLS)])
+    store.ops_ai_limits = {}
+    assert judge.run_judging(store, MASTER, NOW, factory(Reply("{}")))["limited"] == 1
+    assert store.ops_ai_limits == {("2026-11-07", "gemini"): {"local_cap": 1}}

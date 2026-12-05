@@ -604,6 +604,9 @@ def main() -> int:
                 ops.fail("DeliveryFailed")
             ops.stage = "canvas"
             canvas = run_canvas_batch(store, private_key, subject, now)
+            if canvas["canvas_failed"] > 0 and not ops.failure:
+                ops.stage = "canvas_send"
+                ops.fail("DeliveryFailed", partial=True)
             ops.stage = "required"
             try:
                 required = run_required_batch(store, private_key, subject, now, app_url)
@@ -630,6 +633,9 @@ def main() -> int:
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
                 os.environ.get("FEEDBACK_MAIL_FROM", "성공 <onboarding@resend.dev>"), now,
             )
+            if feedback["feedback_retry"] > 0 and not ops.failure:
+                ops.stage = "feedback_mail"
+                ops.fail("DeliveryFailed", partial=True)
         except Exception as error:
             ops.fail(error)
             raise

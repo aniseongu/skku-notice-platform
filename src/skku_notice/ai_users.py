@@ -36,6 +36,16 @@ def used_today(row: dict, today: str) -> int:
     return int(row.get("used_today") or 0) if row.get("used_on") == today else 0
 
 
+def record_local_caps(store, today: str, providers) -> None:
+    """build_user_ai 앞에서 건너뛴 사용자(모든 키가 오늘 상한)도 업체별 local_cap 차단으로 센다."""
+    limits = getattr(store, "ops_ai_limits", None)
+    if limits is None:
+        return
+    for provider in providers:
+        counts = limits.setdefault((today, provider), {})
+        counts["local_cap"] = counts.get("local_cap", 0) + 1
+
+
 @dataclass
 class UserAi:
     user_id: str

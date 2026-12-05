@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -30,7 +31,7 @@ UNITS: tuple[tuple[str, str, bool], ...] = (
 )
 SERVICE_PROPS = (
     "ActiveState", "SubState", "Result", "ExecMainStatus",
-    "ExecMainStartTimestamp", "ExecMainExitTimestamp", "MemoryCurrent", "MemoryPeak",
+    "ExecMainStartTimestamp", "ExecMainExitTimestamp", "MemoryCurrent", "MemoryPeak", "InvocationID",
 )
 TIMER_PROPS = ("ActiveState", "ActiveEnterTimestamp", "NextElapseUSecRealtime")
 
@@ -84,6 +85,7 @@ def unit_status(service: dict[str, str], timer: dict[str, str] | None) -> dict[s
         "exit_status": _int_or_none(service.get("ExecMainStatus")),
         "started_at": _unix_to_iso(service.get("ExecMainStartTimestamp", "")),
         "finished_at": _unix_to_iso(service.get("ExecMainExitTimestamp", "")),
+        "invocation_id": _invocation_id(service.get("InvocationID")),
         "memory_bytes": _int_or_none(service.get("MemoryCurrent")),
         "memory_peak_bytes": _int_or_none(service.get("MemoryPeak")),
     }
@@ -92,6 +94,11 @@ def unit_status(service: dict[str, str], timer: dict[str, str] | None) -> dict[s
         status["timer_started_at"] = _unix_to_iso(timer.get("ActiveEnterTimestamp", ""))
         status["next_run_at"] = _unix_to_iso(timer.get("NextElapseUSecRealtime", ""))
     return status
+
+
+def _invocation_id(value: str | None) -> str | None:
+    value = (value or "").strip().lower()
+    return value if re.fullmatch(r"[0-9a-f]{32}", value) else None
 
 
 def _unix_to_iso(value: str) -> str | None:

@@ -214,3 +214,66 @@ def test_ai_records_only_aggregate_limits_once_at_close(monkeypatch, mock_store,
     out = capsys.readouterr()
     assert "운영 기록 실패" in out.err
     assert SECRET not in str(payload) + out.err
+
+
+def _push_run(monkeypatch, mock_store, canvas_failed=0, feedback_retry=0):
+    recorded = []
+
+    def respond(request):
+        name = request.url.path.rsplit("/", 1)[-1]
+        if name == "admin_record_ops_run":
+            recorded.append(json.loads(request.content))
+            return httpx.Response(204)
+        if name == "claim_deferred_pushes":
+            return httpx.Response(200, json=[])
+        return httpx.Response(200, json=[])
+
+    store = mock_store(push_collection.PushStore, respond)
+    monkeypatch.setattr(push_collection, "PushStore", lambda *args: store)
+    monkeypatch.setattr(push_collection.Vapid, "from_string", lambda key: None)
+    monkeypatch.setattr(push_collection, "run_canvas_batch",
+                        lambda *a, **k: {"canvas_sent": 0, "canvas_failed": canvas_failed})
+    monkeypatch.setattr(push_collection, "run_feedback_batch", lambda *a, **k: {
+        "feedback_sent": 0, "feedback_retry": feedback_retry, "feedback_dropped": 0})
+    monkeypatch.setenv("VAPID_SUBJECT", "https://example.test")
+    code = push_collection.main()
+    [payload] = recorded
+    return code, payload["p_run"]
+
+
+@pytest.mark.parametrize("kwargs, stage", [
+    ({"canvas_failed": 2}, "canvas_send"), ({"feedback_retry": 1}, "feedback_mail"),
+])
+def test_push_partial_canvas_or_feedback_failure_is_recorded_without_changing_exit(
+    monkeypatch, mock_store, kwargs, stage,
+):
+    code, run = _push_run(monkeypatch, mock_store, **kwargs)
+    assert code == 0  # exit policy is unchanged
+    assert (run["stage"], run["kind"], run["partial"]) == (stage, "DeliveryFailed", True)
+
+
+def test_push_clean_run_has_no_failure(monkeypatch, mock_store):
+    code, run = _push_run(monkeypatch, mock_store)
+    assert code == 0 and "kind" not in run and "partial" not in run
+
+
+def test_worker_record_carries_only_a_valid_systemd_invocation_id(monkeypatch, mock_store):
+    sent = []
+    store = mock_store(scheduled_collection.NoticeStore,
+                       lambda r: sent.append(json.loads(r.content)) or httpx.Response(204))
+    good = "0123456789abcdef0123456789ABCDEF"
+    monkeypatch.setenv("INVOCATION_ID", good)
+    scheduled_collection.WorkerRun("push").record(store)
+    monkeypatch.setenv("INVOCATION_ID", "not-hex; drop")
+    scheduled_collection.WorkerRun("push").record(store)
+    monkeypatch.delenv("INVOCATION_ID")
+    scheduled_collection.WorkerRun("push").record(store)
+    assert sent[0]["p_run"]["invocation_id"] == good.lower()
+    assert "invocation_id" not in sent[1]["p_run"] and "invocation_id" not in sent[2]["p_run"]
+
+
+def test_status_snapshot_exposes_only_a_valid_invocation_id():
+    unit = server_status.unit_status({"InvocationID": "0123456789ABCDEF0123456789abcdef"}, None)
+    assert unit["invocation_id"] == "0123456789abcdef0123456789abcdef"
+    assert server_status.unit_status({"InvocationID": "../x"}, None)["invocation_id"] is None
+    assert server_status.unit_status({}, None)["invocation_id"] is None

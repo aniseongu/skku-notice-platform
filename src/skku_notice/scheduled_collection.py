@@ -90,20 +90,25 @@ class WorkerRun:
         self.failure: dict = {}
         self.data: dict = {}
 
-    def fail(self, error: Exception | str) -> None:
+    def fail(self, error: Exception | str, partial: bool = False) -> None:
         self.failure = {
+            **({"partial": True} if partial else {}),
             "stage": self.stage,
             "kind": error_kind(error) if isinstance(error, Exception) else error,
             "sqlstate": error.sqlstate if isinstance(error, StoreError) else None,
         }
 
     def record(self, store) -> None:
+        invocation = os.environ.get("INVOCATION_ID", "").lower()
+        if not re.fullmatch(r"[0-9a-f]{32}", invocation):
+            invocation = ""
         record_ops(store, "admin_record_ops_run", {
             "p_worker": self.worker,
             "p_started_at": self.started_at.isoformat(),
             "p_finished_at": datetime.now(UTC).isoformat(),
             "p_run": {
                 **self.data, **self.failure,
+                **({"invocation_id": invocation} if invocation else {}),
                 "duration_ms": int((time.monotonic() - self.started) * 1000),
             },
         })
