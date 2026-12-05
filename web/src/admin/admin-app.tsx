@@ -317,7 +317,7 @@ function workerState(unit: UnitStatus): { text: string; tone: keyof typeof TONE 
 function WorkerRow({ label, unit }: { label: string; unit?: UnitStatus }) {
   if (!unit || !unit.active) return <div className={ROW}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p></div><p className={ROW_META}>상태를 못 읽었어요</p></div>;
   const state = workerState(unit);
-  const tint = state.tone === 'bad' ? ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:-mx-[12px] min-[720px]:px-[12px]' : '';
+  const tint = state.tone === 'bad' ? ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:mx-0 min-[720px]:rounded-md min-[720px]:px-[12px] font-semibold' : '';
   const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
