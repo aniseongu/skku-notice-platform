@@ -20,7 +20,9 @@ from skku_notice.grad_intern_sources import DEPT_RULESET, EXTRACTOR_VERSION, P3_
 MAX_PER_RUN = 40
 AI_CALLS_PER_RUN = 6
 ENQUEUE_PER_RUN = 10
-RETRY_PER_RUN, RETRY_AFTER_HOURS = 5, 12  # 한도·장애로 AI 없이 끝난 판정을 12시간 뒤 다시(실행당 5건)
+# 한도·장애로 AI 없이 끝난 판정의 다시 확인은 DB(enqueue_graduation_assessments)가 한 시간마다 최근 7일·마감 전
+# 공지만, 학교 공지·새 글부터 한다. 이 12시간 재시도는 오래된 공지부터 기간 제한 없이 다시 넣어 한도를 써서 끈다(2026-12-05).
+RETRY_PER_RUN, RETRY_AFTER_HOURS = 0, 12
 STALE_PER_RUN = 10  # 규칙 버전이 바뀐 옛 판정을 실행마다 이만큼씩 새 규칙으로 다시 만든다(AI 호출은 위 상한과 일일 한도 안에서만)
 SW_COLLEGE, SW_DEPARTMENT = "소프트웨어융합대학", "소프트웨어학과"
 
@@ -73,7 +75,8 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
     # 버튼 없이 미리 판정한다: 아직 채우지 못한 요건이 있는 사용자의 최근 인턴 공고를 대기열에 넣는다.
     counts["grad_queued"] = store.enqueue_graduation(ENQUEUE_PER_RUN)
     counts["grad_stale"] = store.requeue_stale(DEPT_RULESET, STALE_PER_RUN) if hasattr(store, "requeue_stale") else 0
-    counts["grad_retry"] = store.requeue_retryable(RETRY_AFTER_HOURS, RETRY_PER_RUN) if hasattr(store, "requeue_retryable") else 0
+    counts["grad_retry"] = (store.requeue_retryable(RETRY_AFTER_HOURS, RETRY_PER_RUN)
+                            if RETRY_PER_RUN and hasattr(store, "requeue_retryable") else 0)
     today = now.astimezone(UTC).date().isoformat()
     used_calls = 0
     for req in store.graduation_requests(MAX_PER_RUN):

@@ -330,9 +330,11 @@ def run_judging(
             continue  # 키를 못 읽었다(오류로 셈). 판정은 다음 실행으로 미룬다(코드 기반 경로는 그대로)
         client = ai.client
         profile = store.profile(user_id)
+        # 성균관대 공지를 인턴 공고보다 먼저 판정한다(사용자 규칙, 2026-12-05).
+        # 한도가 모자라면 학교 공지가 먼저 끝나고, 새 학교 공지는 실행마다 대기 중인 인턴 공고보다 앞에 선다.
         phases = (
-            (pending, judge_internships, store.pending),
             (school, judge_school_notices, store.pending_school),
+            (pending, judge_internships, store.pending),
         )
         calls = 0
         for first_batch, judge, refill in phases:

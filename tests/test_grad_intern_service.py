@@ -313,8 +313,10 @@ def test_judgments_that_ended_without_ai_are_retried_after_twelve_hours_with_the
             self.retry_args = (hours, limit)
             return 2
 
+    # 12시간 재시도는 꺼져 있다(2026-12-05): 다시 확인은 DB가 최근 7일·마감 전 공지만, 학교 공지부터 한다.
     store = RetryStore([])
-    assert svc.run_graduation(store, MASTER, NOW)["grad_retry"] == 2 and store.retry_args == (svc.RETRY_AFTER_HOURS, svc.RETRY_PER_RUN)
+    assert svc.RETRY_PER_RUN == 0
+    assert svc.run_graduation(store, MASTER, NOW)["grad_retry"] == 0 and not hasattr(store, "retry_args")
 
 
 def test_ai_read_facts_of_an_older_extractor_are_kept_for_a_rules_only_refresh():

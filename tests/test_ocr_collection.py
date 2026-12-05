@@ -410,3 +410,32 @@ def test_tollgate_embedded_references_must_point_at_a_view_page():
     for bad in (view + "#embedded-image-1", view + "#other", ref + "0",
                 "https://tollgate.skku.edu/main/board/notice/index.do#embedded-image-0123456789abcdef"):
         assert not job.allowed_image_url(bad, shared=False)
+
+
+def test_discovery_reads_school_pictures_before_internship_posting_pictures():
+    import json
+
+    client = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    sent = []
+
+    def respond(request):
+        if request.method == "GET" and request.url.path.endswith("platform_sources"):
+            return httpx.Response(200, json=[{"id": "linkareer"}])
+        if request.method == "GET" and "fetched_at" in request.url.params:
+            return httpx.Response(200, json=[])
+        if request.method == "GET":
+            return httpx.Response(200, json=[
+                {"id": "linkareer/1", "source_id": "linkareer", "title": "인턴", "images": ["https://www.skku.edu/x.png"],
+                 "body": "", "first_seen": "2026-11-07T01:00:00Z"},
+                {"id": "school/1", "source_id": "school", "title": "공지", "images": ["https://www.skku.edu/y.png"],
+                 "body": "", "first_seen": "2026-11-07T00:00:00Z"}])
+        sent.append(json.loads(request.content))
+        return httpx.Response(201)
+
+    client.client._transport = httpx.MockTransport(respond)
+    try:
+        client.discover()
+        priorities = {row["notice_id"]: row["priority"] for row in sent[0]}
+        assert priorities == {"school/1": 0, "linkareer/1": 1}
+    finally:
+        client.close()

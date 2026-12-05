@@ -397,3 +397,13 @@ def test_failed_duplicate_reuse_is_skipped_and_judging_continues(capsys):
     counts = judge.run_judging(store, MASTER, NOW, factory(reply, []))
     assert counts["dup_reused"] == 0 and counts["judged"] == 1 and counts["errors"] == 0
     assert "건너뛰" in capsys.readouterr().err
+
+
+def test_school_notices_use_the_key_before_internship_postings_when_only_one_call_is_left():
+    # 사용자 규칙(2026-12-05): 한도가 한 번 남았으면 성균관대 공지가 먼저 판정된다.
+    school = [{"notice_id": "sw/1", "title": "졸업요건 안내", "body": "재학생 대상"}]
+    reply = Reply('{"items": [{"id": "sw/1", "verdict": "relevant", "reason": "재학생 대상이에요"}, '
+                  '{"id": "ext/1", "verdict": "relevant", "reason": "서버 개발 직무예요"}]}')
+    store = FakeStore([key_row("user-a", used_today=judge.DAILY_CALLS - 1)], school=school)
+    judge.run_judging(store, MASTER, NOW, factory(reply))
+    assert [row["notice_id"] for row in store.saved] == ["sw/1"]

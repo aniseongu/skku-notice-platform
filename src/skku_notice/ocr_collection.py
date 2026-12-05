@@ -142,7 +142,8 @@ class OCRStore(NoticeStore):
                         {
                             "notice_id": notice["id"],
                             "image_url": url,
-                            "priority": 0,
+                            # 성균관대 공지 그림을 먼저(0), 외부 인턴 공고는 뒤(1). 사용자 규칙 2026-12-05.
+                            "priority": 1 if notice.get("source_id") in external_ids else 0,
                             "notice_seen_at": notice.get("first_seen"),
                         }
                     )
