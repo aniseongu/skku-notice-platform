@@ -314,7 +314,7 @@ function settingsModel(app: AppController, pending: boolean) {
     submitBoardRequest: (userId: string, name: string, url: string) => app.submitBoardRequest(userId, name, url),
     showToast: (message: string) => app.showToast(message),
     questionBlocks: app.questionBlocksModel(),
-    isAdmin: app.isAdmin, authClient,
+    isAdmin: app.isAdmin, onAdminDenied: app.denyAdmin, authClient,
     pending, section: app.settingsSection, openSection: (section: string | null) => app.openSettingsSection(section),
     theme: app.theme, setTheme: (theme: 'auto' | 'light' | 'dark') => app.setTheme(theme),
     canInstall: !!app.install && !isStandalone(), manualInstall: ((mode) => (mode === 'prompt' || mode === 'none' ? null : mode))(installMode(navigator.userAgent, isStandalone(), !!app.install)), install: () => { void app.runInstall(); }, showShortcuts: () => { app.shortcutsOpen = true; },

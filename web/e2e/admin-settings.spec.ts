@@ -9,7 +9,9 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-async function mock(page: Page, admin: boolean, delay = 0) {
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean }
+async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions = {}) {
+  let adminCalls = 0;
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
     if (delay && url.pathname.includes('/rpc/admin_')) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -22,8 +24,10 @@ async function mock(page: Page, admin: boolean, delay = 0) {
     // 첫 설정 창이 설정 화면을 가리지 않도록 프로필 표는 아직 없는 것으로 답한다(앱은 이때 첫 설정을 띄우지 않는다).
     if (url.pathname.endsWith('/rest/v1/user_profiles')) return json({ code: 'PGRST205', message: 'missing' }, 404);
     const rpc = url.pathname.match(/\/rest\/v1\/rpc\/(.+)$/)?.[1];
-    if (rpc === 'is_admin') return json(admin);
-    if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: 0, board_requests_open: 0, feedback_7d: 0 });
+    if (rpc === 'is_admin') return json(options.isAdmin ? options.isAdmin(++adminCalls) : admin);
+    if (options.deny && rpc?.startsWith('admin_')) return json({ code: '42501', message: 'forbidden' }, 403);
+    if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
+    if (rpc === 'admin_ops_status' && options.crowded) return json({ server: null, ocr: { pending: 30, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 30, key_errors_24h: 2, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 4 }, notices: { new_24h: 0, total: 0 }, stale_sources: [{ id: 'a', name: '게시판 A', last_success_at: null }, { id: 'b', name: '게시판 B', last_success_at: null }] });
     if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
@@ -32,8 +36,8 @@ async function mock(page: Page, admin: boolean, delay = 0) {
     return json(url.pathname.includes('/rpc/') ? null : []);
   });
 }
-async function open(page: Page, user: string, admin: boolean, path = '/?api=sample/api/v1&view=settings', delay = 0) {
-  await mock(page, admin, delay);
+async function open(page: Page, user: string, admin: boolean, path = '/?api=sample/api/v1&view=settings', delay = 0, options: MockOptions = {}) {
+  await mock(page, admin, delay, options);
   await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session(user))]);
   await page.goto(path);
   await settled(page);
@@ -192,4 +196,65 @@ test('admin cache key is removed on logout', async ({ page }) => {
   await page.getByRole('button', { name: '이 기기에서 로그아웃' }).click();
   await expect(row(page)).toHaveCount(0);
   await expect.poll(keys).not.toContain('admin-cache:v2:admin-logout');
+});
+
+test('admin console: crowded data (reports, failed workers, no server record) does not move the screen either', async ({ page }) => {
+  await trackShift(page);
+  await open(page, 'admin-crowded', true, '/?api=sample/api/v1&view=settings', 400, { crowded: true });
+  await resetShift(page);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await expect(page.getByRole('button', { name: /신고된 글 2개/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /확인 필요 8개/ })).toBeVisible();
+  await expect(page.getByText('게시판 A')).toBeVisible();
+  await expect(page.getByRole('figure').first()).toBeVisible();
+  await page.waitForTimeout(1200);
+  const shift = await readShift(page);
+  console.log(`[${test.info().project.name}] CLS crowded=${shift.toFixed(4)}`);
+  expect(shift).toBeLessThan(0.02);
+  await noOverflow(page);
+});
+
+const keysOf = (page: Page) => page.evaluate(async () => {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('keyval-store'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+  return new Promise<string[]>((resolve) => { const r = db.transaction('keyval', 'readonly').objectStore('keyval').getAllKeys(); r.onsuccess = () => resolve(r.result.map(String)); });
+});
+const watchSeen = (page: Page) => page.addInitScript(() => {
+  (window as unknown as { __seen: boolean }).__seen = false;
+  const look = () => { if (document.body?.innerText.includes('전체 가입')) (window as unknown as { __seen: boolean }).__seen = true; };
+  new MutationObserver(look).observe(document, { childList: true, subtree: true, characterData: true });
+});
+
+test('admin console: when admin right was revoked, cached numbers are never drawn and the screen closes to settings home', async ({ page }) => {
+  await open(page, 'admin-revoked', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await page.waitForTimeout(1200);
+  expect(await keysOf(page)).toContain('admin-cache:v2:admin-revoked');
+  await page.unroute('https://mock-admin.supabase.co/**');
+  await mock(page, true, 0, { isAdmin: (call) => call <= 1 });      // 앱이 처음 확인할 때만 관리자, 이후는 권한 없음
+  await watchSeen(page);
+  await page.goto('/?api=sample/api/v1&view=settings');
+  await settled(page);
+  await row(page).click();
+  await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
+  await expect(row(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/section=admin/);
+  expect(await page.evaluate(() => (window as unknown as { __seen: boolean }).__seen)).toBe(false);
+  await expect.poll(() => keysOf(page)).not.toContain('admin-cache:v2:admin-revoked');
+});
+
+test('admin console: a permission-denied answer from the server closes the screen and removes the cache', async ({ page }) => {
+  await open(page, 'admin-denied', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.unroute('https://mock-admin.supabase.co/**');
+  await mock(page, true, 0, { deny: true });
+  await page.goto('/?api=sample/api/v1&view=settings');
+  await settled(page);
+  await row(page).click();
+  await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
+  await expect(row(page)).toHaveCount(0);
+  await expect.poll(() => keysOf(page)).not.toContain('admin-cache:v2:admin-denied');
 });

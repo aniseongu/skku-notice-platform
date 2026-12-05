@@ -44,7 +44,7 @@ import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
 import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withRestoredNotice, withoutNotice, type PublicNotice } from './deeplink';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
-import { clearAdminCache } from './admin/admin-cache';
+import { clearAdminCache } from './admin/admin-cache-clear';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
 import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
@@ -1875,6 +1875,14 @@ export class AppController extends Reactive {
       if (epoch === this.subscriptionsEpoch) this.profileStatus = 'unavailable';
     }
   }
+
+  /** 관리자 화면이 권한 거부를 받으면 관리자 줄과 캐시를 지우고 설정 첫 화면으로 돌아간다. */
+  denyAdmin = () => {
+    const userId = this.authUserId;
+    this.isAdmin = false;
+    if (userId) void clearAdminCache(userId);
+    this.openSettingsHome();
+  };
 
   async refreshAdmin(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;

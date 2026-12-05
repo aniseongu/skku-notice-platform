@@ -1,12 +1,14 @@
 import { Refine, useCustomMutation } from '@refinedev/core';
+import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, TEXT_BUTTON } from '../cls';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
 import { Chart } from './admin-chart';
 import { openAdminStore, peekAdminStore } from './admin-cache';
+import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
 import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
 import { AlertIcon, BarsIcon, ChartIcon, CheckCircleIcon, ClockIcon, FlagIcon, MessageIcon, PlusSquareIcon, PulseIcon, ServerIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
@@ -39,16 +41,60 @@ const tabFromUrl = (): Tab => {
   return TABS.some(([tab]) => tab === value) ? value as Tab : 'ops';
 };
 
+/* 관리자 권한을 열 때마다 다시 확인한다(15초 안에는 같은 결과를 쓴다). 권한이 없다고 나오면 캐시를 쓰지 않고 지운다.
+   'error'는 네트워크 오류처럼 알 수 없는 경우라 화면을 닫지 않고 다시 시도하게 한다. */
+type Access = 'yes' | 'no' | 'error';
+const checks = new Map<string, { at: number; result: Promise<Access> }>();
+onAdminCleared((userId) => { checks.delete(userId); });
+export function verifyAdmin(client: SupabaseClient, userId: string): Promise<Access> {
+  const known = checks.get(userId);
+  if (known && Date.now() - known.at < 15_000) return known.result;
+  const result = (async (): Promise<Access> => {
+    try {
+      const { data, error } = await client.rpc('is_admin');
+      if (error) return error.code === '42501' ? 'no' : 'error';
+      return data === true ? 'yes' : 'no';
+    } catch { return 'error'; }
+  })();
+  checks.set(userId, { at: Date.now(), result });
+  void result.then((value) => { if (value !== 'yes') checks.delete(userId); });
+  return result;
+}
+/** 설정 홈에서 쉬는 틈에 권한 확인과 캐시 읽기를 미리 해 둔다. */
+export async function warmAdmin(client: SupabaseClient, userId: string): Promise<void> {
+  await Promise.all([verifyAdmin(client, userId), openAdminStore(userId)]);
+}
+
+const denied = (error: unknown) => (error as { statusCode?: number } | null)?.statusCode === 403;
+
 /** 설정의 하위 쪽 안에서 쓰는 관리자 화면. 제목·뒤로 가기·여백은 설정 틀이 맡는다. 탭은 주소만 바꿔(replaceState) 뒤로 가기 한 번에 설정으로 돌아가게 한다.
-    userId의 마지막 데이터가 기기에 있으면 그것을 먼저 그리고 바로 새로 받는다(계정마다 따로 저장, admin-cache.ts). 상위에서 key={userId}로 계정이 바뀌면 통째로 새로 만든다. */
-export default function AdminConsole({ client, userId }: { client: SupabaseClient; userId: string }) {
+    권한을 다시 확인한 뒤에만 기기 캐시를 그리고(확인하는 동안은 자리만), 권한 거부를 받으면 캐시를 지우고 onDenied로 화면을 닫는다.
+    상위에서 key={userId}로 계정이 바뀌면 통째로 새로 만든다. */
+export default function AdminConsole({ client, userId, onDenied }: { client: SupabaseClient; userId: string; onDenied: () => void }) {
   const dataProvider = useMemo(() => adminDataProvider(client), [client]);
   const [store, setStore] = useState(() => peekAdminStore(userId) ?? null);
+  const [access, setAccess] = useState<Access | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const deny = useRef<() => void>(() => undefined);
+  const queryClient = useMemo(() => {
+    const onError = (error: unknown) => { if (denied(error)) deny.current(); };
+    return new QueryClient({
+      defaultOptions: { queries: { retry: (count, error) => !denied(error) && count < 1, refetchOnWindowFocus: true, staleTime: 30_000 } },
+      queryCache: new QueryCache({ onError }), mutationCache: new MutationCache({ onError }),
+    });
+  }, []);
+  deny.current = () => { queryClient.clear(); void clearAdminCache(userId); onDenied(); };
   useEffect(() => {
     let live = true;
     void openAdminStore(userId).then((opened) => { if (live) setStore(opened); });
     return () => { live = false; };
   }, [userId]);
+  useEffect(() => {
+    let live = true;
+    setAccess(null);
+    void verifyAdmin(client, userId).then((result) => { if (!live) return; if (result === 'no') deny.current(); else setAccess(result); });
+    return () => { live = false; };
+  }, [client, userId, attempt]);
   const own = store && store.userId === userId ? store : null;
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const pick = (next: Tab) => {
@@ -62,12 +108,12 @@ export default function AdminConsole({ client, userId }: { client: SupabaseClien
       <SegmentedChoice label="관리 메뉴" options={TABS} value={tab} onPick={pick} grid columns={4} touchHeight />
     </nav>
     <div>
-      {own ? <Refine dataProvider={dataProvider}
-        options={{ disableTelemetry: true, reactQuery: { clientConfig: { defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 30_000 } } } } }}>
-        <StoreContext.Provider value={own}>
-          {tab === 'ops' ? <OpsPage onOpen={pick} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
-        </StoreContext.Provider>
-      </Refine> : <Loading rows={4} />}
+      {access === 'error' ? <Failed onRetry={() => setAttempt(attempt + 1)} />
+        : own && access === 'yes' ? <Refine dataProvider={dataProvider} options={{ disableTelemetry: true, reactQuery: { clientConfig: queryClient } }}>
+          <StoreContext.Provider value={own}>
+            {tab === 'ops' ? <OpsPage onOpen={pick} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+          </StoreContext.Provider>
+        </Refine> : <Loading rows={4} />}
     </div>
   </div>;
 }
@@ -149,13 +195,17 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
       </div>}
       <p className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className="-my-[13px] rounded-sm py-[13px] text-ink underline underline-offset-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover">Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>에서 봐요.</p>
     </Section>
-    {o && (o.reported_posts || o.board_requests_open || o.feedback_7d) ? <Section title="확인할 일" icon={<CheckCircleIcon />}>
-      <div className={BOX}>
-        {o.reported_posts ? <LinkRow label={`신고된 글 ${o.reported_posts}개`} onClick={() => onOpen('reports')} /> : null}
-        {o.board_requests_open ? <LinkRow label={`처리 전 게시판 요청 ${o.board_requests_open}개`} onClick={() => onOpen('requests')} /> : null}
-        {o.feedback_7d ? <LinkRow label={`7일 동안 받은 문의 ${o.feedback_7d}개`} onClick={() => onOpen('requests')} /> : null}
+    <Section title="확인할 일" icon={<CheckCircleIcon />}>
+      <div className={`${BOX} flex min-h-[52px] flex-wrap items-center gap-x-[8px]`} aria-busy={!o}>
+        {!o ? <span className={`${BAR} w-[45%]`} aria-label="불러오는 중" />
+          : !(o.reported_posts || o.board_requests_open || o.feedback_7d) ? <p className={NOTE_TEXT}>지금 확인할 일이 없어요.</p>
+          : <>
+            {o.reported_posts ? <TodoButton label={`신고된 글 ${o.reported_posts}개`} onClick={() => onOpen('reports')} /> : null}
+            {o.board_requests_open ? <TodoButton label={`게시판 요청 ${o.board_requests_open}개`} onClick={() => onOpen('requests')} /> : null}
+            {o.feedback_7d ? <TodoButton label={`문의 ${o.feedback_7d}개`} onClick={() => onOpen('requests')} /> : null}
+          </>}
       </div>
-    </Section> : null}
+    </Section>
     {ops.query.isError && !s ? <Section title="서버" icon={<ServerIcon />}><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} />}
     <OpsCharts />
     <Section title="처리 대기" icon={<ClockIcon />}>
@@ -183,15 +233,14 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
 /** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. */
 function ServerSection({ server }: { server: Ops['server'] | undefined }) {
   if (server === undefined) return <><Section title="서버" icon={<ServerIcon />}><TileSkeleton count={5} grid={TILE_GRID_5} minH={TILE_TALL} /></Section><Workers loading /></>;
-  if (!server) return <Section title="서버" icon={<ServerIcon />}><Empty>서버 상태가 아직 안 왔어요. 1분마다 기록해요.</Empty></Section>;
-  const snap = server.snapshot;
+  const snap: NonNullable<Ops['server']>['snapshot'] = server?.snapshot ?? {};
   const mem = snap.memory_kb ?? {};
   const memUsed = mem.total != null && mem.available != null ? (mem.total - mem.available) * 1024 : null;
   const swapUsed = mem.swap_total != null && mem.swap_free != null ? (mem.swap_total - mem.swap_free) * 1024 : null;
-  const late = Date.now() - new Date(server.collected_at).getTime() > 15 * 60_000;
+  const late = !!server && Date.now() - new Date(server.collected_at).getTime() > 15 * 60_000;
   const disk = snap.disk_bytes;
   return <>
-    <Section title="서버" icon={<ServerIcon />} action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{late ? `${ago(server.collected_at)} 기록, 기록이 멈췄어요` : `${ago(server.collected_at)} 기록`}</span>}>
+    <Section title="서버" icon={<ServerIcon />} action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{!server ? '아직 기록이 없어요. 1분마다 기록해요' : late ? `${ago(server.collected_at)} 기록, 기록이 멈췄어요` : `${ago(server.collected_at)} 기록`}</span>}>
       <div className={`${TILE_GRID_5} ${TILE_TALL}`}>
         <Tile label="메모리" value={memUsed != null && mem.total ? `${Math.round((memUsed / (mem.total * 1024)) * 100)}%` : '–'}
           sub={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : undefined}
@@ -275,24 +324,26 @@ function OpsCharts() {
   </>;
 }
 
-/** 실패·꺼짐·실행 중인 워커만 위에 보이고, 정상인 워커는 한 줄로 접는다(눌러 펼침). */
+/** 워커는 한 줄 요약(높이 고정)으로 두고, 눌러서 전체 줄을 펼친다. 실패가 늘어도 아래 구역이 밀리지 않고, 확인할 워커는 요약에 이름이 나온다. */
 function Workers({ units, loading }: { units?: Record<string, UnitStatus>; loading?: boolean }) {
   const [open, setOpen] = useState(false);
-  if (loading) return <Section title="워커" icon={<WorkerIcon />}><Loading rows={1} /></Section>;
+  if (loading) return <Section title="워커" icon={<WorkerIcon />}><div className={BOX} aria-busy="true" aria-label="불러오는 중"><div className="flex min-h-[52px] items-center"><span className={`${BAR} w-[55%]`} /></div></div></Section>;
   const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], state: units?.[key]?.active ? workerState(units[key]) : { text: '상태 모름', tone: 'warn' as const } }));
   const order = { bad: 0, warn: 1, run: 2, ok: 3 } as const;
-  const shown = rows.filter((row) => row.state.tone !== 'ok').sort((a, b) => order[a.state.tone] - order[b.state.tone]);
-  const quiet = rows.filter((row) => row.state.tone === 'ok');
-  const problems = shown.filter((row) => row.state.tone === 'bad' || row.state.tone === 'warn').length;
-  return <Section title={problems ? `워커 · 확인 필요 ${problems}개` : '워커'} icon={<WorkerIcon />}>
+  const sorted = [...rows].sort((a, b) => order[a.state.tone] - order[b.state.tone]);
+  const problems = rows.filter((row) => row.state.tone === 'bad' || row.state.tone === 'warn');
+  const running = rows.filter((row) => row.state.tone === 'run');
+  const worst = problems.some((row) => row.state.tone === 'bad') ? 'bad' : problems.length ? 'warn' : running.length ? 'run' : 'ok';
+  const names = (list: typeof rows) => list.map((row) => row.label).join(', ');
+  const summary = problems.length ? `확인 필요 ${problems.length}개 · ${names(problems)}` : running.length ? `정상 · ${names(running)} 실행 중` : `모두 정상 · ${rows.length}개`;
+  return <Section title={problems.length ? `워커 · 확인 필요 ${problems.length}개` : '워커'} icon={<WorkerIcon />}>
     <div className={BOX}>
-      {shown.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />)}
-      {quiet.length ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover [&:not(:first-child)]:border-t [&:not(:first-child)]:border-line">
-        <span className="inline-flex items-center gap-[6px]"><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT.ok}`} />정상 {quiet.length}개{open ? '' : ` · ${quiet.map((row) => row.label).join(', ')}`}</span>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover">
+        <span className={`inline-flex min-w-0 items-center gap-[6px] ${worst === 'bad' ? 'font-semibold text-danger' : worst === 'warn' ? 'font-semibold text-soon' : ''}`}><span aria-hidden="true" className={`size-[8px] flex-none rounded-full ${DOT[worst]}`} /><span className="truncate">{summary}</span></span>
         <span aria-hidden="true" className={`size-[8px] flex-none mr-[4px] border-b-[1.5px] border-r-[1.5px] border-ink-3 ${open ? '[transform:rotate(225deg)]' : '[transform:rotate(45deg)]'}`} />
-      </button> : null}
-      {open ? quiet.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />) : null}
+      </button>
+      {open ? sorted.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />) : null}
     </div>
   </Section>;
 }
@@ -319,9 +370,9 @@ function WorkerRow({ label, unit }: { label: string; unit?: UnitStatus }) {
   </div>;
 }
 
-function LinkRow({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] font-medium text-ink [@media(hover:hover)]:hover:bg-hover active:bg-hover [&+&]:border-t [&+&]:border-line">
-    <span>{label}</span><span aria-hidden="true" className="size-[8px] flex-none mr-[4px] border-t-[1.5px] border-r-[1.5px] border-ink-3 [transform:rotate(45deg)]" />
+function TodoButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return <button type="button" onClick={onClick} className="inline-flex min-h-[44px] items-center gap-[6px] rounded-sm border-0 bg-transparent px-[8px] text-[15px] font-medium text-ink [@media(hover:hover)]:hover:bg-hover active:bg-hover first:-ml-[8px]">
+    {label}<span aria-hidden="true" className="size-[7px] flex-none border-t-[1.5px] border-r-[1.5px] border-ink-3 [transform:rotate(45deg)]" />
   </button>;
 }
 
