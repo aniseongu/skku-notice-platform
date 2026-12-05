@@ -44,6 +44,7 @@ import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
 import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withRestoredNotice, withoutNotice, type PublicNotice } from './deeplink';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
+import { clearAdminCache } from './admin/admin-cache';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
 import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
@@ -614,6 +615,7 @@ export class AppController extends Reactive {
           if (previousUserId && !userId) {
             void clearListCache(previousUserId);
             void clearSettingsCache(previousUserId);
+            void clearAdminCache(previousUserId);
           }
           this.storedSettings = null;
           this.liveSettings.clear();
@@ -2445,7 +2447,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, requestedEpoch)) return;
       const epoch = this.advanceAccountEpoch();
       const isCurrent = () => this.isCurrentAccount(userId, epoch);
-      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId)]);
+      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId), clearAdminCache(userId)]);
       await releaseInbox(userId, { isCurrent });
       await this.releasePush(userId, isCurrent);
       if (!isCurrent()) return;

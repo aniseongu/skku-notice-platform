@@ -9,9 +9,10 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-async function mock(page: Page, admin: boolean) {
+async function mock(page: Page, admin: boolean, delay = 0) {
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
+    if (delay && url.pathname.includes('/rpc/admin_')) await new Promise((resolve) => setTimeout(resolve, delay));
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     // 연결 키 확인 함수는 다른 주소라 CORS 사전 요청부터 답해야 설정이 5초 상한까지 기다리지 않는다.
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -23,7 +24,7 @@ async function mock(page: Page, admin: boolean) {
     const rpc = url.pathname.match(/\/rest\/v1\/rpc\/(.+)$/)?.[1];
     if (rpc === 'is_admin') return json(admin);
     if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: 0, board_requests_open: 0, feedback_7d: 0 });
-    if (rpc === 'admin_ops_status') return json({ server: null, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
+    if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
@@ -31,8 +32,8 @@ async function mock(page: Page, admin: boolean) {
     return json(url.pathname.includes('/rpc/') ? null : []);
   });
 }
-async function open(page: Page, user: string, admin: boolean, path = '/?api=sample/api/v1&view=settings') {
-  await mock(page, admin);
+async function open(page: Page, user: string, admin: boolean, path = '/?api=sample/api/v1&view=settings', delay = 0) {
+  await mock(page, admin, delay);
   await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session(user))]);
   await page.goto(path);
   await settled(page);
@@ -87,4 +88,108 @@ test('logging out hides the row, and a non-admin account that signs in next neve
   await page.goto('/?api=sample/api/v1&view=settings');
   await settled(page);
   await expect(row(page)).toHaveCount(0);
+});
+
+// 화면 이동 합계(layout-shift). 클릭 직후 0.5초 안의 이동도 빼지 않고 모두 센다.
+async function trackShift(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __cls: number };
+    w.__cls = 0;
+    new PerformanceObserver((list) => { for (const entry of list.getEntries()) w.__cls += (entry as unknown as { value: number }).value; }).observe({ type: 'layout-shift', buffered: true });
+  });
+}
+const resetShift = (page: Page) => page.evaluate(() => { (window as unknown as { __cls: number }).__cls = 0; });
+const readShift = (page: Page) => page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+
+test('admin console: entering and switching tabs does not move the screen (layout shift sum < 0.02)', async ({ page }) => {
+  await trackShift(page);
+  await open(page, 'admin-cls', true, '/?api=sample/api/v1&view=settings', 400);   // 응답이 늦게 와도 로딩 자리가 같은 크기여야 한다
+  await resetShift(page);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await expect(page.getByText('OCR 건너뜀')).toBeVisible();
+  await expect(page.getByRole('figure').first()).toBeVisible();
+  await page.waitForTimeout(1200);
+  const entry = await readShift(page);
+  await resetShift(page);
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('김성대')).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.getByRole('radio', { name: '신고' }).click();
+  await expect(page.getByText('신고된 글이 없어요.')).toBeVisible();
+  await page.getByRole('radio', { name: '요청·문의' }).click();
+  await expect(page.getByText('받은 문의가 없어요.')).toBeVisible();
+  await page.waitForTimeout(600);
+  const tabs = await readShift(page);
+  console.log(`[${test.info().project.name}] CLS entry=${entry.toFixed(4)} tabs=${tabs.toFixed(4)}`);
+  expect(entry).toBeLessThan(0.02);
+  expect(tabs).toBeLessThan(0.02);
+});
+
+test('admin console: tabs and section titles have icons, and no account chip is shown', async ({ page }) => {
+  await open(page, 'admin-icons', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  for (const name of ['운영', '사용자', '신고', '요청·문의']) await expect(page.getByRole('radio', { name }).locator('svg')).toHaveCount(1);
+  for (const name of ['사용자', '서버', '서버 그래프', '처리 대기']) await expect(page.getByRole('region', { name, exact: true }).getByRole('heading').locator('svg')).toHaveCount(1);
+  const analytics = page.getByRole('link', { name: /Cloudflare Web Analytics/ });
+  await expect(analytics).toHaveAttribute('href', 'https://dash.cloudflare.com/?to=/:account/web-analytics');
+  await expect(analytics).toHaveAttribute('target', '_blank');
+  await expect(analytics).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.getByText('admin-icons@example.com')).toHaveCount(0);
+  await expect(page.getByText('admin-icons', { exact: true })).toHaveCount(0);
+});
+
+test('admin console: last data of the same account shows before the network answers, and another account never sees it', async ({ page }) => {
+  await open(page, 'admin-cache-a', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await expect(page.getByRole('figure').first()).toBeVisible();
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('김성대')).toBeVisible();
+  await page.getByRole('radio', { name: '운영' }).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await page.waitForTimeout(1200);
+  // 기기에 남는 것은 숫자·상태 집계뿐이다. 이름·이메일은 저장하지 않는다.
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('keyval-store'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    const tx = db.transaction('keyval', 'readonly').objectStore('keyval');
+    const keys = await new Promise<IDBValidKey[]>((resolve) => { const r = tx.getAllKeys(); r.onsuccess = () => resolve(r.result); });
+    const all = await new Promise<unknown[]>((resolve) => { const r = tx.getAll(); r.onsuccess = () => resolve(r.result); });
+    return { keys: keys.map(String), text: JSON.stringify(all) };
+  });
+  expect(stored.keys).toContain('admin-cache:v2:admin-cache-a');
+  expect(stored.text).not.toContain('김성대');
+  expect(stored.text).not.toContain('a@example.com');                       // 캐시는 0.5초 모아 기기에 쓴다
+  await page.unroute('https://mock-admin.supabase.co/**');
+  await mock(page, true, 4000);                          // 이제 서버는 4초 늦게 답한다
+  await page.reload();
+  await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 2000 });          // 캐시로 먼저 그림
+  await expect(page.getByText('OCR 건너뜀')).toBeVisible({ timeout: 3000 });
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('김성대')).toHaveCount(0);      // 목록은 기기에 없으니 새로 올 때까지 로딩 자리
+  // 다른 관리자 계정으로 바꾸면 이전 계정의 값은 한 프레임도 보이지 않는다.
+  await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, JSON.stringify(session('admin-cache-b'))]);
+  await page.goto('/?api=sample/api/v1&view=settings&section=admin');
+  await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('전체 가입')).toHaveCount(0);
+  await expect(page.getByText('김성대')).toHaveCount(0);
+});
+
+test('admin cache key is removed on logout', async ({ page }) => {
+  await open(page, 'admin-logout', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await page.waitForTimeout(1200);
+  const keys = () => page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('keyval-store'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+    return new Promise<string[]>((resolve) => { const r = db.transaction('keyval', 'readonly').objectStore('keyval').getAllKeys(); r.onsuccess = () => resolve(r.result.map(String)); });
+  });
+  expect(await keys()).toContain('admin-cache:v2:admin-logout');
+  await page.goBack();
+  await page.getByRole('button', { name: '이 기기에서 로그아웃' }).click();
+  await expect(row(page)).toHaveCount(0);
+  await expect.poll(keys).not.toContain('admin-cache:v2:admin-logout');
 });

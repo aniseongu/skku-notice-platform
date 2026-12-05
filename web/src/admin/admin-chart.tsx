@@ -150,7 +150,7 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
   const summary = values.length
     ? `${title}: ${headline === 'sum' ? `${hours}시간 합계 ${format(sum)}` : `지금 ${format(latest!)}`}, 가장 높을 때 ${format(Math.max(...values))}, 가장 낮을 때 ${format(Math.min(...values))}`
     : `${title}: 아직 기록이 없어요`;
-  return <figure className="m-0 min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
+  return <figure className="m-0 min-h-[200px] min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
     <figcaption className="flex items-baseline justify-between gap-[8px]">
       <span className="text-[13px] leading-[18px] text-ink-2">{title}</span>
       {headline === 'sum'

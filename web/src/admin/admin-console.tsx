@@ -1,11 +1,14 @@
-import { Refine, useCustom, useCustomMutation, useList } from '@refinedev/core';
+import { Refine, useCustomMutation } from '@refinedev/core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, SKELETON_BAR, TEXT_BUTTON } from '../cls';
+import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, TEXT_BUTTON } from '../cls';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
 import { Chart } from './admin-chart';
+import { openAdminStore, peekAdminStore } from './admin-cache';
+import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
+import { AlertIcon, BarsIcon, ChartIcon, CheckCircleIcon, ClockIcon, FlagIcon, MessageIcon, PlusSquareIcon, PulseIcon, ServerIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
@@ -23,25 +26,30 @@ const TONE = { ok: 'text-ink-2', run: 'text-accent', bad: 'text-danger', warn: '
 const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon' } as const;
 const TILE_GRID_5 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-3 min-[1280px]:grid-cols-5';
 const TILE_GRID_7 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-7';
+/* 그래프 한 칸(제목 줄 20 + 간격 6 + 그래프 150 + 위아래 여백 22 + PC 테두리 2)의 높이를 로딩 자리와 실제가 같게 쓴다. */
+const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line';
+/* 보조 글줄이 있는 타일이 한 칸이라도 있는 묶음은 모든 타일을 같은 높이로 잡는다. */
+const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 const ROW_STACKED = 'flex flex-col gap-[4px] py-[14px] [&+&]:border-t [&+&]:border-line';
 
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
-const TABS: readonly (readonly [Tab, string])[] = [['ops', '운영'], ['users', '사용자'], ['reports', '신고'], ['requests', '요청·문의']];
+const TABS: readonly (readonly [Tab, string, ReactNode])[] = [['ops', '운영', <PulseIcon />], ['users', '사용자', <UsersIcon />], ['reports', '신고', <FlagIcon />], ['requests', '요청·문의', <MessageIcon />]];
 const tabFromUrl = (): Tab => {
   const value = new URLSearchParams(location.search).get('tab');
   return TABS.some(([tab]) => tab === value) ? value as Tab : 'ops';
 };
 
-/** 설정의 하위 쪽 안에서 쓰는 관리자 화면. 제목·뒤로 가기·여백은 설정 틀이 맡는다. 탭은 주소만 바꿔(replaceState) 뒤로 가기 한 번에 설정으로 돌아가게 한다. */
-export default function AdminConsole({ client }: { client: SupabaseClient }) {
+/** 설정의 하위 쪽 안에서 쓰는 관리자 화면. 제목·뒤로 가기·여백은 설정 틀이 맡는다. 탭은 주소만 바꿔(replaceState) 뒤로 가기 한 번에 설정으로 돌아가게 한다.
+    userId의 마지막 데이터가 기기에 있으면 그것을 먼저 그리고 바로 새로 받는다(계정마다 따로 저장, admin-cache.ts). 상위에서 key={userId}로 계정이 바뀌면 통째로 새로 만든다. */
+export default function AdminConsole({ client, userId }: { client: SupabaseClient; userId: string }) {
   const dataProvider = useMemo(() => adminDataProvider(client), [client]);
-  return <Refine dataProvider={dataProvider}
-    options={{ disableTelemetry: true, reactQuery: { clientConfig: { defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 30_000 } } } } }}>
-    <Shell />
-  </Refine>;
-}
-
-function Shell() {
+  const [store, setStore] = useState(() => peekAdminStore(userId) ?? null);
+  useEffect(() => {
+    let live = true;
+    void openAdminStore(userId).then((opened) => { if (live) setStore(opened); });
+    return () => { live = false; };
+  }, [userId]);
+  const own = store && store.userId === userId ? store : null;
   const [tab, setTab] = useState<Tab>(tabFromUrl);
   const pick = (next: Tab) => {
     setTab(next);
@@ -54,21 +62,41 @@ function Shell() {
       <SegmentedChoice label="관리 메뉴" options={TABS} value={tab} onPick={pick} grid columns={4} touchHeight />
     </nav>
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={pick} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {own ? <Refine dataProvider={dataProvider}
+        options={{ disableTelemetry: true, reactQuery: { clientConfig: { defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true, staleTime: 30_000 } } } } }}>
+        <StoreContext.Provider value={own}>
+          {tab === 'ops' ? <OpsPage onOpen={pick} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+        </StoreContext.Provider>
+      </Refine> : <Loading rows={4} />}
     </div>
   </div>;
 }
 
-
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Section({ title, icon, action, children }: { title: string; icon?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return <section aria-label={title}>
-    <div className={SECTION_HEAD}><h2 className="m-0 text-[14px] leading-[20px] font-semibold text-ink-2">{title}</h2>{action}</div>
+    <div className={SECTION_HEAD}><h2 className="m-0 inline-flex items-center gap-[8px] text-[14px] leading-[20px] font-semibold text-ink-2">{icon}{title}</h2>{action}</div>
     {children}
   </section>;
 }
 
-function Loading() {
-  return <div className="grid gap-[10px] py-[16px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /><span className={`${SKELETON_BAR} w-[40%]`} /></div>;
+/* 로딩 자리는 최종 모양과 같은 크기로 미리 잡아 둔다(줄·타일·그래프). 화면이 다 와도 아래 내용이 밀리지 않는다. */
+const BAR = 'inline-block h-[14px] rounded-sm bg-line align-middle';
+function Loading({ rows = 3 }: { rows?: number }) {
+  return <div className={BOX} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: rows }, (_, i) => <div key={i} className={ROW}>
+    <div className={ROW_MAIN}><p className={ROW_TITLE}><span className={`${BAR} w-[40%]`} /></p><p className={ROW_META}><span className={`${BAR} w-[65%]`} /></p></div>
+  </div>)}</div>;
+}
+/** 빈 목록 안내도 로딩 줄 한 칸과 같은 높이라서, 비어 있어도 아래 구역이 밀리지 않는다. */
+function Empty({ children }: { children: ReactNode }) {
+  return <p className={`${NOTE_TEXT} flex min-h-[69px] items-center`}>{children}</p>;
+}
+function TileSkeleton({ count, grid, minH }: { count: number; grid: string; minH?: string }) {
+  return <div className={`${grid} ${minH ?? ''}`} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: count }, (_, i) => <div key={i} className={TILE}>
+    <p className={TILE_LABEL}><span className={`${BAR} w-[55%]`} /></p><p className={TILE_VALUE}><span className={`${BAR} w-[35%]`} /></p>
+  </div>)}</div>;
+}
+function ChartSkeleton({ count, grid }: { count: number; grid: string }) {
+  return <div className={grid} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: count }, (_, i) => <div key={i} className={CHART_BOX} />)}</div>;
 }
 
 function Failed({ onRetry }: { onRetry: () => void }) {
@@ -102,61 +130,60 @@ const WORKERS: readonly (readonly [string, string])[] = [
 ];
 
 function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
-  const refresh = { refetchInterval: 60_000 };
-  const overview = useCustom<Overview>({ url: 'admin_overview', method: 'post', queryOptions: refresh });
-  const ops = useCustom<Ops>({ url: 'admin_ops_status', method: 'post', queryOptions: refresh });
+  // 세 요청(개요·서버 상태·그래프)은 서로 기다리지 않고 한꺼번에 나간다.
+  const overview = useAdminCustom<Overview>('admin_overview', { refetchInterval: 60_000 });
+  const ops = useAdminCustom<Ops>('admin_ops_status', { refetchInterval: 60_000 });
   const o = overview.query.data?.data;
   const s = ops.query.data?.data;
   const refetch = () => { void overview.query.refetch(); void ops.query.refetch(); };
   const busy = overview.query.isFetching || ops.query.isFetching;
   return <>
-    <Section title="사용자" action={<button type="button" className={TEXT_BUTTON} disabled={busy} onClick={refetch}>{busy ? '불러오는 중' : '새로고침'}</button>}>
-      {overview.query.isError ? <Failed onRetry={refetch} /> : !o ? <Loading /> : <>
-        <div className={TILE_GRID}>
-          <Tile label="전체 가입" value={o.users_total} />
-          <Tile label="24시간 사용" value={o.active_1d} />
-          <Tile label="7일 사용" value={o.active_7d} />
-          <Tile label="7일 새 가입" value={o.users_new_7d} />
-          <Tile label="알림 켠 사람" value={`${o.push_users}`} />
-          <Tile label="AI 키 연결" value={o.ai_key_users} />
-        </div>
-        <p className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 Cloudflare Web Analytics에서 봐요.</p>
-      </>}
+    <Section title="사용자" icon={<UsersIcon />} action={<button type="button" className={TEXT_BUTTON} disabled={busy} aria-busy={busy} onClick={refetch}>새로고침</button>}>
+      {overview.query.isError && !o ? <Failed onRetry={refetch} /> : !o ? <TileSkeleton count={6} grid={TILE_GRID} /> : <div className={TILE_GRID}>
+        <Tile label="전체 가입" value={o.users_total} />
+        <Tile label="24시간 사용" value={o.active_1d} />
+        <Tile label="7일 사용" value={o.active_7d} />
+        <Tile label="7일 새 가입" value={o.users_new_7d} />
+        <Tile label="알림 켠 사람" value={`${o.push_users}`} />
+        <Tile label="AI 키 연결" value={o.ai_key_users} />
+      </div>}
+      <p className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className="-my-[13px] rounded-sm py-[13px] text-ink underline underline-offset-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover">Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>에서 봐요.</p>
     </Section>
-    {o && (o.reported_posts || o.board_requests_open || o.feedback_7d) ? <Section title="확인할 일">
+    {o && (o.reported_posts || o.board_requests_open || o.feedback_7d) ? <Section title="확인할 일" icon={<CheckCircleIcon />}>
       <div className={BOX}>
         {o.reported_posts ? <LinkRow label={`신고된 글 ${o.reported_posts}개`} onClick={() => onOpen('reports')} /> : null}
         {o.board_requests_open ? <LinkRow label={`처리 전 게시판 요청 ${o.board_requests_open}개`} onClick={() => onOpen('requests')} /> : null}
         {o.feedback_7d ? <LinkRow label={`7일 동안 받은 문의 ${o.feedback_7d}개`} onClick={() => onOpen('requests')} /> : null}
       </div>
     </Section> : null}
-    {ops.query.isError ? <Section title="서버"><Failed onRetry={refetch} /></Section> : !s ? <Section title="서버"><Loading /></Section> : <>
-      <ServerSection server={s.server} />
-      <OpsCharts />
-      <Section title="처리 대기">
-        <div className={TILE_GRID_7}>
-          <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > 20 ? 'warn' : undefined} />
-          <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
-          <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
-          <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
-          <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > 20 ? 'warn' : undefined} />
-          <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
-          <Tile label="알림 못 보냄 24시간" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
-        </div>
-      </Section>
-      <Section title="수집이 늦은 게시판">
-        {s.stale_sources.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>3시간 안에 모두 수집했어요.</p>
-          : <div className={BOX}>{s.stale_sources.map((source) => <div key={source.id} className={ROW}>
-            <div className={ROW_MAIN}><p className={ROW_TITLE}>{source.name}</p><p className={ROW_META}>{source.id}</p></div>
-            <p className={`${ROW_META} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
-          </div>)}</div>}
-      </Section>
-    </>}
+    {ops.query.isError && !s ? <Section title="서버" icon={<ServerIcon />}><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} />}
+    <OpsCharts />
+    <Section title="처리 대기" icon={<ClockIcon />}>
+      {!s ? <TileSkeleton count={7} grid={TILE_GRID_7} minH={TILE_TALL} /> : <div className={`${TILE_GRID_7} ${TILE_TALL}`}>
+        <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > 20 ? 'warn' : undefined} />
+        <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
+        <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
+        <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
+        <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > 20 ? 'warn' : undefined} />
+        <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
+        <Tile label="알림 못 보냄 24시간" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
+      </div>}
+    </Section>
+    <Section title="수집이 늦은 게시판" icon={<AlertIcon />}>
+      {!s ? <Loading rows={1} />
+        : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했어요.</Empty>
+        : <div className={BOX}>{s.stale_sources.map((source) => <div key={source.id} className={ROW}>
+          <div className={ROW_MAIN}><p className={ROW_TITLE}>{source.name}</p><p className={ROW_META}>{source.id}</p></div>
+          <p className={`${ROW_META} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
+        </div>)}</div>}
+    </Section>
   </>;
 }
 
-function ServerSection({ server }: { server: Ops['server'] }) {
-  if (!server) return <Section title="서버"><p className={`${NOTE_TEXT} py-[8px]`}>서버 상태가 아직 안 왔어요. 1분마다 기록해요.</p></Section>;
+/** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. */
+function ServerSection({ server }: { server: Ops['server'] | undefined }) {
+  if (server === undefined) return <><Section title="서버" icon={<ServerIcon />}><TileSkeleton count={5} grid={TILE_GRID_5} minH={TILE_TALL} /></Section><Workers loading /></>;
+  if (!server) return <Section title="서버" icon={<ServerIcon />}><Empty>서버 상태가 아직 안 왔어요. 1분마다 기록해요.</Empty></Section>;
   const snap = server.snapshot;
   const mem = snap.memory_kb ?? {};
   const memUsed = mem.total != null && mem.available != null ? (mem.total - mem.available) * 1024 : null;
@@ -164,8 +191,8 @@ function ServerSection({ server }: { server: Ops['server'] }) {
   const late = Date.now() - new Date(server.collected_at).getTime() > 15 * 60_000;
   const disk = snap.disk_bytes;
   return <>
-    <Section title="서버" action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{late ? `${ago(server.collected_at)} 기록, 기록이 멈췄어요` : `${ago(server.collected_at)} 기록`}</span>}>
-      <div className={TILE_GRID_5}>
+    <Section title="서버" icon={<ServerIcon />} action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{late ? `${ago(server.collected_at)} 기록, 기록이 멈췄어요` : `${ago(server.collected_at)} 기록`}</span>}>
+      <div className={`${TILE_GRID_5} ${TILE_TALL}`}>
         <Tile label="메모리" value={memUsed != null && mem.total ? `${Math.round((memUsed / (mem.total * 1024)) * 100)}%` : '–'}
           sub={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : undefined}
           tone={memUsed != null && mem.total && memUsed / (mem.total * 1024) > 0.85 ? 'warn' : undefined} />
@@ -200,19 +227,12 @@ function OpsCharts() {
   const [range, setRange] = useState<Range>(6);
   const [extra, setExtra] = useState<ServerPoint[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const series = useCustom<Series>({
-    url: 'admin_ops_timeseries', method: 'post', config: { payload: { p_hours: range } },
-    queryOptions: { refetchInterval: 60_000, placeholderData: (previous) => previous },
-  });
+  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, refetchInterval: 60_000, keepPrevious: true });
   const data = series.query.data?.data;
   const history = data?.server;
   const server = useMemo(() => dedupe([...(history ?? []), ...extra], now - range * 3600), [history, extra, range, now]);
   const lastAt = server.at(-1)?.[0];
-  const recent = useCustom<ServerPoint[]>({
-    url: 'admin_server_recent', method: 'post',
-    config: { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() } },
-    queryOptions: { refetchInterval: 10_000, enabled: lastAt != null },
-  });
+  const recent = useAdminCustom<ServerPoint[]>('admin_server_recent', { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() }, refetchInterval: 10_000, enabled: lastAt != null });
   const fresh = recent.query.data?.data;
   useEffect(() => {
     if (!Array.isArray(fresh) || !fresh.length) return;
@@ -232,19 +252,20 @@ function OpsCharts() {
   }, [data, server]);
   const liveNow = lastAt != null && now - lastAt < 60;
   const grid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-3';
+  const hourlyGrid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-4';
   const status = lastAt == null ? null : liveNow
     ? <span className="inline-flex items-center gap-[6px] text-[13px] font-normal text-ink-2"><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
     : <span className="text-[13px] font-normal text-ink-2">멈춤</span>;
   return <>
-    <Section title="서버 그래프" action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
-      {series.query.isError ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <Loading /> : <div className={grid}>
+    <Section title="서버 그래프" icon={<ChartIcon />} action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
+      {series.query.isError && !data ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <ChartSkeleton count={3} grid={grid} /> : <div className={grid}>
         <Chart title="메모리 사용률" kind="line" x={cols.sx} y={cols.mem} max={100} format={pct} />
         <Chart title="스왑 사용률" kind="line" x={cols.sx} y={cols.swap} max={100} format={pct} />
         <Chart title="부하(1분 평균)" kind="line" x={cols.sx} y={cols.load} format={load} />
       </div>}
     </Section>
-    <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`}>
-      {series.query.isError ? null : !data ? <Loading /> : <div className="grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-4">
+    <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`} icon={<BarsIcon />}>
+      {series.query.isError && !data ? null : !data ? <ChartSkeleton count={4} grid={hourlyGrid} /> : <div className={hourlyGrid}>
         <Chart title="AI 판정" kind="bars" x={cols.hx} y={cols.judged} format={num} headline="sum" />
         <Chart title="OCR 처리" kind="bars" x={cols.hx} y={cols.ocr} format={num} headline="sum" />
         <Chart title="알림 보냄" kind="bars" x={cols.hx} y={cols.push} format={num} headline="sum" />
@@ -255,14 +276,15 @@ function OpsCharts() {
 }
 
 /** 실패·꺼짐·실행 중인 워커만 위에 보이고, 정상인 워커는 한 줄로 접는다(눌러 펼침). */
-function Workers({ units }: { units?: Record<string, UnitStatus> }) {
+function Workers({ units, loading }: { units?: Record<string, UnitStatus>; loading?: boolean }) {
   const [open, setOpen] = useState(false);
+  if (loading) return <Section title="워커" icon={<WorkerIcon />}><Loading rows={1} /></Section>;
   const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], state: units?.[key]?.active ? workerState(units[key]) : { text: '상태 모름', tone: 'warn' as const } }));
   const order = { bad: 0, warn: 1, run: 2, ok: 3 } as const;
   const shown = rows.filter((row) => row.state.tone !== 'ok').sort((a, b) => order[a.state.tone] - order[b.state.tone]);
   const quiet = rows.filter((row) => row.state.tone === 'ok');
   const problems = shown.filter((row) => row.state.tone === 'bad' || row.state.tone === 'warn').length;
-  return <Section title={problems ? `워커 · 확인 필요 ${problems}개` : '워커'}>
+  return <Section title={problems ? `워커 · 확인 필요 ${problems}개` : '워커'} icon={<WorkerIcon />}>
     <div className={BOX}>
       {shown.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} />)}
       {quiet.length ? <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
@@ -315,19 +337,16 @@ function UsersPage() {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   useEffect(() => { const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [draft]);
-  const list = useList<UserRow>({
-    resource: 'users', pagination: { currentPage: page, pageSize: PAGE_SIZE, mode: 'server' },
-    filters: [{ field: 'q', operator: 'eq', value: query }],
-  });
+  const list = useAdminList<UserRow>('users', { paged: true, page, pageSize: PAGE_SIZE, query });
   const rows = list.query.data?.data ?? [];
   const total = list.query.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  return <Section title={list.query.data ? `사용자 ${total}명` : '사용자'}>
+  return <Section title={list.query.data ? `사용자 ${total}명` : '사용자'} icon={<UsersIcon />}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
-    {list.query.isError ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading />
-      : rows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>{query ? '찾는 사용자가 없어요.' : '아직 사용자가 없어요.'}</p>
+    {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={3} />
+      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요.' : '아직 사용자가 없어요.'}</Empty>
       : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW_STACKED}>
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
@@ -352,7 +371,7 @@ interface ReportRow { kind: 'question' | 'answer' | 'experience' | 'team'; post_
 const KIND_LABEL: Record<ReportRow['kind'], string> = { question: '질문', answer: '답변', experience: '후기', team: '팀원 모집' };
 
 function ReportsPage() {
-  const list = useList<ReportRow>({ resource: 'reports', pagination: { mode: 'off' } });
+  const list = useAdminList<ReportRow>('reports', {});
   const { mutation } = useCustomMutation();
   const [error, setError] = useState('');
   const set = async (row: ReportRow, hidden: boolean) => {
@@ -363,11 +382,11 @@ function ReportsPage() {
     void list.query.refetch();
   };
   const rows = list.query.data?.data ?? [];
-  return <Section title="신고된 글">
+  return <Section title="신고된 글" icon={<FlagIcon />}>
     <p className={`${NOTE_TEXT} mb-[12px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
-    {list.query.isError ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading />
-      : rows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>신고된 글이 없어요.</p>
+    {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={1} />
+      : rows.length === 0 ? <Empty>신고된 글이 없어요.</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={`${row.kind}-${row.post_id}`} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
           <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, `신고 ${row.reports}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
@@ -391,14 +410,14 @@ const REQUEST_STATUS: Record<string, { text: string; tone: keyof typeof TONE }> 
 const FEEDBACK_KIND: Record<string, string> = { bug: '문제 신고', idea: '제안', question: '질문' };
 
 function RequestsPage() {
-  const requests = useList<BoardRequestRow>({ resource: 'board_requests', pagination: { mode: 'off' } });
-  const feedback = useList<FeedbackRow>({ resource: 'feedback', pagination: { mode: 'off' } });
+  const requests = useAdminList<BoardRequestRow>('board_requests', {});
+  const feedback = useAdminList<FeedbackRow>('feedback', {});
   const requestRows = requests.query.data?.data ?? [];
   const feedbackRows = feedback.query.data?.data ?? [];
   return <>
-    <Section title="게시판 추가 요청">
-      {requests.query.isError ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <Loading />
-        : requestRows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>받은 요청이 없어요.</p>
+    <Section title="게시판 추가 요청" icon={<PlusSquareIcon />}>
+      {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <Loading rows={1} />
+        : requestRows.length === 0 ? <Empty>받은 요청이 없어요.</Empty>
         : <div className={BOX}>{requestRows.map((row) => {
           const status = REQUEST_STATUS[row.status] ?? { text: row.status, tone: 'ok' as const };
           return <div key={row.id} className={ROW}>
@@ -411,9 +430,9 @@ function RequestsPage() {
           </div>;
         })}</div>}
     </Section>
-    <Section title="문의">
-      {feedback.query.isError ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <Loading />
-        : feedbackRows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>받은 문의가 없어요.</p>
+    <Section title="문의" icon={<MessageIcon />}>
+      {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <Loading rows={1} />
+        : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요.</Empty>
         : <div className={BOX}>{feedbackRows.map((row) => <div key={row.id} className={`${ROW} min-[720px]:items-start`}>
           <div className={ROW_MAIN}>
             <p className={ROW_META}>{[FEEDBACK_KIND[row.kind] ?? row.kind, row.user_email, `${ago(row.created_at)}`].filter(Boolean).join(' · ')}</p>

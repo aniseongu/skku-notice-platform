@@ -3,6 +3,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { openAdminStore } from './admin/admin-cache';
 import { MANUAL_INSTALL_HINT, type ManualInstallMode } from './install-hint';
 import { isSoftwareOriginal, threePAnswer, threePFields, type ThreePAnswer } from './graduation-assessment';
 import { AiRows } from './ai-connect';
@@ -29,7 +30,18 @@ import type { SettingsDevice } from './settings-cache';
 import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
 
 /** 관리자 화면은 관리자 계정이 열 때만 내려받는다(Refine·ECharts가 본 번들에 섞이지 않게 따로 나눈다). */
-const AdminConsole = lazy(() => import('./admin/admin-console'));
+const loadAdminConsole = () => import('./admin/admin-console');
+const AdminConsole = lazy(loadAdminConsole);
+
+/** 관리자 계정이 설정 홈을 보면 쉬는 틈에 관리자 화면 코드와 이 계정의 마지막 데이터를 미리 받아 둔다(관리자 줄을 누르면 바로 그려진다). */
+function useAdminWarmup(isAdmin: boolean | undefined, userId: string | null) {
+  useEffect(() => {
+    if (!isAdmin || !userId) return;
+    const run = () => { void loadAdminConsole(); void openAdminStore(userId); };
+    if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 3000 }); return () => cancelIdleCallback(id); }
+    const id = setTimeout(run, 1500); return () => clearTimeout(id);
+  }, [isAdmin, userId]);
+}
 
 export interface SettingsModel {
   isAdmin?: boolean;
@@ -221,6 +233,7 @@ function aiConnectState(model: SettingsModel): string {
 }
 
 function Overview({ model }: { model: SettingsModel }) {
+  useAdminWarmup(model.isAdmin, model.userId);
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px] settings-overview" style={model.pending ? { visibility: 'hidden' } : undefined}>
     <Section id="s-preferences" title="내 설정">
       <SettingsLink model={model} label="알림" help="받을 게시판과 이 기기 알림" section="notifications" />
@@ -1015,7 +1028,7 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'feedback': return <Feedback model={model} />;
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;
-    case 'admin': return model.isAdmin && model.authClient ? <Suspense fallback={<div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>}><AdminConsole client={model.authClient} /></Suspense> : <Overview model={model} />;
+    case 'admin': return model.isAdmin && model.authClient && model.userId ? <Suspense fallback={<div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>}><AdminConsole key={model.userId} client={model.authClient} userId={model.userId} /></Suspense> : <Overview model={model} />;
     case 'blocks': return model.questionBlocks ? <BlockedAuthors key={model.questionBlocks.key} model={model.questionBlocks} /> : <Overview model={model} />;
     default: return <Overview model={model} />;
   }
