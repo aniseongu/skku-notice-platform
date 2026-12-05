@@ -375,3 +375,35 @@ def test_download_limit_raises_only_when_asked(monkeypatch):
         assert fetch.fetch_image("https://www.skku.edu/a.webp", "ua") is None
         with _pt.raises(fetch.ImageTooLarge):
             fetch.fetch_image("https://www.skku.edu/a.webp", "ua", raise_too_large=True)
+
+
+def test_tollgate_embedded_image_is_read_from_the_page(monkeypatch):
+    import base64
+
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 30
+    view = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=" + "a" * 32
+    page = ('<div class="v_wrap"><div class="txt_wrap"><img src="data:text/html;base64,PHA+">'
+            f'<img src="data:image/png;base64,{base64.b64encode(png).decode()}"></div></div>')
+    store = MemoryStore()
+    store.image["notice_id"] = "tollgate-notice/1"
+    store.image["image_url"] = view + "#embedded-image-1"
+    requested = []
+    def no_url_fetch(*_a, **_k):
+        raise AssertionError("no url fetch")
+
+    monkeypatch.setattr(job, "fetch_image", no_url_fetch)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: requested.append(url) or page)
+    monkeypatch.setattr(job, "validate_image", lambda data: None)
+    seen = []
+    monkeypatch.setattr(job, "read_images", lambda images: seen.extend(images) or "운영 일정")
+    assert job.run_one(store, "test", NOW) == "processed"
+    assert requested == [view] and seen == [png]
+
+
+def test_tollgate_embedded_references_must_point_at_a_view_page():
+    view = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=" + "a" * 32
+    assert job.allowed_image_url(view + "#embedded-image-1", shared=False)
+    assert not job.allowed_image_url(view + "#embedded-image-1", shared=True)
+    for bad in (view + "#embedded-image-0", view + "#other",
+                "https://tollgate.skku.edu/main/board/notice/index.do#embedded-image-1"):
+        assert not job.allowed_image_url(bad, shared=False)

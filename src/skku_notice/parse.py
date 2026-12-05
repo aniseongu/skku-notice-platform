@@ -1,6 +1,7 @@
 # 출처: https://github.com/tsungmnli/skku-notice-api/blob/main/app/crawler/parser.py
 """Parse one SKKU CMS list page without network access."""
 
+import base64
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -262,9 +263,17 @@ def _html_body(body: LexborNode, base_url: str) -> str:
     markup = re.sub(r"<pre\b[^>]*>(.*?)</pre>",
                     lambda match: _pre_html(unescape(match.group(1))), body.html, flags=re.I | re.S)
     fragment = LexborHTMLParser(markup)
+    # 톨게이트 본문의 data: 그림은 nh3가 지우므로 자리표 주소로 바꿔 두었다가 정제 뒤 되돌린다.
+    embedded: list[str] = []
+    keep_data = tollgate.is_view(urlsplit(base_url))
     for node in fragment.css("a[href], img[src]"):
         attr = "href" if node.tag == "a" else "src"
         raw = node.attrs.get(attr, "").strip()
+        data = tollgate.data_image(raw) if keep_data and node.tag == "img" else None
+        if data:
+            embedded.append(data)
+            node.attrs[attr] = f"{tollgate.ORIGIN}/__embedded__/{len(embedded)}"
+            continue
         url = urljoin(base_url, raw)
         parsed = urlsplit(url)
         bootcamp_link = node.tag == "a" and aibootcamp.HOST in parsed.netloc.lower()
@@ -281,6 +290,8 @@ def _html_body(body: LexborNode, base_url: str) -> str:
                        tags=HTML_TAGS, attributes=HTML_ATTRIBUTES,
                        url_schemes={"http", "https", "mailto"}, clean_content_tags={"script", "style"},
                        link_rel=None)
+    for number, data in enumerate(embedded, 1):
+        result = result.replace(f'src="{tollgate.ORIGIN}/__embedded__/{number}"', f'src="{data}"', 1)
     return re.sub(r"<p>\s*(?:&nbsp;|<br\s*/?>)*\s*</p>", "", result, flags=re.I).strip()
 
 
@@ -340,9 +351,16 @@ def parse_detail(html: str, base_url: str) -> Detail:
         )
         image_nodes = [*tree.css("#bo_v_img img[src]"), *image_nodes]
     images = []
+    embedded = 0
     for image in image_nodes:
         src = image.attributes["src"].strip()
         if not src:
+            continue
+        if tollgate_view and tollgate.data_image(src):
+            embedded += 1
+            images.append(tollgate.embedded_ref(base_url, embedded))
+            if len(images) == 10:
+                break
             continue
         url = _image_url(src, base_url)
         if url is None or url in images:
@@ -370,3 +388,16 @@ def parse_external_fragment(markup: str, base_url: str) -> Detail:
     if not text and not images:
         raise ParseError("external detail body empty")
     return Detail(text, (), tuple(images), cleaned)
+
+
+def tollgate_embedded_image(html: str, number: int) -> bytes | None:
+    """톨게이트 원문 쪽 본문에서 number번째 data: 그림(parse_detail과 같은 순서)의 바이트."""
+    tree = LexborHTMLParser(html)
+    body = tree.css_first(".v_wrap .txt_wrap")
+    if body is None or number < 1:
+        return None
+    found = [data for image in body.css("img[src]")
+             if (data := tollgate.data_image(image.attributes.get("src") or ""))]
+    if number > len(found):
+        return None
+    return base64.b64decode(found[number - 1].split(",", 1)[1], validate=True)

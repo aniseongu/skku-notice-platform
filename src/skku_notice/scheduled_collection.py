@@ -89,6 +89,19 @@ class NoticeStore:
         rows = self._request("GET", "platform_notices", params={"id": f"in.({ids})", "select": "*"}).json()
         return {row["id"]: row for row in rows}
 
+    def deleted_numbers(self, source_id: str, article_numbers: list[str]) -> set[str]:
+        """보관 기간이 지나 지운 글(platform_notice_tombstones)의 번호. 다시 저장되지 않는 글이다."""
+        if not article_numbers:
+            return set()
+        if not re.fullmatch(r"[a-z0-9-]+", source_id) or any(
+            not n.isascii() or not n.isdecimal() for n in article_numbers
+        ):
+            raise ValueError("invalid notice id")
+        ids = ",".join(f'"{source_id}/{n}"' for n in article_numbers)
+        rows = self._request("GET", "platform_notice_tombstones",
+                             params={"id": f"in.({ids})", "select": "id"}).json()
+        return {str(row["id"]).split("/", 1)[1] for row in rows}
+
     def unfetched_external(self, source_id: str, limit: int = 50) -> list[dict]:
         """본문을 아직 못 읽은 이 게시판의 저장된 글(현재 목록에서 빠진 글 포함), 최신 순."""
         if not re.fullmatch(r"[a-z0-9-]+", source_id):
@@ -295,6 +308,10 @@ def run_collection(
                 # 본문 한도가 있는 게시판은 아직 저장하지 않은 글을 먼저, 그 안에서 최신 글부터 본문을 받는다.
                 # 본문이 계속 실패하는 저장된 글이 한도를 다 쓰지 않게 하고, 같은 날짜는 목록 순서를 지킨다.
                 stored = {key.split("/", 1)[1] for key in previous}
+                # 보관 기간이 지나 지운 글은 저장해도 DB가 버리므로 본문 한도를 쓰지 않게 뺀다.
+                gone = store.deleted_numbers(
+                    source["id"], [n.article_no for n in notices if n.article_no not in stored])
+                notices = [n for n in notices if n.article_no not in gone]
                 notices = sorted(
                     reversed(notices), reverse=True,
                     key=lambda n, stored=stored: (n.article_no not in stored, n.posted_on, n.pinned))

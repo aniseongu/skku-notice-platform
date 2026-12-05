@@ -54,6 +54,26 @@ test('notice HTML is sanitized in React detail', async ({ page }) => {
   await expect(page.locator('#xss-check')).not.toContainText('<script>악성 내용</script>');
 });
 
+test('pasted data images show in the body but other data addresses are removed', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.waitForFunction(() => !!customElements.get('notice-detail-screen'));
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  await page.evaluate((png) => {
+    const el = document.createElement('notice-detail-screen') as HTMLElement & { model: unknown };
+    el.id = 'data-image-check';
+    document.body.append(el);
+    const view = 'https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=' + 'a'.repeat(32);
+    el.model = { notice: { id: 'tollgate-notice/1', source_id: 'tollgate-notice', article_no: '1', title: '운영 일정', category: null, url: view, posted_on: '2026-12-04', pinned: false, deadline: null, first_seen: null }, source: '현장실습지원센터', today: '2026-12-05',
+      body: { version: 1, id: 'tollgate-notice/1', summary: null, body: '', body_html: `<div><img src="data:image/png;base64,${png}"></div><img src="data:image/svg+xml;base64,PHN2Zz4="><a href="data:text/html;base64,PHA+">x</a>`,
+        images: [view + '#embedded-image-1'], attachments: [], ocr_text: [], fetched_at: '2026-12-05' }, interests: [], ai: null, rule: null, notified: false, retry() {} };
+  }, png);
+  const detail = page.locator('#data-image-check');
+  await expect(detail.locator('.rich img[src^="data:image/png;base64,"]')).toHaveCount(1);
+  await expect(detail.locator('img[src*="svg"], a[href^="data:"], img[src*="embedded-image"]')).toHaveCount(0);
+  await expect(detail).not.toContainText('본문을 불러오지 못했어요');
+  await expect(detail).not.toContainText('본문에 내용이 없어요');
+});
+
 test('detail shows my Gemini summary first in the plain original style and describes pictures by their text', async ({ page }) => {
   // 깨진 그림은 안내 글로 바뀐다(rich.ts). 이 테스트는 그림의 대체 글자를 보므로 그림 요청에 작은 PNG를 돌려준다.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');

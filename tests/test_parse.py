@@ -239,3 +239,22 @@ def test_tollgate_body_keeps_only_its_download_images():
     assert detail.images == ("https://tollgate.skku.edu/download.do?fileSn=98bd0b3b4bc1eaa98ec94198254b82bc",)
     assert "other.png" not in detail.body_html and "fileSn=zz" not in detail.body_html
     assert "x.png" not in detail.body_html
+
+
+def test_tollgate_keeps_pasted_data_images_for_display_and_ocr():
+    import base64
+
+    url = "https://tollgate.skku.edu/main/board/notice/view.do?encBbsSeq=5678d6272f7092b30e4a8db10fb638ef"
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n1234").decode()
+    html = ('<div class="v_wrap"><div class="txt_wrap">'
+            f'<p><img src="data:image/png;base64,{png[:8]}\n{png[8:]}"></p>'
+            '<img src="data:image/svg+xml;base64,PHN2Zz4=">'
+            '<a href="data:text/html;base64,PHNjcmlwdD4=">x</a></div></div>')
+    detail = parse_detail(html, url)
+    assert detail.images == (url + "#embedded-image-1",)
+    assert f'<img src="data:image/png;base64,{png}">' in detail.body_html
+    assert "svg" not in detail.body_html and "data:text" not in detail.body_html
+    # 다른 게시판 본문의 data: 그림은 예전처럼 버린다.
+    other = parse_detail(html.replace('class="v_wrap"', 'class="board-view-content-wrap"'),
+                         "https://www.skku.edu/skku/notice.do?mode=view&articleNo=1")
+    assert "data:" not in other.body_html and other.images == ()

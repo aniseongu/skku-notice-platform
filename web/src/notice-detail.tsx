@@ -137,8 +137,13 @@ const FACT = 'grid grid-cols-[56px_1fr] gap-[12px] py-[4px] text-[13px] leading-
 const FACT_DT = 'font-medium text-ink-3';
 const RICH = 'rich text-[15px] leading-[26px] text-ink [overflow-wrap:anywhere] [&_p]:m-0 [&_p]:mb-[10px] [&_p]:whitespace-pre-line [&_h3]:text-ink-3 [&>:is(h1,h2,h3,h4):first-child]:mt-0 [&_li]:mb-[2px] [&_img]:bg-sunken [&_:is(h1,h2,h3,h4)]:mt-[16px] [&_:is(h1,h2,h3,h4)]:mb-[8px] [&_:is(h1,h2,h3,h4)]:text-[15px] [&_:is(h1,h2,h3,h4)]:leading-[22px] [&_:is(h1,h2,h3,h4)]:font-bold [&_:is(ul,ol)]:m-0 [&_:is(ul,ol)]:mb-[10px] [&_:is(ul,ol)]:pl-[20px] [&_a]:text-accent [&_img]:block [&_img]:max-w-full [&_img]:h-auto [&_img]:m-0 [&_img]:mb-[12px] [&_img]:rounded-sm [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-line [&_hr]:my-[16px] [&_blockquote]:m-0 [&_blockquote]:mb-[10px] [&_blockquote]:p-0 [&_blockquote]:pl-[12px] [&_blockquote]:text-ink-2 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:m-0 [&_table]:mb-[12px] [&_table]:border-collapse [&_table]:text-[13px] [&_table]:leading-[19px] [&_:is(th,td)]:px-[8px] [&_:is(th,td)]:py-[6px] [&_:is(th,td)]:border [&_:is(th,td)]:border-line [&_:is(th,td)]:align-top [&_:is(th,td)]:text-left [&_th]:bg-sunken [&_th]:font-semibold';
 
+/** 본문에 붙여 넣은 그림(data: 주소)만 있는 글도 내용이 있는 본문으로 본다(톨게이트 운영 일정 글). */
+const hasPastedImage = (html: string | null | undefined): boolean => /<img\b[^>]*\bsrc="data:image\//i.test(html ?? '');
+/** OCR이 원문 쪽에서 그림을 다시 꺼내려고 쓰는 내부 주소. 화면에 그리지 않는다. */
+const embeddedImageRef = (url: string): boolean => /#embedded-image-[0-9]+$/.test(url);
+
 function Body({ body: rawBody, heading = '본문' }: { body: NoticeBody; heading?: string }) {
-  const empty = !readable(rawBody.body) && !readable(rawBody.body_html);
+  const empty = !readable(rawBody.body) && !readable(rawBody.body_html) && !hasPastedImage(rawBody.body_html);
   const body: NoticeBody = empty ? { ...rawBody, body: '', body_html: null } : rawBody;
   if (!body.body && !body.body_html && !body.images?.length && body.body_status !== 'ready') {
     const status = body.body_status ?? (body.fetched_at ? 'ready' : 'pending');
@@ -149,7 +154,7 @@ function Body({ body: rawBody, heading = '본문' }: { body: NoticeBody; heading
     <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: cleanHtml(body.body_html) }} />
   </section>;
   const paragraphs = (body.body ?? '').split(/\n+/).filter(Boolean);
-  const images = (body.images ?? []).map(safeUrl).filter((url) => url !== '#');
+  const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map(safeUrl).filter((url) => url !== '#');
   if (!paragraphs.length && !images.length) return <p className={NOTE}>본문에 글자가 없어요. '원문 열기'에서 확인해 주세요</p>;
   // 글자가 없고 그림만 있으면 빈 "본문" 제목을 달지 않고 그림만 보여 준다.
   return <section className={`${DETAIL_SECTION} body-text`} aria-label={paragraphs.length ? '본문' : '본문 그림'}>

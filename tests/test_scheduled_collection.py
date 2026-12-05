@@ -44,6 +44,9 @@ class MemoryStore:
     def source(self, source_id):
         return self.sources.get(source_id)
 
+    def deleted_numbers(self, source_id, article_numbers):
+        return {n for n in article_numbers if f"{source_id}/{n}" in getattr(self, "tombstones", set())}
+
     def notices(self, source_id, article_numbers):
         return {
             key: row.copy()
@@ -685,3 +688,18 @@ def test_tollgate_new_notice_whose_body_fails_is_not_stored_and_new_notices_go_f
     # 저장되지 않은 새 글(7·6·2·1)이 먼저 한도를 쓴다.
     assert read == [_tollgate_notice(n).url for n in (7, 6, 2, 1)]
     assert sorted(store.rows) == sorted(f"tollgate-notice/{n}" for n in (1, 2, 3, 4, 5))
+
+
+def test_tollgate_skips_notices_the_database_already_deleted(monkeypatch):
+    store = MemoryStore()
+    store.tombstones = {"tollgate-notice/1"}
+    read = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_, **__: "list")
+    listed = [_tollgate_notice(n, date(2026, 11, n)) for n in (1, 2)]
+    monkeypatch.setattr(job, "parse_list", lambda *_: listed)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: read.append(url) or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    job.run_collection(TOLLGATE_SETTINGS, store, NOW, {"tollgate-notice"})
+    assert read == [_tollgate_notice(2).url] and sorted(store.rows) == ["tollgate-notice/2"]

@@ -8,7 +8,14 @@ const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li'
   'a', 'img', 'h1', 'h2', 'h3', 'h4', 'blockquote', 'hr', 'span', 'div'];
 const ALLOWED_ATTR = ['href', 'src', 'alt', 'colspan', 'rowspan'];
 
-DOMPurify.addHook('uponSanitizeAttribute', (_node, attr) => {
+// 톨게이트 편집기는 붙여 넣은 그림을 data: 주소로 본문에 싣는다. 그림 태그의 래스터 그림만 허용한다(SVG·HTML 등은 버림).
+export const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
+  if (/^\s*data:/i.test(attr.attrValue)) {
+    if (!(attr.attrName === 'src' && node.nodeName === 'IMG' && DATA_IMAGE.test(attr.attrValue))) attr.keepAttr = false;
+    return;
+  }
   if ((attr.attrName === 'href' || attr.attrName === 'src')
     && !allowAiBootcampBodyUrl(attr.attrValue, attr.attrName === 'src')) attr.keepAttr = false;
 });

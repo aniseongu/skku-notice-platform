@@ -14,13 +14,16 @@ from skku_notice import aibootcamp, tollgate
 from skku_notice.board_probe import BoardProbeError, fetch_shared_image
 from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
+    FetchError,
     ImageTooLarge,
     _external_source_hosts,
     _source_hosts,
+    fetch_detail,
     fetch_image,
 )
 from skku_notice.grad_intern_facts import lacks_key_facts, lacks_work_hours
 from skku_notice.ocr import PermanentImageError, read_images, read_until_complete, validate_image
+from skku_notice.parse import tollgate_embedded_image
 from skku_notice.scheduled_collection import NoticeStore, StoreError
 
 _LETTERS = re.compile(r"[0-9A-Za-z가-힣]")
@@ -77,7 +80,7 @@ def allowed_image_url(url: str, *, shared: bool) -> bool:
         if host == aibootcamp.HOST:
             return not shared and aibootcamp.is_image(parsed)
         if host == tollgate.HOST:
-            return not shared and tollgate.is_file(parsed)
+            return not shared and (tollgate.is_file(parsed) or tollgate.is_embedded(parsed))
         hosts = set() if shared else (_source_hosts() - _external_source_hosts()) | EXTERNAL_IMAGE_HOSTS
         return (parsed.scheme == "https" and bool(host) and parsed.username is None
                 and parsed.password is None and parsed.port in (None, 443)
@@ -306,6 +309,13 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
         try:
             image_data = fetch_shared_image(image_url)
         except BoardProbeError:
+            image_data = None
+    elif (embedded := tollgate.embedded_number(urlsplit(image_url))) is not None:
+        # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 같은 순서의 그림을 꺼낸다.
+        try:
+            page = fetch_detail(image_url.split("#", 1)[0], user_agent, 20)
+            image_data = tollgate_embedded_image(page, embedded)
+        except (FetchError, ValueError):
             image_data = None
     else:
         try:
