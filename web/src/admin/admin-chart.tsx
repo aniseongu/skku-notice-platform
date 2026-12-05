@@ -15,6 +15,8 @@ export interface ChartProps {
   /** 고정 최대값(퍼센트 그래프는 100) */
   max?: number;
   height?: number;
+  /** 제목 옆 큰 숫자: 마지막 값(기본) 또는 기간 합계 */
+  headline?: 'latest' | 'sum';
 }
 
 /** 토큰(light-dark() 포함)을 브라우저가 계산한 실제 색으로 바꾼다. 캔버스는 var()를 모른다. */
@@ -54,7 +56,7 @@ function useColorScheme(): string {
   return scheme;
 }
 
-export function Chart({ title, x, y, kind, format, max, height = 150 }: ChartProps) {
+export function Chart({ title, x, y, kind, format, max, height = 150, headline = 'latest' }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -110,13 +112,17 @@ export function Chart({ title, x, y, kind, format, max, height = 150 }: ChartPro
 
   const values = y.filter((v): v is number => v != null);
   const latest = values.at(-1);
+  const sum = values.reduce((total, value) => total + value, 0);
+  const hours = Math.round(span / 3600) + 1;
   const summary = values.length
-    ? `${title}: 지금 ${format(latest!)}, 가장 높을 때 ${format(Math.max(...values))}, 가장 낮을 때 ${format(Math.min(...values))}`
+    ? `${title}: ${headline === 'sum' ? `${hours}시간 합계 ${format(sum)}` : `지금 ${format(latest!)}`}, 가장 높을 때 ${format(Math.max(...values))}, 가장 낮을 때 ${format(Math.min(...values))}`
     : `${title}: 아직 기록이 없어요`;
   return <figure className="m-0 min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
     <figcaption className="flex items-baseline justify-between gap-[8px]">
       <span className="text-[13px] leading-[18px] text-ink-2">{title}</span>
-      <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink">{latest != null ? format(latest) : '–'}</span>
+      {headline === 'sum'
+        ? <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink"><span className="mr-[4px] text-[12px] font-normal text-ink-2">{hours}시간 합계</span>{format(sum)}</span>
+        : <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink"><span className="mr-[4px] text-[12px] font-normal text-ink-2">지금</span>{latest != null ? format(latest) : '–'}</span>}
     </figcaption>
     <div className="relative mt-[6px]" role="img" aria-label={summary}>
       <div ref={box} className="w-full" />

@@ -18,8 +18,11 @@ const ROW_META = 'm-0 text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywh
 const TILE_GRID = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-6';
 const TILE = 'rounded-lg bg-surface px-[16px] py-[14px] min-[720px]:border min-[720px]:border-line';
 const TILE_LABEL = 'm-0 text-[13px] leading-[18px] text-ink-2';
-const TILE_VALUE = 'm-0 mt-[4px] text-[22px] leading-[28px] font-bold tabular-nums text-ink';
+const TILE_VALUE = 'm-0 mt-[4px] whitespace-nowrap text-[18px] leading-[24px] font-bold tabular-nums text-ink min-[720px]:text-[22px] min-[720px]:leading-[28px]';
 const TONE = { ok: 'text-ink-2', run: 'text-accent', bad: 'text-danger', warn: 'text-soon' } as const;
+const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon' } as const;
+const TILE_GRID_5 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-3 min-[1280px]:grid-cols-5';
+const ROW_STACKED = 'flex flex-col gap-[4px] py-[14px] [&+&]:border-t [&+&]:border-line';
 
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
 const TABS: readonly (readonly [Tab, string])[] = [['ops', '운영'], ['users', '사용자'], ['reports', '신고'], ['requests', '요청·문의']];
@@ -165,17 +168,12 @@ function OpsPage({ onOpen }: { onOpen: (tab: Tab) => void }) {
       <ServerSection server={s.server} />
       <OpsCharts />
       <Section title="처리 대기">
-        <div className={TILE_GRID}>
+        <div className={TILE_GRID_5}>
           <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > 20 ? 'warn' : undefined} />
-          <Tile label="OCR 1시간 처리" value={s.ocr.tried_1h} />
-          <Tile label="AI 판정 1시간" value={s.ai.judged_1h} />
-          <Tile label="AI 판정 24시간" value={s.ai.judged_24h} />
+          <Tile label="OCR 실패 누적" value={s.ocr.failed} />
           <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > 20 ? 'warn' : undefined} />
           <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
-          <Tile label="알림 보냄 24시간" value={s.push.sent_24h} />
           <Tile label="알림 못 보냄 24시간" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
-          <Tile label="새 공지 24시간" value={s.notices.new_24h} />
-          <Tile label="OCR 실패 누적" value={s.ocr.failed} />
         </div>
       </Section>
       <Section title="수집이 늦은 게시판">
@@ -247,11 +245,11 @@ function OpsCharts() {
       </div>}
     </Section>
     <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`}>
-      {series.query.isError ? null : !data ? <Loading /> : <div className={grid}>
-        <Chart title="AI 판정" kind="bars" x={cols.hx} y={cols.judged} format={num} />
-        <Chart title="OCR 처리" kind="bars" x={cols.hx} y={cols.ocr} format={num} />
-        <Chart title="알림 보냄" kind="bars" x={cols.hx} y={cols.push} format={num} />
-        <Chart title="새 공지" kind="bars" x={cols.hx} y={cols.notices} format={num} />
+      {series.query.isError ? null : !data ? <Loading /> : <div className="grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-4">
+        <Chart title="AI 판정" kind="bars" x={cols.hx} y={cols.judged} format={num} headline="sum" />
+        <Chart title="OCR 처리" kind="bars" x={cols.hx} y={cols.ocr} format={num} headline="sum" />
+        <Chart title="알림 보냄" kind="bars" x={cols.hx} y={cols.push} format={num} headline="sum" />
+        <Chart title="새 공지" kind="bars" x={cols.hx} y={cols.notices} format={num} headline="sum" />
       </div>}
     </Section>
   </>;
@@ -274,7 +272,7 @@ function WorkerRow({ label, unit }: { label: string; unit?: UnitStatus }) {
   ].filter(Boolean).join(' · ');
   return <div className={ROW}>
     <div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{meta ? <p className={ROW_META}>{meta}</p> : null}</div>
-    <p className={`m-0 text-[14px] font-semibold ${TONE[state.tone]}`}>{state.text}</p>
+    <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
   </div>;
 }
 
@@ -307,12 +305,12 @@ function UsersPage() {
     </label>
     {list.query.isError ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading />
       : rows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>{query ? '찾는 사용자가 없어요.' : '아직 사용자가 없어요.'}</p>
-      : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW}>
+      : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW_STACKED}>
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
           <p className={ROW_META}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+        <div className="flex flex-wrap items-center gap-[6px]">
           {!user.onboarded ? <span className={`${BADGE} text-soon`}>첫 설정 전</span> : null}
           {user.has_ai_key ? <span className={BADGE}>AI 키</span> : null}
           <span className={ROW_META}>{user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음'} · {ago(user.created_at)} 가입</span>
@@ -342,7 +340,7 @@ function ReportsPage() {
   };
   const rows = list.query.data?.data ?? [];
   return <Section title="신고된 글">
-    <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
+    <p className={`${NOTE_TEXT} mb-[12px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
     {list.query.isError ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading />
       : rows.length === 0 ? <p className={`${NOTE_TEXT} py-[8px]`}>신고된 글이 없어요.</p>
@@ -382,10 +380,10 @@ function RequestsPage() {
           return <div key={row.id} className={ROW}>
             <div className={ROW_MAIN}>
               <p className={ROW_TITLE}>{row.name}</p>
-              <p className={ROW_META}>{/^https:\/\//i.test(row.url) ? <a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all">{row.url}</a> : <span className="break-all">{row.url}</span>}</p>
+              <p className={ROW_META}>{/^https:\/\//i.test(row.url) ? <a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-ink-3 underline underline-offset-[3px]">{row.url}</a> : <span className="break-all">{row.url}</span>}</p>
               <p className={ROW_META}>{[row.requester_email, `${ago(row.created_at)} 요청`, row.source_id].filter(Boolean).join(' · ')}</p>
             </div>
-            <p className={`m-0 text-[14px] font-semibold ${TONE[status.tone]}`}>{status.text}</p>
+            <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[status.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[status.tone]}`} />{status.text}</p>
           </div>;
         })}</div>}
     </Section>
