@@ -344,7 +344,7 @@ test('digest items require the same recipient and endpoint and reject mismatched
 test('old entries (30 days) are dropped and at most 200 are kept; other owners are not merged away', async () => {
   const now = Date.now();
   const make = (i, at, owner = 'user-a') => ({ id: `i${i}`, owner, tag: `t${i}`, title: `제목${i}`, body: '', noticeId: null, url: 'https://x', at, read: true });
-  const items = [make(0, now - 31 * 86400000), ...Array.from({ length: 205 }, (_, i) => make(i + 1, now - i * 1000))];
+  const items = [make(0, now - 31 * 86400000), ...Array.from({ length: 205 }, (_, i) => make(i + 1, now - (i + 1) * 1000))];   // 새 알림과 같은 밀리초가 되면 정렬 순서가 정해지지 않는다(CI에서 실패)
   const data = new Map([['inbox:v1', JSON.stringify({ version: 1, owner: inboxOwner('user-a', EP_A), items })]]);
   const w = registered(data, EP_A);
   await w.push({ to: recipient('user-a'), title: '새 알림', tag: 'skku-notice' });
