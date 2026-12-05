@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const [admin, member, reporter, question, team] = Array.from(
+  { length: 5 }, (_, index) => `00000000-0000-0000-0000-00000000000${index + 1}`,
+);
+const migration = (file) => readFile(new URL(`../../supabase/migrations/${file}`, import.meta.url), 'utf8');
+
+async function setup(t) {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create schema auth;
+    create table auth.users(
+      id uuid primary key, email varchar, raw_user_meta_data jsonb default '{}',
+      created_at timestamptz default now(), last_sign_in_at timestamptz, deleted_at timestamptz
+    );
+    create table auth.sessions(
+      id uuid primary key default gen_random_uuid(), user_id uuid,
+      created_at timestamptz default now(), updated_at timestamptz, refreshed_at timestamp
+    );
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
+    insert into auth.users(id, email, raw_user_meta_data) values
+      ('${admin}', 'admin@example.com', '{"full_name":"관리자"}'),
+      ('${member}', 'member@example.com', '{"full_name":"홍길동"}'),
+      ('${reporter}', 'reporter@example.com', '{}');
+    insert into auth.sessions(user_id, created_at, updated_at, refreshed_at) values
+      ('${member}', now() - interval '3 days', now() - interval '3 days', (now() at time zone 'UTC') - interval '1 hour');
+  `);
+  for (const file of [
+    '20261107030000_public_notices.sql',
+    '20261119100000_team_recruit.sql',
+    '20261121100000_questions_experiences.sql',
+    '20261123110000_moderation_rpc.sql',
+  ]) await db.exec(await migration(file));
+  // 관리자 함수가 읽기만 하는 사용자 표는 필요한 열만 둔다.
+  await db.exec(`
+    create table public.user_profiles(user_id uuid primary key, programs jsonb, onboarded_at timestamptz);
+    create table public.user_push_subscriptions(id uuid primary key default gen_random_uuid(), user_id uuid);
+    create table public.user_ai_keys(user_id uuid, provider text, disabled_at timestamptz);
+    create table public.user_source_subscriptions(user_id uuid, source_id text);
+    create table public.user_notice_states(user_id uuid, notice_id text, is_saved boolean);
+    create table public.shared_board_requests(id uuid primary key default gen_random_uuid(), user_id uuid,
+      name text, url text, status text, source_id text, created_at timestamptz default now(), processed_at timestamptz);
+    create table public.user_feedback(id uuid primary key default gen_random_uuid(), user_id uuid, kind text,
+      body text, reply_email text, created_at timestamptz default now());
+  `);
+  await db.exec(await migration('20261205120000_admin_console.sql'));
+  await db.exec(`
+    insert into public.admin_users(user_id) values ('${admin}');
+    insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
+    insert into public.user_push_subscriptions(user_id) values ('${member}'), ('${member}');
+    insert into public.user_ai_keys values ('${member}', 'groq', null);
+    insert into public.user_source_subscriptions values ('${member}', 'school');
+    insert into public.user_notice_states values ('${member}', 'school/1', true), ('${member}', 'school/2', false);
+    insert into public.shared_board_requests(user_id, name, url, status) values ('${member}', '학과', 'https://www.skku.edu/a', 'pending');
+    insert into public.user_feedback(user_id, kind, body) values ('${member}', 'bug', '알림이 안 와요');
+    insert into platform_sources(id,name,url) values ('school','학교','https://www.skku.edu/notice');
+    insert into platform_notices(id,source_id,article_no,title,url,posted_on,first_seen)
+      values ('school/1','school','1','공고','https://www.skku.edu/1',now(),now());
+    insert into qe_posts(id,kind,user_id,question_notice_id,parent_id,body)
+      values ('${question}','question','${member}','school/1',null,'질문');
+    insert into team_posts(id,owner_id,notice_id,notice_title,role,capacity,intro,closes_at)
+      values ('${team}','${member}','school/1','공고','개발',2,'소개',now() + interval '1 day');
+    insert into qe_reports(post_id, reporter_id) values ('${question}', '${reporter}');
+  `);
+  return db;
+}
+
+const as = async (db, role, sub) => {
+  await db.exec('reset role');
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [sub ?? '']);
+  await db.exec(`set role ${role}`);
+};
+
+const CALLS = [
+  ['select public.admin_overview()', []],
+  ["select * from public.admin_list_users('', 50, 0)", []],
+  ['select * from public.admin_list_reports()', []],
+  ['select * from public.admin_list_board_requests()', []],
+  ['select * from public.admin_list_feedback()', []],
+  ['select public.admin_set_hidden($1, $2, $3)', ['question', question, true]],
+];
+
+test('admin functions refuse anonymous and ordinary accounts and keep admin_users closed', async (t) => {
+  const db = await setup(t);
+  for (const [sql, params] of CALLS) {
+    await as(db, 'anon');
+    await assert.rejects(db.query(sql, params), { code: '42501' }, `anon: ${sql}`);
+    await as(db, 'authenticated', member);
+    await assert.rejects(db.query(sql, params), { code: '42501' }, `member: ${sql}`);
+  }
+  await as(db, 'authenticated', member);
+  assert.equal((await db.query('select public.is_admin() as v')).rows[0].v, false);
+  await assert.rejects(db.query('select * from public.admin_users'), { code: '42501' });
+  await assert.rejects(db.query(`insert into public.admin_users values ('${member}')`), { code: '42501' });
+  await assert.rejects(db.query('select public.admin_require()'), { code: '42501' });
+  await assert.rejects(db.query(`select public.admin_last_active('${member}')`), { code: '42501' });
+  await as(db, 'anon');
+  await assert.rejects(db.query('select public.is_admin()'), { code: '42501' });
+  await db.exec('reset role');
+  assert.equal((await db.query('select hidden_at from qe_posts where id = $1', [question])).rows[0].hidden_at, null);
+
+  const { rows } = await db.query(`
+    select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
+  `);
+  assert.equal(rows.length, 9);
+  for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
+});
+
+test('admin sees counts, users, reports, requests and feedback and can hide a post', async (t) => {
+  const db = await setup(t);
+  await as(db, 'authenticated', admin);
+  assert.equal((await db.query('select public.is_admin() as v')).rows[0].v, true);
+
+  const overview = (await db.query('select public.admin_overview() as v')).rows[0].v;
+  assert.equal(overview.users_total, 3);
+  assert.equal(overview.active_1d, 1);
+  assert.equal(overview.push_devices, 2);
+  assert.equal(overview.push_users, 1);
+  assert.equal(overview.ai_key_users, 1);
+  assert.equal(overview.reported_posts, 1);
+  assert.equal(overview.board_requests_open, 1);
+  assert.equal(overview.feedback_7d, 1);
+
+  const users = (await db.query("select * from public.admin_list_users('', 50, 0)")).rows;
+  assert.equal(users.length, 3);
+  assert.equal(users[0].user_id, member, 'most recently active first');
+  assert.deepEqual(
+    [users[0].department, users[0].subscriptions, users[0].devices, users[0].saved, users[0].has_ai_key, users[0].onboarded, Number(users[0].total)],
+    ['소프트웨어학과', 1, 2, 1, true, true, 3],
+  );
+  assert.ok(users[0].last_active_at > new Date(Date.now() - 2 * 3600_000));
+  const found = (await db.query("select email, total from public.admin_list_users('홍길', 50, 0)")).rows;
+  assert.deepEqual(found.map((r) => [r.email, Number(r.total)]), [['member@example.com', 1]]);
+  assert.equal((await db.query("select * from public.admin_list_users('', 1, 1)")).rows.length, 1);
+  assert.equal((await db.query("select * from public.admin_list_users('', 1000, -5)")).rows.length, 3);
+
+  const reports = (await db.query('select * from public.admin_list_reports()')).rows;
+  assert.deepEqual(reports.map((r) => [r.kind, r.post_id, r.reports, r.notice_title]), [['question', question, 1, '공고']]);
+
+  await db.query('select public.admin_set_hidden($1, $2, $3)', ['question', question, true]);
+  assert.ok((await db.query('select hidden_at from public.admin_list_reports()')).rows[0].hidden_at);
+  await db.query('select public.admin_set_hidden($1, $2, $3)', ['question', question, false]);
+  assert.equal((await db.query('select count(*)::int as n from public.admin_list_reports()')).rows[0].n, 0, 'unhide clears reports');
+  await assert.rejects(db.query('select public.admin_set_hidden($1, $2, $3)', ['team', question, true]), { code: 'P0001' });
+
+  const requests = (await db.query('select name, requester_email from public.admin_list_board_requests()')).rows;
+  assert.deepEqual(requests, [{ name: '학과', requester_email: 'member@example.com' }]);
+  const feedback = (await db.query('select body, user_email from public.admin_list_feedback()')).rows;
+  assert.deepEqual(feedback, [{ body: '알림이 안 와요', user_email: 'member@example.com' }]);
+});
