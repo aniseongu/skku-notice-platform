@@ -943,7 +943,9 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   const screen = page.locator('platform-settings-screen');
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, aiStateLoaded: true, accountDataLoaded: true, byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 }, profile: { programs: [{ college: '경영대학', department: '경영학과' }], year: 2, semester: 1, enrollmentStatus: '재학', militaryService: '해당 없음', onboardedAt: 'x', interests: '', wants: '', avoids: '', univ: '', admissionYear: 2022, university3pInternshipSelected: false, deptInternshipDone: false } });
   const heads = await screen.locator('h2.settings-head').allInnerTexts();
-  expect(heads).toEqual(['내 설정', '계정', '연결', '화면']);
+  expect(heads).toEqual(['내 설정', '계정', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
+  const info = screen.getByRole('region', { name: '안내' });
+  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['개인정보 처리방침', '문의하기', '오픈소스']);
   const mine = screen.getByRole('region', { name: '내 설정' }), conn = screen.getByRole('region', { name: '연결' });
   expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드']);
   expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
