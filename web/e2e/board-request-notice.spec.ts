@@ -129,16 +129,24 @@ test('an empty entry check runs once, then returning to the app groups newly add
   expect(reads).toHaveLength(1);
 
   await entryPanels(page, 'on', true);
-  await expect(page.locator('.update-bar')).toBeVisible();
+  const mobile = info.project.name === 'mobile';
+  const install = page.getByRole('region', { name: '앱 설치' });
+  // 휴대폰은 이미 떠 있는 설치 패널을 치우지 않는다(사라지면 화면이 밀린다). 업데이트 줄은 패널이 닫힌 뒤에 보인다(한 화면 한 질문).
+  if (mobile) { await expect(install).toBeVisible(); await expect(page.locator('.update-bar')).toBeHidden(); }
+  else await expect(page.locator('.update-bar')).toBeVisible();
   rows = [added('첫 게시판', 'first'), added('둘째 게시판', 'second')];
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(dialog(page).getByText('‘첫 게시판’ 외 1개 게시판 공지를 이제 받아요')).toBeVisible();
   await expect(page.locator(panels)).toHaveCount(0);
   await dialog(page).getByRole('button', { name: '확인', exact: true }).click();
+  if (mobile) {
+    await expect(install).toBeVisible();
+    await expect(page.locator('.update-bar')).toBeHidden();
+    await install.getByRole('button', { name: /다음에 할게요|확인했어요/ }).click();
+  } else await expect(install).toHaveCount(0);
   await expect(page.locator('.update-bar')).toBeVisible();
   await page.locator('.update-bar').getByRole('button', { name: '나중에' }).click();
-  if (info.project.name === 'mobile') await expect(page.getByRole('region', { name: '앱 설치' })).toBeVisible();
-  else await expect(page.getByRole('region', { name: '앱 설치' })).toHaveCount(0);
+  await expect(page.locator('.update-bar')).toHaveCount(0);
   expect(reads).toHaveLength(2);
 });
 
