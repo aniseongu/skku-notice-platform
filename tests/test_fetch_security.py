@@ -179,3 +179,58 @@ def test_configured_host_and_skku_subdomain_are_allowed(monkeypatch) -> None:
     monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"8.8.8.8"})
     for url in ("https://board.example.org/view", "http://new.skku.edu/view"):
         fetch._validate_notice_url(url)
+
+
+def _mock_image_client(monkeypatch, response_factory):
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"8.8.8.8"})
+    transport = httpx.MockTransport(response_factory)
+    original_client = httpx.Client
+    monkeypatch.setattr(
+        fetch.httpx, "Client", lambda **kwargs: original_client(transport=transport, **kwargs))
+
+
+PORTAL_URL = "https://portal.skku.edu/support/fileupload/downloadFile.do?fileId=abc"
+
+
+def test_portal_download_image_is_accepted_by_magic_bytes(monkeypatch) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, content=png, headers={"Content-Type": "application/x-msdownload;charset=UTF-8"}))
+    failure: list[str] = []
+    image = fetch.fetch_image(PORTAL_URL, "agent", failure=failure)
+    assert image is not None and image.mime_type == "image/png" and not failure
+
+
+def test_portal_download_html_is_not_an_image(monkeypatch) -> None:
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, content=b"<html>login</html>", headers={"Content-Type": "application/x-msdownload"}))
+    failure: list[str] = []
+    assert fetch.fetch_image(PORTAL_URL, "agent", failure=failure) is None
+    assert failure == ["not-image"]
+
+
+def test_non_image_type_on_other_paths_is_still_rejected(monkeypatch) -> None:
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, content=png, headers={"Content-Type": "application/x-msdownload"}))
+    failure: list[str] = []
+    assert fetch.fetch_image("https://portal.skku.edu/other/file.do?x=1", "agent", failure=failure) is None
+    assert failure == ["not-image"]
+
+
+@pytest.mark.parametrize(("status", "kind"), [(404, "http-404"), (503, "http-503")])
+def test_image_http_failure_kind(monkeypatch, status, kind) -> None:
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(status))
+    failure: list[str] = []
+    assert fetch.fetch_image(PORTAL_URL, "agent", failure=failure) is None
+    assert failure == [kind]
+
+
+def test_image_timeout_kind(monkeypatch) -> None:
+    def boom(request):
+        raise httpx.ReadTimeout("slow")
+
+    _mock_image_client(monkeypatch, boom)
+    failure: list[str] = []
+    assert fetch.fetch_image(PORTAL_URL, "agent", failure=failure) is None
+    assert failure == ["timeout"]

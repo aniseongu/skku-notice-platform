@@ -140,37 +140,79 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     return response.text
 
 
+# 학교 포털 첨부 다운로드는 그림 파일도 Content-Type을 application/x-msdownload로 준다(2026-12-06 확인).
+# 이 경로에서만 내용의 앞 글자(매직 바이트)가 그림일 때 받는다.
+PORTAL_DOWNLOAD_PATH = "/support/fileupload/downloadFile.do"
+PORTAL_DOWNLOAD_TYPES = ("application/x-msdownload", "application/octet-stream")
+
+
+def _sniff_image_type(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
+
+
 def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
-                raise_too_large: bool = False) -> ImageData | None:
+                raise_too_large: bool = False, failure: list[str] | None = None) -> ImageData | None:
+    """그림을 받는다. 실패하면 None이고, failure 목록에 이유 종류 한 단어(주소·비밀 없음)를 더한다."""
+    def fail(kind: str) -> None:
+        if failure is not None:
+            failure.append(kind)
+        return None
+
     try:
         hosts = _source_hosts() - _external_source_hosts()
         if allow_external:
             hosts.update(EXTERNAL_IMAGE_HOSTS)
         _validate_notice_url(url, allowed_hosts=hosts, https_only=True)
+        parsed = urlsplit(url)
+        portal_download = ((parsed.hostname or "").endswith(".skku.edu")
+                           and parsed.path == PORTAL_DOWNLOAD_PATH)
         with httpx.Client(headers={"User-Agent": user_agent}, timeout=10,
                           follow_redirects=False) as client:
             with client.stream("GET", url) as response:
                 response.raise_for_status()
                 mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                if not mime_type.startswith("image/"):
-                    return None
+                if not mime_type.startswith("image/") and not (
+                    portal_download and mime_type in PORTAL_DOWNLOAD_TYPES
+                ):
+                    return fail("not-image")
                 size = response.headers.get("Content-Length")
                 if size is not None and int(size) > MAX_IMAGE_BYTES:
                     if raise_too_large:
                         raise ImageTooLarge("content-length")
-                    return None
+                    return fail("too-large")
                 data = bytearray()
                 for chunk in response.iter_bytes():
                     data.extend(chunk)
                     if len(data) > MAX_IMAGE_BYTES:
                         if raise_too_large:
                             raise ImageTooLarge("body")
-                        return None
+                        return fail("too-large")
+                if not mime_type.startswith("image/"):
+                    sniffed = _sniff_image_type(bytes(data[:16]))
+                    if sniffed is None:
+                        return fail("not-image")
+                    mime_type = sniffed
                 return ImageData(bytes(data), mime_type)
     except ImageTooLarge:
         raise
-    except (UnsafeURL, httpx.HTTPError, ValueError, OSError, yaml.YAMLError):
-        return None
+    except httpx.HTTPStatusError as exc:
+        return fail(f"http-{exc.response.status_code}")
+    except httpx.TimeoutException:
+        return fail("timeout")
+    except UnsafeURL:
+        return fail("unsafe-url")
+    except httpx.HTTPError:
+        return fail("network")
+    except (ValueError, OSError, yaml.YAMLError):
+        return fail("error")
 
 
 def fetch_images(

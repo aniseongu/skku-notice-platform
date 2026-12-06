@@ -70,6 +70,10 @@ def is_non_content_image(url: str) -> bool:
     return any(marker in parsed.path for marker in NON_CONTENT_IMAGE_PATHS)
 
 
+# 다시 받아도 결과가 같은 받기 실패 종류(fetch.fetch_image의 failure 값).
+PERMANENT_FETCH_FAILURES = frozenset({"not-image", "http-404", "http-410"})
+
+
 def log_permanent(digest: str, reason: str) -> None:
     print(f"OCR permanent skip: image={digest[:12]} {reason}", flush=True)
 
@@ -359,13 +363,23 @@ def run_one(
         except (FetchError, ValueError):
             image_data = None
     else:
+        reasons: list[str] = []
         try:
-            image = fetch_image(image_url, user_agent, allow_external=True, raise_too_large=True)
+            image = fetch_image(image_url, user_agent, allow_external=True, raise_too_large=True,
+                                failure=reasons)
         except ImageTooLarge:
             store.skip_permanently(notice_id, image_url, was_ready=was_ready)
             log_permanent(url_digest, "file too large")
             return "skipped"
         image_data = image.data if image else None
+        if image is None:
+            reason = reasons[0] if reasons else "error"
+            if reason in PERMANENT_FETCH_FAILURES:
+                # 그림이 아닌 응답(로그인·오류 HTML)이나 사라진 파일은 다시 받아도 같다.
+                store.skip_permanently(notice_id, image_url, was_ready=was_ready)
+                log_permanent(url_digest, f"fetch {reason}")
+                return "skipped"
+            print(f"OCR fetch failed: image={url_digest[:12]} reason={reason}", flush=True)
     try:
         check_deadline(deadline)
         if image_data is None:
@@ -444,8 +458,9 @@ def main() -> int:
     except Exception as exc:
         print(f"OCR worker failed: {type(exc).__name__}", flush=True)
         return 1
+    # 그림 한 장의 일시 실패는 결과 줄에만 남기고, 설정·DB 오류만 실패(exit 1)로 끝낸다.
     print(f"OCR worker: {counts}", flush=True)
-    return int(counts["failed"] > 0)
+    return 0
 
 
 if __name__ == "__main__":

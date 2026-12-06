@@ -594,3 +594,29 @@ def test_discovery_reads_school_pictures_before_internship_posting_pictures():
         assert priorities == {"school/1": 0, "linkareer/1": 1}
     finally:
         client.close()
+
+
+def _fetch_fails(monkeypatch, kind):
+    def fetch(*_args, failure=None, **_kwargs):
+        failure.append(kind)
+
+    monkeypatch.setattr(job, "fetch_image", fetch)
+
+
+@pytest.mark.parametrize("kind", ["not-image", "http-404", "http-410"])
+def test_unretryable_fetch_failures_are_skipped_permanently(monkeypatch, capsys, kind):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, kind)
+    assert job.run_one(store, "test", NOW) == "skipped"
+    assert store.image is None
+    assert f"fetch {kind}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("kind", ["timeout", "http-503", "network"])
+def test_transient_fetch_failures_are_retried_and_logged(monkeypatch, capsys, kind):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, kind)
+    assert job.run_one(store, "test", NOW) == "failed"
+    assert store.image is not None
+    out = capsys.readouterr().out
+    assert f"reason={kind}" in out and "http" not in out.replace(f"reason={kind}", "")

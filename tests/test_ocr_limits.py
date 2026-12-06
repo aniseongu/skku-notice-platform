@@ -271,7 +271,7 @@ def test_permanent_skip_is_not_requeued_and_keeps_ready_result():
         client.close()
 
 
-@pytest.mark.parametrize(("result", "exit_code"), [("skipped", 0), ("failed", 1)])
+@pytest.mark.parametrize(("result", "exit_code"), [("skipped", 0), ("failed", 0)])
 def test_batch_exit_code(monkeypatch, capsys, result, exit_code):
     class Store:
         def __init__(self, *_args):
