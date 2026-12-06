@@ -1,7 +1,10 @@
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from skku_notice import ocr_collection as job
 
@@ -91,18 +94,47 @@ def test_stale_images_are_removed_without_fetching(monkeypatch):
 
 def test_attempt_is_recorded_before_a_worker_crash(monkeypatch):
     store = MemoryStore()
-    monkeypatch.setattr(job, "validate_image", lambda _: None)
-    monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=b"image"))
+    attempt = (store.image["notice_id"], store.image["image_url"], NOW)
+
+    def checked_fetch(*_, **__):
+        assert store.started == [attempt]
+        return SimpleNamespace(data=b"image")
+
+    def checked_validation(_image):
+        assert store.started == [attempt]
 
     def crash(_images):
+        assert store.started == [attempt]
         raise RuntimeError("interrupted")
 
+    monkeypatch.setattr(job, "fetch_image", checked_fetch)
+    monkeypatch.setattr(job, "validate_image", checked_validation)
     monkeypatch.setattr(job, "read_images", crash)
-    import pytest
 
     with pytest.raises(RuntimeError, match="interrupted"):
         job.run_one(store, "test", NOW)
-    assert store.started == [("school/1", "https://www.skku.edu/image.png", NOW)]
+    assert store.marked == []
+
+
+def test_worker_does_not_download_if_attempt_cannot_be_persisted(monkeypatch):
+    def request_failed(request):
+        assert request.method == "PATCH"
+        assert json.loads(request.content) == {"last_attempt_at": NOW.isoformat()}
+        return httpx.Response(500)
+
+    def unexpected_fetch(*args, **kwargs):
+        pytest.fail("download started before the attempt was persisted")
+
+    store = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(request_failed)
+    monkeypatch.setattr(store, "candidate", lambda _cutoff: MemoryStore().image)
+    monkeypatch.setattr(store, "current_image", lambda *_args: True)
+    monkeypatch.setattr(job, "fetch_image", unexpected_fetch)
+    try:
+        with pytest.raises(job.StoreError):
+            job.run_one(store, "test", NOW, discover=False)
+    finally:
+        store.close()
 
 
 def test_rejected_url_and_bad_image_are_permanent(monkeypatch):
@@ -144,8 +176,6 @@ def test_failed_refresh_preserves_last_good_result(monkeypatch):
     )
     try:
         client.mark("school/1", "https://www.skku.edu/image.png", NOW, None, was_ready=True)
-        import json
-
         body = json.loads(requests[0].content)
         assert set(body) == {"last_attempt_at"}
     finally:
@@ -317,6 +347,7 @@ def test_oversized_download_is_permanent_with_log(monkeypatch, capsys):
     from skku_notice.fetch import ImageTooLarge
 
     store = MemoryStore()
+    store_image_url = store.image["image_url"]
 
     def too_large(*_, **kwargs):
         assert kwargs.get("raise_too_large") is True
@@ -326,7 +357,9 @@ def test_oversized_download_is_permanent_with_log(monkeypatch, capsys):
     assert job.run_one(store, "test", NOW) == "skipped"
     assert job.run_one(store, "test", NOW) == "idle"
     out = capsys.readouterr().out
-    assert "file too large" in out and "image.png" in out
+    assert "file too large" in out
+    assert hashlib.sha256(store_image_url.encode()).hexdigest()[:12] in out
+    assert "https://" not in out and "image.png" not in out
 
 
 def test_only_permanent_skips_keep_exit_code_zero(monkeypatch):

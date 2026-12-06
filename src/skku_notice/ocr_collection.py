@@ -64,9 +64,8 @@ def is_non_content_image(url: str) -> bool:
     return any(marker in parsed.path for marker in NON_CONTENT_IMAGE_PATHS)
 
 
-def log_permanent(image_url: str, reason: str) -> None:
-    """영구 실패 이유를 한 줄로 남긴다(주소는 끝 40자만)."""
-    print(f"OCR permanent skip: ...{image_url[-40:]} {reason}", flush=True)
+def log_permanent(digest: str, reason: str) -> None:
+    print(f"OCR permanent skip: image={digest[:12]} {reason}", flush=True)
 
 
 ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v1"
@@ -296,14 +295,17 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
     if not store.current_image(notice_id, image_url):
         store.remove_image(notice_id, image_url)
         return "stale"
-    # Record the attempt first so an OOM or timeout cannot block the queue forever.
+    # Persist the 24-hour retry delay before any download or decode. The queue
+    # currently has no counter to distinguish repeated kills from normal retries.
     store.start_attempt(notice_id, image_url, now)
+    url_digest = hashlib.sha256(image_url.encode()).hexdigest()
     if is_non_content_image(image_url):
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
-        log_permanent(image_url, "non-content image")
+        log_permanent(url_digest, "non-content image")
         return "skipped"
     if not allowed_image_url(image_url, shared=notice_id.startswith("shared-")):
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
+        log_permanent(url_digest, "image URL not allowed")
         return "skipped"
     # 외부 인턴 공고의 그림도 읽는다. 허용 목록의 공개 이미지 호스트만 열린다(fetch.EXTERNAL_IMAGE_HOSTS).
     if notice_id.startswith("shared-"):
@@ -323,7 +325,7 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
             image = fetch_image(image_url, user_agent, allow_external=True, raise_too_large=True)
         except ImageTooLarge:
             store.skip_permanently(notice_id, image_url, was_ready=was_ready)
-            log_permanent(image_url, "file too large")
+            log_permanent(url_digest, "file too large")
             return "skipped"
         image_data = image.data if image else None
     if image_data is None:
@@ -338,7 +340,7 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
         text = read_images([image_data])
     except PermanentImageError as exc:
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
-        log_permanent(image_url, str(exc))
+        log_permanent(digest, f"{exc} bytes={len(image_data)} ocr_inputs=none")
         return "skipped"
     if text:
         text = deepen(store, notice_id, [image_data], text)
@@ -346,7 +348,7 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
         # 같은 그림은 다시 읽어도 결과가 같다(글자 없는 사진, 지나치게 긴 결과).
         # 일시 실패가 아니라 영구 건너뛰기다.
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
-        log_permanent(image_url, "no text" if not text else "result too long")
+        log_permanent(digest, "no text" if not text else "result too long")
         return "skipped"
     store.save_cache(digest, text)
     store.mark(notice_id, image_url, now, digest, was_ready=was_ready)
