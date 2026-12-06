@@ -236,8 +236,9 @@ test('admin console: crowded data (reports, failed workers, no server record) do
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   await expect(page.getByRole('button', { name: /확인 필요 \d+건/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /신고/ })).toContainText('대기 2건');
-  await expect(page.getByRole('radio', { name: /요청·문의/ })).toContainText('대기 4건');
+  // 낭독은 탭 이름이 먼저, 대기 건수가 뒤에 온다.
+  await expect(page.getByRole('radio', { name: /신고/ })).toHaveAccessibleName('신고, 대기 2건');
+  await expect(page.getByRole('radio', { name: /요청·문의/ })).toHaveAccessibleName('요청·문의, 대기 4건');
   await expect(page.getByRole('button', { name: /확인 필요 8개/ })).toBeVisible();
   await expect(page.getByText('게시판 A')).toBeVisible();
   await expect(page.getByRole('figure').first()).toBeVisible();
@@ -320,7 +321,7 @@ test('admin console: abnormal strip lists what to check, a click scrolls to the 
   expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.getByRole('region', { name: '워커', exact: true }).getByText('확인 필요', { exact: true })).toBeVisible();   // 색만이 아니라 글자 배지
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' }).getByText('확인 필요', { exact: true })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /신고/ })).toContainText('대기 2건');
+  await expect(page.getByRole('radio', { name: /신고/ })).toHaveAccessibleName(/, 대기 2건$/);
   await strip.click();                                                                  // 첫 이상 구역(워커)으로 이동·포커스
   await expect(page.getByRole('heading', { name: /워커/ })).toBeFocused();
   await expect(page.getByRole('region', { name: '워커', exact: true })).toBeInViewport();
@@ -390,7 +391,7 @@ test('admin console: the waiting-count badge on a tab never covers the tab text 
   await open(page, 'admin-badge', true, '/?api=sample/api/v1&view=settings', 0, { crowded: true });
   await row(page).click();
   const tab = page.getByRole('radio', { name: /요청·문의/ });
-  await expect(tab).toContainText('대기 4건');
+  await expect(tab).toHaveAccessibleName(/, 대기 4건$/);
   await expect(tab).toBeVisible();
   const geometry = () => tab.evaluate((element) => {
     const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
@@ -423,16 +424,16 @@ test('admin console: marking a feedback as handled moves it down, lowers the tab
   await open(page, 'admin-feedback', true, '/?api=sample/api/v1&view=settings', 0, { feedback: 'rows' });
   await row(page).click();
   const tab = page.getByRole('radio', { name: /요청·문의/ });
-  await expect(tab).toContainText('대기 2건');
+  await expect(tab).toHaveAccessibleName(/, 대기 2건$/);
   await tab.click();
   const first = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(@class,"py-[14px]")][1]');
   await first.getByRole('button', { name: '반영함', exact: true }).click();
   await expect(page.getByText('반영함 1건')).toBeVisible();
   await expect(first.getByText(/^반영함 · \d+월 \d+일$/)).toBeVisible();
-  await expect(tab).toContainText('대기 1건');
+  await expect(tab).toHaveAccessibleName(/, 대기 1건$/);
   await first.getByRole('button', { name: '되돌리기' }).click();
   await expect(page.getByText('반영함 1건')).toHaveCount(0);
-  await expect(tab).toContainText('대기 2건');
+  await expect(tab).toHaveAccessibleName(/, 대기 2건$/);
   await noOverflow(page);
 });
 
