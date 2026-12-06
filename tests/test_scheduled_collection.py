@@ -151,7 +151,12 @@ def test_detail_failure_keeps_old_text_and_retries_next_run(monkeypatch):
     monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
     monkeypatch.setattr(job, "parse_list", lambda *_: [NOTICE])
     monkeypatch.setattr(job, "fetch_detail", lambda *_: (_ for _ in ()).throw(FetchError("failed")))
-    assert job.run_collection(SETTINGS, store, NOW) == (1, 0)
+    board_failures, detail_failures = {}, {}
+    assert job.run_collection(
+        SETTINGS, store, NOW, failures=board_failures, detail_failures=detail_failures,
+    ) == (1, 0)
+    assert board_failures == {}
+    assert detail_failures == {"school": 1}
     assert store.rows["school/123"]["body"] == "이전 본문"
     assert store.rows["school/123"]["fetched_at"] is None
     monkeypatch.setattr(job, "fetch_detail", lambda *_: "detail")
@@ -534,6 +539,30 @@ def test_external_postings_also_keep_their_first_seen_date(monkeypatch):
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
     job.run_external_collection(settings, store, NOW, post=lambda *a: None)
     assert store.rows["intern/9"]["posted_on"] == "2026-11-05"
+
+
+@pytest.mark.parametrize("list_down", [False, True])
+def test_external_collection_distinguishes_list_and_detail_failures(monkeypatch, list_down):
+    store = MemoryStore()
+    posting = replace(NOTICE, source_id="intern", url="https://x.test/123")
+
+    def fail(*args):
+        raise FetchError("failed")
+
+    collect = fail if list_down else lambda *_: [(posting, None)]
+    monkeypatch.setitem(job.COLLECTORS, "linkareer", collect)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    board_failures, detail_failures = {}, {}
+
+    assert job.run_external_collection(
+        SETTINGS, store, NOW, post=fail, failures=board_failures, detail_failures=detail_failures,
+    ) == ((0, 1) if list_down else (1, 0))
+    assert board_failures == ({"intern": "FetchError"} if list_down else {})
+    assert detail_failures == ({} if list_down else {"intern": 1})
+    assert ("intern" in store.sources) is not list_down
+    if not list_down:
+        assert store.sources["intern"]["last_success_at"] == NOW.isoformat()
+        assert store.rows["intern/123"]["fetched_at"] is None
 
 
 def test_purge_expired_calls_the_database_function_and_tolerates_odd_replies():

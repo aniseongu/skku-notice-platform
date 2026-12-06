@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -108,8 +108,12 @@ def test_push_records_expirations_and_preserves_delivery(monkeypatch, mock_store
     assert SECRET not in str(payload) + out.out + out.err
 
 
-@pytest.mark.parametrize("board_down,purge_down", [(False, False), (True, False), (True, True)])
-def test_crawl_records_board_and_purge_results(monkeypatch, mock_store, capsys, board_down, purge_down):
+@pytest.mark.parametrize("board_down,purge_down,recheck_down", [
+    (False, False, False), (True, False, False), (True, True, False), (False, False, True),
+])
+def test_crawl_records_board_and_purge_results(
+    monkeypatch, mock_store, capsys, board_down, purge_down, recheck_down,
+):
     job = scheduled_collection
     recorded = []
 
@@ -134,17 +138,29 @@ def test_crawl_records_board_and_purge_results(monkeypatch, mock_store, capsys, 
             raise job.FetchError(SECRET)
         return "<html></html>"
 
+    def fetch_detail(*args):
+        raise job.FetchError(SECRET)
+
+    stamp = (datetime.now(UTC) - timedelta(hours=4)).isoformat()
+    recheck_rows = [
+        {"id": f"school/{n}", "source_id": "school", "url": f"https://www.skku.edu/notice/{n}",
+         "first_seen": stamp, "fetched_at": stamp}
+        for n in (1, 2)
+    ] if recheck_down else []
     monkeypatch.setattr(job, "NoticeStore", lambda *args: store)
     monkeypatch.setattr(job.yaml, "safe_load", lambda raw: settings)
     monkeypatch.setattr(job, "fetch_list", fetch_list)
+    monkeypatch.setattr(job, "fetch_detail", fetch_detail)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
     monkeypatch.setattr(job, "parse_list", lambda *a: [])
-    monkeypatch.setattr(job, "run_recheck", lambda *a, **kw: 0)
+    monkeypatch.setattr(store, "recheck_pool", lambda *_: (recheck_rows, set()))
     monkeypatch.setattr(job, "recently_collected", lambda *a, **kw: False)
     assert job.main([]) == int(board_down)
 
     [payload] = recorded
     assert payload["p_worker"] == "crawl"
     assert payload["p_run"]["board_failures"] == ({"school": "FetchError"} if board_down else {})
+    assert payload["p_run"]["recheck_failures"] == ({"school": 2} if recheck_down else {})
     purge = payload["p_run"]["purge"]
     assert purge["ok"] is not purge_down
     if purge_down:

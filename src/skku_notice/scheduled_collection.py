@@ -114,9 +114,14 @@ class WorkerRun:
         })
 
 
-def board_failed(failures: dict | None, source_id: str, error: Exception) -> None:
+def board_failed(failures: dict[str, str] | None, source_id: str, error: Exception) -> None:
     if failures is not None:
         failures[source_id] = error_kind(error)
+
+
+def count_notice_failure(failures: dict[str, int] | None, source_id: str) -> None:
+    if failures is not None:
+        failures[source_id] = failures.get(source_id, 0) + 1
 
 
 class NoticeStore:
@@ -366,7 +371,8 @@ def register_catalog(settings: dict, store: NoticeStore) -> None:
 
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
-    *, failures: dict | None = None,
+    *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
+    recheck_failures: dict[str, int] | None = None,
 ) -> tuple[int, int]:
     sources = collection_targets(settings, subscribed or set())
     if not sources:
@@ -509,7 +515,7 @@ def run_collection(
                             }
                         )
                     except (FetchError, ParseError, ValueError) as exc:
-                        board_failed(failures, source["id"], exc)
+                        count_notice_failure(detail_failures, source["id"])
                         print(f"{notice_id}: 본문 실패 ({type(exc).__name__})", flush=True)
                         if source_details is not None and not old:
                             continue  # 한도가 있는 게시판의 새 글은 본문을 받을 때까지 저장하지 않는다.
@@ -527,7 +533,7 @@ def run_collection(
             board_failed(failures, source["id"], exc)
             print(f"{source['id']}: 수집 실패 ({type(exc).__name__})", flush=True)
     try:
-        rechecked = run_recheck(sources, store, settings, now, body_left, failures=failures)
+        rechecked = run_recheck(sources, store, settings, now, body_left, failures=recheck_failures)
         if rechecked:
             print(f"본문 다시 읽기 {rechecked}건", flush=True)
     except (StoreError, KeyError, TypeError, ValueError) as exc:
@@ -598,7 +604,7 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
 
 
 def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime,
-                body_left: dict[str, int] | None = None, *, failures: dict | None = None) -> int:
+                body_left: dict[str, int] | None = None, *, failures: dict[str, int] | None = None) -> int:
     """고쳐졌을 수 있는 글의 본문을 다시 읽고, 바뀌었으면 "수정됨"으로 기록한다.
 
     body_left: 실행당 본문 한도가 있는 게시판(현장실습지원센터)의 남은 수. 0이면 그 게시판 글은 건너뛴다."""
@@ -623,7 +629,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
                     else fetch_detail(row["url"], agent, timeout))
             detail = parse_detail(html, row["url"])
         except (FetchError, ParseError, ValueError) as exc:
-            board_failed(failures, row["source_id"], exc)
+            count_notice_failure(failures, row["source_id"])
+            print(f"{row['source_id']}: 본문 다시 읽기 실패 ({type(exc).__name__})", flush=True)
             continue
         attachments = [{"name": n, "url": u, "type": t, "size": s} for n, u, t, s in detail.attachments]
         changed = (
@@ -636,15 +643,17 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
             update.update({"changed_at": stamp, "change_kind": "본문", "previous_title": None})
         try:
             store.upsert("platform_notices", [update])
-        except StoreError as exc:
-            board_failed(failures, row["source_id"], exc)
+        except StoreError:
+            count_notice_failure(failures, row["source_id"])
             raise
         done += 1
     return done
 
 
-def run_external_collection(settings: dict, store: NoticeStore, now: datetime, post=None,
-                            jasoseol: str = "include", *, failures: dict | None = None) -> tuple[int, int]:
+def run_external_collection(
+    settings: dict, store: NoticeStore, now: datetime, post=None, jasoseol: str = "include",
+    *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
+) -> tuple[int, int]:
     """Collect approved external internship boards like the original service.
 
     One list request per site per run (at most once an hour), then up to five missing bodies per board.
@@ -788,7 +797,7 @@ def run_external_collection(settings: dict, store: NoticeStore, now: datetime, p
                         }
                     )
                 except (FetchError, ParseError, ValueError) as exc:
-                    board_failed(failures, source_id, exc)
+                    count_notice_failure(detail_failures, source_id)
                     print(f"{row['id']}: 본문 실패 ({type(exc).__name__})", flush=True)
             if source["kind"] == "jasoseol" and uses_relay(source) and waiting and not relayed_ok:
                 print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
@@ -891,7 +900,11 @@ def main(argv: list[str] | None = None) -> int:
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", "")
     ops = WorkerRun("jasoseol" if only else "crawl")
     board_failures: dict[str, str] = {}
-    ops.data["board_failures"] = board_failures
+    detail_failures: dict[str, int] = {}
+    recheck_failures: dict[str, int] = {}
+    ops.data.update(
+        board_failures=board_failures, detail_failures=detail_failures, recheck_failures=recheck_failures,
+    )
     try:
         store = NoticeStore(url, key)
         try:
@@ -902,7 +915,8 @@ def main(argv: list[str] | None = None) -> int:
                 # 자소설 중계 서비스: 학교 수집·재확인·정리는 하지 않는다. 중계가 실패하면 exit 1로 끝나
                 # OnSuccess(글자 읽기·판정)가 불필요하게 돌지 않고 서비스 실패로 눈에 띈다.
                 count, failed = run_external_collection(
-                    settings, store, now, jasoseol="only", failures=board_failures,
+                    settings, store, now, jasoseol="only",
+                    failures=board_failures, detail_failures=detail_failures,
                 )
                 if failed:
                     ops.fail("BoardFailures")
@@ -923,11 +937,15 @@ def main(argv: list[str] | None = None) -> int:
                 print("최근에 모든 게시판을 확인해 이번 중복 요청을 건너뛰어요.", flush=True)
                 count, failed = 0, 0
             else:
-                count, failed = run_collection(settings, store, now, subscribed, failures=board_failures)
+                count, failed = run_collection(
+                    settings, store, now, subscribed, failures=board_failures,
+                    detail_failures=detail_failures, recheck_failures=recheck_failures,
+                )
             # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
             # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
             external_count, external_failed = run_external_collection(
-                settings, store, now, jasoseol="skip", failures=board_failures,
+                settings, store, now, jasoseol="skip",
+                failures=board_failures, detail_failures=detail_failures,
             )
             count += external_count
             if failed or external_failed:

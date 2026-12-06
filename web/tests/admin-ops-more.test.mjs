@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const admin = '00000000-0000-0000-0000-000000000001';
 const member = '00000000-0000-0000-0000-000000000002';
+const dormant = '00000000-0000-0000-0000-000000000004';
 
 async function setup(t) {
   const db = new PGlite();
@@ -12,11 +13,16 @@ async function setup(t) {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create schema extensions;
-    create table auth.users(id uuid primary key);
+    create table auth.users(id uuid primary key, last_sign_in_at timestamptz, deleted_at timestamptz);
+    create table auth.sessions(
+      user_id uuid references auth.users,
+      refreshed_at timestamp, updated_at timestamptz, created_at timestamptz
+    );
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
-    insert into auth.users values ('${admin}'), ('${member}');
+    insert into auth.users(id, last_sign_in_at) values
+      ('${admin}', now()), ('${member}', now()), ('${dormant}', now() - interval '22 days');
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
   `);
@@ -155,7 +161,7 @@ test('delivery reasons, rolling expiry buckets and recent collection failures us
   } });
   await record(db, 'crawl', '2 hours', { board_failures: { school: 'FetchError' } });
   await record(db, 'crawl', '25 hours', { board_failures: { school: 'StoreError', old: 'StoreError' } });
-  await record(db, 'crawl', '10 minutes', {});
+  await record(db, 'crawl', '10 minutes', { detail_failures: { other: 2 }, recheck_failures: { deleted: 3 } });
   await asAdmin(db);
   const result = await read(db);
   const { expiry_daily: bins, ...reasons } = result.push;
@@ -167,6 +173,40 @@ test('delivery reasons, rolling expiry buckets and recent collection failures us
     [['school', 2, 'ParseError'], ['other', 1, 'FetchError']]);
   assert.equal(JSON.stringify(result).includes('secret'), false);
   assert.equal((await db.query("select public.admin_ops_status() -> 'push' ->> 'not_sent_24h' as value")).rows[0].value, '3');
+});
+
+test('stale sources require an active subscriber for school boards and remain admin-only', async (t) => {
+  const db = await setup(t);
+  await db.exec(`
+    insert into public.platform_sources(id, name, url, external, coop, last_success_at) values
+      ('dormant-only', 'Dormant only', 'https://example.test/dormant', false, false, null),
+      ('mixed', 'Mixed', 'https://example.test/mixed', false, false, now() - interval '4 hours'),
+      ('unsubscribed', 'Unsubscribed', 'https://example.test/alone', false, false, null),
+      ('fresh', 'Fresh', 'https://example.test/fresh', false, false, now()),
+      ('external', 'External', 'https://example.test/external', true, false, null),
+      ('coop', 'Co-op', 'https://example.test/coop', true, true, null);
+    insert into public.user_source_subscriptions(user_id, source_id) values
+      ('${dormant}', 'dormant-only'), ('${dormant}', 'mixed'),
+      ('${member}', 'mixed'), ('${member}', 'fresh');
+  `);
+  const metadata = (await db.query(`select prosecdef, proconfig from pg_proc
+    where oid = 'public.admin_ops_status()'::regprocedure`)).rows[0];
+  assert.deepEqual(metadata, { prosecdef: true, proconfig: ['search_path=""'] });
+
+  const statuses = () => db.query("select public.admin_ops_status() -> 'stale_sources' as value");
+  await db.exec(`set role anon; set request.jwt.claim.sub = '${admin}';`);
+  await assert.rejects(statuses(), { code: '42501' });
+  await db.exec(`set role authenticated; set request.jwt.claim.sub = '${member}';`);
+  await assert.rejects(statuses(), { code: '42501' });
+
+  await asAdmin(db);
+  await assert.rejects(db.query('select public.dormant_user_ids(21)'), { code: '42501' });
+  const readSourceIds = async () => (await statuses()).rows[0].value.map(source => source.id).sort();
+  assert.deepEqual(await readSourceIds(), ['external', 'mixed']);
+
+  await db.exec(`reset role; update auth.users set last_sign_in_at = now() where id = '${dormant}';`);
+  await asAdmin(db);
+  assert.deepEqual(await readSourceIds(), ['dormant-only', 'external', 'mixed']);
 });
 
 test('storage snapshots include zero and failed purges, UTC AI counters, and retention', async (t) => {

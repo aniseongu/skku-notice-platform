@@ -1,0 +1,59 @@
+-- 운영 시험 때는 begin/commit 줄을 빼고 감쌀 것.
+begin;
+
+create or replace function public.admin_ops_status() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare result jsonb;
+begin
+  perform public.admin_require();
+  with dormant_users as materialized (
+    select public.dormant_user_ids(21) as user_id
+  )
+  select jsonb_build_object(
+    'server', (select jsonb_build_object('collected_at', s.collected_at, 'snapshot', s.snapshot)
+               from public.admin_server_snapshots s where s.id = 1),
+    'ocr', jsonb_build_object(
+      'pending', (select count(*) from public.platform_notice_images i where i.status = 'pending'),
+      'failed', (select count(*) from public.platform_notice_images i where i.status = 'failed'),
+      -- 영구 건너뜀은 last_attempt_at을 먼 미래로 둔다(허용 안 된 주소, 너무 큰 그림, 글자 없는 그림).
+      'failed_permanent', (select count(*) from public.platform_notice_images i where i.status = 'failed' and i.last_attempt_at > now() + interval '1 year'),
+      'failed_retry', (select count(*) from public.platform_notice_images i where i.status = 'failed' and coalesce(i.last_attempt_at, now()) <= now() + interval '1 year'),
+      -- 본문 글이 거의 없고(공백·개행 빼고 40자 미만) 읽은 그림도 하나 없는 최근 7일 공고: AI가 제목만 보고 판정한다.
+      'image_only_7d', (select count(distinct n.id) from public.platform_notice_images i
+                          join public.platform_notices n on n.id = i.notice_id
+                          where i.status = 'failed' and n.first_seen > now() - interval '7 days'
+                            and length(regexp_replace(coalesce(n.body, ''), '\s', '', 'g')) < 40
+                            and not exists (select 1 from public.platform_notice_images r
+                                            where r.notice_id = n.id and r.status = 'ready')),
+      'ready', (select count(*) from public.platform_notice_images i where i.status = 'ready'),
+      'tried_1h', (select count(*) from public.platform_notice_images i where i.last_attempt_at > now() - interval '1 hour' and i.last_attempt_at <= now())),
+    'ai', jsonb_build_object(
+      'judged_1h', (select count(*) from public.user_notice_judgments j where j.created_at > now() - interval '1 hour'),
+      'judged_24h', (select count(*) from public.user_notice_judgments j where j.created_at > now() - interval '24 hours'),
+      'graduation_pending', (select count(*) from public.user_notice_graduation_assessments g where g.status = 'PENDING'),
+      'key_errors_24h', (select count(*) from public.admin_active_keys() k where k.error_at > now() - interval '24 hours'),
+      'keys_active', (select count(*) from public.admin_active_keys())),
+    'push', jsonb_build_object(
+      'sent_24h', (select count(*) from public.user_notification_history h where h.status = 'sent' and h.updated_at > now() - interval '24 hours'),
+      'not_sent_24h', (select count(*) from public.user_notification_history h where h.status <> 'sent' and h.updated_at > now() - interval '24 hours')),
+    'notices', jsonb_build_object(
+      'new_24h', (select count(*) from public.platform_notices n where n.first_seen > now() - interval '24 hours'),
+      'total', (select count(*) from public.platform_notices)),
+    'stale_sources', coalesce((
+      select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'last_success_at', s.last_success_at) order by s.last_success_at nulls first)
+      from public.platform_sources s
+      where (s.external or exists (
+        select 1 from public.user_source_subscriptions u
+        where u.source_id = s.id
+          and not exists (select 1 from dormant_users d where d.user_id = u.user_id)
+      ))
+        and not coalesce(s.coop, false)
+        and (s.last_success_at is null or s.last_success_at < now() - interval '3 hours')
+    ), '[]'::jsonb)
+  ) into result;
+  return result;
+end $$;
+revoke all on function public.admin_ops_status() from public, anon;
+grant execute on function public.admin_ops_status() to authenticated;
+
+commit;
