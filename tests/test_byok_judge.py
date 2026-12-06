@@ -683,3 +683,15 @@ def test_capped_user_skipped_before_routing_is_still_counted_per_provider():
     store.ops_ai_limits = {}
     assert judge.run_judging(store, MASTER, NOW, factory(Reply("{}")))["limited"] == 1
     assert store.ops_ai_limits == {("2026-11-07", "gemini"): {"local_cap": 1}}
+
+
+@pytest.mark.parametrize("preferences", [
+    {"ai_enabled": False},
+    {"routing_mode": "manual", "manual_provider": "groq"},
+], ids=["ai-disabled", "other-provider-selected"])
+def test_capped_key_outside_user_preferences_is_not_counted(preferences):
+    store = FakeStore([key_row("user-a", used_today=judge.DAILY_CALLS)])
+    store.preferences = lambda _user_id: preferences
+    store.ops_ai_limits = {}
+    judge.run_judging(store, MASTER, NOW, factory(Reply("{}")))
+    assert store.ops_ai_limits == {}

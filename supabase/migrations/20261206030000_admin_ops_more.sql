@@ -207,8 +207,7 @@ begin
     invocation := case when unit.value->>'invocation_id' ~ '^[0-9a-f]{32}$' then unit.value->>'invocation_id' end;
     if invocation is not null and started is not null and finished >= started
        and unit.value->>'active' in ('inactive', 'failed') and unit.value->>'result' <> 'success' then
-      -- The worker reported success but systemd then ended the same run in failure (timeout, SIGKILL):
-      -- the final unit result wins and the earlier success is rolled back.
+      -- A final systemd failure replaces success or partial failure from the same invocation.
       kind := case unit.value->>'result'
         when 'timeout' then 'Timeout' when 'signal' then 'Killed' when 'exit-code' then 'ExitCode'
         else 'UnitFailure' end;
@@ -217,7 +216,9 @@ begin
           'duration_ms', (extract(epoch from finished - w.started_at) * 1000)::bigint),
         failure_started_at = greatest(w.failure_started_at, w.started_at),
         last_success_at = case when w.last_success_at >= w.started_at then w.prev_success_at else w.last_success_at end
-      where w.worker = unit.key and w.invocation_id = invocation and w.last_success_at >= w.started_at
+      where w.worker = unit.key and w.invocation_id = invocation
+        and (w.last_success_at >= w.started_at
+          or (w.failure_started_at = w.started_at and w.last_failure @> '{"partial":true}'::jsonb))
         and w.last_failure is distinct from jsonb_build_object('at', finished, 'stage', 'systemd', 'kind', kind,
           'sqlstate', null, 'duration_ms', (extract(epoch from finished - w.started_at) * 1000)::bigint);
     end if;

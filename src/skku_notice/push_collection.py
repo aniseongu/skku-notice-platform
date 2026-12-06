@@ -610,7 +610,7 @@ def main() -> int:
             ops.stage = "required"
             try:
                 required = run_required_batch(store, private_key, subject, now, app_url)
-                if required["required_failed"] and not ops.failure:
+                if required["required_failed"] and (not ops.failure or ops.failure.get("partial")):
                     ops.fail("DeliveryFailed")
             except Exception as error:
                 # 필수 정보 알림이 실패해도(예: DB 함수 미적용) 공지 알림 결과와 문의 메일은 이어서 처리하고,
@@ -622,7 +622,7 @@ def main() -> int:
             ops.stage = "saved_deadline"
             try:
                 saved = run_saved_deadline_batch(store, private_key, subject, datetime.now(UTC))
-                if saved["retry"] and not ops.failure:
+                if saved["retry"] and (not ops.failure or ops.failure.get("partial")):
                     ops.fail("DeliveryFailed")
             except Exception as error:
                 ops.fail(error)

@@ -350,7 +350,7 @@ def run_judging(
         rows = gather_rows(store, user_id, gemini_row)
         if rows and all(used_today(r, today) >= cap_for(name, DAILY_CALLS) for name, r in rows.items()):
             counts["limited"] += 1
-            record_local_caps(store, today, rows)
+            record_local_caps(store, user_id, today, rows)
             continue
         if not rows:
             continue

@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -32,18 +32,29 @@ def preferences_from_row(row: dict | None) -> Preferences:
     )
 
 
+def _user_preferences(store, user_id: str) -> Preferences:
+    reader = getattr(store, "preferences", None)
+    return preferences_from_row(reader(user_id) if reader else None)
+
+
+def _provider_enabled(prefs: Preferences, provider: str) -> bool:
+    return prefs.ai_enabled and (prefs.auto or prefs.manual_provider in (None, provider))
+
+
 def used_today(row: dict, today: str) -> int:
     return int(row.get("used_today") or 0) if row.get("used_on") == today else 0
 
 
-def record_local_caps(store, today: str, providers) -> None:
+def record_local_caps(store, user_id: str, today: str, providers: Iterable[str]) -> None:
     """build_user_ai 앞에서 건너뛴 사용자(모든 키가 오늘 상한)도 업체별 local_cap 차단으로 센다."""
     limits = getattr(store, "ops_ai_limits", None)
     if limits is None:
         return
+    prefs = _user_preferences(store, user_id)
     for provider in providers:
-        counts = limits.setdefault((today, provider), {})
-        counts["local_cap"] = counts.get("local_cap", 0) + 1
+        if _provider_enabled(prefs, provider):
+            counts = limits.setdefault((today, provider), {})
+            counts["local_cap"] = counts.get("local_cap", 0) + 1
 
 
 @dataclass
@@ -155,8 +166,7 @@ def build_user_ai(
     counts: dict | None = None,
 ) -> UserAi:
     """키를 풀어 후보를 만든다. 읽지 못하는 키는 비활성으로 표시하고 후보에서 뺀다."""
-    prefs_reader = getattr(store, "preferences", None)
-    prefs = preferences_from_row(prefs_reader(user_id) if prefs_reader else None)
+    prefs = _user_preferences(store, user_id)
     candidates, used, capped = [], {}, set()
     for provider, row in rows.items():
         used[provider] = used_today(row, today)
@@ -172,7 +182,7 @@ def build_user_ai(
                 counts["errors"] = counts.get("errors", 0) + 1
             continue
         cap = cap_for(provider, daily_calls)
-        if used[provider] >= cap and prefs.ai_enabled and (prefs.auto or prefs.manual_provider in (None, provider)):
+        if used[provider] >= cap and _provider_enabled(prefs, provider):
             capped.add(provider)
         if used[provider] < cap and not _cooling(row, now):
             candidates.append(Candidate(provider, row.get("model") or DEFAULT_MODEL[provider], api_key, used[provider], cap))

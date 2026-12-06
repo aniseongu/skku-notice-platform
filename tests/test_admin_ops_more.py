@@ -216,7 +216,7 @@ def test_ai_records_only_aggregate_limits_once_at_close(monkeypatch, mock_store,
     assert SECRET not in str(payload) + out.err
 
 
-def _push_run(monkeypatch, mock_store, canvas_failed=0, feedback_retry=0):
+def _push_run(monkeypatch, mock_store, canvas_failed=0, feedback_retry=0, required_failed=0, saved_retry=0):
     recorded = []
 
     def respond(request):
@@ -233,6 +233,10 @@ def _push_run(monkeypatch, mock_store, canvas_failed=0, feedback_retry=0):
     monkeypatch.setattr(push_collection.Vapid, "from_string", lambda key: None)
     monkeypatch.setattr(push_collection, "run_canvas_batch",
                         lambda *a, **k: {"canvas_sent": 0, "canvas_failed": canvas_failed})
+    monkeypatch.setattr(push_collection, "run_required_batch",
+                        lambda *a, **k: {"required_sent": 0, "required_failed": required_failed})
+    monkeypatch.setattr(push_collection, "run_saved_deadline_batch",
+                        lambda *a, **k: {"sent": 0, "expired": 0, "retry": saved_retry})
     monkeypatch.setattr(push_collection, "run_feedback_batch", lambda *a, **k: {
         "feedback_sent": 0, "feedback_retry": feedback_retry, "feedback_dropped": 0})
     monkeypatch.setenv("VAPID_SUBJECT", "https://example.test")
@@ -250,6 +254,16 @@ def test_push_partial_canvas_or_feedback_failure_is_recorded_without_changing_ex
     code, run = _push_run(monkeypatch, mock_store, **kwargs)
     assert code == 0  # exit policy is unchanged
     assert (run["stage"], run["kind"], run["partial"]) == (stage, "DeliveryFailed", True)
+
+
+@pytest.mark.parametrize("kwargs, stage", [
+    ({"required_failed": 1}, "required"), ({"saved_retry": 1}, "saved_deadline"),
+])
+def test_push_reminder_failure_overrides_partial_canvas_failure(monkeypatch, mock_store, kwargs, stage):
+    code, run = _push_run(monkeypatch, mock_store, canvas_failed=2, **kwargs)
+    assert code == 1
+    assert (run["stage"], run["kind"]) == (stage, "DeliveryFailed")
+    assert "partial" not in run
 
 
 def test_push_clean_run_has_no_failure(monkeypatch, mock_store):

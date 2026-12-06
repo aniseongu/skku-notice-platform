@@ -247,6 +247,39 @@ test('a systemd failure of the same invocation overrides the worker success it a
   assert.ok(new Date(push.last_success_at) < new Date(Date.now() - 2 * 3600e3));
 });
 
+test('a systemd failure promotes a partial failure of the same invocation', async (t) => {
+  const db = await setup(t);
+  const same = '0123456789abcdef0123456789abcdef';
+  const other = 'fedcba9876543210fedcba9876543210';
+  await db.exec('set role service_role');
+  await record(db, 'push', '3 hours', {});
+  await record(db, 'push', '40 minutes', {
+    stage: 'canvas_send', kind: 'DeliveryFailed', partial: true, invocation_id: same,
+  });
+  const observe = (invocation, result) => db.query(
+    `select public.admin_record_server_status(jsonb_build_object('units', jsonb_build_object('push', jsonb_build_object(
+      'active', 'inactive', 'result', $2::text, 'invocation_id', $1::text,
+      'started_at', now() - interval '41 minutes', 'finished_at', now() - interval '35 minutes'))))`,
+    [invocation, result]);
+  await observe(other, 'exit-code');
+  await observe(same, 'success');
+  await asAdmin(db);
+  const before = (await read(db)).workers.push;
+  assert.equal(before.last_failure.stage, 'canvas_send');
+  assert.equal(before.last_failure.partial, true);
+  assert.ok(before.last_success_at);
+
+  await db.exec('set role service_role');
+  await observe(same, 'exit-code');
+  await observe(same, 'exit-code');
+  await asAdmin(db);
+  const after = (await read(db)).workers.push;
+  assert.equal(after.last_failure.stage, 'systemd');
+  assert.equal(after.last_failure.kind, 'ExitCode');
+  assert.equal('partial' in after.last_failure, false);
+  assert.equal(after.last_success_at, before.last_success_at);
+});
+
 test('a partial worker failure keeps its marker and an unlisted stage is dropped', async (t) => {
   const db = await setup(t);
   await db.exec('set role service_role');
