@@ -70,8 +70,24 @@ def is_non_content_image(url: str) -> bool:
     return any(marker in parsed.path for marker in NON_CONTENT_IMAGE_PATHS)
 
 
-# 다시 받아도 결과가 같은 받기 실패 종류(fetch.fetch_image의 failure 값).
-PERMANENT_FETCH_FAILURES = frozenset({"not-image", "http-404", "http-410"})
+# One suspect response can be a temporary login/error page. Keep the attempt time
+# and encode its kind in reserved microseconds, without changing queue ordering or
+# priority/cache columns. Normal attempts use whole seconds (see run_one).
+# A second identical observation at least 24 hours later confirms a permanent skip.
+# PostgreSQL/PostgREST must preserve microseconds; losing them safely loses evidence.
+# Legacy timestamps can theoretically collide with one of these three markers.
+FETCH_FAILURE_MARKERS = {"not-image": 912341, "http-404": 912342, "http-410": 912343}
+PERMANENT_FETCH_FAILURES = frozenset({"content-encoding"})
+
+
+def confirmed_fetch_failure(previous: str | None, now: datetime, kind: str) -> bool:
+    try:
+        attempted = datetime.fromisoformat(previous) if previous else None
+        return bool(attempted and attempted.tzinfo is not None
+                    and attempted.microsecond == FETCH_FAILURE_MARKERS[kind]
+                    and now - attempted >= timedelta(hours=24))
+    except (TypeError, ValueError):
+        return False
 
 
 def log_permanent(digest: str, reason: str) -> None:
@@ -318,8 +334,17 @@ def run_one(
     discover: bool = True,
     deadline: float | None = None,
     first_in_run: bool = True,
+    fetch_stats: dict[str, int] | None = None,
 ) -> str:
     """Process one due image, optionally discovering recent images first."""
+    # Reserve fractional seconds for suspect fetch evidence, including ready rows
+    # whose previous good cache must survive a temporary fetch failure.
+    now = now.replace(microsecond=0)
+
+    def count_fetch(*, failed: bool = False) -> None:
+        if fetch_stats is not None:
+            fetch_stats["fetch_failed" if failed else "fetch_attempted"] += 1
+
     try:
         if discover:
             store.discover(deadline=deadline)
@@ -351,12 +376,14 @@ def run_one(
         return "skipped"
     # 외부 인턴 공고의 그림도 읽는다. 허용 목록의 공개 이미지 호스트만 열린다(fetch.EXTERNAL_IMAGE_HOSTS).
     if notice_id.startswith("shared-"):
+        count_fetch()
         try:
             image_data = fetch_shared_image(image_url)
         except BoardProbeError:
             image_data = None
     elif (embedded := tollgate.embedded_hash(urlsplit(image_url))) is not None:
         # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 내용 해시가 같은 그림을 꺼낸다.
+        count_fetch()
         try:
             page = fetch_detail(image_url.split("#", 1)[0], user_agent, 20)
             image_data = tollgate_embedded_image(page, embedded)
@@ -364,6 +391,7 @@ def run_one(
             image_data = None
     else:
         reasons: list[str] = []
+        count_fetch()
         try:
             image = fetch_image(image_url, user_agent, allow_external=True, raise_too_large=True,
                                 failure=reasons)
@@ -375,11 +403,25 @@ def run_one(
         if image is None:
             reason = reasons[0] if reasons else "error"
             if reason in PERMANENT_FETCH_FAILURES:
-                # 그림이 아닌 응답(로그인·오류 HTML)이나 사라진 파일은 다시 받아도 같다.
                 store.skip_permanently(notice_id, image_url, was_ready=was_ready)
                 log_permanent(url_digest, f"fetch {reason}")
                 return "skipped"
             print(f"OCR fetch failed: image={url_digest[:12]} reason={reason}", flush=True)
+            if reason in FETCH_FAILURE_MARKERS:
+                count_fetch(failed=True)
+                if confirmed_fetch_failure(candidate.get("last_attempt_at"), now, reason):
+                    store.skip_permanently(notice_id, image_url, was_ready=was_ready)
+                    log_permanent(url_digest, f"fetch {reason} confirmed after 24h")
+                    return "skipped"
+                # Round upward so the marker never predates the supplied attempt
+                # time. Candidate's existing 24h cutoff remains unchanged.
+                checkpoint = (now + timedelta(seconds=1)).replace(
+                    microsecond=FETCH_FAILURE_MARKERS[reason])
+                store.mark(notice_id, image_url, checkpoint, None, was_ready=was_ready)
+                print(f"OCR fetch retry: image={url_digest[:12]} reason={reason} wait=24h", flush=True)
+                return "failed"
+    if image_data is None:
+        count_fetch(failed=True)
     try:
         check_deadline(deadline)
         if image_data is None:
@@ -427,7 +469,8 @@ def run_one(
 def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5) -> dict[str, int]:
     """Process a bounded batch while reusing the initialized OCR engine."""
     deadline = time.monotonic() + BATCH_SECONDS
-    counts = {"processed": 0, "cached": 0, "failed": 0, "skipped": 0, "stale": 0, "deferred": 0}
+    counts = {"processed": 0, "cached": 0, "failed": 0, "skipped": 0, "stale": 0, "deferred": 0,
+              "fetch_attempted": 0, "fetch_failed": 0}
     try:
         store.discover(deadline=deadline)
     except OCRDeadlineExceeded:
@@ -438,7 +481,8 @@ def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5
             break
         if delay:
             time.sleep(delay)
-        result = run_one(store, user_agent, now, discover=False, deadline=deadline, first_in_run=index == 0)
+        result = run_one(store, user_agent, now, discover=False, deadline=deadline,
+                         first_in_run=index == 0, fetch_stats=counts)
         if result == "idle":
             break
         counts[result] += 1
@@ -458,9 +502,11 @@ def main() -> int:
     except Exception as exc:
         print(f"OCR worker failed: {type(exc).__name__}", flush=True)
         return 1
-    # 그림 한 장의 일시 실패는 결과 줄에만 남기고, 설정·DB 오류만 실패(exit 1)로 끝낸다.
-    print(f"OCR worker: {counts}", flush=True)
-    return 0
+    # Safety rejections (size/encoding) are intentional skips, not transport failures.
+    outage = counts["fetch_attempted"] >= 2 and counts["fetch_failed"] == counts["fetch_attempted"]
+    fetch_status = "all-failed" if outage else "partial-failure" if counts["fetch_failed"] else "ok"
+    print(f"OCR worker: {counts} fetch_status={fetch_status} exit={int(outage)}", flush=True)
+    return int(outage)
 
 
 if __name__ == "__main__":

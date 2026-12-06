@@ -174,10 +174,14 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         parsed = urlsplit(url)
         portal_download = ((parsed.hostname or "").endswith(".skku.edu")
                            and parsed.path == PORTAL_DOWNLOAD_PATH)
-        with httpx.Client(headers={"User-Agent": user_agent}, timeout=10,
+        with httpx.Client(headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}, timeout=10,
                           follow_redirects=False) as client:
             with client.stream("GET", url) as response:
                 response.raise_for_status()
+                # iter_bytes() decodes HTTP compression before yielding a chunk. Reject it
+                # before reading: a tiny gzip body could otherwise allocate far above our cap.
+                if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+                    return fail("content-encoding")
                 mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
                 if not mime_type.startswith("image/") and not (
                     portal_download and mime_type in PORTAL_DOWNLOAD_TYPES

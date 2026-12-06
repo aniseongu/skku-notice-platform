@@ -285,13 +285,14 @@ def test_batch_reuses_worker_and_stops_when_queue_is_empty(monkeypatch):
     calls = []
     monkeypatch.setattr(job.time, "sleep", lambda _seconds: None)
 
-    def run_one(_store, _agent, _now, *, discover, deadline, first_in_run):
+    def run_one(_store, _agent, _now, *, discover, deadline, first_in_run, fetch_stats):
         calls.append((discover, deadline))
         return next(results)
 
     monkeypatch.setattr(job, "run_one", run_one)
     assert job.run_batch(store, "test", NOW) == {
         "processed": 1, "cached": 1, "failed": 1, "skipped": 0, "stale": 0, "deferred": 0,
+        "fetch_attempted": 0, "fetch_failed": 0,
     }
     assert calls == [(False, calls[0][1])] * 4
 
@@ -485,10 +486,11 @@ def test_oversized_download_is_permanent_with_log(monkeypatch, capsys):
     assert "https://" not in out and "image.png" not in out
 
 
-def test_only_permanent_skips_keep_exit_code_zero(monkeypatch):
+def test_single_download_failure_and_permanent_skips_do_not_signal_outage(monkeypatch):
     store = MemoryStore()
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: None)
-    assert job.run_batch(store, "test", NOW, limit=1)["failed"] == 1  # 일시 실패만 exit 1
+    counts = job.run_batch(store, "test", NOW, limit=1)
+    assert counts["failed"] == counts["fetch_attempted"] == counts["fetch_failed"] == 1
     store = MemoryStore()
     store.image["image_url"] = "https://x.com/business_employment_companies/l.png"
     assert job.run_batch(store, "test", NOW)["failed"] == 0  # 영구 건너뜀은 exit 0
@@ -604,12 +606,117 @@ def _fetch_fails(monkeypatch, kind):
 
 
 @pytest.mark.parametrize("kind", ["not-image", "http-404", "http-410"])
-def test_unretryable_fetch_failures_are_skipped_permanently(monkeypatch, capsys, kind):
+def test_suspect_fetch_failure_needs_confirmation_after_24h(monkeypatch, capsys, kind):
     store = MemoryStore()
     _fetch_fails(monkeypatch, kind)
-    assert job.run_one(store, "test", NOW) == "skipped"
+    assert job.run_one(store, "test", NOW) == "failed"
+    checkpoint = store.marked[-1][2]
+    assert NOW <= checkpoint < NOW + timedelta(seconds=2)
+    store.image["last_attempt_at"] = checkpoint.isoformat()
+    assert job.run_one(store, "test", NOW + timedelta(days=1, seconds=2)) == "skipped"
     assert store.image is None
     assert f"fetch {kind}" in capsys.readouterr().out
+
+
+def test_different_fetch_failure_does_not_confirm_the_previous_kind(monkeypatch):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, "not-image")
+    assert job.run_one(store, "test", NOW) == "failed"
+    store.image["last_attempt_at"] = store.marked[-1][2].isoformat()
+    _fetch_fails(monkeypatch, "http-404")
+    assert job.run_one(store, "test", NOW + timedelta(days=2)) == "failed"
+    store.image["last_attempt_at"] = store.marked[-1][2].isoformat()
+    assert job.run_one(store, "test", NOW + timedelta(days=4)) == "skipped"
+
+
+def test_same_day_fetch_failure_does_not_count_as_confirmation(monkeypatch):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, "http-410")
+    assert job.run_one(store, "test", NOW) == "failed"
+    store.image["last_attempt_at"] = store.marked[-1][2].isoformat()
+    assert job.run_one(store, "test", NOW + timedelta(hours=23)) == "failed"
+    assert store.image is not None
+
+
+def test_suspect_fetch_failure_preserves_ready_cache(monkeypatch):
+    store = MemoryStore()
+    store.image.update(status="ready", content_sha256="old", engine_version="legacy")
+    _fetch_fails(monkeypatch, "not-image")
+    assert job.run_one(store, "test", NOW) == "failed"
+    assert store.marked[-1][-2:] == (None, True)
+    assert store.image["content_sha256"] == "old"
+
+
+@pytest.mark.parametrize("interruption", ["timeout", "success"])
+def test_other_outcome_clears_suspect_fetch_evidence(monkeypatch, interruption):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, "http-404")
+    assert job.run_one(store, "test", NOW) == "failed"
+    store.image["last_attempt_at"] = store.marked[-1][2].isoformat()
+    if interruption == "timeout":
+        _fetch_fails(monkeypatch, "timeout")
+        expected = "failed"
+    else:
+        monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=b"image"))
+        monkeypatch.setattr(job, "read_images", lambda *_, **__: "공지")
+        expected = "processed"
+    assert job.run_one(store, "test", NOW + timedelta(days=2)) == expected
+    store.image["last_attempt_at"] = store.marked[-1][2].isoformat()
+    _fetch_fails(monkeypatch, "http-404")
+    assert job.run_one(store, "test", NOW + timedelta(days=4)) == "failed"
+    assert store.image is not None
+
+
+@pytest.mark.parametrize("previous", [None, "invalid", "2026-11-01T00:00:00", NOW.isoformat()])
+def test_ordinary_or_invalid_timestamp_is_not_failure_evidence(previous):
+    assert not job.confirmed_fetch_failure(previous, NOW, "http-404")
+
+
+def test_suspect_marker_round_trip_uses_existing_timestamp_and_keeps_cache(monkeypatch):
+    row = MemoryStore().image
+    row.update(status="ready", content_sha256="old", engine_version="legacy")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if request.method == "PATCH":
+            row.update(json.loads(request.content))
+        else:
+            cutoff = datetime.fromisoformat(request.url.params["or"].split("last_attempt_at.lt.")[1][:-1])
+            last = row.get("last_attempt_at")
+            due = last is None or datetime.fromisoformat(last) < cutoff
+            return httpx.Response(200, json=[dict(row)] if due else [])
+        return httpx.Response(204)
+
+    store = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(store, "current_image", lambda *_args: True)
+    _fetch_fails(monkeypatch, "http-404")
+    try:
+        # Even an ordinary attempt whose microseconds match a marker must be
+        # normalized. Its old timestamp must not count as historical evidence.
+        now = NOW.replace(microsecond=job.FETCH_FAILURE_MARKERS["http-404"])
+        assert job.run_one(store, "test", now, discover=False) == "failed"
+        assert json.loads(requests[1].content) == {"last_attempt_at": NOW.isoformat()}
+        checkpoint = datetime.fromisoformat(row["last_attempt_at"])
+        assert checkpoint > now
+        assert store.candidate(checkpoint - timedelta(microseconds=1)) is None
+        assert store.candidate(checkpoint + timedelta(microseconds=1)) is not None
+        assert row["status"] == "ready" and row["content_sha256"] == "old"
+        assert job.run_one(store, "test", NOW + timedelta(days=2), discover=False) == "skipped"
+        assert row["last_attempt_at"] == job.PERMANENT_ATTEMPT.isoformat()
+        assert row["engine_version"] == "legacy" and row["content_sha256"] == "old"
+        assert store.candidate(NOW + timedelta(days=10)) is None
+    finally:
+        store.close()
+
+
+def test_encoded_response_is_a_separate_permanent_skip(monkeypatch, capsys):
+    store = MemoryStore()
+    _fetch_fails(monkeypatch, "content-encoding")
+    assert job.run_one(store, "test", NOW) == "skipped"
+    assert store.image is None
+    assert "fetch content-encoding" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("kind", ["timeout", "http-503", "network"])

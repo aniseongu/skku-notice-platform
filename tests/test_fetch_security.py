@@ -1,3 +1,4 @@
+import gzip
 import logging
 
 import httpx
@@ -234,3 +235,41 @@ def test_image_timeout_kind(monkeypatch) -> None:
     failure: list[str] = []
     assert fetch.fetch_image(PORTAL_URL, "agent", failure=failure) is None
     assert failure == ["timeout"]
+
+
+def test_image_request_asks_for_identity_encoding(monkeypatch):
+    def respond(request):
+        assert request.headers["Accept-Encoding"] == "identity"
+        return httpx.Response(200, content=b"png", headers={"Content-Type": "image/png"})
+
+    _mock_image_client(monkeypatch, respond)
+    assert fetch.fetch_image(PORTAL_URL, "agent") is not None
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate", "br", "zstd", "gzip, identity", "unknown"])
+def test_encoded_image_is_rejected_without_reading_body(monkeypatch, encoding):
+    # A real gzip stream expands from ~16KiB to 16MiB in one iter_bytes() call.
+    payload = gzip.compress(b"x" * (16 * 1024 * 1024))
+    reads = []
+
+    class Stream(httpx.SyncByteStream):
+        def __iter__(self):
+            reads.append(True)
+            yield payload
+
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, stream=Stream(), headers={"Content-Type": "image/png", "Content-Encoding": encoding}))
+    failure = []
+    assert fetch.fetch_image(PORTAL_URL, "agent", failure=failure) is None
+    assert failure == ["content-encoding"]
+    assert not reads
+
+
+@pytest.mark.parametrize("encoding", [None, "identity", " IDENTITY "])
+def test_unencoded_image_still_loads(monkeypatch, encoding):
+    headers = {"Content-Type": "image/png"}
+    if encoding is not None:
+        headers["Content-Encoding"] = encoding
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, stream=httpx.ByteStream(b"png"), headers=headers))
+    assert fetch.fetch_image(PORTAL_URL, "agent").data == b"png"

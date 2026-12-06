@@ -291,6 +291,68 @@ def test_batch_exit_code(monkeypatch, capsys, result, exit_code):
     assert "'skipped':" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(("outcomes", "exit_code", "status"), [
+    (["timeout", "network"], 1, "all-failed"),
+    (["timeout", "network", "http-503", "http-502", "timeout"], 1, "all-failed"),
+    (["timeout"], 0, "partial-failure"),
+    (["timeout", "received"], 0, "partial-failure"),
+    (["received", "received"], 0, "ok"),
+    (["too-large", "too-large"], 0, "ok"),
+])
+def test_real_batch_distinguishes_download_outage(monkeypatch, capsys, outcomes, exit_code, status):
+    rows = iter([{"notice_id": f"school/{i}", "image_url": f"https://www.skku.edu/{i}.png"}
+                 for i in range(len(outcomes))])
+
+    class Store:
+        def __init__(self, *_args):
+            pass
+
+        def discover(self, **_kwargs):
+            pass
+
+        def candidate(self, _cutoff):
+            return next(rows, None)
+
+        def current_image(self, *_args):
+            return True
+
+        def start_attempt(self, *_args):
+            pass
+
+        def mark(self, *_args, **_kwargs):
+            pass
+
+        def skip_permanently(self, *_args, **_kwargs):
+            pass
+
+        def cached(self, _digest):
+            return False
+
+        def close(self):
+            pass
+
+    responses = iter(outcomes)
+
+    def download(*_args, failure, **_kwargs):
+        result = next(responses)
+        if result == "received":
+            return SimpleNamespace(data=b"image")
+        if result == "too-large":
+            raise job.ImageTooLarge("body")
+        failure.append(result)
+        return None
+
+    monkeypatch.setattr(job, "OCRStore", Store)
+    monkeypatch.setattr(job, "fetch_image", download)
+    # Received images with no text still prove that downloading works.
+    monkeypatch.setattr(job, "read_images", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    assert job.main() == exit_code
+    output = capsys.readouterr().out
+    assert f"fetch_status={status}" in output
+    assert f"'fetch_attempted': {len(outcomes)}" in output
+
+
 
 
 def test_too_many_tiles_is_downscaled_not_rejected(monkeypatch):
