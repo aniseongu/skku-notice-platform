@@ -26,7 +26,6 @@ import { Avatar } from './ui';
 import { Onboarding } from './onboarding';
 import { InstallBanner } from './install-banner';
 import { PushSheet, pushSheetShown } from './push-sheet';
-import { subscribeUpdate, updateAvailable } from './app-update';
 import { LoginScreen, LoginStatus } from './login-screen';
 import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
@@ -134,11 +133,12 @@ export function NoticeShell({ app }: { app: AppController }) {
   const title = settings ? settingsTitle() : app.keyword ? app.keyword : TABS.find((t) => t.id === app.view)!.label;
   const shared = app.sharedDetail !== null;
   const usesDetailPane = app.usesDetailPane;
-  const selected = settings || app.sharedFailure || !usesDetailPane ? undefined : list.find((n) => n.id === app.selectedId) ?? (app.selectedId ? app.deepShown(app.selectedId) : undefined) ?? (usesDetailPane ? list[0] : undefined);
+  const selected = settings || app.sharedFailure || !usesDetailPane ? undefined : list.find((n) => n.id === app.selectedId) ?? app.deepShown(app.selectedId) ?? (app.reloadNoticePending ? undefined : list[0]);
   app.shownId = selected?.id ?? null;
   const readingId = app.sharedDetail ?? app.openedId;
   const reading = !usesDetailPane && !settings
     ? list.find((n) => n.id === readingId) ?? app.deepShown(readingId) : undefined;
+  if (app.reloadNoticePending && !selected && !reading) return <LoginStatus />;
   const missing = !settings && app.sharedFailure ? <SharedNoticeEmpty failed={app.sharedDetail === 'error'} onAction={app.closeSharedDetail} /> : null;
   const mobileReading = !usesDetailPane && (reading || missing);
   // 첫 로그인 설정 창이 떠 있는 동안 뒤쪽 화면은 비활성으로 두어 Tab 키 포커스와 화면 낭독기가 새지 않게 한다.
@@ -264,11 +264,10 @@ export function NoticeShell({ app }: { app: AppController }) {
 
 /** 알림 패널이 먼저, 켜져 있거나 쉬는 중이면 설치 배너. 둘을 함께 보이지 않는다. */
 function BottomSheets({ app, blocked }: { app: AppController; blocked: boolean }) {
-  const update = useSyncExternalStore(subscribeUpdate, updateAvailable, () => false);
   const [closed, setClosed] = useState(false);
   // 알림 상태를 확인하는 동안에는 둘 다 보류한다(설치 배너가 떴다가 알림 패널로 바뀌지 않게).
   if (blocked || app.pushStatus === 'checking') return null;
-  return pushSheetShown(app, update, closed) ? <PushSheet app={app} onClose={() => setClosed(true)} /> : <InstallBanner app={app} />;
+  return pushSheetShown(app, closed) ? <PushSheet app={app} onClose={() => setClosed(true)} /> : <InstallBanner app={app} />;
 }
 
 /** 원문 링크 글자. 현장실습은 톨게이트 로그인이 필요한 페이지라서 그 사실이 보이게 한다. */
@@ -659,7 +658,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
   const interests = [...new Set([...app.shownInterests(notice, hasGrad), ...bodyInterests(app.keywords, body, keywordMatches).filter((word) => app.shownInterests(notice, hasGrad).includes(word) || !app.isExternal(notice) || !/^(인턴|인턴십|인턴쉽|intern|internship)$/i.test(word))])];
   const translatedTitle = translation?.title ?? app.myTranslations.get(notice.id)?.title;
   const shown = withMyDeadline(translatedTitle ? { ...notice, title_ko: translatedTitle } : notice, mine);
-  return <notice-detail-screen key={app.authUserId} model={{
+  return <notice-detail-screen key={app.authUserId} aria-busy={body === 'loading'} model={{
     // 같은 공지 묶음은 글마다 따로 저장되므로, 겹쳐 세지 않게 가장 큰 수를 보인다.
     saveCount: Math.max(...[notice, ...app.mates(notice.id)].map((member) => app.saveCounts.get(member.id) ?? 0)) || undefined,
     notice: shown, source: app.sourceName(notice),

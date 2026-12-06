@@ -7,8 +7,8 @@ import { pushSheetDismissed, pushSheetDue } from './push-sheet-rule';
 const KEY = 'push-sheet';
 
 /** 이 기기의 알림이 꺼져 있으면 화면 아래에서 올라와 켜기를 권한다(사전 안내 후 브라우저 허용 창, 규칙은 push-sheet-rule.ts). */
-export function pushSheetShown(app: AppController, update: boolean, closed: boolean): boolean {
-  return !closed && !app.toast && !update && (app.pushStatus === 'off' || app.pushStatus === 'denied' || app.pushStatus === 'busy') && pushSheetDue(remember(KEY), Date.now());
+export function pushSheetShown(app: AppController, closed: boolean): boolean {
+  return !closed && !app.toast && (app.pushStatus === 'off' || app.pushStatus === 'denied' || app.pushStatus === 'busy') && pushSheetDue(remember(KEY), Date.now());
 }
 
 export function PushSheet({ app, onClose }: { app: AppController; onClose: () => void }) {

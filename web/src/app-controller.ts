@@ -42,7 +42,8 @@ import { dropDuplicates, groupMates } from './dup-notices';
 import type { ExploreItem } from './explore-map';
 import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
-import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withRestoredNotice, withoutNotice, type PublicNotice } from './deeplink';
+import { isNoticeId, loadPublicNotice, noticeIdFromSearch, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
+import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScroll, skipPagehideScroll, type ScrollSnapshot } from './scroll-memory';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { clearAdminCache } from './admin/admin-cache-clear';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
@@ -56,6 +57,23 @@ const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트
 const coopKindOf = (notice: { category: string | null }) => notice.category || '기타 기관';
 export type Tab = 'all' | 'intern' | 'coop' | 'saved';
 export type View = Tab | 'settings';
+type ReloadScreen = Pick<AppController, 'view' | 'listTab' | 'selectedId' | 'detailOpen' | 'openedId' | 'sharedDetail'
+  | 'board' | 'coopKind' | 'keyword' | 'query' | 'unreadOnly' | 'graduationOnly' | 'opportunityFilter'
+  | 'sort' | 'internSort' | 'coopSort' | 'savedSort'>;
+type ReloadState = { savedAt: number; account: string | null; href: string; notice: string | null; screen: ReloadScreen; scroll: ScrollSnapshot };
+const RELOAD_SCREEN = 'update-screen';
+
+function takeReloadScreen(): ReloadState | null {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_SCREEN);
+    sessionStorage.removeItem(RELOAD_SCREEN);
+    const saved: ReloadState | null = JSON.parse(raw ?? 'null');
+    const age = Date.now() - (saved?.savedAt ?? NaN);
+    return Number.isFinite(age) && age >= 0 && age <= 5 * 60_000
+      && saved?.href === location.href && saved.screen && saved.scroll ? saved : null;
+  } catch { return null; }
+}
+
 export const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'all', label: '성대 공지', icon: 'list' },
   // 전체는 성균관대 공지만, 인턴 공고는 링커리어와 자소설닷컴(사용자 결정 2026-11-03, D-026).
@@ -389,6 +407,9 @@ export class AppController extends Reactive {
   deepId: string | null = noticeIdFromSearch(location.search);
   /** 업데이트로 다시 열린 문서다. 보던 탭을 공지 종류의 탭으로 바꾸지 않는다. */
   private restoredReload = new URLSearchParams(location.search).get('restore') === '1';
+  private restoredSharedId: string | null = null;
+  private restoringNotice = false;
+  get reloadNoticePending() { return this.restoringNotice; }
   /** 비로그인 공유 화면의 단건 조회 상태. */
   preview: { status: 'idle' | 'loading' | 'ready' | 'missing' | 'error'; data?: PublicNotice } = { status: 'idle' };
   /** 딥링크로 열었는데 목록에 없는 공지 한 건. 목록·캐시에는 섞지 않는다. */
@@ -580,19 +601,44 @@ export class AppController extends Reactive {
     return available;
   }
 
-  /** 앱 업데이트로 다시 열기 직전에 부른다. 보던 공지가 있으면 주소에 실어 새 문서가 같은 공지를 열게 한다(상세 history 상태는 새 문서에서 지워진다). */
-  prepareReload() {
-    if (this.gated || this.view === 'settings' || this.sharedDetail) return;
-    const id = this.openedId ?? (this.isWide && this.detailOpen ? this.selectedId : null);
-    if (id && isNoticeId(id)) history.replaceState(history.state, '', withRestoredNotice(location.href, id));
+  /** 업데이트 직전 상태를 현재 탭에 한 번만 남긴다. 휴대폰 상세와 설정은 기존 브라우저 기록을 이어 쓴다. */
+  prepareReload(): boolean {
+    if (!this.authReady) return false;
+    const selectedId = this.usesDetailPane && this.detailOpen && this.view !== 'settings' ? this.shownId ?? this.selectedId : this.selectedId;
+    const id = this.view !== 'settings' ? this.sharedDetail ?? this.openedId ?? (this.usesDetailPane && this.detailOpen ? selectedId : null) : null;
+    const saved: ReloadState = { savedAt: Date.now(), account: this.authUserId, href: location.href, notice: isNoticeId(id) ? id : null, scroll: captureScroll(), screen: {
+      view: this.view, listTab: this.listTab, selectedId, detailOpen: this.detailOpen, openedId: this.openedId, sharedDetail: this.sharedDetail,
+      board: this.board, coopKind: this.coopKind, keyword: this.keyword, query: this.query, unreadOnly: this.unreadOnly,
+      graduationOnly: this.graduationOnly, opportunityFilter: this.opportunityFilter,
+      sort: this.sort, internSort: this.internSort, coopSort: this.coopSort, savedSort: this.savedSort,
+    } };
+    try { sessionStorage.setItem(RELOAD_SCREEN, JSON.stringify(saved)); } catch { return false; }
+    skipPagehideScroll();
+    return true;
+  }
+
+  private restoreReloadScreen(saved: ReloadState | null) {
+    if (!saved || saved.account !== this.authUserId) {
+      // 일반 새로고침은 목록으로 연다. 이전 상세 기록이 설정 닫기에서 되살아나지 않게 한다.
+      if (history.state?.notice) history.replaceState(null, '');
+      if (saved) { this.selectedId = null; this.detailOpen = false; }
+      return;
+    }
+    restoreUpdateScroll(saved.scroll);
+    if (authClient && !this.authUserId) return;   // 비로그인 공유 미리보기는 주소로 열고 스크롤만 복원한다
+    Object.assign(this, saved.screen);
+    this.restoredSharedId = saved.screen.sharedDetail;
+    if (saved.notice) {
+      this.restoringNotice = true;
+      this.deepId = saved.notice;
+    }
   }
 
   /** 화면에 붙을 때 한 번 부른다. 이벤트 구독과 첫 데이터 읽기를 시작한다. */
   start() {
+    let reloadScreen = takeReloadScreen();
     this.install = window.__skkuInstallPrompt ?? null;
     this.subscribe(() => { if (this.selectionReady) storeSelection(this.selecting ? { user: this.authUserId ?? 'guest', ids: this.selectedReads } : null); });
-    // 새 문서는 목록에서 시작한다. 이전 문서의 상세 history 상태가 설정 닫기에서 되살아나지 않게 맞춘다.
-    if (history.state?.notice) history.replaceState(null, '');
     remember('notice-sort', this.sort);
     remember('intern-sort', this.internSort);
     remember('coop-sort', this.coopSort);
@@ -607,6 +653,9 @@ export class AppController extends Reactive {
         if (!this.authReady || userId !== this.authUserId) {
           const previousUserId = this.authUserId;
           if (previousUserId) {
+            cancelScrollRestore();
+            this.restoringNotice = false;
+            this.restoredSharedId = null;
             this.deepId = noticeIdFromSearch(location.search);
             this.inboxOpenId = null;
             this.selectedId = null; this.openedId = null;
@@ -689,6 +738,10 @@ export class AppController extends Reactive {
           this.unreadOnly = remember('view-unread') === '1';
           if (!(kept && kept.user === (userId ?? 'guest'))) { this.selecting = false; this.selectedReads = []; }
           this.selectionReady = true;
+          if (!this.authReady) {
+            this.restoreReloadScreen(reloadScreen);
+            reloadScreen = null;
+          }
         }
         this.authEmail = session?.user.email ?? null;
         // 구글 로그인 직후에만 접근 토큰이 온다. 캘린더 연결을 누르고 돌아온 경우에만 받아 두고 곧바로 일정을 맞춘다.
@@ -710,7 +763,10 @@ export class AppController extends Reactive {
         if (!this.authReady) { this.authReady = true; void this.refresh(true); }
         else if (loggedIn) void this.refresh(true);
       }).data.subscription;
-    } else { void this.refresh(); }
+    } else {
+      this.restoreReloadScreen(reloadScreen);
+      void this.refresh();
+    }
     wide.addEventListener('change', () => { this.isWide = wide.matches; });
     shareWide.addEventListener('change', () => { this.shareWide = shareWide.matches; });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); } });
@@ -737,6 +793,8 @@ export class AppController extends Reactive {
     if (message?.type !== 'open-notice' || !isNoticeId(message.noticeId) || !this.authReady
       || !event.source || event.source !== navigator.serviceWorker.controller || !event.ports[0]) return;
     const id = message.noticeId;
+    this.restoringNotice = false;
+    this.restoredSharedId = null;
     this.deepLookup = null;
     this.closeInbox();   // 알림함 창이 떠 있으면 항목을 눌렀을 때와 같이 닫고 그 공지를 연다
     if (!this.gated && this.authUserId) this.refreshForNotification(id);   // 공지를 열기 전에 옛 AI 값을 비운다
@@ -892,8 +950,18 @@ export class AppController extends Reactive {
     this.clearDeepLink();
     this.deepLookup = pendingLookup;
     if (found) this.deepNotice = found;
+    if (this.restoringNotice) {
+      this.restoringNotice = false;
+      if (!notice) {
+        if (this.sharedDetail) this.sharedDetail = failed ? 'error' : 'missing';
+        else this.listChanged();
+        this.openedId = null;
+      }
+      return;
+    }
     if (notice) {
-      if (!this.restoredReload) this.selectSharedTab(notice);
+      if (this.restoredReload) this.restoredSharedId = id;
+      else this.selectSharedTab(notice);
       this.restoredReload = false;
       this.markRead(notice);
     }
@@ -911,6 +979,7 @@ export class AppController extends Reactive {
   }
 
   private selectSharedTab(notice: Notice): void {
+    if (this.restoredSharedId === notice.id) return;
     const kind = this.kindOf(notice);
     const tab = kind === 'coop' && !this.hasCoop() ? (this.tab() === 'coop' ? 'all' : this.tab()) : kind;
     if (this.view === 'settings' || this.view === tab) return;
@@ -3141,6 +3210,7 @@ export class AppController extends Reactive {
   leaveSettings = this.backSettings;
 
   onPopState = () => {
+    const wasReading = !!this.openedId && !this.usesDetailPane;
     this.closeInbox();
     this.openedId = typeof history.state?.notice === 'string' ? history.state.notice : null;
     this.boardMenuOpen = false;
@@ -3195,6 +3265,9 @@ export class AppController extends Reactive {
       if (view !== 'settings') this.detailOpen = false;
     }
     if (shared) { this.detailOpen = true; this.selectedId = isNoticeId(shared) ? shared : null; }
+    if (wasReading && !this.openedId && view !== 'settings' && typeof history.state?.listScroll === 'number') {
+      restoreListScroll(history.state.listScroll);
+    }
     this.handoffInboxOpen();
   };
 
@@ -3365,9 +3438,12 @@ export class AppController extends Reactive {
       if (this.detailOpen && this.shownId === notice.id) { this.setDetail(false); return; }
       this.selectedId = notice.id; this.setDetail(true); return;
     }
+    const pane = qsel('.list-pane');
+    history.replaceState({ ...history.state, listScroll: innerWidth < 720 ? scrollY : pane?.scrollTop ?? 0 }, '');
     this.openedId = notice.id;
     history.pushState({ notice: notice.id }, '');
     window.scrollTo({ top: 0 });
+    pane?.scrollTo({ top: 0 });
   }
 
   setDetail(open: boolean) {

@@ -1,11 +1,10 @@
-// 이용 중에 새 버전이 나와도 화면을 갑자기 바꾸지 않는다. 새 서비스 워커는 설치만 하고 기다리며(registerType: 'prompt'),
-// 사용자가 "업데이트"를 눌렀을 때만 바꿔 끼운다. 입력 중이던 글(문의, 첫 설정)을 잃지 않게 하려는 것이다.
+// 새 서비스 워커는 설치 후 기다린다(registerType: 'prompt'). 업데이트 버튼을 누르거나 화면을 뒤로 보냈을 때 적용한다.
 // 출처: https://vite-pwa-org.netlify.app/guide/prompt-for-update.html, https://vite.dev/guide/build#load-error-handling
 type Listener = () => void;
 const listeners = new Set<Listener>();
 let apply: (() => void) | null = null;
 let dismissed = false;
-export type UpdatePhase = 'idle' | 'busy' | 'waiting';
+export type UpdatePhase = 'idle' | 'busy';
 let phase: UpdatePhase = 'idle';
 
 const emit = () => { for (const listener of listeners) listener(); };
@@ -14,7 +13,6 @@ const emit = () => { for (const listener of listeners) listener(); };
 export function markUpdateReady(run: () => void): void {
   apply = run;
   dismissed = false;
-  if (phase === 'waiting') phase = 'idle';   // 새로 알릴 일이 생겼으면 단추를 다시 보인다
   emit();
 }
 
@@ -30,9 +28,9 @@ export function dismissUpdate(): void { dismissed = true; emit(); }
 /** 테스트용: 상태를 처음으로 돌린다. */
 export function resetUpdate(): void { apply = null; dismissed = false; phase = 'idle'; listeners.clear(); }
 
-/** 처음 열고 아직 아무것도 만지지 않았으면 안전하게 바로 바꿔도 된다(잃을 입력이 없다). */
-export function safeToSwapSilently(now: number, interacted: boolean, windowMs = 15_000): boolean {
-  return !interacted && now < windowMs;
+// 앱 전환 시에도 hidden을 사용한다. https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event
+export function safeToSwapSilently(visibility: DocumentVisibilityState, editing: boolean): boolean {
+  return visibility === 'hidden' && !editing;
 }
 
 export const SWAP_WAIT_MS = 8000;
@@ -41,10 +39,9 @@ interface WorkerLike { state: string; postMessage(message: unknown): void; addEv
 export interface SwapDeps {
   getRegistration(): Promise<{ waiting: WorkerLike | null } | undefined>;
   onControllerChange(listener: () => void): () => void;
-  /** 사용자가 화면을 만지면 부른다. 조용한 교체를 기다리는 동안에만 쓴다. */
-  onInteract(listener: () => void): () => void;
+  canReload(): boolean;
   setTimer(run: () => void, ms: number): () => void;
-  reload(): void;
+  reload(): boolean;
 }
 export type SwapResult = 'reloaded' | 'deferred';
 
@@ -53,21 +50,27 @@ export type SwapResult = 'reloaded' | 'deferred';
  * 켜지기 전에 다시 열면 이전 버전이 그대로 열리고 알림 줄이 또 뜨므로(2026-11-29 재현) 'deferred'로 돌려 다시 열지 않는다.
  * 등록 해제로 앞당기지 않는다: 알림 구독이 새로 만들어져 기다리던 알림이 사라진다(기기 등록 시각보다 앞선 글은 알리지 않는다).
  */
-export async function swapServiceWorker(deps: SwapDeps, userInitiated: boolean): Promise<SwapResult> {
+export async function swapServiceWorker(deps: SwapDeps): Promise<SwapResult> {
   const waiting = (await deps.getRegistration())?.waiting;
-  if (!waiting) { deps.reload(); return 'reloaded'; }
+  if (!deps.canReload()) return 'deferred';
+  if (!waiting) return deps.reload() ? 'reloaded' : 'deferred';
   const active = await new Promise<boolean>((resolve) => {
     const cleanups: Array<() => void> = [];
-    const finish = (value: boolean) => { for (const clean of cleanups) clean(); resolve(value); };
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      for (const clean of cleanups) clean();
+      resolve(value);
+    };
     const onState = () => { if (waiting.state === 'activated') finish(true); };
     cleanups.push(deps.onControllerChange(() => finish(true)));
     waiting.addEventListener('statechange', onState);
     cleanups.push(() => waiting.removeEventListener('statechange', onState));
     cleanups.push(deps.setTimer(() => finish(false), SWAP_WAIT_MS));
-    if (!userInitiated) cleanups.push(deps.onInteract(() => finish(false)));
-    waiting.postMessage({ type: 'SKIP_WAITING' });
+    try { waiting.postMessage({ type: 'SKIP_WAITING' }); }
+    catch { finish(false); } // 사라진 워커에 보내지 못해도 구독과 타이머는 정리하고 다시 묻는다.
   });
-  if (!active) return 'deferred';
-  deps.reload();
-  return 'reloaded';
+  if (!active || !deps.canReload()) return 'deferred';
+  return deps.reload() ? 'reloaded' : 'deferred';
 }

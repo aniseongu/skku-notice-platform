@@ -1,8 +1,7 @@
 import { BOTTOM_SHEET, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, SHEET_GHOST_BUTTON, SHEET_SOLID_BUTTON } from './cls';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import type { AppController } from './app-controller';
 import { remember } from './app-controller';
-import { subscribeUpdate, updateAvailable } from './app-update';
 import { installBannerDismissed, installBannerDue, installMode, isStandalone, MANUAL_INSTALL_HINT } from './install-hint';
 
 const KEY = 'install-banner';
@@ -10,9 +9,8 @@ const KEY = 'install-banner';
 /** 휴대폰 브라우저에서 홈 화면 설치 방법을 화면 아래에 보여 준다. */
 export function InstallBanner({ app }: { app: AppController }) {
   const [closed, setClosed] = useState(false);
-  const update = useSyncExternalStore(subscribeUpdate, updateAvailable, () => false);
   const mode = installMode(navigator.userAgent, isStandalone(), !!app.install);
-  if (closed || app.toast || update || mode === 'none' || !installBannerDue(remember(KEY), Date.now())) return null;
+  if (closed || app.toast || mode === 'none' || !installBannerDue(remember(KEY), Date.now())) return null;
   const close = () => { remember(KEY, installBannerDismissed(remember(KEY), Date.now())); setClosed(true); };
   const hint = mode === 'prompt' ? null : MANUAL_INSTALL_HINT[mode];
   return <section className={`install-banner z-[4] ${BOTTOM_SHEET} ${BOTTOM_SHEET_PADDING} ${BOTTOM_SHEET_MOTION} min-[720px]:hidden`} aria-label="앱 설치">
