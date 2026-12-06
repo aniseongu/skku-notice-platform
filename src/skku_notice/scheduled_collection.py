@@ -682,8 +682,8 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     # 실행당 본문 한도가 있는 게시판(body_left)은 남은 수만큼만 고르고, 빈자리는 다음 후보로 채운다.
     left = dict(body_left or {})
     chosen = []
-    # 한 자리만 복구 확인에 쓰고, 나머지는 평소 순서를 유지한다.
-    for _, _, row in recovery[:1] + urgent + fresh + stale:
+    # 복구 확인은 중요한 글·새 글·고정 공지가 자리를 다 쓰고 남을 때만, 실행당 최대 1건 넣는다.
+    for _, _, row in urgent + fresh + stale + recovery[:1]:
         source_id = row.get("source_id")
         if source_id in left:
             if left[source_id] <= 0:
@@ -742,6 +742,7 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
         board_health = {source_id: BoardHealth() for source_id in school}
     for row in recheck_candidates(rows, important, now, body_left):
         health = board_health[row["source_id"]]
+        is_recovery = bool(row.get("source_gone_at"))
         if row.get("source_id") in body_left:
             body_left[row["source_id"]] -= 1
         time.sleep(gap)
@@ -751,12 +752,15 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
                     else fetch_detail(row["url"], agent, timeout))
             detail = parse_detail(html, row["url"])
         except (FetchError, ParseError, ValueError) as exc:
-            health.details_failed.add(row["id"])
-            count_notice_failure(failures, row["source_id"])
+            # 복구 확인 결과는 게시판 상태 판정 증거로 쓰지 않는다.
+            if not is_recovery:
+                health.details_failed.add(row["id"])
+                count_notice_failure(failures, row["source_id"])
             status = detail_failure(row["id"], "본문 다시 읽기", exc)
             failed_rows.append((row, status))
             continue
-        health.details_ok.add(row["id"])
+        if not is_recovery:
+            health.details_ok.add(row["id"])
         attachments = [{"name": n, "url": u, "type": t, "size": s} for n, u, t, s in detail.attachments]
         changed = (
             row.get("body") != detail.body_text or row.get("body_html") != detail.body_html
@@ -764,7 +768,11 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
         )
         update = {"body": detail.body_text, "body_html": detail.body_html, "attachments": attachments,
                   "images": list(detail.images), "fetched_at": stamp}
-        if changed:
+        # 오래 제외됐거나 실패 이력이 있던 글의 첫 성공은 점검 안내 등으로 본문이 달라 보일 수 있어
+        # 본문만 갱신하고 "수정됨"으로 알리지 않는다(다음 정기 다시 읽기부터 정상 감지).
+        had_failure = bool(row.get("source_gone_at") or row.get("recheck_failed_at")
+                           or row.get("recheck_404_since") or row.get("recheck_5xx_since"))
+        if changed and not had_failure:
             update.update({"changed_at": stamp, "change_kind": "본문", "previous_title": None})
         updates.append((row, update))
 

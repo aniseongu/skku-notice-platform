@@ -368,10 +368,39 @@ def test_recheck_404_needs_two_observations_six_hours_apart_and_retries_weekly(m
     job.run_collection(settings, store, retry_at)
     assert hits.count(bad["url"]) == 5
     assert saved["body"] == "복구된 본문"
-    assert saved["changed_at"] == retry_at.isoformat() and saved["change_kind"] == "본문"
+    # 복구 성공은 본문만 갱신하고 "수정됨"으로 기록하지 않는다.
+    assert not saved.get("changed_at") and not saved.get("change_kind")
     assert saved["source_gone_at"] is None
     assert saved["recheck_failed_at"] is None and saved["recheck_404_since"] is None
     assert saved["recheck_5xx_since"] is None and saved["recheck_5xx_count"] == 0
+
+
+def test_recovery_check_only_takes_slots_left_by_regular_candidates():
+    old = NOW - timedelta(days=8)
+    gone = {**recheck_row(900, fetched_at=NOW - timedelta(days=20)),
+            "source_gone_at": old.isoformat(), "recheck_failed_at": old.isoformat()}
+    urgent = [{**recheck_row(n), "first_seen": (NOW - timedelta(days=9)).isoformat()} for n in (1, 2, 3)]
+    important = {r["id"] for r in urgent}
+    picked = job.recheck_candidates(urgent + [gone], important, NOW)
+    assert [r["id"] for r in picked] == [r["id"] for r in urgent]
+    picked = job.recheck_candidates(urgent[:2] + [gone, {**gone, "id": "school/901"}], important, NOW)
+    assert [r["id"] for r in picked].count("school/900") + [r["id"] for r in picked].count("school/901") == 1
+    assert len(picked) == 3
+
+
+def test_failed_recovery_check_is_not_board_evidence(monkeypatch):
+    old = NOW - timedelta(days=8)
+    gone = {**recheck_row(900, fetched_at=NOW - timedelta(days=20)),
+            "source_gone_at": old.isoformat(), "recheck_failed_at": old.isoformat()}
+    cand = {**recheck_row(5), "first_seen": NOW.isoformat()}
+    store, settings = setup_recheck_board(monkeypatch, [gone, cand])
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(404, url))
+    health = {"school": job.BoardHealth(list_ok=None)}
+    store.important = {cand["id"]}
+    job.run_recheck(settings["sources"], store, settings, NOW, board_health=health)
+    assert store.rows[gone["id"]]["recheck_failed_at"] != gone["recheck_failed_at"]  # 실제로 확인했다
+    assert health["school"].details_failed == {cand["id"]}
+    assert gone["id"] not in health["school"].details_ok
 
 
 @pytest.mark.parametrize("status", [404, 503])
