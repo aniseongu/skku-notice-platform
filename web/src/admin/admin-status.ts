@@ -27,7 +27,8 @@ export interface WorkerInfo {
 export interface More {
   workers?: Record<string, WorkerInfo | undefined>;
   push?: { failed_24h?: number; expired_404_24h?: number; expired_410_24h?: number; expired_404_7d?: number; expired_410_7d?: number };
-  boards?: { source_id: string; failures_24h: number; last_failure_at?: string | null; last_failure_kind?: string | null }[];
+  /** recovered: 마지막 실패보다 늦은 성공이 있다(새 함수에서만 온다). 없으면 회복 여부를 모르는 것으로 보고 경고로 센다. */
+  boards?: { source_id: string; failures_24h: number; last_failure_at?: string | null; last_failure_kind?: string | null; last_success_at?: string | null; recovered?: boolean }[];
   database?: { bytes?: number | null; limit_bytes?: number | null; measured_at?: string | null };
   purge?: { ok?: boolean; deleted?: number; at?: string; kind?: string | null; sqlstate?: string | null } | null;
   ai?: { day_utc?: string; providers?: Record<string, { calls_today?: number; http_429_today?: number; local_cap_blocks_today?: number; keys_at_judge_cap_today?: number } | undefined> };
@@ -130,7 +131,8 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
     if (s.push.not_sent_24h > 0) items.push({ section: 'push', label: `알림 못 보냄 ${s.push.not_sent_24h}`, tone: 'warn' });
     if (s.stale_sources.length) items.push({ section: 'stale', label: `수집 늦은 게시판 ${s.stale_sources.length}`, tone: 'warn' });
   }
-  if (more?.boards?.length) items.push({ section: 'boards', label: `게시판 실패 ${more.boards.length}`, tone: 'warn' });
+  const unrecovered = openBoards(more);
+  if (unrecovered.length) items.push({ section: 'boards', label: `게시판 실패 ${unrecovered.length}`, tone: 'warn' });
   const ratio = dbRatio(more);
   if (ratio != null && ratio >= LIMITS.db) items.push({ section: 'db', label: `DB 용량 ${percent(ratio)}`, tone: 'warn' });
   if (more?.purge?.ok === false) items.push({ section: 'db', label: '데이터 정리 실패', tone: 'warn' });
@@ -142,6 +144,9 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
   }
   return items;
 }
+
+/** 아직 회복하지 않은 실패 게시판만(회복한 일시 실패는 경고로 세지 않는다). */
+export const openBoards = (more: More | undefined) => (more?.boards ?? []).filter((board) => !board.recovered);
 
 /** 반영하지 않은 문의 수. 새 함수가 아직 없으면 7일 안 미반영 수를 쓴다. */
 export const openFeedback = (o: Overview | undefined): number => o ? (o.feedback_open ?? o.feedback_7d ?? 0) : 0;

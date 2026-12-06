@@ -385,3 +385,21 @@ test('a partial worker failure keeps its marker and an unlisted stage is dropped
   assert.equal(workers.push.last_failure.stage, 'canvas_send');
   assert.equal('partial' in workers.crawl.last_failure, false);
 });
+
+test('a board whose last success is later than its last failure is marked recovered', async (t) => {
+  const db = await setup(t);
+  await db.exec(`
+    insert into public.platform_sources(id, name, url, last_success_at) values
+      ('healed', 'healed', 'https://example.test/a', now() - interval '10 minutes'),
+      ('broken', 'broken', 'https://example.test/b', now() - interval '5 hours'),
+      ('never', 'never', 'https://example.test/c', null);
+  `);
+  await record(db, 'crawl', '2 hours', { board_failures: { healed: 'FetchError', broken: 'FetchError', never: 'FetchError', unknown: 'FetchError' } });
+  await asAdmin(db);
+  const result = await read(db);
+  const byId = Object.fromEntries(result.boards.map(b => [b.source_id, b.recovered]));
+  assert.deepEqual(byId, { healed: true, broken: false, never: false, unknown: false });
+  assert.equal(result.boards.find(b => b.source_id === 'healed').failures_24h, 1);
+  await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '${member}';`);
+  await assert.rejects(read(db), { code: '42501' });
+});

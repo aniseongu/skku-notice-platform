@@ -85,7 +85,7 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
   const queryClient = useMemo(() => {
     const onError = (error: unknown) => { if (denied(error)) deny.current(); };
     return new QueryClient({
-      defaultOptions: { queries: { retry: (count, error) => !denied(error) && count < 1, refetchOnWindowFocus: true, staleTime: 30_000 } },
+      defaultOptions: { queries: { retry: (count, error) => !denied(error) && count < 2, refetchOnWindowFocus: true, staleTime: 30_000 } },
       queryCache: new QueryCache({ onError }), mutationCache: new MutationCache({ onError }),
     });
   }, []);
@@ -134,14 +134,18 @@ function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; c
 function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const ops = tab === 'ops';
   const overview = useAdminCustom<Overview>('admin_overview', { refetchInterval: ops ? 60_000 : undefined });
+  // 무료 DB(버스트 CPU)가 한꺼번에 몰리면 첫 호출이 8초 제한을 넘기므로 중요한 것부터 차례로 받는다:
+  // 상태 → 게시판·저장 공간 → 그래프. 앞 요청이 끝나거나(성공·실패) 나서야 다음을 시작한다.
   const status = useAdminCustom<Ops>('admin_ops_status', { refetchInterval: 60_000, enabled: ops });
-  const more = useAdminCustom<More>('admin_ops_more', { refetchInterval: 60_000, enabled: ops });
+  const statusSettled = status.query.isFetched;
+  const more = useAdminCustom<More>('admin_ops_more', { refetchInterval: 60_000, enabled: ops && statusSettled });
+  const moreSettled = more.query.isFetched;
   const o = overview.query.data?.data;
   const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + openFeedback(o) };
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} chartsReady={moreSettled} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
   </>;
 }
@@ -182,7 +186,7 @@ function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; to
   return <div className={tone === 'warn' || tone === 'bad' ? TILE_EDGE[tone] : TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
 }
 
-type Query<T> = { data?: { data: T } | undefined; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
+type Query<T> = { data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
 
 const scrollToSection = (id: SectionKey) => {
   const el = document.getElementById(`admin-sec-${id}`);
@@ -209,7 +213,7 @@ function StatusStrip({ items, ready, onGo, onRefresh, busy }: { items: Item[]; r
   </div>;
 }
 
-function OpsPage({ onOpen, overview, ops, more }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More> }) {
+function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; chartsReady: boolean }) {
   const queryClient = useQueryClient();
   const o = overview.data?.data;
   const s = ops.data?.data;
@@ -226,8 +230,10 @@ function OpsPage({ onOpen, overview, ops, more }: { onOpen: (tab: Tab) => void; 
   const [info, setInfo] = useState(false);
   return <>
     <StatusStrip items={items} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
+    {(ops.isError && s && ops.dataUpdatedAt) || (more.isError && m && more.dataUpdatedAt)
+      ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...[ops.isError && s ? ops.dataUpdatedAt : null, more.isError && m ? more.dataUpdatedAt : null].filter((v): v is number => !!v))).toISOString())} 받은 값을 보여 줘요.</p> : null}
     {ops.isError && !s ? <Section title="서버" icon={<ServerIcon />}><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
-    <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} info={m?.workers} flag={flagged('workers')} />
+    <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} failed={!s && ops.isError} onRetry={refetch} info={m?.workers} flag={flagged('workers')} />
     <Section id="queue" flag={flagged('queue')} title="처리 대기" icon={<ClockIcon />}>
       {!s ? <TileSkeleton count={6} grid={TILE_GRID_6} minH={TILE_TALL} /> : <div className={`${TILE_GRID_6} ${TILE_TALL}`}>
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
@@ -258,9 +264,11 @@ function OpsPage({ onOpen, overview, ops, more }: { onOpen: (tab: Tab) => void; 
     </Section>
     {m ? <Section id="boards" flag={flagged('boards')} title="수집에 실패한 게시판 (24시간)" icon={<AlertIcon />}>
       {!m.boards?.length ? <Empty>실패한 게시판이 없어요.</Empty>
-        : <div className={BOX}>{m.boards.map((board) => <div key={board.source_id} className={ROW}>
-          <div className={ROW_MAIN}><p className={ROW_TITLE}>{board.source_id}</p><p className={ROW_META}>{[board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')}</p></div>
-          <p className={`${ROW_META} ${TONE.warn}`}>실패 {board.failures_24h}회</p>
+        : <div className={BOX}>{[...m.boards].sort((a, b) => Number(!!a.recovered) - Number(!!b.recovered)).map((board) => <div key={board.source_id} className={ROW}>
+          <div className={ROW_MAIN}><p className={ROW_TITLE}>{board.source_id}</p><p className={ROW_META}>{board.recovered
+            ? ['회복함', board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')
+            : [board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')}</p></div>
+          <p className={`${ROW_META} ${board.recovered ? '' : TONE.warn}`}>실패 {board.failures_24h}회</p>
         </div>)}</div>}
     </Section> : moreLoading ? <Section title="수집에 실패한 게시판 (24시간)" icon={<AlertIcon />}><Loading rows={1} /></Section> : null}
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도" icon={<DatabaseIcon />}><TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /></Section> : null}
@@ -278,7 +286,7 @@ function OpsPage({ onOpen, overview, ops, more }: { onOpen: (tab: Tab) => void; 
       </div>}
       {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봐요.</p> : null}
     </Section>
-    <OpsCharts />
+    <OpsCharts ready={chartsReady} />
   </>;
 }
 
@@ -345,16 +353,16 @@ const dedupe = (points: ServerPoint[], since: number): ServerPoint[] => {
 };
 
 /** 시간별 그래프는 1분마다, 서버 그래프는 10초마다 새 점을 받아 그 자리에서 움직인다. */
-function OpsCharts() {
+function OpsCharts({ ready }: { ready: boolean }) {
   const [range, setRange] = useState<Range>(6);
   const [extra, setExtra] = useState<ServerPoint[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, refetchInterval: 60_000, keepPrevious: true });
+  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, refetchInterval: 60_000, keepPrevious: true, enabled: ready });
   const data = series.query.data?.data;
   const history = data?.server;
   const server = useMemo(() => dedupe([...(history ?? []), ...extra], now - range * 3600), [history, extra, range, now]);
   const lastAt = server.at(-1)?.[0];
-  const recent = useAdminCustom<ServerPoint[]>('admin_server_recent', { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() }, refetchInterval: 10_000, enabled: lastAt != null });
+  const recent = useAdminCustom<ServerPoint[]>('admin_server_recent', { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() }, refetchInterval: 10_000, enabled: ready && lastAt != null });
   const fresh = recent.query.data?.data;
   useEffect(() => {
     if (!Array.isArray(fresh) || !fresh.length) return;
@@ -398,9 +406,11 @@ function OpsCharts() {
 }
 
 /** 워커는 한 줄 요약(높이 고정)으로 두고, 눌러서 전체 줄을 펼친다. 실패가 늘어도 아래 구역이 밀리지 않고, 확인할 워커는 요약에 이름이 나온다. */
-function Workers({ units, loading, info, flag }: { units?: Record<string, UnitStatus>; loading?: boolean; info?: Record<string, WorkerInfo | undefined>; flag: boolean }) {
+function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Record<string, UnitStatus>; loading?: boolean; failed?: boolean; onRetry?: () => void; info?: Record<string, WorkerInfo | undefined>; flag: boolean }) {
   const [open, setOpen] = useState(false);
   if (loading) return <Section title="워커" icon={<WorkerIcon />}><div className={BOX} aria-busy="true" aria-label="불러오는 중"><div className="flex min-h-[52px] items-center"><span className={`${BAR} w-[55%]`} /></div></div></Section>;
+  // 상태를 못 받았으면 워커를 하나씩 '상태 모름'으로 세지 않고 불러오지 못했다고만 알린다(서버 구역에도 같은 안내가 있다).
+  if (failed) return <Section title="워커" icon={<WorkerIcon />}><Failed onRetry={onRetry ?? (() => undefined)} /></Section>;
   const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], info: info?.[key], state: workerState(units?.[key], info?.[key]) }));
   const order = { bad: 0, warn: 1, run: 2, ok: 3 } as const;
   const sorted = [...rows].sort((a, b) => order[a.state.tone] - order[b.state.tone]);

@@ -48,3 +48,14 @@ test('strip text counts every item and groups many workers', () => {
   assert.match(stripText(items), /^확인 필요 10건 · 워커 8개$/);
   assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건 · OCR 워커');
 });
+
+test('recovered boards are not counted as attention, unrecovered or unknown ones are', () => {
+  const boards = [
+    { source_id: 'a', failures_24h: 2, recovered: true },
+    { source_id: 'b', failures_24h: 1, recovered: false },
+    { source_id: 'c', failures_24h: 1 },
+  ];
+  const items = attention(undefined, undefined, { boards });
+  assert.deepEqual(items.map((i) => [i.section, i.label]), [['boards', '게시판 실패 2']]);
+  assert.deepEqual(attention(undefined, undefined, { boards: [boards[0]] }), []);
+});
