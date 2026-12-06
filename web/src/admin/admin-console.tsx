@@ -566,10 +566,14 @@ function RequestsPage() {
       const result = await mutation.mutateAsync({ url: 'admin_set_feedback_resolved', method: 'post', values: { p_id: row.id, p_resolved: resolved } });
       const at = (result as { data?: unknown })?.data;
       setOverride((prev) => ({ ...prev, [row.id]: resolved ? (typeof at === 'string' ? at : new Date().toISOString()) : null }));
-      void queryClient.invalidateQueries();
-    } catch {
+      // 문의 목록과 개요(대기 건수)만 다시 받는다. 받은 뒤에는 서버 값이 이기도록 이 줄의 임시 값을 지운다.
+      void queryClient.invalidateQueries({ predicate: (query) => { const key = JSON.stringify(query.queryKey); return key.includes('"feedback"') || key.includes('admin_overview'); } })
+        .then(() => setOverride((prev) => { const next = { ...prev }; delete next[row.id]; return next; }));
+    } catch (caught) {
       setOverride((prev) => ({ ...prev, [row.id]: before }));
-      setError('바꾸지 못했어요. 다시 시도해 주세요.');
+      // 관리자 권한이 없어졌으면 설정 틀의 권한 거부 경로(MutationCache onError)가 화면을 닫는다. 일반 오류 문구는 그 밖의 실패에만 쓴다.
+      const code = (caught as { code?: string } | null)?.code;
+      if (!denied(caught) && code !== '42501' && !/admin_only/.test((caught as Error | null)?.message ?? '')) setError('바꾸지 못했어요. 다시 시도해 주세요.');
     } finally {
       setPending((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
     }

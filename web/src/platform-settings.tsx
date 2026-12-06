@@ -976,12 +976,14 @@ const FEEDBACK_STATUS = { open: 'text-ink-2', done: 'text-accent' } as const;
 /** 양식 아래 "내가 남긴 문의". 상태는 색과 글자로 함께 알린다. 목록을 못 받으면(새 함수 전, 오류) 구역째 숨기고, 계정이 바뀌면 key로 통째로 새로 만든다. */
 function MyFeedbackList({ model, userId, refresh }: { model: SettingsModel; userId: string; refresh: number }) {
   const [rows, setRows] = useState<MyFeedback[] | null>(null);
-  const load = model.listMyFeedback;
+  // 셸이 다시 그려질 때마다 함수 값이 새로 만들어지므로 ref에 두고, 계정과 새로고침 신호가 바뀔 때만 다시 받는다.
+  const loadRef = useRef(model.listMyFeedback);
+  loadRef.current = model.listMyFeedback;
   useEffect(() => {
     let live = true;
-    void load?.(userId).then((next) => { if (live && next) setRows(next); });
+    void loadRef.current?.(userId).then((next) => { if (live && next) setRows(next); });
     return () => { live = false; };
-  }, [load, userId, refresh]);
+  }, [userId, refresh]);
   if (!rows?.length) return null;
   return <Section id="s-feedback-mine" title="내가 남긴 문의">
     {rows.map((row) => <div key={row.id} className="feedback-mine flex flex-col gap-[2px] py-[14px] [&+&]:border-t [&+&]:border-line">

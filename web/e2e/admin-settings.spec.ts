@@ -464,6 +464,24 @@ test('settings feedback: my past feedback shows kind, two-line body, date and st
   await expect(page.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
 });
 
+test('settings feedback: my_feedback is requested once per open and once per send, not on every shell re-render', async ({ page }) => {
+  let calls = 0;
+  page.on('request', (request) => { if (request.url().includes('/rpc/my_feedback')) calls += 1; });
+  await open(page, 'user-mine', false, undefined, 0, { mine: true });
+  await page.getByRole('link', { name: /^문의하기/ }).click();
+  await expect(page.getByRole('region', { name: '내가 남긴 문의' })).toBeVisible();
+  const opened = calls;
+  expect(opened).toBe(1);
+  // 셸이 다시 그려지게 하는 창 이벤트가 있어도 목록은 다시 받지 않는다.
+  await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')); });
+  await page.waitForTimeout(1500);
+  expect(calls).toBe(opened);
+  await page.getByRole('textbox', { name: '내용' }).fill('새 문의예요');
+  await page.getByRole('button', { name: '보내기' }).click();
+  await expect(page.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
+  await expect.poll(() => calls).toBe(opened + 1);
+});
+
 test('settings feedback: without any past feedback (or without the new function) the section is hidden', async ({ page }) => {
   await open(page, 'user-none', false);
   await page.getByRole('link', { name: /^문의하기/ }).click();
