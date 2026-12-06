@@ -9,6 +9,9 @@ User=skku
 WorkingDirectory=/opt/skku-notice-platform
 Environment=PYTHONPATH=/opt/skku-notice-platform/src
 EnvironmentFile=/etc/skku-notice/worker.env
+EnvironmentFile=-/etc/skku-notice/feedback.env
+StateDirectory=skku-status
+StateDirectoryMode=0700
 ExecStart=/opt/skku-notice-platform/.venv/bin/python -m skku_notice.server_status
 TimeoutStartSec=60
 MemoryMax=64M

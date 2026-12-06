@@ -10,8 +10,11 @@ import os
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
+
+import httpx
 
 from skku_notice.scheduled_collection import NoticeStore, WorkerRun, error_kind
 
@@ -153,6 +156,136 @@ def save(store: NoticeStore, snapshot: dict[str, Any]) -> None:
     )
 
 
+OUTAGE_AFTER = 3  # 연속 실패 횟수(1분 간격이라 약 3분)
+RESEND_URL = "https://api.resend.com/emails"
+STATE_FILE = "db-probe.json"
+
+
+def probe_db(store: NoticeStore) -> bool:
+    """DB REST가 응답하는지 싼 요청 하나로 본다(10초 제한). 저장 성공 여부와 따로 본다."""
+    try:
+        response = store.client.get(
+            "platform_sources", params={"select": "id", "limit": "1"}, timeout=10,
+        )
+        return response.status_code < 500 and response.status_code != 429 and response.is_success
+    except httpx.HTTPError:
+        return False
+
+
+def load_state(directory: str | None) -> dict[str, Any]:
+    fresh: dict[str, Any] = {"failures": 0, "emailed": False, "since": None}
+    if not directory:
+        return fresh
+    try:
+        data = json.loads((Path(directory) / STATE_FILE).read_text(encoding="utf-8"))
+        failures = data["failures"]
+        since = data.get("since")
+        if (
+            not isinstance(failures, int) or isinstance(failures, bool) or failures < 0
+            or not isinstance(data.get("emailed"), bool) or not (since is None or isinstance(since, str))
+        ):
+            return fresh
+        if since is not None:
+            datetime.fromisoformat(since)
+        return {"failures": failures, "emailed": data["emailed"], "since": since}
+    except (OSError, ValueError, KeyError, TypeError):
+        return fresh
+
+
+def save_state(directory: str | None, state: dict[str, Any]) -> None:
+    if not directory:
+        return
+    try:
+        path = Path(directory) / STATE_FILE
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        print("server status: cannot write probe state", file=sys.stderr)
+
+
+def advance(state: dict[str, Any], ok: bool, now: datetime) -> tuple[dict[str, Any], str | None]:
+    """한 번의 점검 결과로 상태를 갱신하고 보낼 메일 종류("down", "up" 또는 None)를 돌려준다."""
+    if ok:
+        action = "up" if state["emailed"] else None
+        return {"failures": 0, "emailed": False, "since": None}, action
+    failures = state["failures"] + 1
+    since = state["since"] or now.isoformat()
+    action = None
+    emailed = state["emailed"]
+    if failures >= OUTAGE_AFTER and not emailed:
+        action, emailed = "down", True
+    return {"failures": failures, "emailed": emailed, "since": since}, action
+
+
+def _kst(iso: str | None) -> str:
+    try:
+        moment = datetime.fromisoformat(iso or "")
+    except ValueError:
+        return "알 수 없음"
+    return moment.astimezone(timezone(timedelta(hours=9))).strftime("%m월 %d일 %H:%M(한국 시간)")
+
+
+def outage_mail(kind: str, since: str | None, now: datetime) -> dict[str, str]:
+    if kind == "down":
+        return {
+            "subject": "[성공] DB 응답 없음",
+            "text": (
+                f"{_kst(since)}부터 Supabase DB(REST) 점검이 {OUTAGE_AFTER}번 연속 실패했어요.\n"
+                "수집·판정·푸시 워커와 상태 저장이 모두 실패하고 있을 수 있어요.\n"
+                "Supabase 대시보드에서 프로젝트 상태를 확인하고, 필요하면 관리 API로 재시작하세요."
+            ),
+        }
+    try:
+        minutes = int((now - datetime.fromisoformat(since or "")).total_seconds() // 60)
+        duration = f"약 {minutes}분"
+    except ValueError:
+        duration = "알 수 없음"
+    return {
+        "subject": "[성공] DB 응답 복구",
+        "text": f"Supabase DB가 다시 응답해요. 장애 시작: {_kst(since)}, 지속 시간: {duration}.",
+    }
+
+
+def send_mail(mail: dict[str, str]) -> bool:
+    api_key = os.environ.get("RESEND_API_KEY", "")
+    to = os.environ.get("FEEDBACK_NOTIFY_EMAIL", "")
+    sender = os.environ.get("FEEDBACK_MAIL_FROM", "성공 <onboarding@resend.dev>")
+    if not api_key or not to:
+        print("server status: outage mail skipped (mail env missing)", file=sys.stderr)
+        return False
+    try:
+        # 서버의 상태 워커 환경(.venv)에는 requests가 없어서 이미 쓰는 httpx로 보낸다.
+        response = httpx.post(
+            RESEND_URL,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"from": sender, "to": [to], **mail},
+            timeout=15,
+        )
+    except httpx.HTTPError:
+        print("server status: outage mail failed", file=sys.stderr)
+        return False
+    if not 200 <= response.status_code < 300:
+        print(f"server status: outage mail failed ({response.status_code})", file=sys.stderr)
+        return False
+    return True
+
+
+def watch_db(store: NoticeStore, directory: str | None, now: datetime | None = None) -> None:
+    """DB 점검 결과를 상태 파일에 쌓고, 장애가 이어지면 메일을 한 번, 복구되면 한 번 보낸다."""
+    now = now or datetime.now(UTC)
+    state = load_state(directory)
+    new_state, action = advance(state, probe_db(store), now)
+    if action:
+        if send_mail(outage_mail(action, state["since"] if action == "up" else new_state["since"], now)):
+            pass
+        elif action == "down":
+            new_state["emailed"] = False  # 못 보냈으면 다음 점검에서 다시 시도한다
+        else:
+            new_state = {**state}  # 복구 메일을 못 보냈으면 상태를 유지해 다시 시도한다
+    save_state(directory, new_state)
+
+
 def main() -> int:
     ops = WorkerRun("status")
     try:
@@ -161,6 +294,10 @@ def main() -> int:
         print("server status: invalid configuration", file=sys.stderr)
         return 1
     try:
+        try:
+            watch_db(store, os.environ.get("STATE_DIRECTORY"))
+        except Exception as exc:  # 점검 실패가 상태 저장을 막지 않게 한다
+            print(f"server status: probe error {type(exc).__name__}", file=sys.stderr)
         ops.stage = "snapshot_collect"
         snapshot = collect()
         ops.stage = "snapshot_save"
