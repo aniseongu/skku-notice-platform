@@ -3,7 +3,7 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, COLLAPSE_HEAD, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, COLLAPSE_HEAD, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { BOX as SETTINGS_BOX, HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
@@ -16,7 +16,8 @@ import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
 import { AlertIcon, CheckCircleIcon, FlagIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { LIMITS, WORKERS, allClear, attention, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { Empty as EmptyPanel } from '../empty';
+import { LIMITS, WORKERS, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 /* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
@@ -28,7 +29,8 @@ const ROW_META = 'm-0 mt-[2px] text-[14px] leading-[20px] text-ink-2 [overflow-w
 /* 줄 오른쪽에 두는 상태·동작은 설정과 같이 넓은 화면에서 오른쪽 끝으로 붙인다. */
 const ROW_SIDE = 'min-[1280px]:justify-self-end min-[1280px]:text-right';
 const TILE_GRID = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-6';
-const TILE_BASE = 'rounded-lg bg-surface px-[16px] py-[14px] border';
+/* 카드 면·모서리는 설정 BOX와 같다: 휴대폰은 면(bg-surface), PC는 면 없이 선(border-line)으로만 나눈다. */
+const TILE_BASE = 'rounded-lg bg-surface px-[16px] py-[12px] border min-[720px]:bg-transparent';
 const TILE = `${TILE_BASE} border-transparent min-[720px]:border-line`;
 /* 임계값을 넘은 타일은 테두리를 색으로 바꾼다(글자색과 함께, 구역 제목의 "확인 필요" 배지가 글자로도 알려 준다). */
 const TILE_EDGE = { warn: `${TILE_BASE} border-soon`, bad: `${TILE_BASE} border-danger` } as const;
@@ -39,8 +41,8 @@ const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon
 const TILE_GRID_4 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4';
 const TILE_GRID_7 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-7';
 /* 그래프 한 칸(제목 줄 20 + 간격 6 + 그래프 150 + 위아래 여백 22 + PC 테두리 2)의 높이를 로딩 자리와 실제가 같게 쓴다. */
-const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line';
-/* 보조 글줄이 있는 타일이 한 칸이라도 있는 묶음은 모든 타일을 같은 높이로 잡는다. */
+const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line min-[720px]:bg-transparent';
+/* 모든 타일에 보조 글줄이 있는 묶음(서버·저장 공간)만 로딩 자리와 실제가 같은 높이로 잡는다. 값만 있는 칸은 낮게 두고, 같은 줄 타일은 격자가 같은 높이로 늘린다. */
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
@@ -121,12 +123,11 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
 }
 
 /** 탭의 대기 건수 배지는 글자 뒤 칸(SegmentedChoice 네 번째 값)에 두어 낭독이 "요청·문의, 대기 N건" 순서가 된다.
-   화면 위치는 감싸는 칸 기준 절대 위치라 폭·높이가 안 바뀐다(탭이 움직이지 않는다): 휴대폰은 가운데 위 18px 아이콘의 오른쪽 위
-   (50% + 아이콘 반 9px + 3px), PC는 줄 왼쪽 끝 아이콘의 왼쪽 바깥 4px. 글자·아이콘을 가리지 않는다. */
+   화면 위치는 감싸는 칸 기준 절대 위치라 폭·높이가 안 바뀐다(탭이 움직이지 않는다): 휴대폰·PC 모두 아이콘+글자 묶음의 오른쪽 위 모서리 바깥이다. 글자·아이콘을 가리지 않는다. */
 function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>> }) {
   const options = TABS.map(([id, text, icon]) => {
     const n = counts?.[id] ?? 0;
-    return [id, text, icon, n > 0 ? { label: `대기 ${n}건`, node: <span aria-hidden="true" className={`${BADGE_COUNT} absolute -top-[6px] left-[calc(50%+12px)] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2`}>{n > 99 ? '99+' : n}</span> } : undefined] as const;
+    return [id, text, icon, n > 0 ? { label: `대기 ${n}건`, node: <span aria-hidden="true" className={`${BADGE_COUNT} absolute -top-[8px] -right-[18px]`}>{n > 99 ? '99+' : n}</span> } : undefined] as const;
   });
   return <nav aria-label="관리 메뉴" className="pt-[8px]">
     <SegmentedChoice label="관리 메뉴" options={options} value={tab} onPick={onPick} grid columns={4} touchHeight />
@@ -187,10 +188,16 @@ function Loading({ rows = 3 }: { rows?: number }) {
 function Empty({ children }: { children: ReactNode }) {
   return <p className={`${NOTE_TEXT} flex min-h-[74px] items-center`}>{children}</p>;
 }
-function TileSkeleton({ count, grid, minH }: { count: number; grid: string; minH?: string }) {
+/** subs: 실제로는 보조 글줄이 붙는 타일의 순서. 그 칸만 글줄 자리를 같이 잡아 값이 와도 줄 높이가 안 바뀐다. */
+function TileSkeleton({ count, grid, minH, subs }: { count: number; grid: string; minH?: string; subs?: readonly number[] }) {
   return <div className={`${grid} ${minH ?? ''}`} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: count }, (_, i) => <div key={i} className={TILE}>
     <p className={TILE_LABEL}><span className={`${BAR} w-[55%]`} /></p><p className={TILE_VALUE}><span className={`${BAR} w-[35%]`} /></p>
+    {subs?.includes(i) ? <p className="m-0 mt-[2px] text-[12px] leading-[16px]"><span className={`${BAR} h-[12px] w-[60%]`} /></p> : null}
   </div>)}</div>;
+}
+/** 빈 상태(공용 Empty) 높이와 같은 로딩 자리. 목록이 비어 있어도 아래 구역이 밀리지 않는다. */
+function EmptyLoading() {
+  return <div className="flex min-h-[231px] items-center justify-center" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[40%]`} /></div>;
 }
 function ChartSkeleton({ count, grid }: { count: number; grid: string }) {
   return <div className={grid} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: count }, (_, i) => <div key={i} className={CHART_BOX} />)}</div>;
@@ -259,23 +266,23 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
     {ops.isError && !s ? <Section title="서버"><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
     <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} failed={!s && ops.isError} onRetry={refetch} info={m?.workers} flag={flagged('workers')} />
     <Section id="queue" flag={flagged('queue')} title="처리 대기">
-      {!s ? <TileSkeleton count={6} grid={TILE_GRID_6} minH={TILE_TALL} /> : <div className={`${TILE_GRID_6} ${TILE_TALL}`}>
+      {!s ? <TileSkeleton count={6} grid={TILE_GRID_6} subs={[1, 3, 5]} /> : <div className={TILE_GRID_6}>
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
         <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
         <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
         <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > LIMITS.queue ? 'warn' : undefined} />
-        <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
+        <Tile label="AI 키 오류 24시간" value={keyErrorTile(s.ai).value} sub={keyErrorTile(s.ai).sub} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
       </div>}
     </Section>
     <Section id="push" flag={flagged('push')} title="알림 못 보냄 (24시간)">
-      {!s ? <TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /> : <div className={`${TILE_GRID_4} ${TILE_TALL}`}>
+      {!s ? <TileSkeleton count={4} grid={TILE_GRID_4} subs={[2, 3]} /> : <div className={TILE_GRID_4}>
         <Tile label="못 보낸 알림" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
         {m?.push ? <>
           <Tile label="전송 실패" value={m.push.failed_24h ?? 0} />
           <Tile label="기기 만료(404)" value={m.push.expired_404_24h ?? 0} sub={`7일 ${m.push.expired_404_7d ?? 0}`} />
           <Tile label="기기 만료(410)" value={m.push.expired_410_24h ?? 0} sub={`7일 ${m.push.expired_410_7d ?? 0}`} />
-        </> : moreLoading ? <><Tile label="전송 실패" value="–" /><Tile label="기기 만료(404)" value="–" /><Tile label="기기 만료(410)" value="–" /></> : null}
+        </> : moreLoading ? <><Tile label="전송 실패" value="–" /><Tile label="기기 만료(404)" value="–" sub=" " /><Tile label="기기 만료(410)" value="–" sub=" " /></> : null}
       </div>}
     </Section>
     <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판">
@@ -432,7 +439,17 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
   const status = lastAt == null ? null : liveNow
     ? <span className="inline-flex items-center gap-[6px] text-[13px] font-normal text-ink-2"><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
     : <span className="text-[13px] font-normal text-ink-2">멈춤</span>;
+  const [open, setOpen] = useState(false);
   return <>
+    <Section title="그래프">
+      <div className={BOX}>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`${COLLAPSE_HEAD} !min-h-[52px] !text-[15px] !font-normal !text-ink-2`}>
+          <span>그래프 보기</span>
+          <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      </div>
+    </Section>
+    {open ? <>
     <Section title="서버 그래프" action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
       {series.query.isError && !data ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <ChartSkeleton count={3} grid={grid} /> : <div className={grid}>
         <Chart title="메모리 사용률" kind="line" x={cols.sx} y={cols.mem} max={100} format={pct} />
@@ -448,6 +465,7 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
         <Chart title="새 공지" kind="bars" x={cols.hx} y={cols.notices} format={num} headline="sum" />
       </div>}
     </Section>
+    </> : null}
   </>;
 }
 
@@ -529,7 +547,7 @@ function UsersPage() {
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={3} />
-      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요.' : '아직 사용자가 없어요.'}</Empty>
+      : rows.length === 0 ? <EmptyPanel title={query ? '찾는 사용자가 없어요' : '아직 사용자가 없어요'} body={query ? '다른 이메일이나 이름으로 찾아보세요' : '가입한 사람이 생기면 여기에 보여요'} />
       : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW}>
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
@@ -537,8 +555,8 @@ function UsersPage() {
         </div>
         {!user.onboarded || user.ai_providers?.length || user.ai_key_error ? <div className="mt-[2px] flex flex-wrap items-center gap-[6px]">
           {!user.onboarded ? <span className={BADGE_TONE.soon}>첫 설정 전</span> : null}
+          {user.ai_key_error ? <span className={`${BADGE_TONE.danger} inline-flex items-center gap-[4px]`}><span aria-hidden="true" className="size-[6px] rounded-full bg-danger" />키 오류</span> : null}
           {user.ai_providers?.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>)}
-          {user.ai_key_error ? <span className={BADGE_TONE.soon}>키 오류</span> : null}
         </div> : null}
         <p className={ROW_META}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
       </div>)}</div>}
@@ -568,8 +586,8 @@ function ReportsPage() {
   return <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[12px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
-    {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={1} />
-      : rows.length === 0 ? <Empty>신고된 글이 없어요.</Empty>
+    {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <EmptyLoading />
+      : rows.length === 0 ? <EmptyPanel title="신고된 글이 없어요" body="신고가 들어오면 여기에 보여요" />
       : <div className={BOX}>{rows.map((row) => <div key={`${row.kind}-${row.post_id}`} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
           <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, `신고 ${row.reports}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
@@ -594,16 +612,19 @@ const FEEDBACK_KIND: Record<string, string> = { bug: '문제 신고', idea: '제
 
 /** 문의 한 건. 오른쪽 아래에 [반영함](보조 단추), 이미 반영했으면 "반영함 · 날짜"와 [되돌리기]. */
 function FeedbackItem({ row, resolvedAt, busy, onSet }: { row: FeedbackRow; resolvedAt: string | null; busy: boolean; onSet: (row: FeedbackRow, resolved: boolean) => void }) {
-  return <div className={`${ROW} min-[720px]:items-start`}>
+  // 답장 주소 줄과 반영 조작을 한 줄에 둔다(주소가 없어도 조작 줄은 같은 자리). 상태 글자(STATUS_META)는 단추와 다른 모양이다.
+  return <div className={`${ROW} min-[1280px]:grid-cols-1!`}>
     <div className={ROW_MAIN}>
       <p className={ROW_META}>{[FEEDBACK_KIND[row.kind] ?? row.kind, row.user_email, `${ago(row.created_at)}`].filter(Boolean).join(' · ')}</p>
       <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
-      {row.reply_email ? <p className={`${ROW_META} mt-[2px]`}>답장 받을 주소 {row.reply_email}</p> : null}
     </div>
-    <div className="flex flex-none items-center justify-end gap-[8px] self-end">
-      {resolvedAt
-        ? <><span className={`${ROW_META} mt-0 text-accent`}>반영함 · {monthDay(resolvedAt)}</span><button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => onSet(row, false)}>되돌리기</button></>
-        : <button type="button" className={SETTINGS_ACTION} disabled={busy} onClick={() => onSet(row, true)}>반영함</button>}
+    <div className="flex min-h-[44px] items-center justify-between gap-[8px]">
+      <p className={`${ROW_META} mt-0 min-w-0`}>{row.reply_email ? `답장 받을 주소 ${row.reply_email}` : ''}</p>
+      <div className="flex flex-none items-center gap-[4px]">
+        {resolvedAt
+          ? <><span className={`${STATUS_META} ${STATUS_TONE.result}`}>반영함 · {monthDay(resolvedAt)}</span><button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => onSet(row, false)}>되돌리기</button></>
+          : <button type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => onSet(row, true)}>반영함</button>}
+      </div>
     </div>
   </div>;
 }
@@ -646,8 +667,8 @@ function RequestsPage() {
   };
   return <>
     <Section title="게시판 추가 요청">
-      {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <Loading rows={1} />
-        : requestRows.length === 0 ? <Empty>받은 요청이 없어요.</Empty>
+      {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <EmptyLoading />
+        : requestRows.length === 0 ? <EmptyPanel title="받은 요청이 없어요" body="게시판 추가 요청이 오면 여기에 보여요" />
         : <div className={BOX}>{requestRows.map((row) => {
           const status = REQUEST_STATUS[row.status] ?? { text: row.status, tone: 'ok' as const };
           return <div key={row.id} className={ROW}>
@@ -662,8 +683,8 @@ function RequestsPage() {
     </Section>
     <Section title="문의">
       {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
-      {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <Loading rows={1} />
-        : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요.</Empty>
+      {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <EmptyLoading />
+        : feedbackRows.length === 0 ? <EmptyPanel title="받은 문의가 없어요" body="문의가 오면 여기에 보여요" />
         : <>
           {openRows.length ? <div className={BOX}>{openRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={null} busy={pending.has(row.id)} onSet={set} />)}</div> : <Empty>반영할 문의가 없어요.</Empty>}
           {doneRows.length ? <>

@@ -14,7 +14,7 @@ export interface Overview {
 export interface Ops {
   server: { collected_at: string; snapshot: { memory_kb?: Record<string, number | null>; load?: number[] | null; disk_bytes?: { total: number; free: number }; uptime_seconds?: number; units?: Record<string, UnitStatus> } } | null;
   ocr: { pending: number; failed: number; failed_permanent: number; failed_retry: number; image_only_7d: number; ready: number; tried_1h: number };
-  ai: { judged_1h: number; judged_24h: number; graduation_pending: number; key_errors_24h: number; keys_active: number };
+  ai: { judged_1h: number; judged_24h: number; graduation_pending: number; key_errors_24h: number; keys_active: number; limited_24h?: number };
   push: { sent_24h: number; not_sent_24h: number };
   notices: { new_24h: number; total: number };
   stale_sources: { id: string; name: string; last_success_at: string | null }[];
@@ -183,4 +183,10 @@ export function stripText(items: Item[]): string {
   const workers = items.filter((item) => item.worker);
   const name = top.worker && workers.length > 2 ? `워커 ${workers.length}개` : top.label;
   return `확인 필요 ${items.length}건 · ${name}`;
+}
+
+/** 'AI 키 오류 24시간' 타일의 값. 오류는 비활성(인증 거부) 키도 세므로 활성 키 수를 분모로 쓰지 않는다.
+ *  사용 한도(limited_24h)는 오류가 아니라 정보라 경고 숫자에 넣지 않고 보조 글줄로만 보인다. 필드가 없는 구버전 서버면 그 줄만 숨긴다. */
+export function keyErrorTile(ai: Pick<Ops['ai'], 'key_errors_24h' | 'limited_24h'>): { value: string; sub?: string } {
+  return { value: `${ai.key_errors_24h}개`, sub: typeof ai.limited_24h === 'number' ? `사용 한도 ${ai.limited_24h}건` : undefined };
 }

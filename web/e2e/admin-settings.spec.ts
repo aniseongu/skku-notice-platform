@@ -63,8 +63,8 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
       { id: 'm2', kind: 'idea', body: '저장 목록 정렬을 바꿔 주세요', created_at: '2026-12-04T01:00:00Z', resolved_at: null },
     ]);
     if (rpc === 'admin_overview') return json({ ...(options.feedback ? { feedback_open: FEEDBACK.length - resolved.size } : {}), users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded || options.todo ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
-    if (rpc === 'admin_ops_status' && options.crowded) return json({ server: null, ocr: { pending: 30, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 30, key_errors_24h: 2, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 4 }, notices: { new_24h: 0, total: 0 }, stale_sources: [{ id: 'a', name: '게시판 A', last_success_at: null }, { id: 'b', name: '게시판 B', last_success_at: null }] });
-    if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
+    if (rpc === 'admin_ops_status' && options.crowded) return json({ server: null, ocr: { pending: 30, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 30, key_errors_24h: 2, keys_active: 1, limited_24h: 1 }, push: { sent_24h: 0, not_sent_24h: 4 }, notices: { new_24h: 0, total: 0 }, stale_sources: [{ id: 'a', name: '게시판 A', last_success_at: null }, { id: 'b', name: '게시판 B', last_success_at: null }] });
+    if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1, limited_24h: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
@@ -80,6 +80,8 @@ async function open(page: Page, user: string, admin: boolean, path = '/?api=samp
 }
 // 계정 정보를 다 받기 전까지(최대 5초) 설정은 숨겨 두므로 첫 확인만 넉넉히 기다린다.
 async function settled(page: Page) { await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible({ timeout: 15000 }); }
+// 그래프는 접혀 있어서 보려면 한 번 펼친다.
+const openCharts = async (page: Page) => { const head = page.getByRole('button', { name: '그래프 보기' }); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); };
 const row = (page: Page) => page.getByRole('link', { name: /^관리자/ });
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -148,6 +150,7 @@ test('admin console: entering and switching tabs does not move the screen (layou
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   await expect(page.getByText('OCR 건너뜀')).toBeVisible();
+  await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible();
   await page.waitForTimeout(1200);
   const entry = await readShift(page);
@@ -156,9 +159,9 @@ test('admin console: entering and switching tabs does not move the screen (layou
   await expect(page.getByText('김성대')).toBeVisible();
   await page.waitForTimeout(600);
   await page.getByRole('radio', { name: '신고' }).click();
-  await expect(page.getByText('신고된 글이 없어요.')).toBeVisible();
+  await expect(page.getByText('신고된 글이 없어요')).toBeVisible();
   await page.getByRole('radio', { name: '요청·문의' }).click();
-  await expect(page.getByText('받은 문의가 없어요.')).toBeVisible();
+  await expect(page.getByText('받은 문의가 없어요')).toBeVisible();
   await page.waitForTimeout(600);
   const tabs = await readShift(page);
   console.log(`[${test.info().project.name}] CLS entry=${entry.toFixed(4)} tabs=${tabs.toFixed(4)}`);
@@ -171,7 +174,7 @@ test('admin console: tabs have icons, section titles are plain text like the set
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   for (const name of ['운영', '사용자', '신고', '요청·문의']) await expect(page.getByRole('radio', { name }).locator('svg')).toHaveCount(1);
-  for (const name of ['사용자', '서버', '서버 그래프', '처리 대기']) await expect(page.getByRole('region', { name, exact: true }).getByRole('heading').locator('svg')).toHaveCount(0);
+  for (const name of ['사용자', '서버', '그래프', '처리 대기']) await expect(page.getByRole('region', { name, exact: true }).getByRole('heading').locator('svg')).toHaveCount(0);
   const analytics = page.getByRole('link', { name: /Cloudflare Web Analytics/ });
   await expect(analytics).toHaveAttribute('href', 'https://dash.cloudflare.com/?to=/:account/web-analytics');
   await expect(analytics).toHaveAttribute('target', '_blank');
@@ -184,6 +187,7 @@ test('admin console: last data of the same account shows before the network answ
   await open(page, 'admin-cache-a', true);
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
+  await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible();
   await page.getByRole('radio', { name: '사용자' }).click();
   await expect(page.getByText('김성대')).toBeVisible();
@@ -246,6 +250,7 @@ test('admin console: crowded data (reports, failed workers, no server record) do
   await expect(page.getByRole('radio', { name: /요청·문의/ })).toHaveAccessibleName('요청·문의, 대기 4건');
   await expect(page.getByRole('button', { name: /확인 필요 8개/ })).toBeVisible();
   await expect(page.getByText('게시판 A')).toBeVisible();
+  await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible();
   await page.waitForTimeout(1200);
   const shift = await readShift(page);
@@ -311,7 +316,7 @@ test('admin console: status strip says everything is fine, and the old "확인�
   expect(order.indexOf('서버')).toBeLessThan(order.indexOf('워커'));
   expect(order.indexOf('워커')).toBeLessThan(order.indexOf('처리 대기'));
   expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('사용자'));
-  expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('서버 그래프'));
+  expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('그래프'));
   await expect(page.getByText('확인 필요', { exact: true })).toHaveCount(0);
 });
 
@@ -385,6 +390,7 @@ test('admin console: all-data screen (more + crowded) does not move either', asy
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' })).toContainText('Gemini 오늘 호출');
+  await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible();
   await page.waitForTimeout(1200);
   const shift = await readShift(page);
@@ -518,6 +524,7 @@ test('admin console: first load, manual refresh and the 1-minute refresh all go 
   const track = { active: 0, peak: 0, order: [] as string[] };
   await open(page, 'admin-flow', true, '/?api=sample/api/v1&view=settings', 120, { more: 'data', track });
   await row(page).click();
+  await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible({ timeout: 20000 });
   expect(track.order.slice(0, 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
   const before = track.order.length;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attention, failureText, stripText, workerState } from '../src/admin/admin-status.ts';
+import { attention, failureText, keyErrorTile, stripText, workerState } from '../src/admin/admin-status.ts';
 
 const okOps = (extra = {}) => ({
   server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000, available: 400, swap_total: 1000, swap_free: 900 }, disk_bytes: { total: 100, free: 50 }, units: {} }, ...extra },
@@ -79,4 +79,11 @@ test('not loaded is not normal: any missing data group blocks the "all normal" l
   assert.equal(allClear([{}], []), false);
   // 상태를 못 받고 기록에도 증거가 없으면 항목은 비지만 gaps가 막는다.
   assert.deepEqual(attention(undefined, undefined, { workers: {} }), []);
+});
+
+test('keyErrorTile: 분모 없이 개수만, 사용 한도는 보조 글줄(없으면 숨김), 한도는 경고 항목에 안 들어간다', () => {
+  assert.deepEqual(keyErrorTile({ key_errors_24h: 3, limited_24h: 2 }), { value: '3개', sub: '사용 한도 2건' });
+  assert.deepEqual(keyErrorTile({ key_errors_24h: 0 }), { value: '0개', sub: undefined });
+  const s = okOps(); s.ai.limited_24h = 5;
+  assert.equal(attention(undefined, s, undefined).some((item) => /한도/.test(item.label)), false);
 });
