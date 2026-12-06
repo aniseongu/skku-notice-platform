@@ -180,7 +180,8 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
                 response.raise_for_status()
                 # iter_bytes() decodes HTTP compression before yielding a chunk. Reject it
                 # before reading: a tiny gzip body could otherwise allocate far above our cap.
-                if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+                encoding = (response.headers.get("Content-Encoding") or "").strip().lower()
+                if encoding not in ("", "identity"):
                     return fail("content-encoding")
                 mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
                 if not mime_type.startswith("image/") and not (

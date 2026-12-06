@@ -292,7 +292,9 @@ def test_batch_exit_code(monkeypatch, capsys, result, exit_code):
 
 
 @pytest.mark.parametrize(("outcomes", "exit_code", "status"), [
-    (["timeout", "network"], 1, "all-failed"),
+    (["timeout", "network"], 0, "partial-failure"),
+    (["timeout", "network", "http-503"], 1, "all-failed"),
+    (["http-404", "not-image", "timeout"], 0, "partial-failure"),
     (["timeout", "network", "http-503", "http-502", "timeout"], 1, "all-failed"),
     (["timeout"], 0, "partial-failure"),
     (["timeout", "received"], 0, "partial-failure"),

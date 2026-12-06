@@ -408,7 +408,7 @@ def run_one(
                 return "skipped"
             print(f"OCR fetch failed: image={url_digest[:12]} reason={reason}", flush=True)
             if reason in FETCH_FAILURE_MARKERS:
-                count_fetch(failed=True)
+                # 404·410·그림 아님은 이 그림 하나의 문제라 받기 장애(exit 1) 판단에 세지 않는다.
                 if confirmed_fetch_failure(candidate.get("last_attempt_at"), now, reason):
                     store.skip_permanently(notice_id, image_url, was_ready=was_ready)
                     log_permanent(url_digest, f"fetch {reason} confirmed after 24h")
@@ -503,7 +503,9 @@ def main() -> int:
         print(f"OCR worker failed: {type(exc).__name__}", flush=True)
         return 1
     # Safety rejections (size/encoding) are intentional skips, not transport failures.
-    outage = counts["fetch_attempted"] >= 2 and counts["fetch_failed"] == counts["fetch_attempted"]
+    # 일시 실패(시간 초과·연결·5xx)만 세고 3건 이상이 모두 실패했을 때만 장애로 본다.
+    # 한두 건은 거짓 경고가 된다.
+    outage = counts["fetch_attempted"] >= 3 and counts["fetch_failed"] == counts["fetch_attempted"]
     fetch_status = "all-failed" if outage else "partial-failure" if counts["fetch_failed"] else "ok"
     print(f"OCR worker: {counts} fetch_status={fetch_status} exit={int(outage)}", flush=True)
     return int(outage)
