@@ -170,17 +170,23 @@ const CANVAS_SWITCH_LABEL = '아이캠퍼스 알림';
 const CANVAS_SWITCH_HELP = '과제 마감과 하루 요약을 이 기기로 받아요';
 function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode { return next ? (current === 'off' ? 'reminders' : current) : 'off'; }
 
-const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
+export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
 
 /** 구역 제목 바로 아래 한 줄 설명. 어느 설정 쪽이든 14px 한 가지이고 아래에 구분선을 두지 않는다. */
 const SECTION_NOTE = 'settings-lead m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]';
-const BOX = 'box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:bg-transparent min-[720px]:p-0';
+/** 구역 안 줄 묶음의 면. 관리자 화면도 같은 모양을 쓴다. */
+export const BOX = 'box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:bg-transparent min-[720px]:p-0';
+
+/** 구역 제목 한 줄(제목만, 제목 + 오른쪽 동작). 관리자 화면도 같은 부품을 쓴다. */
+export const HEAD = 'settings-head mt-[28px] mb-[8px] text-[14px] leading-[20px] font-semibold text-ink-2';
+export const HEAD_ROW = 'settings-head-row mt-[28px] mb-[8px] flex items-center justify-between gap-[12px] pr-[var(--gutter)] min-[720px]:pr-0';
+export const HEAD_ROW_TITLE = 'settings-head m-0 text-[14px] leading-[20px] font-semibold text-ink-2';
 
 /** 설정의 한 구역. 쪽에 구역이 하나뿐이면 title을 비우고 label만 준다(쪽 제목과 같은 말을 다시 쓰지 않는다). 제목이 없으면 PC의 윗선도 두지 않는다. */
 function Section({ id, title, label, action, children }: { id: string; title?: string; label?: string; action?: ReactNode; children: ReactNode }) {
   if (!title) return <section aria-label={label} className="mt-[24px]"><div className={BOX}>{children}</div></section>;
   return <section aria-labelledby={id}>
-    {action ? <div className="settings-head-row mt-[28px] mb-[8px] flex items-center justify-between gap-[12px] pr-[var(--gutter)] min-[720px]:pr-0"><h2 id={id} className="settings-head m-0 text-[14px] leading-[20px] font-semibold text-ink-2">{title}</h2>{action}</div> : <h2 id={id} className="settings-head mt-[28px] mb-[8px] text-[14px] leading-[20px] font-semibold text-ink-2">{title}</h2>}
+    {action ? <div className={HEAD_ROW}><h2 id={id} className={HEAD_ROW_TITLE}>{title}</h2>{action}</div> : <h2 id={id} className={HEAD}>{title}</h2>}
     <div className={`${BOX} min-[720px]:border-t min-[720px]:border-line`}>{children}</div></section>;
 }
 

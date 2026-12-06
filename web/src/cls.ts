@@ -24,6 +24,14 @@ export const SWITCH_ROW = 'switch-row group/sw [@media(hover:hover)]:hover:enabl
 export const SWITCH_ONLY = 'switch-row switch-only group/sw [@media(hover:hover)]:hover:enabled:bg-hover active:enabled:bg-hover flex min-h-[44px] w-auto flex-none items-center justify-between gap-[12px] border-0 bg-transparent p-0 ml-auto text-left text-ink disabled:opacity-[0.55]';
 export const SWITCH = 'switch relative h-[28px] w-[46px] flex-none rounded-pill border border-ink-2 bg-[color-mix(in_oklch,var(--text-3)_16%,var(--surface))] [transition:background_.15s,border-color_.15s] group-aria-checked/sw:border-accent group-aria-checked/sw:bg-accent after:absolute after:top-[2px] after:left-[2px] after:size-[22px] after:rounded-[50%] after:bg-[light-dark(var(--surface),var(--text-2))] group-aria-checked/sw:after:bg-surface after:content-[\'\'] after:[box-shadow:0_1px_2px_oklch(0.2_0.02_var(--h)/0.25)] after:[transition:transform_.15s] group-aria-checked/sw:after:[transform:translateX(18px)] motion-reduce:[transition:none] motion-reduce:after:[transition:none]';
 export const BADGE = 'badge rounded-pill bg-sunken px-[8px] py-[1px] text-[12px] font-semibold text-ink-2';
+/** BADGE의 글자색 변형. BADGE에 text-* 를 덧붙이면 어느 쪽이 이길지 정해지지 않아서 색마다 완성된 이름으로 둔다. */
+export const BADGE_TONE = {
+  soon: 'badge rounded-pill bg-sunken px-[8px] py-[1px] text-[12px] font-semibold text-soon',
+  danger: 'badge rounded-pill bg-sunken px-[8px] py-[1px] text-[12px] font-semibold text-danger',
+  accent: 'badge rounded-pill bg-sunken px-[8px] py-[1px] text-[12px] font-semibold text-accent',
+} as const;
+/** 탭 모서리에 다는 건수 표시(진한 면 + 밝은 글자). 빨간 알림 점이 아니라 선택 칩과 같은 ink 면을 쓴다. */
+export const BADGE_COUNT = 'badge inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-ink px-[5px] text-[11px] leading-none font-semibold text-bg tabular-nums';
 
 /** 같은 폭으로 나누는 세그먼트. 열 수는 쓰는 화면에서 정한다. */
 const SEGMENTED = 'segmented rounded-md bg-sunken p-[3px] [align-self:flex-start]';
@@ -89,3 +97,11 @@ const BAR_BASE = 'inline-flex items-center justify-center gap-[6px] [&_.i]:size-
 export const SELECT_BAR_GHOST = `ghost-button ${BAR_BASE} max-[719px]:border max-[719px]:border-line max-[719px]:bg-surface max-[719px]:text-ink max-[719px]:[@media(hover:hover)]:enabled:hover:bg-hover max-[719px]:enabled:active:bg-hover max-[719px]:disabled:bg-transparent max-[719px]:disabled:text-ink-3`;
 /** 선택 끝내기: 위 줄 글자 단추(TEXT_BUTTON과 같은 반응). */
 export const SELECT_BAR_TEXT = 'inline-flex min-h-[44px] items-center justify-center gap-[6px] [&_.i]:size-[18px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 '+OPTION_HOVER;
+
+/** 화면 아래 토스트와 업데이트 알림 줄이 같이 쓰는 껍데기와 자리(아래 가운데). */
+export const TOAST_SHELL = 'rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]';
+export const TOAST_PLACE = 'fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)]';
+/** 어두운 토스트 위의 글자 단추(눌림 44px는 위아래 여백으로 늘려 줄 높이를 키우지 않는다). 강조는 밑줄·굵기, 보조는 흐린 글자. */
+const TOAST_BUTTON = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border-0 bg-transparent px-[8px] [font:inherit] [@media(hover:hover)]:hover:bg-on-toast/10 active:bg-on-toast/10 -my-[11px]';
+export const TOAST_BUTTON_MAIN = `${TOAST_BUTTON} font-semibold text-on-toast underline underline-offset-[3px]`;
+export const TOAST_BUTTON_SUB = `${TOAST_BUTTON} font-normal text-on-toast/70`;

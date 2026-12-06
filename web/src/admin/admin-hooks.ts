@@ -8,7 +8,7 @@ export const StoreContext = createContext<AdminStore | null>(null);
 const RECENT = 'admin_server_recent';
 
 /** 단건 함수 호출. 같은 요청의 마지막 값이 있으면 먼저 보여 주고(오래된 값으로 표시) 바로 새로 받는다. */
-export function useAdminCustom<T extends BaseRecord>(url: string, options: { payload?: Record<string, unknown>; refetchInterval?: number; enabled?: boolean; keepPrevious?: boolean } = {}) {
+export function useAdminCustom<T extends BaseRecord>(url: string, options: { payload?: Record<string, unknown>; refetchInterval?: number; enabled?: boolean; keepPrevious?: boolean; retry?: number } = {}) {
   const store = useContext(StoreContext);
   const name = url === RECENT ? null : `${url}|${JSON.stringify(options.payload ?? {})}`;
   const cached = name && store ? store.read<T>(name) : undefined;
@@ -16,6 +16,7 @@ export function useAdminCustom<T extends BaseRecord>(url: string, options: { pay
     url, method: 'post', config: options.payload ? { payload: options.payload } : undefined,
     queryOptions: {
       refetchInterval: options.refetchInterval, enabled: options.enabled,
+      ...(options.retry !== undefined ? { retry: options.retry } : {}),
       // 기기에서 읽은 값은 아직 새로 받지 않은 것이므로 열 때 항상 한 번 다시 받는다(30초 신선 기준을 건너뜀).
       ...(cached?.disk ? { refetchOnMount: 'always' as const } : {}),
       ...(options.keepPrevious ? { placeholderData: (previous: unknown) => previous as never } : {}),

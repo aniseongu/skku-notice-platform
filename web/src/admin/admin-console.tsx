@@ -2,27 +2,31 @@ import { Refine, useCustomMutation } from '@refinedev/core';
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BADGE, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, TEXT_BUTTON } from '../cls';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { BADGE, BADGE_COUNT, BADGE_TONE, COLLAPSE_HEAD, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, TEXT_BUTTON } from '../cls';
+import { BOX as SETTINGS_BOX, HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
 import { Chart } from './admin-chart';
 import { openAdminStore, peekAdminStore } from './admin-cache';
 import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
+import { createFlow, type Flow } from './admin-flow';
 import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
-import { AlertIcon, BarsIcon, ChartIcon, CheckCircleIcon, ClockIcon, DatabaseIcon, FlagIcon, InfoIcon, MessageIcon, PlusSquareIcon, PulseIcon, ServerIcon, UsersIcon, WorkerIcon } from './admin-icons';
+import { AlertIcon, CheckCircleIcon, FlagIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { LIMITS, WORKERS, attention, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { LIMITS, WORKERS, allClear, attention, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
-const SECTION_HEAD = 'mt-[28px] mb-[8px] flex min-h-[28px] items-center justify-between gap-[12px] text-[14px] leading-[20px] font-semibold text-ink-2';
-const BOX = 'rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:border-t min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-0';
-const ROW = 'flex flex-col gap-[4px] py-[14px] [&+&]:border-t [&+&]:border-line min-[720px]:flex-row min-[720px]:items-center min-[720px]:gap-[16px]';
-const ROW_MAIN = 'min-w-0 flex-1';
+/* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
+const BOX = `${SETTINGS_BOX} min-[720px]:border-t min-[720px]:border-line`;
+const ROW = SETTING_ROW_CLASS;
+const ROW_MAIN = 'min-w-0';
 const ROW_TITLE = 'm-0 text-[15px] leading-[22px] font-medium text-ink [overflow-wrap:anywhere]';
-const ROW_META = 'm-0 text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]';
+const ROW_META = 'm-0 mt-[2px] text-[14px] leading-[20px] text-ink-2 [overflow-wrap:anywhere]';
+/* 줄 오른쪽에 두는 상태·동작은 설정과 같이 넓은 화면에서 오른쪽 끝으로 붙인다. */
+const ROW_SIDE = 'min-[1280px]:justify-self-end min-[1280px]:text-right';
 const TILE_GRID = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[1280px]:grid-cols-6';
 const TILE_BASE = 'rounded-lg bg-surface px-[16px] py-[14px] border';
 const TILE = `${TILE_BASE} border-transparent min-[720px]:border-line`;
@@ -38,7 +42,6 @@ const TILE_GRID_7 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4 min-[128
 const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line';
 /* 보조 글줄이 있는 타일이 한 칸이라도 있는 묶음은 모든 타일을 같은 높이로 잡는다. */
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
-const ROW_STACKED = 'flex flex-col gap-[4px] py-[14px] [&+&]:border-t [&+&]:border-line';
 
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
 const TABS: readonly (readonly [Tab, string, ReactNode])[] = [['ops', '운영', <PulseIcon />], ['users', '사용자', <UsersIcon />], ['reports', '신고', <FlagIcon />], ['requests', '요청·문의', <MessageIcon />]];
@@ -123,7 +126,7 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
 function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>> }) {
   const options = TABS.map(([id, text, icon]) => {
     const n = counts?.[id] ?? 0;
-    return [id, text, icon, n > 0 ? { label: `대기 ${n}건`, node: <span aria-hidden="true" className="absolute -top-[6px] left-[calc(50%+12px)] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2 inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-danger px-[4px] text-[11px] leading-none font-bold text-on-accent tabular-nums">{n > 99 ? '99+' : n}</span> } : undefined] as const;
+    return [id, text, icon, n > 0 ? { label: `대기 ${n}건`, node: <span aria-hidden="true" className={`${BADGE_COUNT} absolute -top-[6px] left-[calc(50%+12px)] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2`}>{n > 99 ? '99+' : n}</span> } : undefined] as const;
   });
   return <nav aria-label="관리 메뉴" className="pt-[8px]">
     <SegmentedChoice label="관리 메뉴" options={options} value={tab} onPick={onPick} grid columns={4} touchHeight />
@@ -133,27 +136,42 @@ function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; c
 /** 탭 줄과 운영 탭의 숫자 요청은 이 안에서 한 번만 한다. 다른 탭에서는 개요(대기 건수)만 갱신하고 나머지는 쉰다. */
 function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const ops = tab === 'ops';
-  const overview = useAdminCustom<Overview>('admin_overview', { refetchInterval: ops ? 60_000 : undefined });
-  // 무료 DB(버스트 CPU)가 한꺼번에 몰리면 첫 호출이 8초 제한을 넘기므로 중요한 것부터 차례로 받는다:
-  // 상태 → 게시판·저장 공간 → 그래프. 앞 요청이 끝나거나(성공·실패) 나서야 다음을 시작한다.
-  const status = useAdminCustom<Ops>('admin_ops_status', { refetchInterval: 60_000, enabled: ops });
-  const statusSettled = status.query.isFetched;
-  const more = useAdminCustom<More>('admin_ops_more', { refetchInterval: 60_000, enabled: ops && statusSettled });
-  const moreSettled = more.query.isFetched;
+  // 무료 DB(버스트 CPU)가 한꺼번에 몰리면 첫 호출이 8초 제한을 넘기므로, 최초·새로고침·자동 갱신(1분)·기간 바꾸기 모두
+  // 같은 순서(상태 → 개요 → 게시판·저장 공간 → 그래프·실시간)로 한 줄로 요청한다. 앞 흐름이 끝나기 전의 갱신은 시작하지 않는다.
+  // 재시도는 상태 호출에만 1회 둔다(그 밖은 다음 갱신이 대신한다).
+  const flow = useMemo(() => createFlow(), []);
+  const overview = useAdminCustom<Overview>('admin_overview', { enabled: !ops, retry: 0 });
+  const status = useAdminCustom<Ops>('admin_ops_status', { enabled: false, retry: 1 });
+  const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 0 });
+  const charts = useRef<(() => Promise<unknown>) | null>(null);
+  const latest = useRef({ overview, status, more });
+  latest.current = { overview, status, more };
+  const refresh = useCallback(() => flow.cycle([
+    () => latest.current.status.query.refetch(),
+    () => latest.current.overview.query.refetch(),
+    () => latest.current.more.query.refetch(),
+    () => charts.current?.() ?? Promise.resolve(),
+  ]), [flow]);
+  useEffect(() => {
+    if (!ops) return;
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [ops, refresh]);
   const o = overview.query.data?.data;
   const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + openFeedback(o) };
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} chartsReady={moreSettled} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
   </>;
 }
 
 /** flag가 있으면 제목 옆에 "확인 필요" 배지를 단다(색에만 기대지 않게 글자로도 알린다). */
-function Section({ title, icon, action, children, id, flag }: { title: string; icon?: ReactNode; action?: ReactNode; children: ReactNode; id?: SectionKey; flag?: boolean }) {
+function Section({ title, action, children, id, flag }: { title: string; action?: ReactNode; children: ReactNode; id?: SectionKey; flag?: boolean }) {
   return <section aria-label={title} id={id ? `admin-sec-${id}` : undefined} className="scroll-mt-[16px]">
-    <div className={SECTION_HEAD}><h2 tabIndex={-1} className="m-0 inline-flex items-center gap-[8px] text-[14px] leading-[20px] font-semibold text-ink-2 outline-none">{icon}{title}{flag ? <span className={`${BADGE} text-soon`}>확인 필요</span> : null}</h2>{action}</div>
+    <div className={HEAD_ROW}><h2 tabIndex={-1} className={`${HEAD_ROW_TITLE} inline-flex items-center gap-[8px] outline-none`}>{title}{flag ? <span className={BADGE_TONE.soon}>확인 필요</span> : null}</h2>{action}</div>
     {children}
   </section>;
 }
@@ -167,7 +185,7 @@ function Loading({ rows = 3 }: { rows?: number }) {
 }
 /** 빈 목록 안내도 로딩 줄 한 칸과 같은 높이라서, 비어 있어도 아래 구역이 밀리지 않는다. */
 function Empty({ children }: { children: ReactNode }) {
-  return <p className={`${NOTE_TEXT} flex min-h-[69px] items-center`}>{children}</p>;
+  return <p className={`${NOTE_TEXT} flex min-h-[74px] items-center`}>{children}</p>;
 }
 function TileSkeleton({ count, grid, minH }: { count: number; grid: string; minH?: string }) {
   return <div className={`${grid} ${minH ?? ''}`} aria-busy="true" aria-label="불러오는 중">{Array.from({ length: count }, (_, i) => <div key={i} className={TILE}>
@@ -186,7 +204,7 @@ function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; to
   return <div className={tone === 'warn' || tone === 'bad' ? TILE_EDGE[tone] : TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
 }
 
-type Query<T> = { data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
+type Query<T> = { error?: unknown; data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
 
 const scrollToSection = (id: SectionKey) => {
   const el = document.getElementById(`admin-sec-${id}`);
@@ -196,12 +214,15 @@ const scrollToSection = (id: SectionKey) => {
 };
 
 /** 탭 바로 아래 한 줄: 정상이면 "모두 정상이에요", 이상이면 "확인 필요 N건: …"(색과 글자 모두). 누르면 첫 이상 구역으로 간다(신고·문의는 그 탭으로). */
-function StatusStrip({ items, ready, onGo, onRefresh, busy }: { items: Item[]; ready: boolean; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
+function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Item[]; gaps: string[]; ready: boolean; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
   const worst = items.some((item) => item.tone === 'bad') ? 'bad' : 'warn';
   const shell = 'flex min-h-[52px] items-center gap-[8px] rounded-lg border';
   const refresh = <button type="button" className={`${TEXT_BUTTON} flex-none`} disabled={busy} aria-busy={busy} onClick={onRefresh} aria-label="화면 전체 새로고침">전체 새로고침</button>;
   if (!ready) return <div className={`${shell} mt-[12px] border-transparent bg-surface px-[var(--gutter)] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-[12px]`} role="status" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[45%]`} /></div>;
-  if (!items.length) return <div className={`${shell} mt-[12px] border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[12px]`}>
+  if (!items.length && gaps.length) return <div className={`${shell} mt-[12px] pl-[var(--gutter)] pr-[8px] min-[720px]:pl-[12px] border-soon bg-[color-mix(in_oklch,var(--soon)_10%,transparent)]`}>
+    <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gaps.join('·')}을 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
+  </div>;
+  if (allClear(items, gaps)) return <div className={`${shell} mt-[12px] border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[12px]`}>
     <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span className="text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
   </div>;
   const text = stripText(items);
@@ -213,8 +234,7 @@ function StatusStrip({ items, ready, onGo, onRefresh, busy }: { items: Item[]; r
   </div>;
 }
 
-function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; chartsReady: boolean }) {
-  const queryClient = useQueryClient();
+function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const o = overview.data?.data;
   const s = ops.data?.data;
   const rawMore = more.data?.data;
@@ -222,19 +242,23 @@ function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: T
   // 새 함수가 아직 없거나 오류면 이 부분만 숨기고 나머지는 그대로 둔다. 받는 중에는 자리만 잡는다.
   const moreLoading = !m && !more.isError && more.isPending;
   const busy = overview.isFetching || ops.isFetching || more.isFetching;
-  const refetch = () => { void queryClient.refetchQueries({ type: 'active' }); };
+  const refetch = refresh;
   const items = attention(o, s, m);
   const flagged = (key: SectionKey) => items.some((item) => item.section === key);
   const go = (item: Item) => { if (item.section === 'reports') onOpen('reports'); else if (item.section === 'requests') onOpen('requests'); else scrollToSection(item.section); };
-  const ready = (!!o || overview.isError) && (!!s || ops.isError);
+  // (admin_ops_more 함수 자체가 아직 없는 경우는 이 기능을 쓰지 않는 상태라 못 받은 것으로 세지 않는다.)
+  // 받지 못한 묶음이 하나라도 있으면 "모두 정상"이라고 하지 않는다. 게시판·저장 공간(more)이 올 때까지도 띠는 자리만 둔다.
+  const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
+  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending);
   const [info, setInfo] = useState(false);
   return <>
-    <StatusStrip items={items} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
+    <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
+    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gaps.join('·')}을 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
     {(ops.isError && s && ops.dataUpdatedAt) || (more.isError && m && more.dataUpdatedAt)
       ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...[ops.isError && s ? ops.dataUpdatedAt : null, more.isError && m ? more.dataUpdatedAt : null].filter((v): v is number => !!v))).toISOString())} 받은 값을 보여 줘요.</p> : null}
-    {ops.isError && !s ? <Section title="서버" icon={<ServerIcon />}><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
+    {ops.isError && !s ? <Section title="서버"><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
     <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} failed={!s && ops.isError} onRetry={refetch} info={m?.workers} flag={flagged('workers')} />
-    <Section id="queue" flag={flagged('queue')} title="처리 대기" icon={<ClockIcon />}>
+    <Section id="queue" flag={flagged('queue')} title="처리 대기">
       {!s ? <TileSkeleton count={6} grid={TILE_GRID_6} minH={TILE_TALL} /> : <div className={`${TILE_GRID_6} ${TILE_TALL}`}>
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
@@ -244,7 +268,7 @@ function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: T
         <Tile label="AI 키 오류 24시간" value={`${s.ai.key_errors_24h} / ${s.ai.keys_active}`} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
       </div>}
     </Section>
-    <Section id="push" flag={flagged('push')} title="알림 못 보냄 (24시간)" icon={<AlertIcon />}>
+    <Section id="push" flag={flagged('push')} title="알림 못 보냄 (24시간)">
       {!s ? <TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /> : <div className={`${TILE_GRID_4} ${TILE_TALL}`}>
         <Tile label="못 보낸 알림" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
         {m?.push ? <>
@@ -254,27 +278,27 @@ function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: T
         </> : moreLoading ? <><Tile label="전송 실패" value="–" /><Tile label="기기 만료(404)" value="–" /><Tile label="기기 만료(410)" value="–" /></> : null}
       </div>}
     </Section>
-    <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판" icon={<AlertIcon />}>
+    <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판">
       {!s ? <Loading rows={1} />
         : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했어요.</Empty>
         : <div className={BOX}>{s.stale_sources.map((source) => <div key={source.id} className={ROW}>
           <div className={ROW_MAIN}><p className={ROW_TITLE}>{source.name}</p><p className={ROW_META}>{source.id}</p></div>
-          <p className={`${ROW_META} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
+          <p className={`${ROW_META} ${ROW_SIDE} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
         </div>)}</div>}
     </Section>
-    {m ? <Section id="boards" flag={flagged('boards')} title="수집에 실패한 게시판 (24시간)" icon={<AlertIcon />}>
+    {m ? <Section id="boards" flag={flagged('boards')} title="수집에 실패한 게시판 (24시간)">
       {!m.boards?.length ? <Empty>실패한 게시판이 없어요.</Empty>
         : <div className={BOX}>{[...m.boards].sort((a, b) => Number(!!a.recovered) - Number(!!b.recovered)).map((board) => <div key={board.source_id} className={ROW}>
           <div className={ROW_MAIN}><p className={ROW_TITLE}>{board.source_id}</p><p className={ROW_META}>{board.recovered
             ? ['회복함', board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')
             : [board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')}</p></div>
-          <p className={`${ROW_META} ${board.recovered ? '' : TONE.warn}`}>실패 {board.failures_24h}회</p>
+          <p className={`${ROW_META} ${ROW_SIDE} ${board.recovered ? '' : TONE.warn}`}>실패 {board.failures_24h}회</p>
         </div>)}</div>}
-    </Section> : moreLoading ? <Section title="수집에 실패한 게시판 (24시간)" icon={<AlertIcon />}><Loading rows={1} /></Section> : null}
-    {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도" icon={<DatabaseIcon />}><TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /></Section> : null}
-    <Section title="사용자" icon={<UsersIcon />} action={<span className="inline-flex items-center gap-[4px]">
-      <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center rounded-sm px-[8px] text-[13px] font-normal text-ink-2 underline underline-offset-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover">Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
-      <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className="inline-flex size-[44px] flex-none items-center justify-center rounded-sm border-0 bg-transparent text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover"><InfoIcon /></button>
+    </Section> : moreLoading ? <Section title="수집에 실패한 게시판 (24시간)"><Loading rows={1} /></Section> : null}
+    {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /></Section> : null}
+    <Section title="사용자" action={<span className="inline-flex items-center gap-[4px]">
+      <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
+      <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className={HEADER_ICON_BUTTON}><InfoIcon /></button>
     </span>}>
       {overview.isError && !o ? <Failed onRetry={refetch} /> : !o ? <TileSkeleton count={6} grid={TILE_GRID} /> : <div className={TILE_GRID}>
         <Tile label="전체 가입" value={o.users_total} />
@@ -286,7 +310,7 @@ function OpsPage({ onOpen, overview, ops, more, chartsReady }: { onOpen: (tab: T
       </div>}
       {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봐요.</p> : null}
     </Section>
-    <OpsCharts ready={chartsReady} />
+    <OpsCharts flow={flow} chartsRef={charts} />
   </>;
 }
 
@@ -294,7 +318,7 @@ const TILE_GRID_6 = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-3 min-[128
 
 /** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. "켜진 지"는 제목 오른쪽 보조 정보로 둔다(타일 수를 짝수로). */
 function ServerSection({ server, flag }: { server: Ops['server'] | undefined; flag: boolean }) {
-  if (server === undefined) return <Section title="서버" icon={<ServerIcon />}><TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /></Section>;
+  if (server === undefined) return <Section title="서버"><TileSkeleton count={4} grid={TILE_GRID_4} minH={TILE_TALL} /></Section>;
   const snap: NonNullable<Ops['server']>['snapshot'] = server?.snapshot ?? {};
   const mem = snap.memory_kb ?? {};
   const memUsed = mem.total != null && mem.available != null ? (mem.total - mem.available) * 1024 : null;
@@ -303,7 +327,7 @@ function ServerSection({ server, flag }: { server: Ops['server'] | undefined; fl
   const disk = snap.disk_bytes;
   const { memPct, swapPct, diskFree } = serverReadings(snap);
   const up = snap.uptime_seconds != null ? ` · 켜진 지 ${Math.floor(snap.uptime_seconds / 86400)}일` : '';
-  return <Section id="server" flag={flag} title="서버" icon={<ServerIcon />} action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{!server ? '아직 기록이 없어요. 1분마다 기록해요' : late ? `${recorded(server.collected_at)}, 기록이 멈췄어요${up}` : `${recorded(server.collected_at)}${up}`}</span>}>
+  return <Section id="server" flag={flag} title="서버" action={<span className={`text-[13px] font-normal ${late ? TONE.bad : 'text-ink-2'}`}>{!server ? '아직 기록이 없어요. 1분마다 기록해요' : late ? `${recorded(server.collected_at)}, 기록이 멈췄어요${up}` : `${recorded(server.collected_at)}${up}`}</span>}>
     <div className={`${TILE_GRID_4} ${TILE_TALL}`}>
       <Tile label="메모리" value={memPct != null ? `${Math.round(memPct * 100)}%` : '–'}
         sub={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : undefined}
@@ -324,7 +348,7 @@ function StorageSection({ more, flag }: { more: More; flag: boolean }) {
   const bytesUsed = more.database?.bytes;
   const purge = more.purge;
   const providers = Object.entries(more.ai?.providers ?? {});
-  return <Section id="db" flag={flag} title="저장 공간·AI 한도" icon={<DatabaseIcon />}>
+  return <Section id="db" flag={flag} title="저장 공간·AI 한도">
     <div className={`${TILE_GRID_4} ${TILE_TALL}`}>
       <Tile label="DB 크기" value={ratio != null ? `${Math.round(ratio * 100)}%` : '–'}
         sub={bytesUsed != null && more.database?.limit_bytes ? `${bytes(bytesUsed)} / ${bytes(more.database.limit_bytes)}` : '아직 재지 않았어요'}
@@ -353,17 +377,39 @@ const dedupe = (points: ServerPoint[], since: number): ServerPoint[] => {
 };
 
 /** 시간별 그래프는 1분마다, 서버 그래프는 10초마다 새 점을 받아 그 자리에서 움직인다. */
-function OpsCharts({ ready }: { ready: boolean }) {
+function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const [range, setRange] = useState<Range>(6);
   const [extra, setExtra] = useState<ServerPoint[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, refetchInterval: 60_000, keepPrevious: true, enabled: ready });
+  // 조회는 모두 위의 한 줄(flow)로만 보낸다: 갱신 한 바퀴의 마지막 단계, 기간을 바꿀 때, 10초마다의 실시간 점. 스스로 시작하지 않는다.
+  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, keepPrevious: true, enabled: false, retry: 0 });
   const data = series.query.data?.data;
   const history = data?.server;
   const server = useMemo(() => dedupe([...(history ?? []), ...extra], now - range * 3600), [history, extra, range, now]);
   const lastAt = server.at(-1)?.[0];
-  const recent = useAdminCustom<ServerPoint[]>('admin_server_recent', { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() }, refetchInterval: 10_000, enabled: ready && lastAt != null });
+  const recent = useAdminCustom<ServerPoint[]>('admin_server_recent', { payload: { p_since: new Date((lastAt ?? now - range * 3600) * 1000).toISOString() }, enabled: false, retry: 0 });
   const fresh = recent.query.data?.data;
+  const latest = useRef({ series, recent, lastAt });
+  latest.current = { series, recent, lastAt };
+  useEffect(() => {
+    chartsRef.current = async () => {
+      await latest.current.series.query.refetch();
+      if (latest.current.lastAt != null) await latest.current.recent.query.refetch();
+    };
+    return () => { chartsRef.current = null; };
+  }, [chartsRef]);
+  const firstRange = useRef(true);
+  useEffect(() => {
+    if (firstRange.current) { firstRange.current = false; return; }
+    void flow.enqueue(() => latest.current.series.query.refetch());
+  }, [range, flow]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (flow.busy() || latest.current.lastAt == null || latest.current.recent.query.isFetching) return;
+      void flow.enqueue(() => latest.current.recent.query.refetch());
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [flow]);
   useEffect(() => {
     if (!Array.isArray(fresh) || !fresh.length) return;
     setExtra((previous) => dedupe([...previous, ...fresh], Date.now() / 1000 - 72 * 3600));
@@ -387,14 +433,14 @@ function OpsCharts({ ready }: { ready: boolean }) {
     ? <span className="inline-flex items-center gap-[6px] text-[13px] font-normal text-ink-2"><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
     : <span className="text-[13px] font-normal text-ink-2">멈춤</span>;
   return <>
-    <Section title="서버 그래프" icon={<ChartIcon />} action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
+    <Section title="서버 그래프" action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
       {series.query.isError && !data ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <ChartSkeleton count={3} grid={grid} /> : <div className={grid}>
         <Chart title="메모리 사용률" kind="line" x={cols.sx} y={cols.mem} max={100} format={pct} />
         <Chart title="스왑 사용률" kind="line" x={cols.sx} y={cols.swap} max={100} format={pct} />
         <Chart title="부하(1분 평균)" kind="line" x={cols.sx} y={cols.load} format={load} />
       </div>}
     </Section>
-    <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`} icon={<BarsIcon />}>
+    <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`}>
       {series.query.isError && !data ? null : !data ? <ChartSkeleton count={4} grid={hourlyGrid} /> : <div className={hourlyGrid}>
         <Chart title="AI 판정" kind="bars" x={cols.hx} y={cols.judged} format={num} headline="sum" />
         <Chart title="OCR 처리" kind="bars" x={cols.hx} y={cols.ocr} format={num} headline="sum" />
@@ -408,9 +454,15 @@ function OpsCharts({ ready }: { ready: boolean }) {
 /** 워커는 한 줄 요약(높이 고정)으로 두고, 눌러서 전체 줄을 펼친다. 실패가 늘어도 아래 구역이 밀리지 않고, 확인할 워커는 요약에 이름이 나온다. */
 function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Record<string, UnitStatus>; loading?: boolean; failed?: boolean; onRetry?: () => void; info?: Record<string, WorkerInfo | undefined>; flag: boolean }) {
   const [open, setOpen] = useState(false);
-  if (loading) return <Section title="워커" icon={<WorkerIcon />}><div className={BOX} aria-busy="true" aria-label="불러오는 중"><div className="flex min-h-[52px] items-center"><span className={`${BAR} w-[55%]`} /></div></div></Section>;
+  if (loading) return <Section title="워커"><div className={BOX} aria-busy="true" aria-label="불러오는 중"><div className="flex min-h-[52px] items-center"><span className={`${BAR} w-[55%]`} /></div></div></Section>;
   // 상태를 못 받았으면 워커를 하나씩 '상태 모름'으로 세지 않고 불러오지 못했다고만 알린다(서버 구역에도 같은 안내가 있다).
-  if (failed) return <Section title="워커" icon={<WorkerIcon />}><Failed onRetry={onRetry ?? (() => undefined)} /></Section>;
+  if (failed) {
+    // 상태는 못 받았어도 기록(more.workers)에 실패·누락이 있으면 그 증거는 그대로 보여 준다.
+    const evidence = WORKERS.map(([key, label]) => ({ key, label, info: info?.[key], state: workerEvidence(info?.[key]) })).filter((row) => row.state);
+    return <Section id="workers" flag={flag} title="워커"><Failed onRetry={onRetry ?? (() => undefined)} />
+      {evidence.length ? <div className={BOX}>{evidence.map((row) => <WorkerRow key={row.key} label={row.label} unit={undefined} info={row.info} state={row.state!} />)}</div> : null}
+    </Section>;
+  }
   const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], info: info?.[key], state: workerState(units?.[key], info?.[key]) }));
   const order = { bad: 0, warn: 1, run: 2, ok: 3 } as const;
   const sorted = [...rows].sort((a, b) => order[a.state.tone] - order[b.state.tone]);
@@ -419,21 +471,30 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
   const worst = problems.some((row) => row.state.tone === 'bad') ? 'bad' : problems.length ? 'warn' : running.length ? 'run' : 'ok';
   const names = (list: typeof rows) => list.map((row) => row.label).join(', ');
   const summary = problems.length ? `확인 필요 ${problems.length}개 · ${names(problems)}` : running.length ? `정상 · ${names(running)} 실행 중` : `모두 정상 · ${rows.length}개`;
-  return <Section id="workers" flag={flag} title="워커" icon={<WorkerIcon />}>
+  return <Section id="workers" flag={flag} title="워커">
     <div className={BOX}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`${COLLAPSE_HEAD} !min-h-[52px] !text-[15px] !font-normal !text-ink-2`}>
         <span className={`inline-flex min-w-0 items-center gap-[6px] ${worst === 'bad' ? 'font-semibold text-danger' : worst === 'warn' ? 'font-semibold text-soon' : ''}`}><span aria-hidden="true" className={`size-[8px] flex-none rounded-full ${DOT[worst]}`} /><span className="truncate">{summary}</span></span>
-        <span aria-hidden="true" className={`size-[8px] flex-none mr-[4px] border-b-[1.5px] border-r-[1.5px] border-ink-3 ${open ? '[transform:rotate(225deg)]' : '[transform:rotate(45deg)]'}`} />
+        <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open ? sorted.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} info={row.info} state={row.state} />) : null}
     </div>
   </Section>;
 }
 
+const BAD_TINT = ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:mx-0 min-[720px]:rounded-md min-[720px]:px-[12px] font-semibold';
 function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitStatus; info?: WorkerInfo; state: { text: string; tone: Tone } }) {
-  if (!unit || !unit.active) return <div className={ROW}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p></div><p className={ROW_META}>상태를 못 읽었어요</p></div>;
-  const tint = state.tone === 'bad' ? ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:mx-0 min-[720px]:rounded-md min-[720px]:px-[12px] font-semibold' : '';
+  const history = [
+    info?.last_success_at ? `${ago(info.last_success_at)} 마지막 성공` : info ? '성공 기록 없음' : null,
+    info?.last_failure ? `${info.last_failure.at ? `${ago(info.last_failure.at)} ` : ''}실패: ${failureText(info.last_failure)}` : null,
+    info?.overdue ? '정해진 시간에 실행되지 않았어요' : null,
+  ].filter(Boolean).join(' · ');
+  if (!unit || !unit.active) {
+    const bad = info && (state.tone === 'bad' || state.tone === 'warn');
+    return <div className={`${ROW}${bad && state.tone === 'bad' ? BAD_TINT : ''}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={ROW_META}>{history}</p> : null}</div>
+      <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었어요` : '상태를 못 읽었어요'}</p></div>;
+  }
+  const tint = state.tone === 'bad' ? BAD_TINT : '';
   const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
@@ -441,14 +502,9 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
     info?.duration_ms != null ? `걸린 시간 ${duration(info.duration_ms)}` : null,
     info?.candidate_ms != null ? `후보 조회 ${duration(info.candidate_ms)}` : null,
   ].filter(Boolean).join(' · ');
-  const history = [
-    info?.last_success_at ? `${ago(info.last_success_at)} 마지막 성공` : info ? '성공 기록 없음' : null,
-    info?.last_failure ? `${info.last_failure.at ? `${ago(info.last_failure.at)} ` : ''}실패: ${failureText(info.last_failure)}` : null,
-    info?.overdue ? '정해진 시간에 실행되지 않았어요' : null,
-  ].filter(Boolean).join(' · ');
   return <div className={`${ROW}${tint}`}>
     <div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{meta ? <p className={ROW_META}>{meta}</p> : null}{history ? <p className={ROW_META}>{history}</p> : null}</div>
-    <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
+    <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${ROW_SIDE} ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
   </div>;
 }
 
@@ -468,28 +524,28 @@ function UsersPage() {
   const rows = list.query.data?.data ?? [];
   const total = list.query.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  return <Section title={list.query.data ? `사용자 ${total}명` : '사용자'} icon={<UsersIcon />}>
+  return <Section title={list.query.data ? `사용자 ${total}명` : '사용자'}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={3} />
       : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요.' : '아직 사용자가 없어요.'}</Empty>
-      : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW_STACKED}>
+      : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={ROW}>
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
           <p className={ROW_META}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
         </div>
         {!user.onboarded || user.ai_providers?.length || user.ai_key_error ? <div className="mt-[2px] flex flex-wrap items-center gap-[6px]">
-          {!user.onboarded ? <span className={`${BADGE} text-soon`}>첫 설정 전</span> : null}
+          {!user.onboarded ? <span className={BADGE_TONE.soon}>첫 설정 전</span> : null}
           {user.ai_providers?.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>)}
-          {user.ai_key_error ? <span className={`${BADGE} text-soon`}>키 오류</span> : null}
+          {user.ai_key_error ? <span className={BADGE_TONE.soon}>키 오류</span> : null}
         </div> : null}
         <p className={ROW_META}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
       </div>)}</div>}
-    {pages > 1 ? <div className="mt-[12px] flex items-center justify-between gap-[8px]">
-      <button type="button" className={GHOST_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
+    {pages > 1 ? <div className="mt-[8px] flex items-center justify-between gap-[8px]">
+      <button type="button" className={TEXT_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
       <span className="text-[13px] text-ink-2 tabular-nums">{page} / {pages}</span>
-      <button type="button" className={GHOST_BUTTON} disabled={page >= pages} onClick={() => setPage(page + 1)}>다음</button>
+      <button type="button" className={TEXT_BUTTON} disabled={page >= pages} onClick={() => setPage(page + 1)}>다음</button>
     </div> : null}
   </Section>;
 }
@@ -509,7 +565,7 @@ function ReportsPage() {
     void list.query.refetch();
   };
   const rows = list.query.data?.data ?? [];
-  return <Section title="신고된 글" icon={<FlagIcon />}>
+  return <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[12px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={1} />
@@ -520,7 +576,7 @@ function ReportsPage() {
           <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
         </div>
         <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
-          {row.hidden_at ? <span className={`${BADGE} text-danger`}>숨김</span> : null}
+          {row.hidden_at ? <span className={BADGE_TONE.danger}>숨김</span> : null}
           {row.hidden_at
             ? <Confirm label="다시 보이기" question="이 글을 다시 보이게 할까요?" danger={false} disabled={mutation.isPending} onConfirm={() => { void set(row, false); }} />
             : <Confirm label="숨기기" question="이 글을 숨길까요?" disabled={mutation.isPending} onConfirm={() => { void set(row, true); }} />}
@@ -546,8 +602,8 @@ function FeedbackItem({ row, resolvedAt, busy, onSet }: { row: FeedbackRow; reso
     </div>
     <div className="flex flex-none items-center justify-end gap-[8px] self-end">
       {resolvedAt
-        ? <><span className={`${ROW_META} text-accent`}>반영함 · {monthDay(resolvedAt)}</span><button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => onSet(row, false)}>되돌리기</button></>
-        : <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => onSet(row, true)}>반영함</button>}
+        ? <><span className={`${ROW_META} mt-0 text-accent`}>반영함 · {monthDay(resolvedAt)}</span><button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => onSet(row, false)}>되돌리기</button></>
+        : <button type="button" className={SETTINGS_ACTION} disabled={busy} onClick={() => onSet(row, true)}>반영함</button>}
     </div>
   </div>;
 }
@@ -589,7 +645,7 @@ function RequestsPage() {
     }
   };
   return <>
-    <Section title="게시판 추가 요청" icon={<PlusSquareIcon />}>
+    <Section title="게시판 추가 요청">
       {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <Loading rows={1} />
         : requestRows.length === 0 ? <Empty>받은 요청이 없어요.</Empty>
         : <div className={BOX}>{requestRows.map((row) => {
@@ -600,11 +656,11 @@ function RequestsPage() {
               <p className={ROW_META}>{/^https:\/\//i.test(row.url) ? <a href={row.url} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-ink-3 underline underline-offset-[3px]">{row.url}</a> : <span className="break-all">{row.url}</span>}</p>
               <p className={ROW_META}>{[row.requester_email, `${ago(row.created_at)} 요청`, row.source_id].filter(Boolean).join(' · ')}</p>
             </div>
-            <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[status.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[status.tone]}`} />{status.text}</p>
+            <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${ROW_SIDE} ${TONE[status.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[status.tone]}`} />{status.text}</p>
           </div>;
         })}</div>}
     </Section>
-    <Section title="문의" icon={<MessageIcon />}>
+    <Section title="문의">
       {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
       {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <Loading rows={1} />
         : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요.</Empty>

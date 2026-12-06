@@ -59,3 +59,24 @@ test('recovered boards are not counted as attention, unrecovered or unknown ones
   assert.deepEqual(items.map((i) => [i.section, i.label]), [['boards', '게시판 실패 2']]);
   assert.deepEqual(attention(undefined, undefined, { boards: [boards[0]] }), []);
 });
+
+test('status call failed but more.workers has a real failure: the failure is still reported, never "all clear"', async () => {
+  const { allClear, loadGaps, workerEvidence } = await import('../src/admin/admin-status.ts');
+  const more = { workers: { push: { last_failure: { at: '2026-12-06T03:00:00Z', stage: 'candidate_lookup', kind: 'StoreError' }, last_success_at: '2026-12-06T02:00:00Z' }, crawl: { overdue: true } } };
+  const items = attention(undefined, undefined, more);
+  assert.deepEqual(items.map((item) => [item.section, item.label, item.tone]), [['workers', '수집 워커', 'warn'], ['workers', '알림 워커', 'bad']]);
+  assert.equal(workerEvidence({ last_success_at: '2026-12-06T02:00:00Z' }), null);
+  assert.equal(workerEvidence(undefined), null);
+});
+
+test('not loaded is not normal: any missing data group blocks the "all normal" line', async () => {
+  const { allClear, loadGaps } = await import('../src/admin/admin-status.ts');
+  assert.equal(allClear([], loadGaps({})), true);
+  assert.equal(allClear([], loadGaps({ status: true })), false);
+  assert.equal(allClear([], loadGaps({ more: true })), false);
+  assert.equal(allClear([], loadGaps({ overview: true })), false);
+  assert.deepEqual(loadGaps({ status: true, more: true }), ['서버·워커 상태', '게시판·저장 공간']);
+  assert.equal(allClear([{}], []), false);
+  // 상태를 못 받고 기록에도 증거가 없으면 항목은 비지만 gaps가 막는다.
+  assert.deepEqual(attention(undefined, undefined, { workers: {} }), []);
+});

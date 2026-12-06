@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean; track?: { active: number; peak: number; order: string[] } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -31,7 +31,11 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
   ];
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
-    if (delay && url.pathname.includes('/rpc/admin_')) await new Promise((resolve) => setTimeout(resolve, delay));
+    // track: 관리자 조회가 동시에 몇 개까지 떠 있었는지(지연 동안을 진행 중으로 센다)와 시작 순서를 기록한다.
+    const adminRpc = url.pathname.match(/\/rpc\/(admin_[a-z_]+)$/)?.[1];
+    if (adminRpc && options.track) { options.track.active += 1; options.track.peak = Math.max(options.track.peak, options.track.active); options.track.order.push(adminRpc); }
+    if (delay && adminRpc) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (adminRpc && options.track) options.track.active -= 1;
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     // 연결 키 확인 함수는 다른 주소라 CORS 사전 요청부터 답해야 설정이 5초 상한까지 기다리지 않는다.
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
@@ -43,6 +47,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     const rpc = url.pathname.match(/\/rest\/v1\/rpc\/(.+)$/)?.[1];
     if (rpc === 'is_admin') return json(options.isAdmin ? options.isAdmin(++adminCalls) : admin);
     if (options.deny && rpc?.startsWith('admin_')) return json({ code: '42501', message: 'forbidden' }, 403);
+    if (rpc === 'admin_ops_status' && options.statusFail) return json({ code: 'XX000', message: 'boom' }, 500);
     if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
     if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
     if (rpc === 'admin_list_feedback' && options.feedback) return json(FEEDBACK.map((row) => ({ ...row, resolved_at: resolved.get(row.id) ?? null })));
@@ -161,12 +166,12 @@ test('admin console: entering and switching tabs does not move the screen (layou
   expect(tabs).toBeLessThan(0.02);
 });
 
-test('admin console: tabs and section titles have icons, and no account chip is shown', async ({ page }) => {
+test('admin console: tabs have icons, section titles are plain text like the settings, and no account chip is shown', async ({ page }) => {
   await open(page, 'admin-icons', true);
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   for (const name of ['운영', '사용자', '신고', '요청·문의']) await expect(page.getByRole('radio', { name }).locator('svg')).toHaveCount(1);
-  for (const name of ['사용자', '서버', '서버 그래프', '처리 대기']) await expect(page.getByRole('region', { name, exact: true }).getByRole('heading').locator('svg')).toHaveCount(1);
+  for (const name of ['사용자', '서버', '서버 그래프', '처리 대기']) await expect(page.getByRole('region', { name, exact: true }).getByRole('heading').locator('svg')).toHaveCount(0);
   const analytics = page.getByRole('link', { name: /Cloudflare Web Analytics/ });
   await expect(analytics).toHaveAttribute('href', 'https://dash.cloudflare.com/?to=/:account/web-analytics');
   await expect(analytics).toHaveAttribute('target', '_blank');
@@ -368,7 +373,8 @@ test('admin console: the users note opens from the info button by keyboard and t
   await expect(page.getByText('사용 시각은 이 앱을 열어')).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.getByText('사용 시각은 이 앱을 열어')).toHaveCount(0);
-  expect((await info.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  // 앱 머리 줄의 아이콘 단추(HEADER_ICON_BUTTON)와 같이 휴대폰 44px, 넓은 화면 36px.
+  expect((await info.boundingBox())?.height).toBeGreaterThanOrEqual(test.info().project.name === 'admin-mobile' ? 44 : 36);
   await expect(page.getByRole('link', { name: /Cloudflare Web Analytics/ })).toBeVisible();
 });
 
@@ -414,7 +420,7 @@ test('admin console: users list row meta uses " · " separators (no chips glued 
   await open(page, 'admin-users-meta', true);
   await row(page).click();
   await page.getByRole('radio', { name: '사용자' }).click();
-  const item = page.getByText('김성대').locator('xpath=ancestor::div[contains(@class,"flex-col")][1]');
+  const item = page.getByText('김성대').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
   await expect(item).toContainText('사용 기록 없음 · ');
   await expect(item).not.toContainText('AI 키 없음  ');
   await noOverflow(page);
@@ -426,7 +432,7 @@ test('admin console: marking a feedback as handled moves it down, lowers the tab
   const tab = page.getByRole('radio', { name: /요청·문의/ });
   await expect(tab).toHaveAccessibleName(/, 대기 2건$/);
   await tab.click();
-  const first = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(@class,"py-[14px]")][1]');
+  const first = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
   await first.getByRole('button', { name: '반영함', exact: true }).click();
   await expect(page.getByText('반영함 1건')).toBeVisible();
   await expect(first.getByText(/^반영함 · \d+월 \d+일$/)).toBeVisible();
@@ -441,7 +447,7 @@ test('admin console: a failed save restores the feedback row and shows a short e
   await open(page, 'admin-feedback-fail', true, '/?api=sample/api/v1&view=settings', 0, { feedback: 'fail' });
   await row(page).click();
   await page.getByRole('radio', { name: /요청·문의/ }).click();
-  const item = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(@class,"py-[14px]")][1]');
+  const item = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
   await item.getByRole('button', { name: '반영함', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: '바꾸지 못했어요' })).toBeVisible();
   await expect(item.getByRole('button', { name: '반영함', exact: true })).toBeVisible();
@@ -487,4 +493,38 @@ test('settings feedback: without any past feedback (or without the new function)
   await page.getByRole('link', { name: /^문의하기/ }).click();
   await expect(page.getByRole('textbox', { name: '내용' })).toBeVisible();
   await expect(page.getByRole('region', { name: '내가 남긴 문의' })).toHaveCount(0);
+});
+
+test('admin console: when only the status call fails, real failures from the records stay visible and the strip never says all normal', async ({ page }) => {
+  await open(page, 'admin-status-fail', true, '/?api=sample/api/v1&view=settings', 0, { statusFail: true, more: 'data' });
+  await row(page).click();
+  await expect(page.getByRole('button', { name: /^확인 필요 \d+건/ })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: /알림 워커/ })).toBeVisible();
+  await expect(page.getByText('모두 정상이에요')).toHaveCount(0);
+  const workers = page.getByRole('region', { name: '워커', exact: true });
+  await expect(workers).toContainText('불러오지 못했어요');
+  await expect(workers).toContainText('최근 실행 실패');
+  await expect(page.getByText(/서버·워커 상태을 불러오지 못해서|서버·워커 상태를 불러오지 못해서/)).toBeVisible();
+});
+
+test('admin console: nothing loaded is never shown as "all normal"', async ({ page }) => {
+  await open(page, 'admin-status-gap', true, '/?api=sample/api/v1&view=settings', 0, { statusFail: true, more: 'missing' });
+  await row(page).click();
+  await expect(page.getByText(/을 불러오지 못해서 확인하지 못했어요|를 불러오지 못해서 확인하지 못했어요/).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('모두 정상이에요')).toHaveCount(0);
+});
+
+test('admin console: first load, manual refresh and the 1-minute refresh all go status, overview, more, charts one at a time', async ({ page }) => {
+  const track = { active: 0, peak: 0, order: [] as string[] };
+  await open(page, 'admin-flow', true, '/?api=sample/api/v1&view=settings', 120, { more: 'data', track });
+  await row(page).click();
+  await expect(page.getByRole('figure').first()).toBeVisible({ timeout: 20000 });
+  expect(track.order.slice(0, 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
+  const before = track.order.length;
+  const refresh = page.getByRole('button', { name: '화면 전체 새로고침' });
+  await refresh.click();
+  await refresh.click({ force: true }).catch(() => undefined);
+  await expect.poll(() => track.order.length, { timeout: 15000 }).toBeGreaterThanOrEqual(before + 4);
+  expect(track.order.slice(before, before + 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
+  expect(track.peak).toBe(1);
 });

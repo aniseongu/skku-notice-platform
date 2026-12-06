@@ -86,12 +86,24 @@ export function workerBase(unit: UnitStatus | undefined): { text: string; tone: 
 export function workerState(unit: UnitStatus | undefined, info?: WorkerInfo): { text: string; tone: Tone } {
   const base = workerBase(unit);
   if (base.tone === 'bad' || base.tone === 'run' || !info) return base;
+  return workerEvidence(info) ?? base;
+}
+/** 서버 상태(units)를 못 받았을 때도 기록(more.workers)에 실패나 누락이 있으면 그 증거를 쓴다. 증거가 없으면 null(정상이라는 뜻이 아니다). */
+export function workerEvidence(info: WorkerInfo | undefined): { text: string; tone: 'bad' | 'warn' } | null {
+  if (!info) return null;
   const failedAt = info.last_failure?.at ? Date.parse(info.last_failure.at) : NaN;
   const okAt = info.last_success_at ? Date.parse(info.last_success_at) : NaN;
   if (Number.isFinite(failedAt) && !(failedAt <= okAt)) return { text: '최근 실행 실패', tone: 'bad' };
   if (info.overdue) return { text: '실행 누락', tone: 'warn' };
-  return base;
+  return null;
 }
+
+/** 못 받은 데이터 묶음의 이름. 하나라도 있으면 "정상"이라고 말하지 않는다(받은 것만 정상인 것이다). */
+export function loadGaps(failed: { overview?: boolean; status?: boolean; more?: boolean }): string[] {
+  return [failed.status ? '서버·워커 상태' : null, failed.more ? '게시판·저장 공간' : null, failed.overview ? '신고·문의' : null].filter((v): v is string => !!v);
+}
+/** 띠가 "모두 정상"을 말해도 되는지: 확인할 항목이 없고 못 받은 데이터도 없을 때만. */
+export const allClear = (items: readonly unknown[], gaps: readonly string[]) => items.length === 0 && gaps.length === 0;
 
 export type SectionKey = 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
 export interface Item { section: SectionKey; label: string; tone: 'bad' | 'warn'; worker?: boolean }
@@ -124,6 +136,14 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
       const state = workerState(server?.snapshot.units?.[key], more?.workers?.[key]);
       if (state.tone === 'bad' || state.tone === 'warn') items.push({ section: 'workers', label: `${short} 워커`, tone: state.tone, worker: true });
     }
+  } else if (more?.workers) {
+    // 상태 호출만 실패했어도 기록에 있는 실패·누락은 그대로 알린다.
+    for (const [key, , short] of WORKERS) {
+      const evidence = workerEvidence(more.workers[key]);
+      if (evidence) items.push({ section: 'workers', label: `${short} 워커`, tone: evidence.tone, worker: true });
+    }
+  }
+  if (s) {
     if (s.ocr.pending > LIMITS.queue) items.push({ section: 'queue', label: `OCR 대기 ${s.ocr.pending}`, tone: 'warn' });
     if (s.ocr.failed_retry > 0) items.push({ section: 'queue', label: `OCR 다시 시도 ${s.ocr.failed_retry}`, tone: 'warn' });
     if (s.ai.graduation_pending > LIMITS.queue) items.push({ section: 'queue', label: `졸업요건 대기 ${s.ai.graduation_pending}`, tone: 'warn' });
