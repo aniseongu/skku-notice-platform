@@ -116,11 +116,11 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
   </div>;
 }
 
-/** 탭 이름 옆 대기 건수는 아이콘 자리에 겹쳐 둔다(글자 폭이 안 바뀌어 탭 높이가 움직이지 않는다). 낭독에는 "대기 N건"으로 읽힌다. */
+/** 탭의 대기 건수 배지는 아이콘 자리에 절대 위치로 둔다(폭·높이가 안 바뀌어 탭이 움직이지 않는다). 휴대폰은 아이콘 오른쪽 위, PC는 아이콘 왼쪽 바깥이라 글자·아이콘을 가리지 않는다. 낭독에는 "대기 N건"으로 읽힌다. */
 function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>> }) {
   const options = TABS.map(([id, text, icon]) => {
     const n = counts?.[id] ?? 0;
-    return [id, text, n > 0 ? <span className="relative inline-flex"><span className="visually-hidden">대기 {n}건 </span>{icon}<span aria-hidden="true" className="absolute -top-[6px] left-full ml-[-4px] inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-danger px-[4px] text-[11px] leading-none font-bold text-on-accent tabular-nums">{n > 99 ? '99+' : n}</span></span> : icon] as const;
+    return [id, text, n > 0 ? <span className="relative inline-flex"><span className="visually-hidden">대기 {n}건 </span>{icon}<span aria-hidden="true" className="absolute -top-[6px] left-full ml-[-4px] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:ml-0 min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2 inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-danger px-[4px] text-[11px] leading-none font-bold text-on-accent tabular-nums">{n > 99 ? '99+' : n}</span></span> : icon] as const;
   });
   return <nav aria-label="관리 메뉴" className="pt-[8px]">
     <SegmentedChoice label="관리 메뉴" options={options} value={tab} onPick={onPick} grid columns={4} touchHeight />

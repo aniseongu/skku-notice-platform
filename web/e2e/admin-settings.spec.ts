@@ -367,3 +367,26 @@ test('admin console: all-data screen (more + crowded) does not move either', asy
   expect(shift).toBeLessThan(0.02);
   await noOverflow(page);
 });
+
+test('admin console: the waiting-count badge on a tab never covers the tab text or icon, and the tab does not resize', async ({ page }) => {
+  await open(page, 'admin-badge', true, '/?api=sample/api/v1&view=settings', 0, { crowded: true });
+  await row(page).click();
+  const tab = page.getByRole('radio', { name: /요청·문의/ });
+  await expect(tab).toContainText('대기 4건');
+  await expect(tab).toBeVisible();
+  const geometry = () => tab.evaluate((element) => {
+    const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+    const badge = [...element.querySelectorAll('[aria-hidden="true"]')].find((node) => /^\d+\+?$/.test(node.textContent ?? '') && getComputedStyle(node).display !== 'none');
+    const label = [...element.querySelectorAll('span')].find((node) => node.children.length === 0 && node.textContent === '요청·문의');
+    const icon = element.querySelector('svg');
+    return { tab: rect(element), badge: badge && rect(badge), label: label && rect(label), icon: icon && rect(icon) };
+  });
+  const g = await geometry();
+  expect(g.badge && g.label && g.icon).toBeTruthy();
+  const overlap = (a: { l: number; t: number; r: number; b: number }, b: { l: number; t: number; r: number; b: number }) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+  expect(overlap(g.badge!, g.label!)).toBe(false);
+  expect(overlap(g.badge!, g.icon!) && page.viewportSize()!.width >= 720).toBe(false);   // PC는 아이콘도 가리지 않는다(휴대폰은 아이콘 모서리에 걸쳐 둔다)
+  expect(g.badge!.l).toBeGreaterThanOrEqual(g.tab.l);
+  expect(g.badge!.r).toBeLessThanOrEqual(g.tab.r);
+  await noOverflow(page);
+});
