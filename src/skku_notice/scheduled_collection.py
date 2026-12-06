@@ -5,6 +5,7 @@ import re
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -218,10 +219,12 @@ class NoticeStore:
             "order": "first_seen.desc", "limit": str(limit)}).json()
         return [str(row["article_no"]) for row in rows]
 
-    def recheck_pool(self, source_ids: list[str], recent_since: str) -> tuple[list[dict], set[str]]:
+    def recheck_pool(self, source_ids: list[str], now: datetime) -> tuple[list[dict], set[str]]:
         """다시 읽을 후보 글과 "중요한 글" 번호(누군가 저장했거나 AI 판정이 관련 있음·확인 필요인 글)."""
+        now = now.astimezone(UTC)
         cols = ("id,source_id,url,pinned,deadline,first_seen,fetched_at,"
-                "body,body_html,attachments,images,recheck_failed_at,recheck_5xx_since,recheck_5xx_count")
+                "body,body_html,attachments,images,source_gone_at,recheck_failed_at,"
+                "recheck_404_since,recheck_5xx_since,recheck_5xx_count")
         eligible = {"fetched_at": "not.is.null", "source_gone_at": "is.null", "select": cols}
         important = set()
         for table, params in (
@@ -232,7 +235,8 @@ class NoticeStore:
             important |= {row["notice_id"] for row in self._request("GET", table, params=params).json()}
         sources = ",".join(source_ids)
         rows = self._request("GET", "platform_notices", params={
-            **eligible, "source_id": f"in.({sources})", "first_seen": f"gte.{recent_since}",
+            **eligible, "source_id": f"in.({sources})",
+            "first_seen": f"gte.{(now - RECHECK_RECENT_WINDOW).isoformat()}",
             "limit": "500"}).json()
         pinned = self._request("GET", "platform_notices", params={
             **eligible, "source_id": f"in.({sources})", "pinned": "eq.true", "limit": "200"}).json()
@@ -250,21 +254,22 @@ class NoticeStore:
             old_left -= len(found)
             if not old_left:
                 break
-        return rows, important
-
-    def has_healthy_recheck_peer(self, row: dict, since: datetime) -> bool:
-        """Require another detail success in this board during the notice's 5xx streak."""
-        return bool(self._request("GET", "platform_notices", params={
-            "select": "id", "source_id": f"eq.{row['source_id']}", "id": f"neq.{row['id']}",
-            "fetched_at": f"gt.{since.isoformat()}", "recheck_failed_at": "is.null",
-            "source_gone_at": "is.null", "limit": "1",
-        }, timeout=2).json())
+        # 조회 한도를 따로 두어 오래된 제외 글도 복구 확인을 받고 일반 후보에는 영향을 주지 않는다.
+        recovery = self._request("GET", "platform_notices", params={
+            **eligible, "source_id": f"in.({sources})", "source_gone_at": "not.is.null",
+            "recheck_failed_at": f"lte.{(now - RECHECK_GONE_INTERVAL).isoformat()}",
+            "or": f"(deadline.is.null,deadline.gte.{now.isoformat()})",
+            "order": "recheck_failed_at.asc,id.asc", "limit": str(RECHECK_PER_RUN),
+        }).json()
+        return rows + recovery, important
 
     def update_recheck(self, row: dict, values: dict) -> bool:
         """Apply a recheck only while the fetched body and last attempt match our snapshot."""
         previous_failure = row.get("recheck_failed_at")
+        gone_at = row.get("source_gone_at")
         return bool(self._request("PATCH", "platform_notices", params={
-            "id": f"eq.{row['id']}", "source_gone_at": "is.null", "fetched_at": f"eq.{row['fetched_at']}",
+            "id": f"eq.{row['id']}", "fetched_at": f"eq.{row['fetched_at']}",
+            "source_gone_at": f"eq.{gone_at}" if gone_at else "is.null",
             "recheck_failed_at": f"eq.{previous_failure}" if previous_failure else "is.null",
             "select": "id",
         }, json=values, headers={"Prefer": "return=representation"}).json())
@@ -420,6 +425,21 @@ def register_catalog(settings: dict, store: NoticeStore) -> None:
     store.register_sources([{"id": s["id"], "name": s["name"], "url": s["url"]} for s in catalog])
 
 
+@dataclass
+class BoardHealth:
+    list_ok: bool | None = None
+    details_ok: set[str] = field(default_factory=set)
+    details_failed: set[str] = field(default_factory=set)
+
+    def can_count_failure(self, notice_id: str) -> bool:
+        if self.list_ok is False:
+            return False
+        # 목록이 열려도 여러 글의 본문이 모두 실패하면 본문 서버 장애로 볼 수 있다.
+        return bool(self.details_ok - {notice_id}) or (
+            self.list_ok is True and not (self.details_failed - {notice_id})
+        )
+
+
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
@@ -436,6 +456,7 @@ def run_collection(
     total, failed = 0, 0
     # 실행당 본문 한도가 있는 게시판이 이번 실행에 남긴 본문 수(다시 읽기도 같은 한도를 쓴다).
     body_left = {s["id"]: TOLLGATE_DETAILS for s in sources if s.get("kind") == "tollgate"}
+    board_health = {s["id"]: BoardHealth() for s in sources}
 
     def pace():
         nonlocal last_request
@@ -444,6 +465,7 @@ def run_collection(
         last_request = time.monotonic()
 
     for source in sources:
+        health = board_health[source["id"]]
         try:
             source_details = body_left.get(source["id"])
             if source_details is not None:
@@ -542,6 +564,7 @@ def run_collection(
                         html = (fetch_shared_page(source["url"], notice.url) if source.get("shared")
                                 else fetch_detail(notice.url, agent, timeout))
                         detail = parse_detail(html, notice.url)
+                        health.details_ok.add(notice_id)
                         new_attachments = [
                             {"name": n, "url": u, "type": t, "size": s} for n, u, t, s in detail.attachments
                         ]
@@ -566,6 +589,7 @@ def run_collection(
                             }
                         )
                     except (FetchError, ParseError, ValueError) as exc:
+                        health.details_failed.add(notice_id)
                         count_notice_failure(detail_failures, source["id"])
                         detail_failure(notice_id, "본문", exc)
                         if source_details is not None and not old:
@@ -577,14 +601,18 @@ def run_collection(
                 body_left[source["id"]] = source_details
             store.upsert("platform_notices", updates)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
+            health.list_ok = True
             total += len(notices)
             print(f"{source['id']}: 목록 {len(notices)}건, 변경 {len(updates)}건", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
+            health.list_ok = False
             failed += 1
             board_failed(failures, source["id"], exc)
             print(f"{source['id']}: 수집 실패 ({type(exc).__name__})", flush=True)
     try:
-        rechecked = run_recheck(sources, store, settings, now, body_left, failures=recheck_failures)
+        rechecked = run_recheck(
+            sources, store, settings, now, body_left, board_health=board_health, failures=recheck_failures,
+        )
         if rechecked:
             print(f"본문 다시 읽기 {rechecked}건", flush=True)
     except (StoreError, KeyError, TypeError, ValueError) as exc:
@@ -599,8 +627,10 @@ RECHECK_IMPORTANT_INTERVAL = timedelta(hours=12)
 RECHECK_RECENT_INTERVAL = timedelta(hours=3)
 RECHECK_RECENT_WINDOW = timedelta(hours=48)
 RECHECK_PINNED_INTERVAL = timedelta(hours=24)   # 오래된 고정 공지도 하루에 한 번은 본문이 바뀌었는지 본다
+RECHECK_404_WINDOW = timedelta(hours=6)
 RECHECK_5XX_LIMIT = 3
 RECHECK_5XX_WINDOW = timedelta(hours=24)
+RECHECK_GONE_INTERVAL = timedelta(days=7)
 EXTERNAL_INTERVAL = timedelta(minutes=55)
 
 
@@ -618,9 +648,8 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     urgent: list[tuple[datetime, str, dict]] = []
     fresh: list[tuple[datetime, str, dict]] = []
     stale: list[tuple[datetime, str, dict]] = []
+    recovery: list[tuple[datetime, str, dict]] = []
     for row in rows:
-        if row.get("source_gone_at"):
-            continue
         fetched, seen = _when(row.get("fetched_at")), _when(row.get("first_seen"))
         deadline = _when(row.get("deadline"))
         try:
@@ -631,6 +660,11 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
         if fetched is None or not (school or aibootcamp.article_no(url)) or (deadline and deadline < now):
             continue
         last_attempt = max(fetched, _when(row.get("recheck_failed_at")) or fetched)
+        if gone_at := _when(row.get("source_gone_at")):
+            last_attempt = max(last_attempt, gone_at)
+            if now - last_attempt >= RECHECK_GONE_INTERVAL:
+                recovery.append((last_attempt, row["id"], row))
+            continue
         age = now - last_attempt
         is_recent = seen is not None and now - seen < RECHECK_RECENT_WINDOW
         if row["id"] in important and age >= RECHECK_IMPORTANT_INTERVAL:
@@ -644,10 +678,12 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     fresh.sort(key=lambda item: item[0], reverse=True)
     # 고정 공지는 가장 오래 안 본 것부터, 위 두 종류가 자리를 다 쓰지 않았을 때만 본다.
     stale.sort(key=lambda item: (item[0], item[1]))
+    recovery.sort(key=lambda item: (item[0], item[1]))
     # 실행당 본문 한도가 있는 게시판(body_left)은 남은 수만큼만 고르고, 빈자리는 다음 후보로 채운다.
     left = dict(body_left or {})
     chosen = []
-    for _, _, row in urgent + fresh + stale:
+    # 한 자리만 복구 확인에 쓰고, 나머지는 평소 순서를 유지한다.
+    for _, _, row in recovery[:1] + urgent + fresh + stale:
         source_id = row.get("source_id")
         if source_id in left:
             if left[source_id] <= 0:
@@ -659,26 +695,34 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     return chosen
 
 
-def record_recheck_failure(store: NoticeStore, row: dict, now: datetime, status: int | None) -> None:
+def record_recheck_failure(
+    store: NoticeStore, row: dict, now: datetime, status: int | None, *, qualified: bool,
+) -> None:
     stamp = now.isoformat()
-    values = {"recheck_failed_at": stamp, "recheck_5xx_since": None, "recheck_5xx_count": 0}
+    values = {"recheck_failed_at": stamp}
+    # 게시판 장애와 복구 확인 실패는 다음 요청 간격에만 반영한다.
+    if not qualified or row.get("source_gone_at"):
+        store.update_recheck(row, values)
+        return
+    values.update(recheck_404_since=None, recheck_5xx_since=None, recheck_5xx_count=0)
     if status == 404:
-        values["source_gone_at"] = stamp
+        since = _when(row.get("recheck_404_since")) or now
+        values["recheck_404_since"] = since.isoformat()
+        if now - since >= RECHECK_404_WINDOW:
+            values["source_gone_at"] = stamp
     elif status is not None and 500 <= status < 600:
         since = _when(row.get("recheck_5xx_since")) or now
         count = min((row.get("recheck_5xx_count") or 0) + 1, RECHECK_5XX_LIMIT)
         values.update(recheck_5xx_since=since.isoformat(), recheck_5xx_count=count)
         if count >= RECHECK_5XX_LIMIT and now - since >= RECHECK_5XX_WINDOW:
-            try:
-                if store.has_healthy_recheck_peer(row, since):
-                    values["source_gone_at"] = stamp
-            except StoreError as exc:
-                detail_failure(row["id"], "같은 게시판 본문 성공 조회", exc)
+            values["source_gone_at"] = stamp
     store.update_recheck(row, values)
 
 
 def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime,
-                body_left: dict[str, int] | None = None, *, failures: dict[str, int] | None = None) -> int:
+                body_left: dict[str, int] | None = None, *,
+                board_health: dict[str, BoardHealth] | None = None,
+                failures: dict[str, int] | None = None) -> int:
     """고쳐졌을 수 있는 글의 본문을 다시 읽고, 바뀌었으면 "수정됨"으로 기록한다.
 
     body_left: 실행당 본문 한도가 있는 게시판(현장실습지원센터)의 남은 수. 0이면 그 게시판 글은 건너뛴다."""
@@ -688,12 +732,16 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     if not school:
         return 0
     stamp = now.astimezone(KST).isoformat()
-    rows, important = store.recheck_pool(school, (now - RECHECK_RECENT_WINDOW).astimezone(UTC).isoformat())
+    rows, important = store.recheck_pool(school, now)
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
-    done = 0
+    failed_rows: list[tuple[dict, int | None]] = []
+    updates: list[tuple[dict, dict]] = []
     source_by_id = {source["id"]: source for source in sources}
+    if board_health is None:
+        board_health = {source_id: BoardHealth() for source_id in school}
     for row in recheck_candidates(rows, important, now, body_left):
+        health = board_health[row["source_id"]]
         if row.get("source_id") in body_left:
             body_left[row["source_id"]] -= 1
         time.sleep(gap)
@@ -703,13 +751,12 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
                     else fetch_detail(row["url"], agent, timeout))
             detail = parse_detail(html, row["url"])
         except (FetchError, ParseError, ValueError) as exc:
+            health.details_failed.add(row["id"])
             count_notice_failure(failures, row["source_id"])
             status = detail_failure(row["id"], "본문 다시 읽기", exc)
-            try:
-                record_recheck_failure(store, row, now, status)
-            except StoreError as store_error:
-                detail_failure(row["id"], "본문 다시 읽기 실패 기록", store_error)
+            failed_rows.append((row, status))
             continue
+        health.details_ok.add(row["id"])
         attachments = [{"name": n, "url": u, "type": t, "size": s} for n, u, t, s in detail.attachments]
         changed = (
             row.get("body") != detail.body_text or row.get("body_html") != detail.body_html
@@ -719,6 +766,18 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
                   "images": list(detail.images), "fetched_at": stamp}
         if changed:
             update.update({"changed_at": stamp, "change_kind": "본문", "previous_title": None})
+        updates.append((row, update))
+
+    # 먼저 실패한 글도 같은 실행에서 나중에 받은 다른 글의 결과까지 보고 판정한다.
+    for row, status in failed_rows:
+        health = board_health[row["source_id"]]
+        try:
+            record_recheck_failure(store, row, now, status, qualified=health.can_count_failure(row["id"]))
+        except StoreError as store_error:
+            detail_failure(row["id"], "본문 다시 읽기 실패 기록", store_error)
+
+    done = 0
+    for row, update in updates:
         try:
             done += store.update_recheck(row, update)
         except StoreError:

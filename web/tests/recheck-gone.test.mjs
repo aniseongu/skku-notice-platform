@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-test('recheck exclusion preserves archived notices and a later body success clears only 5xx exclusion', async (t) => {
+test('recheck exclusion preserves archived notices and a later body success clears 404 and 5xx history', async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
@@ -32,28 +32,33 @@ test('recheck exclusion preserves archived notices and a later body success clea
   await db.exec(migration);
 
   const read = async () => (await db.query(`
-    select id, body, recheck_failed_at is not null as failed, recheck_5xx_since is not null as streak,
+    select id, body, recheck_failed_at is not null as failed,
+      recheck_404_since is not null as repeated_404, recheck_5xx_since is not null as streak,
       recheck_5xx_count as count, source_gone_at is not null as gone
     from public.platform_notices order by id
   `)).rows;
   const initial = await read();
   assert.deepEqual(initial, ['1', '2', '3'].map(n => ({
-    id: `school/${n}`, body: 'Archived body', failed: false, streak: false, count: 0, gone: false,
+    id: `school/${n}`, body: 'Archived body', failed: false, repeated_404: false,
+    streak: false, count: 0, gone: false,
   })));
   await db.exec(`
     set role service_role;
-    update public.platform_notices set recheck_failed_at = now(), source_gone_at = now()
+    update public.platform_notices set recheck_failed_at = now() - interval '8 days',
+      recheck_404_since = now() - interval '9 days', source_gone_at = now() - interval '8 days'
     where id = 'school/1';
-    update public.platform_notices set recheck_failed_at = now(), source_gone_at = now(),
-      recheck_5xx_count = 3, recheck_5xx_since = now() - interval '1 day'
+    update public.platform_notices set recheck_failed_at = now() - interval '6 days',
+      source_gone_at = now() - interval '6 days',
+      recheck_5xx_count = 3, recheck_5xx_since = now() - interval '7 days'
     where id = 'school/2';
+    update public.platform_notices set fetched_at = fetched_at where id = 'school/1';
     update public.platform_notices set fetched_at = null where id = 'school/2';
     reset role;
   `);
   await db.exec(migration);
   await db.exec('set role authenticated');
   assert.deepEqual(await read(), [
-    { ...initial[0], failed: true, gone: true },
+    { ...initial[0], failed: true, repeated_404: true, gone: true },
     { ...initial[1], failed: true, streak: true, count: 3, gone: true },
     initial[2],
   ]);
@@ -61,12 +66,35 @@ test('recheck exclusion preserves archived notices and a later body success clea
   await db.exec(`
     reset role;
     set role service_role;
+  `);
+  const dueRecovery = async () => (await db.query(`
+    select id from public.platform_notices
+    where source_id = 'school' and source_gone_at is not null and fetched_at is not null
+      and recheck_failed_at <= now() - interval '7 days'
+      and (deadline is null or deadline >= now())
+    order by recheck_failed_at, id limit 3
+  `)).rows;
+  assert.deepEqual(await dueRecovery(), [{ id: 'school/1' }]);
+  await db.exec(`
+    update public.platform_notices set recheck_failed_at = now() where id = 'school/1';
+  `);
+  assert.deepEqual(await dueRecovery(), []);
+  assert.deepEqual((await read())[0], { ...initial[0], failed: true, repeated_404: true, gone: true });
+
+  await db.exec(`
+    update public.platform_notices set fetched_at = now(), body = 'Recovered body',
+      changed_at = now(), change_kind = '본문'
+    where id = 'school/1' and source_gone_at is not null;
     insert into public.platform_notices (id, source_id, article_no, title, url, posted_on, first_seen, fetched_at)
     select id, source_id, article_no, title, url, posted_on, first_seen, now()
-    from public.platform_notices where id in ('school/1', 'school/2')
+    from public.platform_notices where id = 'school/2'
     on conflict (id) do update set fetched_at = excluded.fetched_at;
   `);
-  assert.deepEqual(await read(), [{ ...initial[0], gone: true }, initial[1], initial[2]]);
-  const { rows } = await db.query('select id from public.platform_notices where source_gone_at is null order by id');
-  assert.deepEqual(rows.map(({ id }) => id), ['school/2', 'school/3']);
+  assert.deepEqual(await read(), [{ ...initial[0], body: 'Recovered body' }, initial[1], initial[2]]);
+  const { rows } = await db.query('select id, change_kind from public.platform_notices order by id');
+  assert.deepEqual(rows, [
+    { id: 'school/1', change_kind: '본문' },
+    { id: 'school/2', change_kind: null },
+    { id: 'school/3', change_kind: null },
+  ]);
 });

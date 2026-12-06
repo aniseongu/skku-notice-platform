@@ -34,24 +34,16 @@ class MemoryStore:
         self.writes = []
         self.important = set()
 
-    def recheck_pool(self, source_ids, recent_since):
+    def recheck_pool(self, source_ids, now):
         rows = [r.copy() for r in self.rows.values() if r["source_id"] in source_ids and r.get("fetched_at")]
         return rows, set(self.important)
 
-    def has_healthy_recheck_peer(self, row, since):
-        return any(
-            other["id"] != row["id"] and other["source_id"] == row["source_id"]
-            and not other.get("recheck_failed_at") and not other.get("source_gone_at")
-            and other.get("fetched_at") and datetime.fromisoformat(other["fetched_at"]) > since
-            for other in self.rows.values()
-        )
-
     def update_recheck(self, row, values):
         saved = self.rows[row["id"]]
-        if "fetched_at" in values and saved.get("recheck_failed_at"):
-            if saved.get("recheck_5xx_count"):
-                saved["source_gone_at"] = None
-            saved.update(recheck_failed_at=None, recheck_5xx_since=None, recheck_5xx_count=0)
+        if (values.get("fetched_at") and values["fetched_at"] != saved.get("fetched_at")
+                and (saved.get("recheck_failed_at") or saved.get("source_gone_at"))):
+            saved.update(recheck_failed_at=None, recheck_404_since=None, recheck_5xx_since=None,
+                         recheck_5xx_count=0, source_gone_at=None)
         saved.update(values)
         return True
 
@@ -320,81 +312,148 @@ def raise_detail_http(status, url):
         raise FetchError("detail fetch failed") from exc
 
 
-@pytest.mark.parametrize("shared", [False, True])
-def test_recheck_404_keeps_notice_but_frees_its_slot_on_next_run(monkeypatch, capsys, shared):
+def setup_recheck_board(monkeypatch, rows, *, shared=False):
     store = MemoryStore()
-    old = recheck_row(123)
-    store.rows[old["id"]] = old.copy()
-    store.important = {old["id"]}
+    store.rows = {row["id"]: row.copy() for row in rows}
     source = {**SOURCES[0], "shared": shared}
+    settings = {**SETTINGS, "sources": [source]}
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
-
-    if shared:
-        def fetch_shared(*_):
-            raise job.BoardProbeError("page unavailable", http_status=404)
-
-        monkeypatch.setattr(job, "fetch_shared_page", fetch_shared)
-    else:
-        monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(404, url))
-
-    assert job.run_recheck([source], store, SETTINGS, NOW) == 0
-    saved = store.rows[old["id"]]
-    assert saved["source_gone_at"] == NOW.isoformat()
-    assert saved["body"] == old["body"] and saved["fetched_at"] == old["fetched_at"]
-    assert job.run_recheck([source], store, SETTINGS, NOW + timedelta(days=4)) == 0
-    assert capsys.readouterr().out.splitlines() == [
-        f"school/123: 본문 다시 읽기 실패 ({'BoardProbeError' if shared else 'FetchError'}, HTTP 404)",
-    ]
+    monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: [])
+    monkeypatch.setattr(job, "parse_detail", lambda body, *_: SimpleNamespace(
+        body_text=body, body_html=f"<p>{body}</p>", attachments=(), images=()))
+    return store, settings
 
 
-def test_recheck_503_requires_three_attempts_over_a_day_and_a_healthy_same_board_peer(monkeypatch):
-    store = MemoryStore()
-    bad = recheck_row(123)
-    other_board = recheck_row(124, source_id="other", fetched_at=NOW + timedelta(hours=1))
-    store.rows = {row["id"]: row.copy() for row in (bad, other_board)}
-    store.important = {bad["id"]}
+@pytest.mark.parametrize("shared", [False, True])
+def test_recheck_404_needs_two_observations_six_hours_apart_and_retries_weekly(monkeypatch, shared):
+    bad = {**recheck_row(123), "first_seen": NOW.isoformat()}
+    peer = {**recheck_row(124), "first_seen": NOW.isoformat()}
+    store, settings = setup_recheck_board(monkeypatch, [bad, peer], shared=shared)
+    recovered = False
     hits = []
-    monkeypatch.setattr(job.time, "sleep", lambda _: None)
 
     def fetch(url, *_):
+        if url == settings["sources"][0]["url"]:
+            return "list"
         hits.append(url)
-        raise_detail_http(503, url)
+        if url == bad["url"] and not recovered:
+            if shared:
+                raise job.BoardProbeError("page unavailable", http_status=404)
+            raise_detail_http(404, url)
+        return "복구된 본문"
 
     monkeypatch.setattr(job, "fetch_detail", fetch)
-    for hours in (0, 1, 12, 24):
-        job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=hours))
+    monkeypatch.setattr(job, "fetch_shared_page", lambda _, url: fetch(url))
+    for hours in (0, 3):
+        job.run_collection(settings, store, NOW + timedelta(hours=hours))
+        assert not store.rows[bad["id"]].get("source_gone_at")
+    excluded_at = NOW + timedelta(hours=6)
+    job.run_collection(settings, store, excluded_at)
     saved = store.rows[bad["id"]]
-    assert hits == [bad["url"]] * 3
+    assert hits.count(bad["url"]) == 3
+    assert saved["source_gone_at"] == excluded_at.isoformat()
+    assert saved["body"] == bad["body"] and saved["fetched_at"] == bad["fetched_at"]
+
+    job.run_collection(settings, store, excluded_at + timedelta(days=6))
+    assert hits.count(bad["url"]) == 3
+    job.run_collection(settings, store, excluded_at + timedelta(days=7))
+    assert hits.count(bad["url"]) == 4
+    assert saved["source_gone_at"] == excluded_at.isoformat()
+    recovered = True
+    job.run_collection(settings, store, excluded_at + timedelta(days=8))
+    assert hits.count(bad["url"]) == 4
+
+    retry_at = excluded_at + timedelta(days=14)
+    job.run_collection(settings, store, retry_at)
+    assert hits.count(bad["url"]) == 5
+    assert saved["body"] == "복구된 본문"
+    assert saved["changed_at"] == retry_at.isoformat() and saved["change_kind"] == "본문"
+    assert saved["source_gone_at"] is None
+    assert saved["recheck_failed_at"] is None and saved["recheck_404_since"] is None
+    assert saved["recheck_5xx_since"] is None and saved["recheck_5xx_count"] == 0
+
+
+@pytest.mark.parametrize("status", [404, 503])
+@pytest.mark.parametrize("list_ok", [False, True])
+def test_board_wide_failure_does_not_exclude_any_notice(monkeypatch, status, list_ok):
+    rows = [recheck_row(number) for number in range(1, 5)]
+    store, settings = setup_recheck_board(monkeypatch, rows)
+    store.important = set(store.rows)
+    if not list_ok:
+        monkeypatch.setattr(job, "fetch_list", lambda url, *_: raise_detail_http(status, url))
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(status, url))
+
+    for hours in (0, 12, 24, 36, 48):
+        assert job.run_collection(settings, store, NOW + timedelta(hours=hours))[1] == int(not list_ok)
+    assert all(row.get("recheck_failed_at") for row in store.rows.values())
+    assert all(not row.get("source_gone_at") for row in store.rows.values())
+    assert all(not row.get("recheck_404_since") for row in store.rows.values())
+    assert all(not row.get("recheck_5xx_count") for row in store.rows.values())
+
+
+@pytest.mark.parametrize("status", [404, 503])
+@pytest.mark.parametrize("peer_stays_healthy", [False, True])
+def test_recheck_ignores_failures_on_runs_with_a_failed_list(monkeypatch, status, peer_stays_healthy):
+    bad, peer = recheck_row(123), recheck_row(124)
+    store, settings = setup_recheck_board(monkeypatch, [bad, peer])
+    store.important = set(store.rows)
+    monkeypatch.setattr(job, "fetch_detail",
+                        lambda url, *_: raise_detail_http(status, url) if url == bad["url"] else "정상")
+    job.run_collection(settings, store, NOW)
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_: raise_detail_http(status, url))
+    if not peer_stays_healthy:
+        monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(status, url))
+
+    for hours in (12, 24, 36, 48):
+        assert job.run_collection(settings, store, NOW + timedelta(hours=hours)) == (0, 1)
+    saved = store.rows[bad["id"]]
+    assert not saved.get("source_gone_at")
+    assert saved.get("recheck_5xx_count", 0) == int(status == 503)
+    assert bool(saved.get("recheck_404_since")) == (status == 404)
+    peer_last_success = NOW + timedelta(hours=48 if peer_stays_healthy else 0)
+    assert store.rows[peer["id"]]["fetched_at"] == peer_last_success.isoformat()
+
+
+@pytest.mark.parametrize("peer_board", ["school", "other"])
+def test_recheck_uses_later_same_board_peer_success_without_a_list(monkeypatch, peer_board):
+    bad, peer = recheck_row(123), recheck_row(124, source_id=peer_board)
+    store, settings = setup_recheck_board(monkeypatch, [bad, peer])
+    store.important = set(store.rows)
+    monkeypatch.setattr(job, "fetch_detail",
+                        lambda url, *_: raise_detail_http(503, url) if url == bad["url"] else "정상")
+    sources = [*settings["sources"], {**SOURCES[0], "id": "other"}]
+    assert job.run_recheck(sources, store, settings, NOW) == 1
+    assert store.rows[bad["id"]].get("recheck_5xx_count", 0) == int(peer_board == "school")
+
+
+def test_recheck_503_requires_three_qualified_attempts_over_a_day(monkeypatch):
+    bad = recheck_row(123)
+    store, settings = setup_recheck_board(monkeypatch, [bad])
+    store.important = {bad["id"]}
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(503, url))
+
+    for hours, count in ((0, 1), (1, 1), (12, 2)):
+        job.run_collection(settings, store, NOW + timedelta(hours=hours))
+        saved = store.rows[bad["id"]]
+        assert saved["recheck_5xx_count"] == count and not saved.get("source_gone_at")
+    job.run_collection(settings, store, NOW + timedelta(hours=24))
     assert saved["recheck_5xx_count"] == 3
-    assert not saved.get("source_gone_at")
-    # A later successful detail from the same board establishes that the streak is article-specific.
-    peer = recheck_row(125, fetched_at=NOW + timedelta(hours=25))
-    store.rows[peer["id"]] = {**peer, "recheck_failed_at": (NOW + timedelta(hours=30)).isoformat()}
-    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=36))
-    assert not saved.get("source_gone_at")
-    store.rows[peer["id"]] = peer.copy()
-    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=48))
-    assert saved["source_gone_at"] == (NOW + timedelta(hours=48)).isoformat()
+    assert saved["source_gone_at"] == (NOW + timedelta(hours=24)).isoformat()
     assert saved["body"] == bad["body"]
-    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=72))
-    assert hits == [bad["url"]] * 5
 
 
 def test_recent_recheck_cannot_exclude_three_early_5xx_and_success_clears_streak(monkeypatch):
-    store = MemoryStore()
     bad = {**recheck_row(123), "first_seen": NOW.isoformat()}
-    peer = recheck_row(124, fetched_at=NOW + timedelta(hours=1))
-    store.rows = {row["id"]: row.copy() for row in (bad, peer)}
-    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    store, settings = setup_recheck_board(monkeypatch, [bad])
     monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(503, url))
     for hours in (0, 3, 6):
-        job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=hours))
+        job.run_collection(settings, store, NOW + timedelta(hours=hours))
     saved = store.rows[bad["id"]]
     assert saved["recheck_5xx_count"] == 3 and not saved.get("source_gone_at")
-    monkeypatch.setattr(job, "fetch_detail", lambda *_: "html")
-    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
-        body_text=bad["body"], body_html=bad["body_html"], attachments=(), images=()))
-    assert job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=9)) == 1
+
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: bad["body"])
+    job.run_collection(settings, store, NOW + timedelta(hours=9))
     assert saved["recheck_5xx_count"] == 0 and saved["recheck_5xx_since"] is None
     assert saved["recheck_failed_at"] is None and not saved.get("source_gone_at")
 
@@ -404,7 +463,7 @@ def test_non_5xx_failure_breaks_the_streak_without_excluding_the_notice(status):
     store = MemoryStore()
     row = {**recheck_row(123), "recheck_5xx_count": 2, "recheck_5xx_since": NOW.isoformat()}
     store.rows[row["id"]] = row.copy()
-    job.record_recheck_failure(store, row, NOW + timedelta(hours=24), status)
+    job.record_recheck_failure(store, row, NOW + timedelta(hours=24), status, qualified=True)
     saved = store.rows[row["id"]]
     assert saved["recheck_5xx_count"] == 0 and saved["recheck_5xx_since"] is None
     assert not saved.get("source_gone_at")
@@ -430,16 +489,24 @@ def test_shared_board_robots_404_is_not_an_article_404(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "school/123: 본문 다시 읽기 실패 (BoardProbeError)"
 
 
-def test_recheck_pool_excludes_gone_rows_before_applying_limits(monkeypatch):
+def test_recheck_pool_applies_separate_limits_for_regular_and_recovery_candidates(monkeypatch):
     older = [f"school/{number}" for number in range(201)]
     # All but the last old candidate have gone. Recent and pinned paths also filter before their limits.
     school = "school/99"
     reads = []
+    recovery = {"id": "school/500", "source_gone_at": (NOW - timedelta(days=8)).isoformat()}
 
     def request(method, table, *, params):
         assert method == "GET"
         if table != "platform_notices":
             return SimpleNamespace(json=lambda: [{"notice_id": key} for key in older])
+        if params["source_gone_at"] == "not.is.null":
+            assert params["recheck_failed_at"] == "lte.2026-10-30T18:00:00+00:00"
+            assert params["or"] == "(deadline.is.null,deadline.gte.2026-11-06T18:00:00+00:00)"
+            assert params["order"] == "recheck_failed_at.asc,id.asc" and params["limit"] == "3"
+            assert params["source_id"] == "in.(school)" and params["fetched_at"] == "not.is.null"
+            assert "first_seen" not in params and "pinned" not in params
+            return SimpleNamespace(json=lambda: [recovery])
         assert params["source_gone_at"] == "is.null"
         reads.append(params)
         rows = [{"id": school}] if f'"{school}"' in params.get("id", "") else []
@@ -448,8 +515,8 @@ def test_recheck_pool_excludes_gone_rows_before_applying_limits(monkeypatch):
     store = job.NoticeStore("https://test.supabase.co", "sb_secret_fixture")
     try:
         monkeypatch.setattr(store, "_request", request)
-        rows, _ = store.recheck_pool(["school"], NOW.isoformat())
-        assert rows == [{"id": school}]
+        rows, _ = store.recheck_pool(["school"], NOW)
+        assert rows == [{"id": school}, recovery]
         assert len(reads) == 4
     finally:
         store.close()
