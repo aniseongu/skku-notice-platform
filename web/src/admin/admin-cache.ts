@@ -4,7 +4,7 @@ import { cacheKey as key, defaultIo, generationOf, legacyCacheKey as legacyKey, 
    키에 계정 ID가 들어가고, 읽은 뒤에도 계정 ID를 다시 맞춰 보며, 로그아웃·계정 전환·계정 삭제 때 지운다. */
 const MAX_AGE_MS = 24 * 3600_000;
 /** 집계 호출만 기기에 둔다. 이 이름표로 시작하지 않는 값은 읽지도 쓰지도 않는다. */
-const ALLOWED = ['admin_overview|', 'admin_ops_status|', 'admin_ops_timeseries|'];
+const ALLOWED = ['admin_overview|', 'admin_ops_status|', 'admin_ops_timeseries|', 'admin_ops_more|'];
 const allowed = (name: string) => ALLOWED.some((prefix) => name.startsWith(prefix));
 
 interface Entry { at: number; value: unknown; disk?: boolean }

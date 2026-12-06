@@ -9,7 +9,19 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean }
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const MORE = () => ({
+  workers: {
+    push: { interval_seconds: 1800, duration_ms: 312, candidate_ms: 140, overdue: false, last_success_at: ago(3 * 3600_000), last_failure: { at: ago(600_000), stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014', candidate_ms: 8001 } },
+    ocr: { interval_seconds: 600, duration_ms: 900, overdue: true, last_success_at: ago(2 * 3600_000), last_failure: null },
+  },
+  push: { failed_24h: 3, expired_404_24h: 1, expired_410_24h: 2, expired_404_7d: 4, expired_410_7d: 7 },
+  boards: [{ source_id: 'cscience-notice', failures_24h: 2, last_failure_at: ago(1800_000), last_failure_kind: 'FetchError' }],
+  database: { bytes: 425_000_000, limit_bytes: 500_000_000, measured_at: ago(600_000) },
+  purge: { ok: true, deleted: 5, counts: { notices: 5 }, at: ago(900_000) },
+  ai: { day_utc: '2026-12-06', providers: { gemini: { calls_today: 60, http_429_today: 1, local_cap_blocks_today: 2, keys_at_judge_cap_today: 1 }, groq: { calls_today: 5, http_429_today: 0, local_cap_blocks_today: 0, keys_at_judge_cap_today: 0 } } },
+});
 async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions = {}) {
   let adminCalls = 0;
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
@@ -26,9 +38,11 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     const rpc = url.pathname.match(/\/rest\/v1\/rpc\/(.+)$/)?.[1];
     if (rpc === 'is_admin') return json(options.isAdmin ? options.isAdmin(++adminCalls) : admin);
     if (options.deny && rpc?.startsWith('admin_')) return json({ code: '42501', message: 'forbidden' }, 403);
-    if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
+    if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
+    if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
+    if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded || options.todo ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
     if (rpc === 'admin_ops_status' && options.crowded) return json({ server: null, ocr: { pending: 30, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 30, key_errors_24h: 2, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 4 }, notices: { new_24h: 0, total: 0 }, stale_sources: [{ id: 'a', name: '게시판 A', last_success_at: null }, { id: 'b', name: '게시판 B', last_success_at: null }] });
-    if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
+    if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
@@ -204,7 +218,9 @@ test('admin console: crowded data (reports, failed workers, no server record) do
   await resetShift(page);
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
-  await expect(page.getByRole('button', { name: /신고된 글 2개/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /확인 필요 \d+건/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /신고/ })).toContainText('대기 2건');
+  await expect(page.getByRole('radio', { name: /요청·문의/ })).toContainText('대기 4건');
   await expect(page.getByRole('button', { name: /확인 필요 8개/ })).toBeVisible();
   await expect(page.getByText('게시판 A')).toBeVisible();
   await expect(page.getByRole('figure').first()).toBeVisible();
@@ -257,4 +273,97 @@ test('admin console: a permission-denied answer from the server closes the scree
   await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
   await expect(row(page)).toHaveCount(0);
   await expect.poll(() => keysOf(page)).not.toContain('admin-cache:v2:admin-denied');
+});
+
+test('admin console: status strip says everything is fine, and the old "확인할 일" section is gone', async ({ page }) => {
+  await open(page, 'admin-strip-ok', true);
+  await row(page).click();
+  await expect(page.getByText('모두 정상이에요')).toBeVisible();
+  await expect(page.getByRole('region', { name: '확인할 일' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '화면 전체 새로고침' })).toBeVisible();
+  // 서버 구역 제목 줄에 기록 시각과 켜진 지, 순서는 서버 → 워커 → 처리 대기 → 사용자 → 그래프
+  await expect(page.getByRole('region', { name: '서버', exact: true })).toContainText('방금 기록');
+  await expect(page.getByRole('region', { name: '서버', exact: true })).toContainText('켜진 지 10일');
+  const order = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')));
+  expect(order.indexOf('서버')).toBeLessThan(order.indexOf('워커'));
+  expect(order.indexOf('워커')).toBeLessThan(order.indexOf('처리 대기'));
+  expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('사용자'));
+  expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('서버 그래프'));
+  await expect(page.getByText('확인 필요', { exact: true })).toHaveCount(0);
+});
+
+test('admin console: abnormal strip lists what to check, a click scrolls to the section, and tabs show waiting counts', async ({ page }) => {
+  await open(page, 'admin-strip-bad', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data', todo: true });
+  await row(page).click();
+  const strip = page.getByRole('button', { name: /^확인 필요 \d+건/ });
+  await expect(strip).toBeVisible();
+  await expect(strip).toContainText('알림 워커');
+  await expect(strip).toContainText('OCR 워커');
+  await expect(strip).toContainText('신고 2');
+  await expect(page.getByRole('region', { name: '워커', exact: true }).getByText('확인 필요', { exact: true })).toBeVisible();   // 색만이 아니라 글자 배지
+  await expect(page.getByRole('region', { name: '저장 공간·AI 한도' }).getByText('확인 필요', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /신고/ })).toContainText('대기 2건');
+  await strip.click();                                                                  // 첫 이상 구역(워커)으로 이동·포커스
+  await expect(page.getByRole('heading', { name: /워커/ })).toBeFocused();
+  await expect(page.getByRole('region', { name: '워커', exact: true })).toBeInViewport();
+  await noOverflow(page);
+});
+
+test('admin console: ops details (failure reason, overdue worker, DB size, AI limits, expiry) show, and a strip item for reports opens that tab', async ({ page }) => {
+  await open(page, 'admin-more', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data' });
+  await row(page).click();
+  const workers = page.getByRole('region', { name: '워커', exact: true });
+  await workers.getByRole('button', { name: /확인 필요/ }).click();
+  await expect(workers).toContainText('후보 조회 시간 초과(57014)');
+  await expect(workers).toContainText('후보 조회 140ms');
+  await expect(workers).toContainText('실행 누락');
+  await expect(page.getByRole('region', { name: '알림 못 보냄 (24시간)' })).toContainText('기기 만료(410)');
+  await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toContainText('cscience-notice');
+  await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toContainText('불러오기 실패');
+  const storage = page.getByRole('region', { name: '저장 공간·AI 한도' });
+  await expect(storage).toContainText('85%');
+  await expect(storage).toContainText('Gemini 오늘 호출');
+  await expect(storage).toContainText('한도 걸림 3');
+  await expect(storage).toContainText('5건');
+});
+
+test('admin console: without admin_ops_more the rest is normal and only that part is hidden', async ({ page }) => {
+  await open(page, 'admin-no-more', true, '/?api=sample/api/v1&view=settings', 0, { more: 'missing' });
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await expect(page.getByText('모두 정상이에요')).toBeVisible();
+  await expect(page.getByRole('region', { name: '저장 공간·AI 한도' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '알림 못 보냄 (24시간)' })).toBeVisible();
+});
+
+test('admin console: the users note opens from the info button by keyboard and the analytics link stays', async ({ page }) => {
+  await open(page, 'admin-info', true);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  const info = page.getByRole('button', { name: '사용자 숫자 안내' });
+  await expect(page.getByText('사용 시각은 이 앱을 열어')).toHaveCount(0);
+  await info.focus();
+  await page.keyboard.press('Enter');
+  await expect(info).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('사용 시각은 이 앱을 열어')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.getByText('사용 시각은 이 앱을 열어')).toHaveCount(0);
+  expect((await info.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole('link', { name: /Cloudflare Web Analytics/ })).toBeVisible();
+});
+
+test('admin console: all-data screen (more + crowded) does not move either', async ({ page }) => {
+  await trackShift(page);
+  await open(page, 'admin-all-data', true, '/?api=sample/api/v1&view=settings', 400, { crowded: true, more: 'data' });
+  await resetShift(page);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  await expect(page.getByRole('region', { name: '저장 공간·AI 한도' })).toContainText('Gemini 오늘 호출');
+  await expect(page.getByRole('figure').first()).toBeVisible();
+  await page.waitForTimeout(1200);
+  const shift = await readShift(page);
+  console.log(`[${test.info().project.name}] CLS all-data=${shift.toFixed(4)}`);
+  expect(shift).toBeLessThan(0.02);
+  await noOverflow(page);
 });

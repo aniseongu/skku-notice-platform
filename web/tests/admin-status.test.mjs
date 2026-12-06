@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { attention, failureText, stripText, workerState } from '../src/admin/admin-status.ts';
+
+const okOps = (extra = {}) => ({
+  server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000, available: 400, swap_total: 1000, swap_free: 900 }, disk_bytes: { total: 100, free: 50 }, units: {} }, ...extra },
+  ocr: { pending: 0, failed: 0, failed_permanent: 0, failed_retry: 0, image_only_7d: 0, ready: 0, tried_1h: 0 },
+  ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 },
+  push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [],
+});
+const units = Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow', 'api'].map((k) => [k, { active: 'inactive', result: 'success', timer_active: 'active' }]));
+const healthy = () => { const s = okOps(); s.server.snapshot.units = units; return s; };
+
+test('failure text reads like a sentence and keeps unknown names', () => {
+  assert.equal(failureText({ stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014' }), '후보 조회 시간 초과(57014)');
+  assert.equal(failureText({ stage: 'board_collection', kind: 'FetchError' }), '게시판 수집 불러오기 실패');
+  assert.equal(failureText({ stage: 'new_stage', kind: 'NewKind' }), 'new_stage NewKind');
+});
+
+test('healthy data has nothing to check', () => {
+  assert.deepEqual(attention({ reported_posts: 0, board_requests_open: 0, feedback_7d: 0 }, healthy(), {}), []);
+});
+
+test('thresholds: memory over 80%, swap over 50%, disk free 10% or less, DB 80% or more', () => {
+  const s = healthy();
+  s.server.snapshot.memory_kb = { total: 1000, available: 150, swap_total: 1000, swap_free: 400 };
+  s.server.snapshot.disk_bytes = { total: 100, free: 10 };
+  const labels = attention(undefined, s, { database: { bytes: 400, limit_bytes: 500 } }).map((i) => i.label);
+  assert.deepEqual(labels, ['메모리 85%', '스왑 60%', '디스크 남음 10%', 'DB 용량 80%']);
+  const calm = healthy();
+  calm.server.snapshot.memory_kb = { total: 1000, available: 200, swap_total: 1000, swap_free: 500 };
+  assert.deepEqual(attention(undefined, calm, {}), []);
+});
+
+test('a failure newer than the last success, or a missed run, flags the worker', () => {
+  const unit = units.push;
+  const now = Date.now();
+  const ago = (ms) => new Date(now - ms).toISOString();
+  assert.equal(workerState(unit, { last_success_at: ago(3600_000), last_failure: { at: ago(60_000) } }).tone, 'bad');
+  assert.equal(workerState(unit, { last_success_at: ago(60_000), last_failure: { at: ago(3600_000) } }).tone, 'ok');
+  assert.equal(workerState(unit, { overdue: true }).text, '실행 누락');
+  assert.equal(workerState({ active: 'active', sub: 'running' }, { overdue: true }).tone, 'run');
+});
+
+test('strip text counts every item and groups many workers', () => {
+  const s = healthy(); s.server.snapshot.units = {};
+  const items = attention({ reported_posts: 2, board_requests_open: 0, feedback_7d: 1 }, s, {});
+  assert.match(stripText(items), /^확인 필요 10건: 워커 8개, 신고 2, 문의 1$/);
+  assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건: OCR 워커, 문의 1');
+});

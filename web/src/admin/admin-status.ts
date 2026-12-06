@@ -1,0 +1,153 @@
+import { ago } from './admin-format.ts';
+
+/* 운영 탭의 응답 모양, 사람이 읽는 말 표, 이상 판정(상태 띠·구역 배지가 같은 규칙을 쓴다). 화면 코드와 분리해 단위 시험을 할 수 있게 둔다. */
+export interface UnitStatus {
+  active?: string; sub?: string; result?: string; exit_status?: number | null; started_at?: string | null; finished_at?: string | null;
+  memory_bytes?: number | null; memory_peak_bytes?: number | null; timer_active?: string; next_run_at?: string | null;
+}
+export interface Overview {
+  users_total: number; users_new_7d: number; active_1d: number; active_7d: number; active_30d: number; onboarded: number;
+  push_users: number; push_devices: number; ai_key_users: number; reported_posts: number; board_requests_open: number; feedback_7d: number;
+}
+export interface Ops {
+  server: { collected_at: string; snapshot: { memory_kb?: Record<string, number | null>; load?: number[] | null; disk_bytes?: { total: number; free: number }; uptime_seconds?: number; units?: Record<string, UnitStatus> } } | null;
+  ocr: { pending: number; failed: number; failed_permanent: number; failed_retry: number; image_only_7d: number; ready: number; tried_1h: number };
+  ai: { judged_1h: number; judged_24h: number; graduation_pending: number; key_errors_24h: number; keys_active: number };
+  push: { sent_24h: number; not_sent_24h: number };
+  notices: { new_24h: number; total: number };
+  stale_sources: { id: string; name: string; last_success_at: string | null }[];
+}
+export interface WorkerFailure { at?: string; stage?: string | null; kind?: string | null; sqlstate?: string | null; duration_ms?: number | null; candidate_ms?: number | null }
+export interface WorkerInfo {
+  interval_seconds?: number | null; last_run_at?: string | null; last_finished_at?: string | null; duration_ms?: number | null; candidate_ms?: number | null;
+  last_success_at?: string | null; last_failure?: WorkerFailure | null; overdue?: boolean | null;
+}
+export interface More {
+  workers?: Record<string, WorkerInfo | undefined>;
+  push?: { failed_24h?: number; expired_404_24h?: number; expired_410_24h?: number; expired_404_7d?: number; expired_410_7d?: number };
+  boards?: { source_id: string; failures_24h: number; last_failure_at?: string | null; last_failure_kind?: string | null }[];
+  database?: { bytes?: number | null; limit_bytes?: number | null; measured_at?: string | null };
+  purge?: { ok?: boolean; deleted?: number; at?: string; kind?: string | null; sqlstate?: string | null } | null;
+  ai?: { day_utc?: string; providers?: Record<string, { calls_today?: number; http_429_today?: number; local_cap_blocks_today?: number; keys_at_judge_cap_today?: number } | undefined> };
+}
+
+export type Tone = 'ok' | 'run' | 'bad' | 'warn';
+
+/** 서버가 보내는 단계·종류·SQL 코드를 사람이 읽는 말로 바꾼다. 모르는 값은 받은 이름 그대로 둔다. */
+const STAGE: Record<string, string> = {
+  configuration: '설정 확인', board_collection: '게시판 수집', candidate_lookup: '후보 조회', claim: '발송 대상 확정', notice_delivery: '알림 발송',
+  delivery_record: '발송 기록', deferred: '미룬 알림', canvas: '아이캠퍼스', required: '필수 정보 알림', saved_deadline: '마감 알림', feedback: '문의 알림',
+  snapshot_collect: '상태 수집', snapshot_save: '상태 저장', systemd: '서비스 실행', sample: '서버 측정',
+};
+const KIND: Record<string, string> = {
+  StoreError: 'DB 오류', StoreTimeout: '시간 초과', StoreTransportError: 'DB 연결 오류', FetchError: '불러오기 실패', ParseError: '해석 실패',
+  BoardProbeError: '게시판 확인 실패', ValueError: '값 오류', TypeError: '값 형식 오류', KeyError: '필드 누락', OSError: '시스템 오류',
+  YAMLError: '설정 파일 오류', OtherError: '알 수 없는 오류', BoardFailures: '게시판 수집 실패', DeliveryFailed: '전송 실패', Timeout: '실행 시간 초과',
+  Killed: '강제 종료', ExitCode: '비정상 종료', UnitFailure: '서비스 실패', SampleMissing: '측정 누락',
+};
+const SQLSTATE: Record<string, string> = {
+  '57014': '시간 초과', '53300': '연결 한도 초과', '40001': '동시 처리 충돌', '40P01': '교착 상태', '55P03': '잠금 대기 초과', '57P01': 'DB 재시작',
+  '42501': '권한 없음', '22023': '잘못된 값', '23503': '참조 오류', '23505': '중복', '25006': '읽기 전용', '08000': '연결 끊김', '08003': '연결 끊김', '08006': '연결 끊김',
+};
+export const kindText = (kind: string | null | undefined) => (kind ? KIND[kind] ?? kind : '');
+
+/** 예: 후보 조회 시간 초과(57014). */
+export function failureText(failure: WorkerFailure): string {
+  const stage = failure.stage ? STAGE[failure.stage] ?? failure.stage : '';
+  const reason = failure.sqlstate ? `${SQLSTATE[failure.sqlstate] ?? 'DB 오류'}(${failure.sqlstate})` : kindText(failure.kind);
+  return [stage, reason].filter(Boolean).join(' ') || '실패';
+}
+
+export function duration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms)) return '';
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}초`;
+}
+/** 기록 시각은 한 형식으로 쓴다: "3분 전 기록", 1분 안이면 "방금 기록". */
+export const recorded = (iso: string, now = Date.now()) => `${ago(iso, now)} 기록`;
+
+export const WORKERS: readonly (readonly [string, string, string])[] = [
+  ['crawl', '공지 수집', '수집'], ['ocr', '그림 글자 읽기(OCR)', 'OCR'], ['judge', 'AI 판정', 'AI 판정'], ['push', '알림 보내기', '알림'],
+  ['canvas', '아이캠퍼스', '아이캠퍼스'], ['gcal', '구글 캘린더', '구글 캘린더'], ['indexnow', '검색 엔진 알림', '검색 엔진 알림'], ['api', 'API 서버', 'API'],
+];
+
+export const LIMITS = { mem: 0.8, swap: 0.5, diskFree: 0.1, db: 0.8, queue: 20 } as const;
+
+export function workerBase(unit: UnitStatus | undefined): { text: string; tone: Tone } {
+  if (!unit?.active) return { text: '상태 모름', tone: 'warn' };
+  if (unit.active === 'activating' || (unit.active === 'active' && unit.sub === 'running')) return { text: '실행 중', tone: 'run' };
+  if (unit.active === 'failed' || (unit.result && unit.result !== 'success')) return { text: '실패', tone: 'bad' };
+  if (unit.timer_active && unit.timer_active !== 'active') return { text: '타이머 꺼짐', tone: 'warn' };
+  return { text: unit.active === 'active' ? '켜짐' : '정상', tone: 'ok' };
+}
+/** 마지막 성공보다 늦은 실패가 있으면 실패, 정해진 주기의 두 배 넘게 안 돌았으면 실행 누락. 실행 중인 워커는 그대로 둔다. */
+export function workerState(unit: UnitStatus | undefined, info?: WorkerInfo): { text: string; tone: Tone } {
+  const base = workerBase(unit);
+  if (base.tone === 'bad' || base.tone === 'run' || !info) return base;
+  const failedAt = info.last_failure?.at ? Date.parse(info.last_failure.at) : NaN;
+  const okAt = info.last_success_at ? Date.parse(info.last_success_at) : NaN;
+  if (Number.isFinite(failedAt) && !(failedAt <= okAt)) return { text: '최근 실행 실패', tone: 'bad' };
+  if (info.overdue) return { text: '실행 누락', tone: 'warn' };
+  return base;
+}
+
+export type SectionKey = 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
+export interface Item { section: SectionKey; label: string; tone: 'bad' | 'warn'; worker?: boolean }
+
+export function serverReadings(snap: NonNullable<Ops['server']>['snapshot'] | undefined) {
+  const mem = snap?.memory_kb ?? {};
+  const memPct = mem.total && mem.available != null ? (mem.total - mem.available) / mem.total : null;
+  const swapPct = mem.swap_total && mem.swap_free != null ? (mem.swap_total - mem.swap_free) / mem.swap_total : null;
+  const disk = snap?.disk_bytes;
+  const diskFree = disk?.total ? disk.free / disk.total : null;
+  return { memPct, swapPct, diskFree };
+}
+export const dbRatio = (more: More | undefined) => {
+  const used = more?.database?.bytes; const limit = more?.database?.limit_bytes;
+  return used != null && limit ? used / limit : null;
+};
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+/** 이상한 것만 모은다. 구역 배지와 타일 테두리는 같은 기준(LIMITS)을 따로 쓰므로 둘이 어긋나지 않는다. */
+export function attention(o: Overview | undefined, s: Ops | undefined, more: More | undefined, now = Date.now()): Item[] {
+  const items: Item[] = [];
+  if (s) {
+    const server = s.server;
+    const { memPct, swapPct, diskFree } = serverReadings(server?.snapshot);
+    if (memPct != null && memPct > LIMITS.mem) items.push({ section: 'server', label: `메모리 ${percent(memPct)}`, tone: 'warn' });
+    if (swapPct != null && swapPct > LIMITS.swap) items.push({ section: 'server', label: `스왑 ${percent(swapPct)}`, tone: 'warn' });
+    if (diskFree != null && diskFree <= LIMITS.diskFree) items.push({ section: 'server', label: `디스크 남음 ${percent(diskFree)}`, tone: 'warn' });
+    if (server && now - Date.parse(server.collected_at) > 15 * 60_000) items.push({ section: 'server', label: '서버 기록 멈춤', tone: 'bad' });
+    for (const [key, , short] of WORKERS) {
+      const state = workerState(server?.snapshot.units?.[key], more?.workers?.[key]);
+      if (state.tone === 'bad' || state.tone === 'warn') items.push({ section: 'workers', label: `${short} 워커`, tone: state.tone, worker: true });
+    }
+    if (s.ocr.pending > LIMITS.queue) items.push({ section: 'queue', label: `OCR 대기 ${s.ocr.pending}`, tone: 'warn' });
+    if (s.ocr.failed_retry > 0) items.push({ section: 'queue', label: `OCR 다시 시도 ${s.ocr.failed_retry}`, tone: 'warn' });
+    if (s.ai.graduation_pending > LIMITS.queue) items.push({ section: 'queue', label: `졸업요건 대기 ${s.ai.graduation_pending}`, tone: 'warn' });
+    if (s.ai.key_errors_24h > 0) items.push({ section: 'queue', label: `AI 키 오류 ${s.ai.key_errors_24h}`, tone: 'warn' });
+    if (s.push.not_sent_24h > 0) items.push({ section: 'push', label: `알림 못 보냄 ${s.push.not_sent_24h}`, tone: 'warn' });
+    if (s.stale_sources.length) items.push({ section: 'stale', label: `수집 늦은 게시판 ${s.stale_sources.length}`, tone: 'warn' });
+  }
+  if (more?.boards?.length) items.push({ section: 'boards', label: `게시판 실패 ${more.boards.length}`, tone: 'warn' });
+  const ratio = dbRatio(more);
+  if (ratio != null && ratio >= LIMITS.db) items.push({ section: 'db', label: `DB 용량 ${percent(ratio)}`, tone: 'warn' });
+  if (more?.purge?.ok === false) items.push({ section: 'db', label: '데이터 정리 실패', tone: 'warn' });
+  if (o) {
+    if (o.reported_posts) items.push({ section: 'reports', label: `신고 ${o.reported_posts}`, tone: 'warn' });
+    if (o.board_requests_open) items.push({ section: 'requests', label: `게시판 요청 ${o.board_requests_open}`, tone: 'warn' });
+    if (o.feedback_7d) items.push({ section: 'requests', label: `문의 ${o.feedback_7d}`, tone: 'warn' });
+  }
+  return items;
+}
+
+/** 띠에 보일 글. 워커가 셋 넘게 걸리면 "워커 N개"로 묶는다. */
+export function stripText(items: Item[]): string {
+  const workers = items.filter((item) => item.worker);
+  const grouped = workers.length > 2 ? [`워커 ${workers.length}개`] : workers.map((item) => item.label);
+  const names: string[] = [];
+  let placed = false;
+  for (const item of items) {
+    if (item.worker) { if (!placed) { names.push(...grouped); placed = true; } } else names.push(item.label);
+  }
+  return `확인 필요 ${items.length}건: ${names.join(', ')}`;
+}
