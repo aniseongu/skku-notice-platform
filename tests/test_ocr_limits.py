@@ -78,7 +78,6 @@ def without_decoder(monkeypatch):
     ((3000, 12000), "RGB", "image too large"),
     ((1, 80_000_000), "1", "extreme_aspect_ratio"),
     ((100, 6001), "1", "extreme_aspect_ratio"),
-    ((6500, 6500), "P", "too_many_tiles"),
 ])
 def test_png_header_rejects_excess_work_before_open(monkeypatch, size, mode, reason):
     payload = png_header(size, mode)
@@ -292,3 +291,32 @@ def test_batch_exit_code(monkeypatch, capsys, result, exit_code):
     assert "'skipped':" in capsys.readouterr().out
 
 
+
+
+def test_too_many_tiles_is_downscaled_not_rejected(monkeypatch):
+    from io import BytesIO
+
+    with Image.new("L", (6500, 6500), 255) as source, BytesIO() as payload:
+        source.save(payload, format="PNG")
+        data = payload.getvalue()
+    assert ocr._tile_count(6500, 6500) > ocr.MAX_TILES
+    sizes = []
+    monkeypatch.setattr(ocr, "_engine", lambda: object())
+
+    def read_tile(_engine, tile, *, sensitive, deadline):
+        with Image.open(BytesIO(tile)) as opened:
+            sizes.append(opened.size)
+        return SimpleNamespace(txts=["글자"], boxes=None)
+
+    monkeypatch.setattr(ocr, "_read_tile", read_tile)
+    ocr.read_images([data])  # No PermanentImageError.
+    assert 1 < len(sizes) <= ocr.MAX_TILES
+    with ocr._prepared_image(data) as (image, original):
+        assert original == (6500, 6500)
+        assert ocr._tile_count(*image.size) <= ocr.MAX_TILES
+        assert image.size[0] / image.size[1] == pytest.approx(1, abs=0.01)
+
+
+def test_downscale_keeps_the_extreme_aspect_and_decode_guards():
+    with pytest.raises(ocr.PermanentImageError, match="extreme_aspect_ratio"):
+        ocr.validate_image(png_header((100, 6001), "1"))

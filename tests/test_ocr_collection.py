@@ -285,7 +285,7 @@ def test_batch_reuses_worker_and_stops_when_queue_is_empty(monkeypatch):
     calls = []
     monkeypatch.setattr(job.time, "sleep", lambda _seconds: None)
 
-    def run_one(_store, _agent, _now, *, discover, deadline):
+    def run_one(_store, _agent, _now, *, discover, deadline, first_in_run):
         calls.append((discover, deadline))
         return next(results)
 
@@ -296,31 +296,44 @@ def test_batch_reuses_worker_and_stops_when_queue_is_empty(monkeypatch):
     assert calls == [(False, calls[0][1])] * 4
 
 
-def test_expired_batch_defers_current_image_until_next_run(monkeypatch):
+def _expiring_store(monkeypatch):
     store = MemoryStore()
     previous = (NOW - timedelta(days=2)).isoformat()
     store.image.update(status="ready", last_attempt_at=previous, content_sha256="old")
-    clock = 1
-    seen = []
+    state = {"clock": 1, "seen": []}
 
     def read(images, *, deadline):
-        nonlocal clock
-        seen.append(deadline)
-        if len(seen) == 1:
-            clock = deadline
+        state["seen"].append(deadline)
+        if len(state["seen"]) == 1:
+            state["clock"] = deadline
             raise job.OCRDeadlineExceeded
         return "새 공지"
 
-    monkeypatch.setattr(job.time, "monotonic", lambda: clock)
+    monkeypatch.setattr(job.time, "monotonic", lambda: state["clock"])
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=b"new image"))
     monkeypatch.setattr(job, "read_images", read)
-    counts = job.run_batch(store, "test", NOW)
-    assert counts["deferred"] == 1 and counts["failed"] == counts["skipped"] == 0
-    assert seen == [1 + job.BATCH_SECONDS]
+    return store, previous, state
+
+
+def test_image_cut_by_earlier_images_is_restored_for_next_run(monkeypatch):
+    store, previous, state = _expiring_store(monkeypatch)
+    state["clock"] = 1 + job.BATCH_SECONDS - 5  # Earlier images used the budget.
+    assert job.run_one(store, "test", NOW, deadline=1 + job.BATCH_SECONDS, first_in_run=False) == "deferred"
     assert store.deferred == [(*store.started[0], previous)]
     assert not store.marked and not store.cache
     assert store.image["content_sha256"] == "old"
-    assert job.run_batch(store, "test", NOW, limit=1)["processed"] == 1
+
+
+def test_image_alone_over_budget_keeps_attempt_time_and_logs_digest(monkeypatch, capsys):
+    store, previous, state = _expiring_store(monkeypatch)
+    counts = job.run_batch(store, "test", NOW)
+    assert counts["deferred"] == 1 and counts["failed"] == counts["skipped"] == 0
+    assert state["seen"] == [1 + job.BATCH_SECONDS]
+    assert store.deferred == []  # last_attempt_at stays at the attempt time: retried after 24 h.
+    assert store.started == [(store.started[0][0], store.started[0][1], NOW)]
+    out = capsys.readouterr().out
+    assert "exceeded the run budget alone" in out and "http" not in out
+    assert not store.marked and not store.cache
 
 
 def test_expired_discovery_leaves_the_queue_untouched(monkeypatch):
@@ -351,7 +364,7 @@ def test_defer_restores_only_the_current_attempt(previous):
         client.close()
 
 
-def test_exceeding_the_tile_limit_is_a_permanent_skip(monkeypatch, capsys):
+def test_exceeding_the_tile_limit_downscales_instead_of_skipping(monkeypatch):
     from io import BytesIO
 
     from PIL import Image
@@ -361,9 +374,9 @@ def test_exceeding_the_tile_limit_is_a_permanent_skip(monkeypatch, capsys):
         data = payload.getvalue()
     store = MemoryStore()
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=data))
-    assert job.run_one(store, "test", NOW) == "skipped"
-    assert job.run_one(store, "test", NOW) == "idle"
-    assert "too_many_tiles" in capsys.readouterr().out
+    monkeypatch.setattr(job, "read_images", lambda images, *, deadline: "큰 그림 글자")
+    assert job.run_one(store, "test", NOW) == "processed"
+    assert store.marked and store.cache
 
 
 def test_줄표만_있는_본문은_글자가_없는_것으로_본다():

@@ -120,9 +120,45 @@ def _image_header(data: bytes) -> tuple[str, int, int, int, bool]:
     raise UnsupportedImageError("unsupported image format")
 
 
-def _check_tile_count(width: int, height: int) -> None:
-    if _axis_tile_count(width) * _axis_tile_count(height) > MAX_TILES:
-        raise PermanentImageError("too_many_tiles")
+def _tile_count(width: int, height: int) -> int:
+    return _axis_tile_count(width) * _axis_tile_count(height)
+
+
+def _fit_tile_size(width: int, height: int, max_pixels: int) -> tuple[int, int]:
+    """Largest same-aspect size with at most MAX_TILES tiles and max_pixels pixels."""
+    scale = math.sqrt(MAX_TILES * (TILE_SIZE - TILE_OVERLAP) ** 2 / (width * height))
+    while True:
+        size = max(1, int(width * scale)), max(1, int(height * scale))
+        if _tile_count(*size) <= MAX_TILES and size[0] * size[1] <= max_pixels:
+            return size
+        scale *= 0.97
+
+
+STRIP_ROWS = 256  # Source rows converted at a time, so the full raster is never copied.
+
+
+def _downscale(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """Resize in strips with Lanczos; the caller keeps ownership of the source image."""
+    mode = "RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB"
+    width, height = image.size
+    scale_y = height / size[1]
+    margin = 4
+    target = Image.new(mode, size, "white" if mode == "RGB" else (0, 0, 0, 0))
+    try:
+        step = max(1, STRIP_ROWS // max(1, math.ceil(scale_y)))
+        for top in range(0, size[1], step):
+            bottom = min(size[1], top + step)
+            src_top, src_bottom = top * scale_y, bottom * scale_y
+            crop_top = max(0, math.floor(src_top) - margin)
+            crop_bottom = min(height, math.ceil(src_bottom) + margin)
+            with image.crop((0, crop_top, width, crop_bottom)) as strip, strip.convert(mode) as converted:
+                box = (0, src_top - crop_top, width, src_bottom - crop_top)
+                with converted.resize((size[0], bottom - top), Image.Resampling.LANCZOS, box=box) as part:
+                    target.paste(part, (0, top))
+        return target
+    except BaseException:
+        target.close()
+        raise
 
 
 def _check_gif_frame(data: bytes, width: int, height: int) -> None:
@@ -158,7 +194,14 @@ def _open_image(data: bytes) -> tuple[Image.Image, tuple[int, int]]:
                 break
     if decoded[0] * decoded[1] * (pixel_bytes if divisor == 1 else 4) > MAX_DECODE_BYTES:
         raise PermanentImageError(f"image too large original={width}x{height}")
-    _check_tile_count(*decoded)
+    # Too many tiles: shrink the raster instead of dropping its text (see _downscale below).
+    fit = None
+    if _tile_count(*decoded) > MAX_TILES:
+        # The reduced RGB(A) raster must fit next to the source without raising the memory ceiling.
+        budget = (MAX_DECODE_BYTES - decoded[0] * decoded[1] * (pixel_bytes if divisor == 1 else 4)) // 4
+        if budget < MIN_IMAGE_SIDE * MIN_IMAGE_SIDE:
+            raise PermanentImageError("too_many_tiles")
+        fit = _fit_tile_size(*decoded, budget)
     if image_format == "GIF":
         _check_gif_frame(data, width, height)
 
@@ -179,6 +222,14 @@ def _open_image(data: bytes) -> tuple[Image.Image, tuple[int, int]]:
             image.draft("RGB", (width // divisor, height // divisor))
             if image.size != decoded:
                 raise PermanentImageError(f"image too large original={width}x{height}")
+        if fit is not None:
+            # JPEG draft mode may decode big JPEGs at 1/2, 1/4 or 1/8 resolution (review note);
+            # the OCR text then comes from the reduced raster. Behaviour is unchanged.
+            if can_draft and divisor == 1:
+                image.draft("RGB", fit)
+            reduced = _downscale(image, fit)
+            image.close()  # Release the original raster right away.
+            image = reduced
         return image, (width, height)
     except BaseException:
         image.close()

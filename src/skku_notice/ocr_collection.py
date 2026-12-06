@@ -307,7 +307,13 @@ def deepen(
 
 
 def run_one(
-    store: OCRStore, user_agent: str, now: datetime, *, discover: bool = True, deadline: float | None = None
+    store: OCRStore,
+    user_agent: str,
+    now: datetime,
+    *,
+    discover: bool = True,
+    deadline: float | None = None,
+    first_in_run: bool = True,
 ) -> str:
     """Process one due image, optionally discovering recent images first."""
     try:
@@ -329,6 +335,7 @@ def run_one(
     # Persist the 24-hour retry delay before any download or decode. The queue
     # currently has no counter to distinguish repeated kills from normal retries.
     store.start_attempt(notice_id, image_url, now)
+    started = time.monotonic()
     url_digest = hashlib.sha256(image_url.encode()).hexdigest()
     if is_non_content_image(image_url):
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
@@ -376,7 +383,17 @@ def run_one(
             text = deepen(store, notice_id, [image_data], text, deadline=deadline)
         check_deadline(deadline)
     except OCRDeadlineExceeded:
-        store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
+        # An image that alone exhausts the run budget would otherwise be retried first every run
+        # and starve the queue: keep its attempt time so it waits the normal 24 hours.
+        remaining = deadline - started if deadline is not None else BATCH_SECONDS
+        alone = (
+            time.monotonic() - started >= 0.9 * BATCH_SECONDS
+            or (first_in_run and remaining >= 0.5 * BATCH_SECONDS)
+        )
+        if alone:
+            print(f"OCR image={url_digest[:12]} exceeded the run budget alone; waits 24h", flush=True)
+        else:
+            store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
         return "deferred"
     except PermanentImageError as exc:
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
@@ -407,7 +424,7 @@ def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5
             break
         if delay:
             time.sleep(delay)
-        result = run_one(store, user_agent, now, discover=False, deadline=deadline)
+        result = run_one(store, user_agent, now, discover=False, deadline=deadline, first_in_run=index == 0)
         if result == "idle":
             break
         counts[result] += 1
