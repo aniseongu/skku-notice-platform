@@ -311,6 +311,7 @@ function settingsModel(app: AppController, pending: boolean) {
     signIn: () => { void app.signIn(); }, signOut: () => { void app.signOut(); },
     sendFeedback: (kind: FeedbackKind, body: string, email: string) => app.sendFeedback(kind, body, email),
     listBoardRequests: (userId: string) => app.listBoardRequests(userId),
+    listMyFeedback: (userId: string) => app.listMyFeedback(userId),
     submitBoardRequest: (userId: string, name: string, url: string) => app.submitBoardRequest(userId, name, url),
     showToast: (message: string) => app.showToast(message),
     questionBlocks: app.questionBlocksModel(),

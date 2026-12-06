@@ -25,7 +25,7 @@ import { composeSummaryTime, deleteDevice, loadDevices, loadSummaryTime, saveCan
 import { asJudgement, loadMyAiWaiting, loadMyInterests, loadMyJudgments, type MyJudgment } from './my-notices';
 import { CALENDAR_SCOPE, GoogleError, desiredEvents, ensureCalendar, googleReturnDenied, hasCalendarPending, markCalendarPending, syncCalendar, takeCalendarPending } from './google-calendar';
 import { AI_PROVIDERS, DEFAULT_AI_PREFERENCES, loadAiKeyStatuses, loadAiPreferences, registerAiKey, removeAiKey, saveAiPreferences, type AiKeyStatus, type AiPreferences, type AiProvider } from './ai-providers';
-import { sendFeedback, type FeedbackKind, type FeedbackResult } from './feedback';
+import { listMyFeedback, sendFeedback, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
 import { listBoardRequests, submitBoardRequest } from './shared-board-requests';
 import { checkByokAvailability, loadByokStatus, loadByokBackfillCount, loadCanvasStatus, deleteMyAccount, linkGoogleCalendar, loadGoogleAutoStatus, type GoogleAutoStatus, loadMyNoticeInfo, loadMyDeadlines, loadMyTranslations, loadMyTranslation, requestNoticeSummary, type MyNoticeInfo, type MyTranslation, type MyTranslationTitle, registerByokKey, registerCanvasToken, removeByokKey, removeCanvasToken, type ByokStatus, type CanvasStatus } from './byok';
 import { withMyDeadline } from './notice-view';
@@ -2421,6 +2421,14 @@ export class AppController extends Reactive {
   /** 계정과 모든 정보를 지우고 이 기기에서도 로그아웃한다. 화면에서 두 번 확인한 뒤에만 부른다. */
   /** 앱 안 문의를 보낸다. 화면(설정의 문의하기)이 결과를 문구로 바꿔 보여 준다. */
   sendFeedback(kind: FeedbackKind, body: string, email: string): Promise<FeedbackResult> { return sendFeedback(authClient, kind, body, email); }
+  /** 내가 남긴 문의 목록. 요청한 계정이 지금 계정이 아니면 버린다(null). */
+  async listMyFeedback(userId: string): Promise<MyFeedback[] | null> {
+    const epoch = this.subscriptionsEpoch;
+    if (!authClient || !this.isCurrentAccount(userId, epoch)) return null;
+    const abort = new AbortController();
+    const rows = await withTimeout(listMyFeedback(authClient, abort.signal), AppController.FIRST_LOAD_LIMIT_MS, () => abort.abort()).catch(() => null);
+    return this.isCurrentAccount(userId, epoch) ? rows : null;
+  }
   async listAddedBoardRequests(userId: string) {
     const epoch = this.subscriptionsEpoch;
     if (!authClient || !this.isCurrentAccount(userId, epoch)) return null;

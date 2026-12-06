@@ -19,7 +19,7 @@ import { ReorderHandle, useReorder, type ReorderState } from './reorder-handle';
 import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
-import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, type FeedbackKind, type FeedbackResult } from './feedback';
+import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
 import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
@@ -64,6 +64,8 @@ export interface SettingsModel {
   setTheme: (theme: 'auto' | 'light' | 'dark') => void;
   canInstall: boolean;
   sendFeedback: (kind: FeedbackKind, body: string, email: string) => Promise<FeedbackResult>;
+  /** 내가 남긴 문의 최근 20개. 새 함수가 없거나 실패하면 null(구역을 숨긴다). */
+  listMyFeedback?: (userId: string) => Promise<MyFeedback[] | null>;
   listBoardRequests: (userId: string) => Promise<BoardRequestState[] | null>;
   submitBoardRequest: (userId: string, name: string, url: string) => Promise<BoardRequestResult>;
   showToast: (message: string) => void;
@@ -662,7 +664,7 @@ function Keywords({ model }: { model: SettingsModel }) {
       <div className="flex flex-col gap-[10px] pb-[16px]">
         <p className="setting-name text-[15px] leading-[22px] font-medium m-0">내 키워드 {model.keywords.length}개</p>
         {model.keywords.length
-          ? <ul className="keyword-list m-0 list-none border-t-0 p-0 [&>li]:flex [&>li]:min-h-[44px] [&>li]:items-center [&>li]:justify-between [&>li]:border-b [&>li]:border-line [&>li]:text-[15px] [&>li:last-child]:border-b-0">{model.keywords.map((word) => <li key={word}><span className="flex min-w-0 flex-col py-[10px]"><span>{word}</span>{GENERIC_INTERN_WORD.test(word) ? <span className="field-note text-[14px] leading-[20px] text-ink-2">{INTERN_KEYWORD_NOTE}</span> : null}</span>
+          ? <ul className="keyword-list m-0 list-none border-t-0 p-0 [&>li]:flex [&>li]:min-h-[60px] [&>li]:items-center [&>li]:justify-between [&>li]:gap-[12px] [&>li]:py-[8px] [&>li]:border-b [&>li]:border-line [&>li]:text-[15px] [&>li:last-child]:border-b-0">{model.keywords.map((word) => <li key={word}><span className="flex min-h-[44px] min-w-0 flex-col justify-center py-[2px] [overflow-wrap:anywhere]"><span>{word}</span>{GENERIC_INTERN_WORD.test(word) ? <span className="field-note text-[14px] leading-[20px] text-ink-2">{INTERN_KEYWORD_NOTE}</span> : null}</span>
             <button type="button" className={DANGER_BUTTON} aria-label={`${word} 삭제`} disabled={model.keywordsPending} onClick={() => model.removeKeyword(word)}>삭제</button></li>)}</ul>
           : <p className="field-note text-[14px] leading-[20px] text-ink-2 m-0">아직 키워드가 없어요. 위에 입력해서 추가해 보세요</p>}
       </div>
@@ -969,12 +971,34 @@ function Keys({ model }: { model: SettingsModel }) {
 
 const FEEDBACK_HINT: Record<FeedbackKind, string> = { question: '궁금한 점을 적어 주세요', bug: '어떤 화면에서 무엇이 안 됐는지 적어 주세요', idea: '바라는 점을 적어 주세요' };
 
+const FEEDBACK_STATUS = { open: 'text-ink-2', done: 'text-accent' } as const;
+
+/** 양식 아래 "내가 남긴 문의". 상태는 색과 글자로 함께 알린다. 목록을 못 받으면(새 함수 전, 오류) 구역째 숨기고, 계정이 바뀌면 key로 통째로 새로 만든다. */
+function MyFeedbackList({ model, userId, refresh }: { model: SettingsModel; userId: string; refresh: number }) {
+  const [rows, setRows] = useState<MyFeedback[] | null>(null);
+  const load = model.listMyFeedback;
+  useEffect(() => {
+    let live = true;
+    void load?.(userId).then((next) => { if (live && next) setRows(next); });
+    return () => { live = false; };
+  }, [load, userId, refresh]);
+  if (!rows?.length) return null;
+  return <Section id="s-feedback-mine" title="내가 남긴 문의">
+    {rows.map((row) => <div key={row.id} className="feedback-mine flex flex-col gap-[2px] py-[14px] [&+&]:border-t [&+&]:border-line">
+      <p className="m-0 flex items-baseline justify-between gap-[12px] text-[13px] leading-[19px] text-ink-2"><span>{FEEDBACK_KINDS.find(([id]) => id === row.kind)?.[1]} · {monthDay(row.createdAt)}</span>
+        <span className={`inline-flex items-center gap-[6px] font-semibold ${row.resolvedAt ? FEEDBACK_STATUS.done : FEEDBACK_STATUS.open}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${row.resolvedAt ? 'bg-accent' : 'bg-ink-3'}`} />{row.resolvedAt ? `반영했어요 · ${monthDay(row.resolvedAt)}` : '확인하고 있어요'}</span></p>
+      <p className="m-0 line-clamp-2 text-[15px] leading-[22px] text-ink [overflow-wrap:anywhere]">{row.body}</p>
+    </div>)}
+  </Section>;
+}
+
 function Feedback({ model }: { model: SettingsModel }) {
   const [kind, setKind] = useState<FeedbackKind>('question');
   const [body, setBody] = useState('');
   const [email, setEmail] = useState('');
   const [mailTouched, setMailTouched] = useState(false);
   const [state, setState] = useState<'idle' | 'sending' | FeedbackResult>('idle');
+  const [sentCount, setSentCount] = useState(0);
   const wrap = 'settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]';
   if (!model.userId) return <div className={wrap}><Back model={model} /><Section id="s-feedback" label="문의하기"><LoginNote model={model} what="문의하기" /></Section></div>;
   const problem = feedbackProblem(body, email);
@@ -985,7 +1009,7 @@ function Feedback({ model }: { model: SettingsModel }) {
     if (problem || state === 'sending' || state === 'limit') return;
     setState('sending');
     const result = await model.sendFeedback(kind, body, email);
-    if (result === 'ok') setBody('');
+    if (result === 'ok') { setBody(''); setSentCount((count) => count + 1); }
     setState(result);
   };
   const blocked = !!problem || state === 'sending' || state === 'limit';
@@ -1014,6 +1038,7 @@ function Feedback({ model }: { model: SettingsModel }) {
           <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] px-4 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={blocked} onClick={() => { void submit(); }}>{state === 'sending' ? '보내고 있어요' : '보내기'}</button>
         </Setting>
     </Section>
+    <MyFeedbackList key={model.userId} model={model} userId={model.userId} refresh={sentCount} />
     <p className="m-0 mt-[8px] text-[14px] leading-[20px] text-ink-2"><a className="inline-flex min-h-[44px] items-center text-accent underline" href="https://github.com/aniseongu/skku-notice-platform/issues" target="_blank" rel="noopener noreferrer">GitHub에도 남길 수 있어요<span className="visually-hidden"> (새 창으로 열려요)</span></a></p>
   </div>;
 }

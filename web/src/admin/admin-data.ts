@@ -11,7 +11,7 @@ export const LIST_RPC = {
 export type AdminResource = keyof typeof LIST_RPC;
 
 /** 화면이 부를 수 있는 단건 함수. 이 목록 밖의 이름은 부르지 않는다. */
-export const CUSTOM_RPC = ['admin_overview', 'admin_ops_status', 'admin_ops_timeseries', 'admin_ops_more', 'admin_server_recent', 'admin_set_hidden'] as const;
+export const CUSTOM_RPC = ['admin_overview', 'admin_ops_status', 'admin_ops_timeseries', 'admin_ops_more', 'admin_server_recent', 'admin_set_hidden', 'admin_set_feedback_resolved'] as const;
 export type AdminCustomRpc = typeof CUSTOM_RPC[number];
 
 export const PAGE_SIZE = 50;

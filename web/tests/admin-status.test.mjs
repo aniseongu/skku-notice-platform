@@ -45,6 +45,6 @@ test('a failure newer than the last success, or a missed run, flags the worker',
 test('strip text counts every item and groups many workers', () => {
   const s = healthy(); s.server.snapshot.units = {};
   const items = attention({ reported_posts: 2, board_requests_open: 0, feedback_7d: 1 }, s, {});
-  assert.match(stripText(items), /^확인 필요 10건: 워커 8개, 신고 2, 문의 1$/);
-  assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건: OCR 워커, 문의 1');
+  assert.match(stripText(items), /^확인 필요 10건 · 워커 8개$/);
+  assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건 · OCR 워커');
 });

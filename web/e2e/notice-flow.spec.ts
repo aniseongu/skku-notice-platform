@@ -228,6 +228,13 @@ test('keywords work like the original: Enter or the button adds, duplicates are 
   await input.press('Enter');
   const items = screen.locator('.keyword-list li');
   await expect(items).toHaveText(['장학삭제', '겨울방학 인턴삭제']);
+  // 삭제 단추 상자가 줄 사이 구분선(줄의 아래 테두리)과 만나지 않고 줄 안에 들어오며 44px 이상이다.
+  const fits = await items.evaluateAll((list) => list.map((li) => {
+    const lr = li.getBoundingClientRect();
+    const br = li.querySelector('button')!.getBoundingClientRect();
+    return { top: br.top - lr.top, bottom: lr.bottom - br.bottom, h: br.height };
+  }));
+  for (const f of fits) { expect(f.top).toBeGreaterThanOrEqual(4); expect(f.bottom).toBeGreaterThanOrEqual(4); expect(f.h).toBeGreaterThanOrEqual(44); }
   await expect(screen.getByText('로그인하면 다른 기기와 같은 키워드를 써요')).toBeVisible();
   await screen.getByRole('button', { name: '장학 삭제' }).click();
   await expect(items).toHaveText(['겨울방학 인턴삭제']);

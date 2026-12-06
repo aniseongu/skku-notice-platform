@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -24,6 +24,11 @@ const MORE = () => ({
 });
 async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions = {}) {
   let adminCalls = 0;
+  const resolved = new Map<string, string>();
+  const FEEDBACK = [
+    { id: 'f1', kind: 'bug', body: '알림이 두 번 와요', reply_email: null, created_at: ago(3600_000), user_email: 'a@example.com' },
+    { id: 'f2', kind: 'idea', body: '다크 모드에서 글자가 흐려요', reply_email: 'b@example.com', created_at: ago(7200_000), user_email: 'b@example.com' },
+  ];
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
     if (delay && url.pathname.includes('/rpc/admin_')) await new Promise((resolve) => setTimeout(resolve, delay));
@@ -40,7 +45,19 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (options.deny && rpc?.startsWith('admin_')) return json({ code: '42501', message: 'forbidden' }, 403);
     if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
     if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
-    if (rpc === 'admin_overview') return json({ users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded || options.todo ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
+    if (rpc === 'admin_list_feedback' && options.feedback) return json(FEEDBACK.map((row) => ({ ...row, resolved_at: resolved.get(row.id) ?? null })));
+    if (rpc === 'admin_set_feedback_resolved') {
+      if (options.feedback === 'fail') return json({ code: 'XX000', message: 'boom' }, 500);
+      const body = route.request().postDataJSON() as { p_id: string; p_resolved: boolean };
+      const at = new Date().toISOString();
+      if (body.p_resolved) resolved.set(body.p_id, at); else resolved.delete(body.p_id);
+      return json(body.p_resolved ? at : null);
+    }
+    if (rpc === 'my_feedback' && options.mine) return json([
+      { id: 'm1', kind: 'question', body: '푸시가 안 와요. ' + '아주 긴 문의 내용이 두 줄을 넘어가면 말줄임표로 잘려야 해요. '.repeat(8), created_at: '2026-12-05T01:00:00Z', resolved_at: '2026-12-06T01:00:00Z' },
+      { id: 'm2', kind: 'idea', body: '저장 목록 정렬을 바꿔 주세요', created_at: '2026-12-04T01:00:00Z', resolved_at: null },
+    ]);
+    if (rpc === 'admin_overview') return json({ ...(options.feedback ? { feedback_open: FEEDBACK.length - resolved.size } : {}), users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded || options.todo ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
     if (rpc === 'admin_ops_status' && options.crowded) return json({ server: null, ocr: { pending: 30, failed: 0, failed_permanent: 3, failed_retry: 1, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 30, key_errors_24h: 2, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 4 }, notices: { new_24h: 0, total: 0 }, stale_sources: [{ id: 'a', name: '게시판 A', last_success_at: null }, { id: 'b', name: '게시판 B', last_success_at: null }] });
     if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
@@ -297,9 +314,10 @@ test('admin console: abnormal strip lists what to check, a click scrolls to the 
   await row(page).click();
   const strip = page.getByRole('button', { name: /^확인 필요 \d+건/ });
   await expect(strip).toBeVisible();
-  await expect(strip).toContainText('알림 워커');
-  await expect(strip).toContainText('OCR 워커');
-  await expect(strip).toContainText('신고 2');
+  await expect(strip).toHaveText(/^확인 필요 \d+건 · [^,]+$/);                          // 가장 급한 항목 하나만(나열하지 않는다)
+  const box = (await strip.boundingBox())!;
+  expect(box.height).toBeLessThanOrEqual(60);                                          // 말줄임 없이 한두 줄에 들어온다
+  expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await expect(page.getByRole('region', { name: '워커', exact: true }).getByText('확인 필요', { exact: true })).toBeVisible();   // 색만이 아니라 글자 배지
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' }).getByText('확인 필요', { exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: /신고/ })).toContainText('대기 2건');
@@ -385,8 +403,69 @@ test('admin console: the waiting-count badge on a tab never covers the tab text 
   expect(g.badge && g.label && g.icon).toBeTruthy();
   const overlap = (a: { l: number; t: number; r: number; b: number }, b: { l: number; t: number; r: number; b: number }) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
   expect(overlap(g.badge!, g.label!)).toBe(false);
-  expect(overlap(g.badge!, g.icon!) && page.viewportSize()!.width >= 720).toBe(false);   // PC는 아이콘도 가리지 않는다(휴대폰은 아이콘 모서리에 걸쳐 둔다)
+  expect(overlap(g.badge!, g.icon!)).toBe(false);   // 휴대폰·PC 모두 배지가 아이콘에 닿지 않는다
   expect(g.badge!.l).toBeGreaterThanOrEqual(g.tab.l);
   expect(g.badge!.r).toBeLessThanOrEqual(g.tab.r);
   await noOverflow(page);
+});
+
+test('admin console: users list row meta uses " · " separators (no chips glued to text)', async ({ page }) => {
+  await open(page, 'admin-users-meta', true);
+  await row(page).click();
+  await page.getByRole('radio', { name: '사용자' }).click();
+  const item = page.getByText('김성대').locator('xpath=ancestor::div[contains(@class,"flex-col")][1]');
+  await expect(item).toContainText('사용 기록 없음 · ');
+  await expect(item).not.toContainText('AI 키 없음  ');
+  await noOverflow(page);
+});
+
+test('admin console: marking a feedback as handled moves it down, lowers the tab badge, and a failure puts it back', async ({ page }) => {
+  await open(page, 'admin-feedback', true, '/?api=sample/api/v1&view=settings', 0, { feedback: 'rows' });
+  await row(page).click();
+  const tab = page.getByRole('radio', { name: /요청·문의/ });
+  await expect(tab).toContainText('대기 2건');
+  await tab.click();
+  const first = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(@class,"py-[14px]")][1]');
+  await first.getByRole('button', { name: '반영함', exact: true }).click();
+  await expect(page.getByText('반영함 1건')).toBeVisible();
+  await expect(first.getByText(/^반영함 · \d+월 \d+일$/)).toBeVisible();
+  await expect(tab).toContainText('대기 1건');
+  await first.getByRole('button', { name: '되돌리기' }).click();
+  await expect(page.getByText('반영함 1건')).toHaveCount(0);
+  await expect(tab).toContainText('대기 2건');
+  await noOverflow(page);
+});
+
+test('admin console: a failed save restores the feedback row and shows a short error', async ({ page }) => {
+  await open(page, 'admin-feedback-fail', true, '/?api=sample/api/v1&view=settings', 0, { feedback: 'fail' });
+  await row(page).click();
+  await page.getByRole('radio', { name: /요청·문의/ }).click();
+  const item = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(@class,"py-[14px]")][1]');
+  await item.getByRole('button', { name: '반영함', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '바꾸지 못했어요' })).toBeVisible();
+  await expect(item.getByRole('button', { name: '반영함', exact: true })).toBeVisible();
+  await expect(page.getByText(/^반영함 \d+건$/)).toHaveCount(0);
+});
+
+test('settings feedback: my past feedback shows kind, two-line body, date and status; hidden when there is none', async ({ page }) => {
+  await open(page, 'user-mine', false, undefined, 0, { mine: true });
+  await page.getByRole('link', { name: /^문의하기/ }).click();
+  const section = page.getByRole('region', { name: '내가 남긴 문의' });
+  await expect(section).toBeVisible();
+  await expect(section).toContainText('반영했어요 · 12월 6일');
+  await expect(section).toContainText('확인하고 있어요');
+  await expect(section).toContainText('문의 · 12월 5일');
+  const body = section.getByText(/^푸시가 안 와요/);
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);      // 두 줄로 잘린다
+  await noOverflow(page);
+  await page.getByRole('textbox', { name: '내용' }).fill('새 문의예요');
+  await page.getByRole('button', { name: '보내기' }).click();
+  await expect(page.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
+});
+
+test('settings feedback: without any past feedback (or without the new function) the section is hidden', async ({ page }) => {
+  await open(page, 'user-none', false);
+  await page.getByRole('link', { name: /^문의하기/ }).click();
+  await expect(page.getByRole('textbox', { name: '내용' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '내가 남긴 문의' })).toHaveCount(0);
 });

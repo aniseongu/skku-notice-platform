@@ -8,6 +8,8 @@ export interface UnitStatus {
 export interface Overview {
   users_total: number; users_new_7d: number; active_1d: number; active_7d: number; active_30d: number; onboarded: number;
   push_users: number; push_devices: number; ai_key_users: number; reported_posts: number; board_requests_open: number; feedback_7d: number;
+  /** 반영하지 않은 문의 전체(새 함수에서만 온다). 없으면 feedback_7d를 쓴다. */
+  feedback_open?: number;
 }
 export interface Ops {
   server: { collected_at: string; snapshot: { memory_kb?: Record<string, number | null>; load?: number[] | null; disk_bytes?: { total: number; free: number }; uptime_seconds?: number; units?: Record<string, UnitStatus> } } | null;
@@ -135,19 +137,25 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
   if (o) {
     if (o.reported_posts) items.push({ section: 'reports', label: `신고 ${o.reported_posts}`, tone: 'warn' });
     if (o.board_requests_open) items.push({ section: 'requests', label: `게시판 요청 ${o.board_requests_open}`, tone: 'warn' });
-    if (o.feedback_7d) items.push({ section: 'requests', label: `문의 ${o.feedback_7d}`, tone: 'warn' });
+    const feedback = openFeedback(o);
+    if (feedback) items.push({ section: 'requests', label: `문의 ${feedback}`, tone: 'warn' });
   }
   return items;
 }
 
-/** 띠에 보일 글. 워커가 셋 넘게 걸리면 "워커 N개"로 묶는다. */
+/** 반영하지 않은 문의 수. 새 함수가 아직 없으면 7일 안 미반영 수를 쓴다. */
+export const openFeedback = (o: Overview | undefined): number => o ? (o.feedback_open ?? o.feedback_7d ?? 0) : 0;
+
+/** 가장 급한 항목 하나: 빨강(bad)이 먼저, 같으면 앞에 온 것. 띠의 글과 눌렀을 때 가는 곳이 같다. */
+export function urgentItem(items: Item[]): Item | undefined {
+  return items.find((item) => item.tone === 'bad') ?? items[0];
+}
+
+/** 띠에 보일 글: "확인 필요 N건 · 가장 급한 항목". 워커가 셋 넘게 걸리면 항목은 "워커 N개"로 묶는다. 나머지는 누른 뒤 구역마다 배지로 보인다. */
 export function stripText(items: Item[]): string {
+  const top = urgentItem(items);
+  if (!top) return '';
   const workers = items.filter((item) => item.worker);
-  const grouped = workers.length > 2 ? [`워커 ${workers.length}개`] : workers.map((item) => item.label);
-  const names: string[] = [];
-  let placed = false;
-  for (const item of items) {
-    if (item.worker) { if (!placed) { names.push(...grouped); placed = true; } } else names.push(item.label);
-  }
-  return `확인 필요 ${items.length}건: ${names.join(', ')}`;
+  const name = top.worker && workers.length > 2 ? `워커 ${workers.length}개` : top.label;
+  return `확인 필요 ${items.length}건 · ${name}`;
 }

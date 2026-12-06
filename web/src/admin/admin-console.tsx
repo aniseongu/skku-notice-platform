@@ -13,7 +13,8 @@ import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
 import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
 import { AlertIcon, BarsIcon, ChartIcon, CheckCircleIcon, ClockIcon, DatabaseIcon, FlagIcon, InfoIcon, MessageIcon, PlusSquareIcon, PulseIcon, ServerIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
-import { LIMITS, WORKERS, attention, dbRatio, duration, failureText, kindText, recorded, serverReadings, stripText, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { monthDay } from '../feedback';
+import { LIMITS, WORKERS, attention, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 const SECTION_HEAD = 'mt-[28px] mb-[8px] flex min-h-[28px] items-center justify-between gap-[12px] text-[14px] leading-[20px] font-semibold text-ink-2';
@@ -120,7 +121,7 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
 function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>> }) {
   const options = TABS.map(([id, text, icon]) => {
     const n = counts?.[id] ?? 0;
-    return [id, text, n > 0 ? <span className="relative inline-flex"><span className="visually-hidden">대기 {n}건 </span>{icon}<span aria-hidden="true" className="absolute -top-[6px] left-full ml-[-4px] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:ml-0 min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2 inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-danger px-[4px] text-[11px] leading-none font-bold text-on-accent tabular-nums">{n > 99 ? '99+' : n}</span></span> : icon] as const;
+    return [id, text, n > 0 ? <span className="relative inline-flex"><span className="visually-hidden">대기 {n}건 </span>{icon}<span aria-hidden="true" className="absolute -top-[6px] left-full ml-[3px] min-[720px]:top-1/2 min-[720px]:left-auto min-[720px]:right-full min-[720px]:ml-0 min-[720px]:mr-[4px] min-[720px]:-translate-y-1/2 inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-danger px-[4px] text-[11px] leading-none font-bold text-on-accent tabular-nums">{n > 99 ? '99+' : n}</span></span> : icon] as const;
   });
   return <nav aria-label="관리 메뉴" className="pt-[8px]">
     <SegmentedChoice label="관리 메뉴" options={options} value={tab} onPick={onPick} grid columns={4} touchHeight />
@@ -134,7 +135,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const status = useAdminCustom<Ops>('admin_ops_status', { refetchInterval: 60_000, enabled: ops });
   const more = useAdminCustom<More>('admin_ops_more', { refetchInterval: 60_000, enabled: ops });
   const o = overview.query.data?.data;
-  const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + (o?.feedback_7d ?? 0) };
+  const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + openFeedback(o) };
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} />
     <div>
@@ -199,9 +200,9 @@ function StatusStrip({ items, ready, onGo, onRefresh, busy }: { items: Item[]; r
   </div>;
   const text = stripText(items);
   return <div className={`${shell} mt-[12px] pl-[var(--gutter)] pr-[8px] min-[720px]:pl-[12px] ${worst === 'bad' ? 'border-danger bg-[color-mix(in_oklch,var(--danger)_8%,transparent)]' : 'border-soon bg-[color-mix(in_oklch,var(--soon)_10%,transparent)]'}`}>
-    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동해요`} onClick={() => onGo(items[0])}
+    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동해요`} onClick={() => { const top = urgentItem(items); if (top) onGo(top); }}
       className={`inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-[8px] border-0 bg-transparent p-0 text-left text-[15px] font-semibold ${TONE[worst]}`}>
-      <AlertIcon /><span className="truncate">{text}</span>
+      <AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </button>{refresh}
   </div>;
 }
@@ -466,12 +467,12 @@ function UsersPage() {
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
           <p className={ROW_META}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-[6px]">
+        {!user.onboarded || user.ai_providers?.length || user.ai_key_error ? <div className="mt-[2px] flex flex-wrap items-center gap-[6px]">
           {!user.onboarded ? <span className={`${BADGE} text-soon`}>첫 설정 전</span> : null}
-          {user.ai_providers?.length ? user.ai_providers.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>) : <span className={ROW_META}>AI 키 없음</span>}
+          {user.ai_providers?.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>)}
           {user.ai_key_error ? <span className={`${BADGE} text-soon`}>키 오류</span> : null}
-          <span className={ROW_META}>{user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음'} · {ago(user.created_at)} 가입</span>
-        </div>
+        </div> : null}
+        <p className={ROW_META}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
       </div>)}</div>}
     {pages > 1 ? <div className="mt-[12px] flex items-center justify-between gap-[8px]">
       <button type="button" className={GHOST_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
@@ -517,17 +518,60 @@ function ReportsPage() {
 }
 
 interface BoardRequestRow { id: string; name: string; url: string; status: string; source_id: string | null; created_at: string; processed_at: string | null; requester_email: string | null }
-interface FeedbackRow { id: string; kind: string; body: string; reply_email: string | null; created_at: string; user_email: string | null }
+interface FeedbackRow { id: string; kind: string; body: string; reply_email: string | null; created_at: string; user_email: string | null; resolved_at?: string | null }
 const REQUEST_STATUS: Record<string, { text: string; tone: keyof typeof TONE }> = {
   pending: { text: '확인 중', tone: 'run' }, review: { text: '직접 확인 필요', tone: 'warn' }, added: { text: '추가됨', tone: 'ok' }, failed: { text: '추가 못 함', tone: 'bad' },
 };
 const FEEDBACK_KIND: Record<string, string> = { bug: '문제 신고', idea: '제안', question: '질문' };
+
+/** 문의 한 건. 오른쪽 아래에 [반영함](보조 단추), 이미 반영했으면 "반영함 · 날짜"와 [되돌리기]. */
+function FeedbackItem({ row, resolvedAt, busy, onSet }: { row: FeedbackRow; resolvedAt: string | null; busy: boolean; onSet: (row: FeedbackRow, resolved: boolean) => void }) {
+  return <div className={`${ROW} min-[720px]:items-start`}>
+    <div className={ROW_MAIN}>
+      <p className={ROW_META}>{[FEEDBACK_KIND[row.kind] ?? row.kind, row.user_email, `${ago(row.created_at)}`].filter(Boolean).join(' · ')}</p>
+      <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
+      {row.reply_email ? <p className={`${ROW_META} mt-[2px]`}>답장 받을 주소 {row.reply_email}</p> : null}
+    </div>
+    <div className="flex flex-none items-center justify-end gap-[8px] self-end">
+      {resolvedAt
+        ? <><span className={`${ROW_META} text-accent`}>반영함 · {monthDay(resolvedAt)}</span><button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => onSet(row, false)}>되돌리기</button></>
+        : <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => onSet(row, true)}>반영함</button>}
+    </div>
+  </div>;
+}
 
 function RequestsPage() {
   const requests = useAdminList<BoardRequestRow>('board_requests', {});
   const feedback = useAdminList<FeedbackRow>('feedback', {});
   const requestRows = requests.query.data?.data ?? [];
   const feedbackRows = feedback.query.data?.data ?? [];
+  const queryClient = useQueryClient();
+  const { mutation } = useCustomMutation();
+  // 누르면 바로 바뀐 것처럼 보이고(낙관적), 실패하면 되돌린다. 값은 서버가 돌려준 반영 시각이다.
+  const [override, setOverride] = useState<Record<string, string | null>>({});
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState('');
+  const resolvedOf = (row: FeedbackRow) => (row.id in override ? override[row.id] : row.resolved_at) ?? null;
+  const openRows = feedbackRows.filter((row) => !resolvedOf(row));
+  const doneRows = feedbackRows.filter((row) => resolvedOf(row)).sort((a, b) => (resolvedOf(b) ?? '').localeCompare(resolvedOf(a) ?? ''));
+  const set = async (row: FeedbackRow, resolved: boolean) => {
+    if (pending.has(row.id)) return;
+    setError('');
+    const before = resolvedOf(row);
+    setPending((prev) => new Set(prev).add(row.id));
+    setOverride((prev) => ({ ...prev, [row.id]: resolved ? new Date().toISOString() : null }));
+    try {
+      const result = await mutation.mutateAsync({ url: 'admin_set_feedback_resolved', method: 'post', values: { p_id: row.id, p_resolved: resolved } });
+      const at = (result as { data?: unknown })?.data;
+      setOverride((prev) => ({ ...prev, [row.id]: resolved ? (typeof at === 'string' ? at : new Date().toISOString()) : null }));
+      void queryClient.invalidateQueries();
+    } catch {
+      setOverride((prev) => ({ ...prev, [row.id]: before }));
+      setError('바꾸지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setPending((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
+    }
+  };
   return <>
     <Section title="게시판 추가 요청" icon={<PlusSquareIcon />}>
       {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <Loading rows={1} />
@@ -545,15 +589,16 @@ function RequestsPage() {
         })}</div>}
     </Section>
     <Section title="문의" icon={<MessageIcon />}>
+      {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
       {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <Loading rows={1} />
         : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요.</Empty>
-        : <div className={BOX}>{feedbackRows.map((row) => <div key={row.id} className={`${ROW} min-[720px]:items-start`}>
-          <div className={ROW_MAIN}>
-            <p className={ROW_META}>{[FEEDBACK_KIND[row.kind] ?? row.kind, row.user_email, `${ago(row.created_at)}`].filter(Boolean).join(' · ')}</p>
-            <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
-            {row.reply_email ? <p className={`${ROW_META} mt-[2px]`}>답장 받을 주소 {row.reply_email}</p> : null}
-          </div>
-        </div>)}</div>}
+        : <>
+          {openRows.length ? <div className={BOX}>{openRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={null} busy={pending.has(row.id)} onSet={set} />)}</div> : <Empty>반영할 문의가 없어요.</Empty>}
+          {doneRows.length ? <>
+            <p className={`${NOTE_TEXT} mt-[20px] mb-[4px] font-semibold`}>반영함 {doneRows.length}건</p>
+            <div className={BOX}>{doneRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={resolvedOf(row)} busy={pending.has(row.id)} onSet={set} />)}</div>
+          </> : null}
+        </>}
     </Section>
   </>;
 }
