@@ -304,6 +304,16 @@ class NoticeStore:
                 headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
             )
 
+    def mark_on_demand(self, source_ids: list[str]) -> None:
+        """구독에 따라 수집하는 게시판을 표시한다(관리자 화면의 늦음 경고 기준)."""
+        if source_ids:
+            self._request(
+                "PATCH", "platform_sources",
+                params={"id": f"in.({','.join(source_ids)})", "on_demand": "eq.false"},
+                json={"on_demand": True},
+                headers={"Prefer": "return=minimal"},
+            )
+
     def clear_dormant(self, source_ids: list[str]) -> None:
         """구독자가 없어 수집하지 않는 게시판의 마지막 성공 시각을 비운다.
         화면의 기준 시각은 가장 오래된 성공 시각을 따라서, 수집이 멈춘 게시판이 남아 있으면
@@ -923,6 +933,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
                 return int(failed > 0)
             register_catalog(settings, store)
+            try:
+                store.mark_on_demand([s["id"] for s in school_sources(settings) if s.get("on_demand")])
+            except StoreError:
+                # 열이 아직 없으면(migration 전) 건너뛴다. 수집에는 영향이 없다.
+                print("구독 기반 게시판 표시를 건너뛰었어요", flush=True)
             try:
                 store.process_board_requests()
             except StoreError:

@@ -610,6 +610,26 @@ def test_dormant_boards_lose_their_last_success_time_so_they_do_not_make_the_fee
     assert seen == []   # 비울 게시판이 없으면 아무것도 하지 않는다
 
 
+def test_on_demand_boards_are_marked_only_when_not_yet_marked():
+    from skku_notice.scheduled_collection import NoticeStore
+
+    seen = []
+
+    class Fake(NoticeStore):
+        def __init__(self):
+            pass
+
+        def _request(self, method, path, **kwargs):
+            seen.append((method, path, kwargs.get("params"), kwargs.get("json")))
+
+    Fake().mark_on_demand(["biz-notice", "bus-notice"])
+    assert seen == [("PATCH", "platform_sources",
+                     {"id": "in.(biz-notice,bus-notice)", "on_demand": "eq.false"}, {"on_demand": True})]
+    seen.clear()
+    Fake().mark_on_demand([])
+    assert seen == []
+
+
 def test_old_pinned_notice_is_rechecked_once_a_day_but_other_old_notices_are_not(monkeypatch):
     # 오래된 고정 공지는 하루가 지났을 때만 다시 본다. 하루가 안 지났거나 고정이 아니면 읽지 않는다.
     assert len(_recheck_requests(monkeypatch, [("1", 500, 30)], pinned=True)) == 1

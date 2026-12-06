@@ -182,11 +182,13 @@ test('stale sources require an active subscriber for school boards and remain ad
       ('dormant-only', 'Dormant only', 'https://example.test/dormant', false, false, null),
       ('mixed', 'Mixed', 'https://example.test/mixed', false, false, now() - interval '4 hours'),
       ('unsubscribed', 'Unsubscribed', 'https://example.test/alone', false, false, null),
+      ('always-on', 'Always on', 'https://example.test/always', false, false, now() - interval '5 hours'),
       ('fresh', 'Fresh', 'https://example.test/fresh', false, false, now()),
       ('external', 'External', 'https://example.test/external', true, false, null),
       ('coop', 'Co-op', 'https://example.test/coop', true, true, null);
+    update public.platform_sources set on_demand = true where id in ('dormant-only', 'mixed', 'unsubscribed');
     insert into public.user_source_subscriptions(user_id, source_id) values
-      ('${dormant}', 'dormant-only'), ('${dormant}', 'mixed'),
+      ('${dormant}', 'dormant-only'), ('${dormant}', 'mixed'), ('${dormant}', 'always-on'),
       ('${member}', 'mixed'), ('${member}', 'fresh');
   `);
   const metadata = (await db.query(`select prosecdef, proconfig from pg_proc
@@ -202,11 +204,34 @@ test('stale sources require an active subscriber for school boards and remain ad
   await asAdmin(db);
   await assert.rejects(db.query('select public.dormant_user_ids(21)'), { code: '42501' });
   const readSourceIds = async () => (await statuses()).rows[0].value.map(source => source.id).sort();
-  assert.deepEqual(await readSourceIds(), ['external', 'mixed']);
+  // 상시 수집 게시판(always-on)은 구독자가 모두 휴면이어도 늦으면 경고한다.
+  assert.deepEqual(await readSourceIds(), ['always-on', 'external', 'mixed']);
 
   await db.exec(`reset role; update auth.users set last_sign_in_at = now() where id = '${dormant}';`);
   await asAdmin(db);
-  assert.deepEqual(await readSourceIds(), ['dormant-only', 'external', 'mixed']);
+  assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
+
+  // 휴면 조회가 실패해도 상태 함수 전체는 실패하지 않고 모두 활성으로 본다.
+  await db.exec(`reset role; alter function public.dormant_user_ids(integer) rename to dormant_user_ids_real;
+    create function public.dormant_user_ids(integer) returns setof uuid language plpgsql as $$ begin raise exception 'boom'; end $$;`);
+  await asAdmin(db);
+  assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
+});
+
+test('notice body and recheck failures are stored and exposed without renaming existing fields', async (t) => {
+  const db = await setup(t);
+  await db.query("select public.admin_record_ops_run('crawl', now() - interval '2 hours', now() - interval '1 hour', $1::jsonb)",
+    [JSON.stringify({ detail_failures: { other: 2, 'Bad Slug': 5, zero: 0 }, recheck_failures: { deleted: 3 }, board_failures: {} })]);
+  await db.query("select public.admin_record_ops_run('crawl', now() - interval '30 minutes', now() - interval '20 minutes', $1::jsonb)",
+    [JSON.stringify({ detail_failures: { other: 1 } })]);
+  await asAdmin(db);
+  const result = await read(db);
+  assert.deepEqual(result.notice_failures, [
+    { source_id: 'deleted', detail_failures_24h: 0, recheck_failures_24h: 3 },
+    { source_id: 'other', detail_failures_24h: 3, recheck_failures_24h: 0 },
+  ]);
+  assert.deepEqual(result.boards, []);
+  assert.ok('workers' in result && 'push' in result && 'database' in result && 'ai' in result);
 });
 
 test('storage snapshots include zero and failed purges, UTC AI counters, and retention', async (t) => {
