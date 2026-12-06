@@ -212,10 +212,39 @@ test('stale sources require an active subscriber for school boards and remain ad
   assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
 
   // 휴면 조회가 실패해도 상태 함수 전체는 실패하지 않고 모두 활성으로 본다.
-  await db.exec(`reset role; alter function public.dormant_user_ids(integer) rename to dormant_user_ids_real;
+  await db.exec(`reset role;
+    update auth.users set last_sign_in_at = now() - interval '22 days' where id = '${dormant}';
+    alter function public.dormant_user_ids(integer) rename to dormant_user_ids_real;
     create function public.dormant_user_ids(integer) returns setof uuid language plpgsql as $$ begin raise exception 'boom'; end $$;`);
   await asAdmin(db);
   assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
+
+  await db.exec(`reset role;
+    create or replace function public.dormant_user_ids(integer) returns setof uuid
+      language plpgsql as $$ begin raise query_canceled; end $$;`);
+  await asAdmin(db);
+  assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
+});
+
+test('publishing shared boards sets on_demand in the publication transaction', async (t) => {
+  const db = await setup(t);
+  const request = '00000000-0000-0000-0000-000000000005';
+  const url = 'https://school.skku.edu/board.do';
+  await db.exec(`
+    insert into public.shared_board_requests(id, user_id, name, url)
+    values ('${request}', '${dormant}', 'Shared board', '${url}');
+    set role service_role;
+  `);
+  const { rows: [{ id }] } = await db.query(
+    "select public.publish_shared_board($1, $2, '[]') as id", [request, url],
+  );
+  const { rows } = await db.query(
+    'select shared_board, on_demand from public.platform_sources where id = $1', [id],
+  );
+  assert.deepEqual(rows, [{ shared_board: true, on_demand: true }]);
+  await asAdmin(db);
+  const { rows: [{ stale }] } = await db.query("select public.admin_ops_status() -> 'stale_sources' as stale");
+  assert.deepEqual(stale, []);
 });
 
 test('notice body and recheck failures are stored and exposed without renaming existing fields', async (t) => {

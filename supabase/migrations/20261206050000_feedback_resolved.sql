@@ -66,6 +66,7 @@ begin
       + (select count(distinct r.post_id) from public.team_reports r
          join public.team_posts p on p.id = r.post_id where p.deleted_at is null and p.hidden_at is null)),
     'board_requests_open', (select count(*) from public.shared_board_requests b where b.status in ('pending', 'review')),
+    'feedback_open', (select count(*) from public.user_feedback f where f.resolved_at is null),
     'feedback_7d', (select count(*) from public.user_feedback f
                     where f.resolved_at is null and f.created_at > now() - interval '7 days')
   ) into result;

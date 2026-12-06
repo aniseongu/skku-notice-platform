@@ -5,6 +5,20 @@ begin;
 alter table public.platform_sources add column if not exists on_demand boolean not null default false;
 update public.platform_sources set on_demand = true where shared_board and not on_demand;
 
+-- 공유 게시판은 게시 요청을 처리하는 트랜잭션에서 바로 구독 기반으로 표시한다.
+create or replace function public.mark_shared_source_on_demand() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.on_demand := true;
+  return new;
+end $$;
+revoke all on function public.mark_shared_source_on_demand() from public, anon, authenticated;
+
+create or replace trigger mark_shared_source_on_demand
+before insert or update of shared_board, on_demand on public.platform_sources
+for each row when (new.shared_board and not new.on_demand)
+execute function public.mark_shared_source_on_demand();
+
 alter table public.admin_ops_run_events
   add column if not exists detail_failures jsonb not null default '{}'::jsonb,
   add column if not exists recheck_failures jsonb not null default '{}'::jsonb;
@@ -26,7 +40,7 @@ begin
   ) then
     begin
       dormant_ids := array(select public.dormant_user_ids(21));
-    exception when others then
+    exception when query_canceled or others then
       dormant_ids := '{}';
       raise warning 'admin ops dormant lookup failed';
     end;

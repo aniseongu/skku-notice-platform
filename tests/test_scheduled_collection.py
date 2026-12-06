@@ -38,6 +38,23 @@ class MemoryStore:
         rows = [r.copy() for r in self.rows.values() if r["source_id"] in source_ids and r.get("fetched_at")]
         return rows, set(self.important)
 
+    def has_healthy_recheck_peer(self, row, since):
+        return any(
+            other["id"] != row["id"] and other["source_id"] == row["source_id"]
+            and not other.get("recheck_failed_at") and not other.get("source_gone_at")
+            and other.get("fetched_at") and datetime.fromisoformat(other["fetched_at"]) > since
+            for other in self.rows.values()
+        )
+
+    def update_recheck(self, row, values):
+        saved = self.rows[row["id"]]
+        if "fetched_at" in values and saved.get("recheck_failed_at"):
+            if saved.get("recheck_5xx_count"):
+                saved["source_gone_at"] = None
+            saved.update(recheck_failed_at=None, recheck_5xx_since=None, recheck_5xx_count=0)
+        saved.update(values)
+        return True
+
     def unfetched_external(self, source_id, limit=50):
         return [r.copy() for r in self.rows.values()
                 if r["source_id"] == source_id and not r.get("fetched_at")]
@@ -284,6 +301,158 @@ def test_important_notice_waits_twelve_hours_and_passed_deadlines_are_skipped(mo
     assert _recheck_requests(monkeypatch, [("1", 300, 11)], important={"school/1"}) == []
     assert len(_recheck_requests(monkeypatch, [("1", 300, 13)], important={"school/1"})) == 1
     assert _recheck_requests(monkeypatch, [("1", 10, 4)], deadline=(NOW.replace(day=1)).isoformat()) == []
+
+
+def recheck_row(number, *, source_id="school", fetched_at=NOW - timedelta(days=4)):
+    return {
+        "id": f"{source_id}/{number}", "source_id": source_id, "article_no": str(number),
+        "url": f"https://www.skku.edu/{source_id}/notice.do?mode=view&articleNo={number}",
+        "first_seen": (NOW - timedelta(days=5)).isoformat(), "fetched_at": fetched_at.isoformat(),
+        "body": "보관된 본문", "body_html": "<p>보관된 본문</p>",
+    }
+
+
+def raise_detail_http(status, url):
+    request = httpx.Request("GET", url)
+    try:
+        httpx.Response(status, request=request).raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise FetchError("detail fetch failed") from exc
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_recheck_404_keeps_notice_but_frees_its_slot_on_next_run(monkeypatch, capsys, shared):
+    store = MemoryStore()
+    old = recheck_row(123)
+    store.rows[old["id"]] = old.copy()
+    store.important = {old["id"]}
+    source = {**SOURCES[0], "shared": shared}
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+
+    if shared:
+        def fetch_shared(*_):
+            raise job.BoardProbeError("page unavailable", http_status=404)
+
+        monkeypatch.setattr(job, "fetch_shared_page", fetch_shared)
+    else:
+        monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(404, url))
+
+    assert job.run_recheck([source], store, SETTINGS, NOW) == 0
+    saved = store.rows[old["id"]]
+    assert saved["source_gone_at"] == NOW.isoformat()
+    assert saved["body"] == old["body"] and saved["fetched_at"] == old["fetched_at"]
+    assert job.run_recheck([source], store, SETTINGS, NOW + timedelta(days=4)) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"school/123: 본문 다시 읽기 실패 ({'BoardProbeError' if shared else 'FetchError'}, HTTP 404)",
+    ]
+
+
+def test_recheck_503_requires_three_attempts_over_a_day_and_a_healthy_same_board_peer(monkeypatch):
+    store = MemoryStore()
+    bad = recheck_row(123)
+    other_board = recheck_row(124, source_id="other", fetched_at=NOW + timedelta(hours=1))
+    store.rows = {row["id"]: row.copy() for row in (bad, other_board)}
+    store.important = {bad["id"]}
+    hits = []
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+
+    def fetch(url, *_):
+        hits.append(url)
+        raise_detail_http(503, url)
+
+    monkeypatch.setattr(job, "fetch_detail", fetch)
+    for hours in (0, 1, 12, 24):
+        job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=hours))
+    saved = store.rows[bad["id"]]
+    assert hits == [bad["url"]] * 3
+    assert saved["recheck_5xx_count"] == 3
+    assert not saved.get("source_gone_at")
+    # A later successful detail from the same board establishes that the streak is article-specific.
+    peer = recheck_row(125, fetched_at=NOW + timedelta(hours=25))
+    store.rows[peer["id"]] = {**peer, "recheck_failed_at": (NOW + timedelta(hours=30)).isoformat()}
+    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=36))
+    assert not saved.get("source_gone_at")
+    store.rows[peer["id"]] = peer.copy()
+    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=48))
+    assert saved["source_gone_at"] == (NOW + timedelta(hours=48)).isoformat()
+    assert saved["body"] == bad["body"]
+    job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=72))
+    assert hits == [bad["url"]] * 5
+
+
+def test_recent_recheck_cannot_exclude_three_early_5xx_and_success_clears_streak(monkeypatch):
+    store = MemoryStore()
+    bad = {**recheck_row(123), "first_seen": NOW.isoformat()}
+    peer = recheck_row(124, fetched_at=NOW + timedelta(hours=1))
+    store.rows = {row["id"]: row.copy() for row in (bad, peer)}
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: raise_detail_http(503, url))
+    for hours in (0, 3, 6):
+        job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=hours))
+    saved = store.rows[bad["id"]]
+    assert saved["recheck_5xx_count"] == 3 and not saved.get("source_gone_at")
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: "html")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text=bad["body"], body_html=bad["body_html"], attachments=(), images=()))
+    assert job.run_recheck(SOURCES[:1], store, SETTINGS, NOW + timedelta(hours=9)) == 1
+    assert saved["recheck_5xx_count"] == 0 and saved["recheck_5xx_since"] is None
+    assert saved["recheck_failed_at"] is None and not saved.get("source_gone_at")
+
+
+@pytest.mark.parametrize("status", [None, 403, 429])
+def test_non_5xx_failure_breaks_the_streak_without_excluding_the_notice(status):
+    store = MemoryStore()
+    row = {**recheck_row(123), "recheck_5xx_count": 2, "recheck_5xx_since": NOW.isoformat()}
+    store.rows[row["id"]] = row.copy()
+    job.record_recheck_failure(store, row, NOW + timedelta(hours=24), status)
+    saved = store.rows[row["id"]]
+    assert saved["recheck_5xx_count"] == 0 and saved["recheck_5xx_since"] is None
+    assert not saved.get("source_gone_at")
+
+
+def test_shared_board_robots_404_is_not_an_article_404(monkeypatch, capsys):
+    from skku_notice import board_probe
+
+    store = MemoryStore()
+    row = recheck_row(123)
+    store.rows[row["id"]] = row.copy()
+    store.important = {row["id"]}
+    source = {**SOURCES[0], "shared": True, "url": row["url"].split("?")[0]}
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+
+    def fetch_robots(host, path, **_):
+        assert path == "/robots.txt"
+        raise board_probe.BoardProbeError("page unavailable", http_status=404)
+
+    monkeypatch.setattr(board_probe, "_get", fetch_robots)
+    job.run_recheck([source], store, SETTINGS, NOW)
+    assert not store.rows[row["id"]].get("source_gone_at")
+    assert capsys.readouterr().out.strip() == "school/123: 본문 다시 읽기 실패 (BoardProbeError)"
+
+
+def test_recheck_pool_excludes_gone_rows_before_applying_limits(monkeypatch):
+    older = [f"school/{number}" for number in range(201)]
+    # All but the last old candidate have gone. Recent and pinned paths also filter before their limits.
+    school = "school/99"
+    reads = []
+
+    def request(method, table, *, params):
+        assert method == "GET"
+        if table != "platform_notices":
+            return SimpleNamespace(json=lambda: [{"notice_id": key} for key in older])
+        assert params["source_gone_at"] == "is.null"
+        reads.append(params)
+        rows = [{"id": school}] if f'"{school}"' in params.get("id", "") else []
+        return SimpleNamespace(json=lambda: rows)
+
+    store = job.NoticeStore("https://test.supabase.co", "sb_secret_fixture")
+    try:
+        monkeypatch.setattr(store, "_request", request)
+        rows, _ = store.recheck_pool(["school"], NOW.isoformat())
+        assert rows == [{"id": school}]
+        assert len(reads) == 4
+    finally:
+        store.close()
 
 
 def _recheck_requests(monkeypatch, specs, important=frozenset(), deadline=None, pinned=False):
@@ -610,7 +779,7 @@ def test_dormant_boards_lose_their_last_success_time_so_they_do_not_make_the_fee
     assert seen == []   # 비울 게시판이 없으면 아무것도 하지 않는다
 
 
-def test_on_demand_boards_are_marked_only_when_not_yet_marked():
+def test_on_demand_sync_marks_both_changes_with_short_http_timeout():
     from skku_notice.scheduled_collection import NoticeStore
 
     seen = []
@@ -620,11 +789,20 @@ def test_on_demand_boards_are_marked_only_when_not_yet_marked():
             pass
 
         def _request(self, method, path, **kwargs):
-            seen.append((method, path, kwargs.get("params"), kwargs.get("json")))
+            seen.append((method, path, kwargs["params"], kwargs["json"], kwargs["timeout"]))
 
-    Fake().mark_on_demand(["biz-notice", "bus-notice"])
-    assert seen == [("PATCH", "platform_sources",
-                     {"id": "in.(biz-notice,bus-notice)", "on_demand": "eq.false"}, {"on_demand": True})]
+    Fake().mark_on_demand([
+        {"id": "biz-notice", "on_demand": True},
+        {"id": "bus-notice", "on_demand": True},
+        {"id": "school", "on_demand": False},
+        {"id": "default"},
+    ])
+    assert seen == [
+        ("PATCH", "platform_sources", {"id": "in.(biz-notice,bus-notice)", "on_demand": "eq.false"},
+         {"on_demand": True}, 2),
+        ("PATCH", "platform_sources", {"id": "in.(school,default)", "on_demand": "eq.true"},
+         {"on_demand": False}, 2),
+    ]
     seen.clear()
     Fake().mark_on_demand([])
     assert seen == []

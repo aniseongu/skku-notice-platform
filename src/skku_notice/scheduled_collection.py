@@ -124,6 +124,19 @@ def count_notice_failure(failures: dict[str, int] | None, source_id: str) -> Non
         failures[source_id] = failures.get(source_id, 0) + 1
 
 
+def detail_failure(notice_id: str, action: str, error: Exception) -> int | None:
+    cause = error.__cause__
+    if isinstance(error, BoardProbeError):
+        status = error.http_status
+    elif isinstance(cause, httpx.HTTPStatusError):
+        status = cause.response.status_code
+    else:
+        status = None
+    label = f", HTTP {status}" if status is not None else ""
+    print(f"{notice_id}: {action} 실패 ({type(error).__name__}{label})", flush=True)
+    return status
+
+
 class NoticeStore:
     def __init__(self, url: str, key: str):
         parsed = urlsplit(url)
@@ -207,8 +220,9 @@ class NoticeStore:
 
     def recheck_pool(self, source_ids: list[str], recent_since: str) -> tuple[list[dict], set[str]]:
         """다시 읽을 후보 글과 "중요한 글" 번호(누군가 저장했거나 AI 판정이 관련 있음·확인 필요인 글)."""
-        cols = ("id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,fetched_at,"
-                "body,body_html,attachments,images,changed_at,change_kind,previous_title")
+        cols = ("id,source_id,url,pinned,deadline,first_seen,fetched_at,"
+                "body,body_html,attachments,images,recheck_failed_at,recheck_5xx_since,recheck_5xx_count")
+        eligible = {"fetched_at": "not.is.null", "source_gone_at": "is.null", "select": cols}
         important = set()
         for table, params in (
             ("user_notice_states", {"is_saved": "eq.true", "select": "notice_id", "limit": "5000"}),
@@ -218,20 +232,42 @@ class NoticeStore:
             important |= {row["notice_id"] for row in self._request("GET", table, params=params).json()}
         sources = ",".join(source_ids)
         rows = self._request("GET", "platform_notices", params={
-            "source_id": f"in.({sources})", "fetched_at": "not.is.null", "first_seen": f"gte.{recent_since}",
-            "select": cols, "limit": "500"}).json()
+            **eligible, "source_id": f"in.({sources})", "first_seen": f"gte.{recent_since}",
+            "limit": "500"}).json()
         pinned = self._request("GET", "platform_notices", params={
-            "source_id": f"in.({sources})", "fetched_at": "not.is.null", "pinned": "eq.true",
-            "select": cols, "limit": "200"}).json()
+            **eligible, "source_id": f"in.({sources})", "pinned": "eq.true", "limit": "200"}).json()
         have = {row["id"] for row in rows}
         rows += [row for row in pinned if row["id"] not in have]
         have = {row["id"] for row in rows}
-        wanted = sorted(i for i in important if i not in have and i.split("/")[0] in source_ids)[:200]
-        if wanted:
-            ids = ",".join(f'"{i}"' for i in wanted)
-            rows += self._request("GET", "platform_notices", params={
-                "id": f"in.({ids})", "fetched_at": "not.is.null", "select": cols}).json()
+        wanted = sorted(i for i in important if i not in have and i.split("/")[0] in source_ids)
+        old_left = 200
+        # Rows filtered out by PostgREST must not use up the older important notices' quota.
+        for offset in range(0, len(wanted), 200):
+            ids = ",".join(f'"{i}"' for i in wanted[offset:offset + 200])
+            found = self._request("GET", "platform_notices", params={
+                **eligible, "id": f"in.({ids})", "limit": str(old_left)}).json()
+            rows.extend(found)
+            old_left -= len(found)
+            if not old_left:
+                break
         return rows, important
+
+    def has_healthy_recheck_peer(self, row: dict, since: datetime) -> bool:
+        """Require another detail success in this board during the notice's 5xx streak."""
+        return bool(self._request("GET", "platform_notices", params={
+            "select": "id", "source_id": f"eq.{row['source_id']}", "id": f"neq.{row['id']}",
+            "fetched_at": f"gt.{since.isoformat()}", "recheck_failed_at": "is.null",
+            "source_gone_at": "is.null", "limit": "1",
+        }, timeout=2).json())
+
+    def update_recheck(self, row: dict, values: dict) -> bool:
+        """Apply a recheck only while the fetched body and last attempt match our snapshot."""
+        previous_failure = row.get("recheck_failed_at")
+        return bool(self._request("PATCH", "platform_notices", params={
+            "id": f"eq.{row['id']}", "source_gone_at": "is.null", "fetched_at": f"eq.{row['fetched_at']}",
+            "recheck_failed_at": f"eq.{previous_failure}" if previous_failure else "is.null",
+            "select": "id",
+        }, json=values, headers={"Prefer": "return=representation"}).json())
 
     def _paged_rows(self, table: str, params: dict[str, str]) -> Iterator[dict]:
         offset = 0
@@ -304,15 +340,20 @@ class NoticeStore:
                 headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
             )
 
-    def mark_on_demand(self, source_ids: list[str]) -> None:
-        """구독에 따라 수집하는 게시판을 표시한다(관리자 화면의 늦음 경고 기준)."""
-        if source_ids:
-            self._request(
-                "PATCH", "platform_sources",
-                params={"id": f"in.({','.join(source_ids)})", "on_demand": "eq.false"},
-                json={"on_demand": True},
-                headers={"Prefer": "return=minimal"},
-            )
+    def mark_on_demand(self, sources: list[dict]) -> None:
+        """설정이 바뀐 게시판의 늦음 경고 기준을 양방향으로 맞춘다."""
+        for on_demand in (True, False):
+            source_ids = [s["id"] for s in sources if bool(s.get("on_demand")) == on_demand]
+            if source_ids:
+                self._request(
+                    "PATCH", "platform_sources",
+                    params={
+                        "id": f"in.({','.join(source_ids)})",
+                        "on_demand": "eq.false" if on_demand else "eq.true",
+                    },
+                    json={"on_demand": on_demand},
+                    headers={"Prefer": "return=minimal"}, timeout=2,
+                )
 
     def clear_dormant(self, source_ids: list[str]) -> None:
         """구독자가 없어 수집하지 않는 게시판의 마지막 성공 시각을 비운다.
@@ -526,7 +567,7 @@ def run_collection(
                         )
                     except (FetchError, ParseError, ValueError) as exc:
                         count_notice_failure(detail_failures, source["id"])
-                        print(f"{notice_id}: 본문 실패 ({type(exc).__name__})", flush=True)
+                        detail_failure(notice_id, "본문", exc)
                         if source_details is not None and not old:
                             continue  # 한도가 있는 게시판의 새 글은 본문을 받을 때까지 저장하지 않는다.
                         # Retry a changed notice on the next run without discarding its old body.
@@ -558,6 +599,8 @@ RECHECK_IMPORTANT_INTERVAL = timedelta(hours=12)
 RECHECK_RECENT_INTERVAL = timedelta(hours=3)
 RECHECK_RECENT_WINDOW = timedelta(hours=48)
 RECHECK_PINNED_INTERVAL = timedelta(hours=24)   # 오래된 고정 공지도 하루에 한 번은 본문이 바뀌었는지 본다
+RECHECK_5XX_LIMIT = 3
+RECHECK_5XX_WINDOW = timedelta(hours=24)
 EXTERNAL_INTERVAL = timedelta(minutes=55)
 
 
@@ -576,6 +619,8 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     fresh: list[tuple[datetime, str, dict]] = []
     stale: list[tuple[datetime, str, dict]] = []
     for row in rows:
+        if row.get("source_gone_at"):
+            continue
         fetched, seen = _when(row.get("fetched_at")), _when(row.get("first_seen"))
         deadline = _when(row.get("deadline"))
         try:
@@ -585,14 +630,15 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
             continue
         if fetched is None or not (school or aibootcamp.article_no(url)) or (deadline and deadline < now):
             continue
-        age = now - fetched
+        last_attempt = max(fetched, _when(row.get("recheck_failed_at")) or fetched)
+        age = now - last_attempt
         is_recent = seen is not None and now - seen < RECHECK_RECENT_WINDOW
         if row["id"] in important and age >= RECHECK_IMPORTANT_INTERVAL:
-            urgent.append((fetched, row["id"], row))
+            urgent.append((last_attempt, row["id"], row))
         elif is_recent and age >= RECHECK_RECENT_INTERVAL:
             fresh.append((seen, row["id"], row))
         elif row.get("pinned") and age >= RECHECK_PINNED_INTERVAL:
-            stale.append((fetched, row["id"], row))
+            stale.append((last_attempt, row["id"], row))
     urgent.sort(key=lambda item: (item[0], item[1]))
     fresh.sort(key=lambda item: item[1])
     fresh.sort(key=lambda item: item[0], reverse=True)
@@ -611,6 +657,24 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
         if len(chosen) == RECHECK_PER_RUN:
             break
     return chosen
+
+
+def record_recheck_failure(store: NoticeStore, row: dict, now: datetime, status: int | None) -> None:
+    stamp = now.isoformat()
+    values = {"recheck_failed_at": stamp, "recheck_5xx_since": None, "recheck_5xx_count": 0}
+    if status == 404:
+        values["source_gone_at"] = stamp
+    elif status is not None and 500 <= status < 600:
+        since = _when(row.get("recheck_5xx_since")) or now
+        count = min((row.get("recheck_5xx_count") or 0) + 1, RECHECK_5XX_LIMIT)
+        values.update(recheck_5xx_since=since.isoformat(), recheck_5xx_count=count)
+        if count >= RECHECK_5XX_LIMIT and now - since >= RECHECK_5XX_WINDOW:
+            try:
+                if store.has_healthy_recheck_peer(row, since):
+                    values["source_gone_at"] = stamp
+            except StoreError as exc:
+                detail_failure(row["id"], "같은 게시판 본문 성공 조회", exc)
+    store.update_recheck(row, values)
 
 
 def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: datetime,
@@ -640,23 +704,26 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
             detail = parse_detail(html, row["url"])
         except (FetchError, ParseError, ValueError) as exc:
             count_notice_failure(failures, row["source_id"])
-            print(f"{row['source_id']}: 본문 다시 읽기 실패 ({type(exc).__name__})", flush=True)
+            status = detail_failure(row["id"], "본문 다시 읽기", exc)
+            try:
+                record_recheck_failure(store, row, now, status)
+            except StoreError as store_error:
+                detail_failure(row["id"], "본문 다시 읽기 실패 기록", store_error)
             continue
         attachments = [{"name": n, "url": u, "type": t, "size": s} for n, u, t, s in detail.attachments]
         changed = (
             row.get("body") != detail.body_text or row.get("body_html") != detail.body_html
             or row.get("attachments", []) != attachments or row.get("images", []) != list(detail.images)
         )
-        update = {**row, "body": detail.body_text, "body_html": detail.body_html, "attachments": attachments,
+        update = {"body": detail.body_text, "body_html": detail.body_html, "attachments": attachments,
                   "images": list(detail.images), "fetched_at": stamp}
         if changed:
             update.update({"changed_at": stamp, "change_kind": "본문", "previous_title": None})
         try:
-            store.upsert("platform_notices", [update])
+            done += store.update_recheck(row, update)
         except StoreError:
             count_notice_failure(failures, row["source_id"])
             raise
-        done += 1
     return done
 
 
@@ -808,7 +875,7 @@ def run_external_collection(
                     )
                 except (FetchError, ParseError, ValueError) as exc:
                     count_notice_failure(detail_failures, source_id)
-                    print(f"{row['id']}: 본문 실패 ({type(exc).__name__})", flush=True)
+                    detail_failure(row["id"], "본문", exc)
             if source["kind"] == "jasoseol" and uses_relay(source) and waiting and not relayed_ok:
                 print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
             store.upsert("platform_notices", rows)
@@ -934,7 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
                 return int(failed > 0)
             register_catalog(settings, store)
             try:
-                store.mark_on_demand([s["id"] for s in school_sources(settings) if s.get("on_demand")])
+                store.mark_on_demand(school_sources(settings))
             except StoreError:
                 # 열이 아직 없으면(migration 전) 건너뛴다. 수집에는 영향이 없다.
                 print("구독 기반 게시판 표시를 건너뛰었어요", flush=True)

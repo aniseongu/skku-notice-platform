@@ -73,7 +73,7 @@ test('feedback resolution migration', async (t) => {
     assert.deepEqual(updated.rows, originalList.rows.map((row) => ({
       ...row, resolved_at: row.id === older ? resolvedAt : null,
     })));
-    assert.deepEqual(await overview(), originalOverview);
+    assert.deepEqual(await overview(), { ...originalOverview, feedback_open: 2 });
     await resolve(older, false);
   });
 
@@ -109,21 +109,25 @@ test('feedback resolution migration', async (t) => {
     }
   });
 
-  await t.test('an administrator can mark and clear feedback, updating only the recent pending count', async () => {
+  await t.test('resolving older feedback updates the open count without changing the recent count', async () => {
     await as('authenticated', admin);
     assert.equal(originalOverview.feedback_7d, 2);
+    assert.deepEqual(await overview(), { ...originalOverview, feedback_open: 3 });
+    await resolve(older, true);
+    assert.deepEqual(await overview(), { ...originalOverview, feedback_open: 2 });
+    await resolve(older, false);
     const resolvedAt = await resolve(newest, true);
     assert.ok(resolvedAt instanceof Date);
     assert.deepEqual(await resolve(newest, true), resolvedAt);
     assert.deepEqual((await list()).rows.map((row) => [row.id, row.resolved_at]), [
       [newest, resolvedAt], [other, null], [older, null],
     ]);
-    assert.deepEqual(await overview(), { ...originalOverview, feedback_7d: 1 });
+    assert.deepEqual(await overview(), { ...originalOverview, feedback_7d: 1, feedback_open: 2 });
     await assert.rejects(resolve(newest, null), { code: '22004', message: 'feedback_resolved_required' });
     await assert.rejects(resolve(missing, true), { code: 'P0002', message: 'feedback_not_found' });
     assert.equal(await resolve(newest, false), null);
     assert.equal((await list()).rows[0].resolved_at, null);
-    assert.deepEqual(await overview(), originalOverview);
+    assert.deepEqual(await overview(), { ...originalOverview, feedback_open: 3 });
   });
 
   await t.test('direct table grants and row security stay in place', async () => {

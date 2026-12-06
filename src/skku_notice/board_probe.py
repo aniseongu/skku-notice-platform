@@ -27,6 +27,10 @@ HOME_PAGES = {"index.do", "main.do"}
 class BoardProbeError(ValueError):
     """A candidate could not be verified safely."""
 
+    def __init__(self, message: str, *, http_status: int | None = None):
+        super().__init__(message)
+        self.http_status = http_status
+
 
 @dataclass(frozen=True)
 class Candidate:
@@ -81,7 +85,7 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
                 response = http.client.HTTPResponse(conn)
                 response.begin()
                 if response.status != 200:
-                    raise BoardProbeError("page unavailable")
+                    raise BoardProbeError("page unavailable", http_status=response.status)
                 if image and not response.getheader("Content-Type", "").lower().startswith("image/"):
                     raise BoardProbeError("not an image")
                 body = response.read(limit + 1)
@@ -161,7 +165,11 @@ def fetch_shared_page(board_url: str, page_url: str) -> str:
             valid = False
         if not valid or query.get("mode") != ["view"]:
             raise BoardProbeError("unsupported detail address")
-    robots = _get(board.host, "/robots.txt", limit=128 * 1024)
+    try:
+        robots = _get(board.host, "/robots.txt", limit=128 * 1024)
+    except BoardProbeError as exc:
+        # A failed policy lookup says nothing about an individual notice.
+        raise BoardProbeError("robots unavailable") from exc
     if not _robots_allows(robots, page_url):
         raise BoardProbeError("collection not allowed")
     time.sleep(1.5)
