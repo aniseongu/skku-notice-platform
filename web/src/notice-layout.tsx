@@ -60,7 +60,7 @@ export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = f
 export function DesktopDetail({ shown, shared = false, header, children }: {
   shown: boolean; shared?: boolean; header?: ReactNode; children?: ReactNode;
 }) {
-  return <aside className={`detail-pane hidden min-[720px]:min-w-0 min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[1080px]:bg-bg ${shown ? shared ? 'min-[720px]:block min-[720px]:bg-bg' : 'min-[1080px]:block' : ''}`} aria-label="공지 상세">
+  return <aside className={`detail-pane hidden min-[720px]:min-w-0 min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[1080px]:bg-bg min-[720px]:[notice-app:has(.update-bar)_&]:after:block min-[720px]:[notice-app:has(.update-bar)_&]:after:h-[128px] min-[720px]:[notice-app:has(.update-bar)_&]:after:content-[''] ${shown ? shared ? 'min-[720px]:block min-[720px]:bg-bg' : 'min-[1080px]:block' : ''}`} aria-label="공지 상세">
     <div className={`pane-head detail-head min-[720px]:flex min-[720px]:h-[var(--head-h)] min-[720px]:flex-none min-[720px]:items-center min-[720px]:gap-[8px] min-[720px]:border-b min-[720px]:border-line min-[1080px]:justify-between min-[1080px]:pr-[32px] min-[1080px]:pl-[20px] min-[1080px]:[&_:is(.save-button,.share-button)]:size-[36px] [@media(pointer:coarse)]:min-[1080px]:[&_:is(.save-button,.share-button)]:size-[44px] min-[1080px]:[&_:is(.save-button,.share-button)]:rounded-md min-[1080px]:[&_.solid-button]:min-h-[36px] min-[1080px]:[&_.solid-button]:px-[14px] min-[1080px]:[&_.solid-button]:text-[14px] min-[1080px]:[&_.ghost-button]:min-h-[36px] min-[1080px]:[&_.ghost-button]:px-[14px] min-[1080px]:[&_.ghost-button]:text-[14px] ${shared ? 'min-[720px]:max-[1079px]:justify-between min-[720px]:max-[1079px]:px-[8px]' : ''}`}>
       {header}
     </div>

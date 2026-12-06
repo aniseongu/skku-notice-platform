@@ -176,7 +176,7 @@ export function NoticeShell({ app }: { app: AppController }) {
         </div>
       </NoticeSidebar>
 
-      <main className={`list-pane min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
+      <main className={`list-pane min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] min-[720px]:[notice-app:has(.update-bar)_&]:pb-[160px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.update-bar):not(:has(.push-sheet,.install-banner))_&]:pb-[calc(var(--tabbar-h)+160px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
         {reading ? <ReadingView app={app} notice={reading} /> : null}
         {!usesDetailPane && missing ? <><ReadingHeader onBack={app.closeSharedDetail} />{missing}</> : null}
         {(!mobileReading || shared) ? <div className={mobileReading ? 'hidden' : 'contents'}>
@@ -688,7 +688,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
 function ReadingView({ app, notice }: { app: AppController; notice: Notice }) {
   return <Fragment>
     <ReadingHeader onBack={app.sharedDetail ? app.closeSharedDetail : () => history.back()} />
-    <div className="reading px-[var(--gutter)] pt-[16px] pb-[calc(96px+env(safe-area-inset-bottom))]"><Detail app={app} notice={notice} /></div>
+    <div className="reading px-[var(--gutter)] pt-[16px] pb-[calc(96px+env(safe-area-inset-bottom))] [notice-app:has(.update-bar)_&]:pb-[calc(200px+env(safe-area-inset-bottom))]"><Detail app={app} notice={notice} /></div>
     <div className="read-actions glass fixed inset-x-0 bottom-0 z-[3] flex gap-[8px] border-t border-line px-[var(--gutter)] pt-[12px] pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1 [&>:is(.save-button,.share-button)]:flex-none">
       <SaveButton app={app} notice={notice} />
       <ShareButton app={app} notice={notice} />

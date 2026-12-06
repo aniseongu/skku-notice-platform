@@ -100,13 +100,32 @@ test('the update bar leaves the first row in place even near the phone list end 
   const row = page.locator(rows).first();
   const before = (await row.boundingBox())!.y;
   await workerEvent(page, 'onNeedRefresh');
-  await expect(page.locator('.update-bar')).toBeVisible();
+  // 아래 시트가 열려 있는 동안은 알림 줄이 없고, 시트를 닫으면 그때 보인다(한 화면 한 질문).
   await expect(page.locator('.push-sheet')).toBeVisible();
+  await expect(page.locator('.update-bar')).toBeHidden();
   expect((await row.boundingBox())!.y).toBe(before);
-  // 알림 줄은 아래 시트 위로 올라와 가려지지 않는다.
+  await page.getByRole('button', { name: '다음에 할게요' }).click();
+  await expect(page.locator('.push-sheet')).toHaveCount(0);
+  await expect(page.locator('.update-bar')).toBeVisible();
+  // 시트가 닫히면 시트용 아래 여백이 줄어 목록 끝에서는 스크롤이 당겨질 수 있어 행 위치는 비교하지 않는다.
+});
+
+test('the update bar never covers the last row when the list is scrolled to its end', async ({ page }, info) => {
+  await openApp(page);
+  const mobile = info.project.name === 'mobile';
+  const scroller = mobile ? 'window' : '.list-pane';
+  const toEnd = () => page.evaluate((target) => {
+    if (target === 'window') scrollTo(0, document.documentElement.scrollHeight);
+    else { const pane = document.querySelector(target)!; pane.scrollTop = pane.scrollHeight; }
+  }, scroller);
+  await toEnd();
+  const last = page.locator(rows).last();
+  await workerEvent(page, 'onNeedRefresh');
+  await expect(page.locator('.update-bar')).toBeVisible();
+  await toEnd();
   const bar = (await page.locator('.update-bar').boundingBox())!;
-  const sheet = (await page.locator('.push-sheet').boundingBox())!;
-  expect(bar.y + bar.height).toBeLessThanOrEqual(sheet.y);
+  const box = (await last.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
 });
 
 for (const background of [false, true]) {
