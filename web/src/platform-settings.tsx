@@ -278,7 +278,7 @@ function Overview({ model }: { model: SettingsModel }) {
         <button type="button" className={GHOST_BUTTON} aria-keyshortcuts="?" onClick={model.showShortcuts}>단축키 보기</button>
       </Setting>
     </Section>
-    <Section id="s-info" label="안내">
+    <Section id="s-info" title="안내">
         <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="privacy.html">
         <span><span className="setting-name text-[15px] leading-[22px] font-medium">개인정보 처리방침</span>
           <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">어떤 정보를 어디에 쓰고 어떻게 지우는지 알려 드려요</span></span>
@@ -292,7 +292,7 @@ function Overview({ model }: { model: SettingsModel }) {
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-[2px] flex-none text-ink-3"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
       </a>
     </Section>
-    {/* 운영(관리자만)은 제목 없는 안내 묶음 아래에 둔다. 안내 위에 두면 관리자 한 줄과 안내가 한 묶음처럼 읽힌다(2026-12-06 사용자 지적). 일반 사용자 화면은 그대로. */}
+    {/* 안내 묶음도 제목을 보여 운영(관리자만)과 섞여 보이지 않게 한다(2026-12-06 사용자 지시). 운영은 맨 아래. */}
     {model.isAdmin ? <Section id="s-admin" title="운영">
       <SettingsLink model={model} label="관리자" help="사용자·서버·신고를 한곳에서 봐요" section="admin" />
     </Section> : null}
