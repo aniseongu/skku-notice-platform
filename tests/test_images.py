@@ -1,10 +1,12 @@
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import pytest
 import rapidocr
+from PIL import Image
 
 from skku_notice import fetch, ocr
 from skku_notice.model import Notice
@@ -65,19 +67,32 @@ def test_ocr_failure_returns_empty_with_one_warning(monkeypatch, caplog) -> None
         raise RuntimeError("model unavailable")
 
     monkeypatch.setattr(ocr, "_engine", fail)
-    assert ocr.read_images([b"invalid"]) == ""
+    assert ocr.read_images([ocr_fixture("white")]) == ""
     assert len(caplog.records) == 1
+
+
+def ocr_fixture(color):
+    with Image.new("RGB", (64, 64), color) as image, BytesIO() as payload:
+        image.save(payload, format="PNG")
+        return payload.getvalue()
 
 
 def test_ocr_keeps_text_when_later_image_fails(monkeypatch, caplog) -> None:
     def engine(image):
-        if image == b"bad":
-            raise ValueError("invalid image")
+        with Image.open(BytesIO(image)) as tile:
+            if tile.getpixel((0, 0)) == (0, 0, 0):
+                raise ValueError("invalid image")
         return SimpleNamespace(txts=("채용",))
 
     monkeypatch.setattr(ocr, "_engine", lambda: engine)
-    assert ocr.read_images([b"good", b"bad"]) == "채용"
+    assert ocr.read_images([ocr_fixture("white"), ocr_fixture("black")]) == "채용"
     assert len(caplog.records) == 1
+
+
+def test_unknown_format_is_rejected_before_starting_ocr(monkeypatch):
+    monkeypatch.setattr(ocr, "_engine", lambda: pytest.fail("OCR opened an unrecognized format"))
+    with pytest.raises(ocr.UnsupportedImageError):
+        ocr.read_images([b"invalid"])
 
 
 

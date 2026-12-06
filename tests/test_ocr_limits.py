@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import httpx
 import numpy as np
 import pytest
-from PIL import Image, JpegImagePlugin, PngImagePlugin
+from PIL import Image, JpegImagePlugin
 from rapidocr.ch_ppocr_det.utils import DetPreProcess
 from rapidocr.inference_engine.onnxruntime.main import OrtInferSession
 
@@ -18,11 +18,10 @@ from skku_notice import ocr
 from skku_notice import ocr_collection as job
 
 
-def image_bytes(size):
-    image = Image.new("RGB", size, "white")
-    output = BytesIO()
-    image.save(output, format="PNG")
-    return output.getvalue()
+def image_bytes(size, *, image_format="PNG", mode="RGB", **kwargs):
+    with Image.new(mode, size) as image, BytesIO() as output:
+        image.save(output, format=image_format, **kwargs)
+        return output.getvalue()
 
 
 def image_tiles(data, stage="rapidocr"):
@@ -61,17 +60,74 @@ def test_safety_ceiling_and_bad_format():
         ocr.validate_image(b"not an image")
 
 
-def test_oversized_png_is_rejected_from_header_before_loading(monkeypatch):
-    payload = bytearray(image_bytes((64, 64)))
-    payload[16:24] = struct.pack(">II", 3000, 12000)
+def png_header(size, mode="RGB"):
+    payload = bytearray(image_bytes((64, 64), mode=mode))
+    payload[16:24] = struct.pack(">II", *size)
     payload[29:33] = struct.pack(">I", zlib.crc32(payload[12:29]))
+    return bytes(payload)
 
-    def unexpected_load(*args, **kwargs):
-        pytest.fail("oversized raster was decoded")
 
-    monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", unexpected_load)
+def without_decoder(monkeypatch):
+    def unexpected_open(*args, **kwargs):
+        pytest.fail("decoder opened before header validation")
+
+    monkeypatch.setattr(Image, "open", unexpected_open)
+
+
+@pytest.mark.parametrize(("size", "mode", "reason"), [
+    ((3000, 12000), "RGB", "image too large"),
+    ((1, 80_000_000), "1", "extreme_aspect_ratio"),
+    ((100, 6001), "1", "extreme_aspect_ratio"),
+    ((6500, 6500), "P", "too_many_tiles"),
+])
+def test_png_header_rejects_excess_work_before_open(monkeypatch, size, mode, reason):
+    payload = png_header(size, mode)
+    without_decoder(monkeypatch)
+    with pytest.raises(ocr.PermanentImageError, match=reason):
+        ocr.read_images([payload])
+
+
+@pytest.mark.parametrize(("mode", "lossless", "chunk"), [
+    ("RGB", False, b"VP8 "), ("RGB", True, b"VP8L"), ("RGBA", False, b"VP8X"),
+])
+def test_webp_canvas_budget_checks_all_header_types_before_open(monkeypatch, mode, lossless, chunk):
+    payload = bytearray(image_bytes((64, 64), image_format="WEBP", mode=mode, lossless=lossless))
+    assert payload[12:16] == chunk
+    ocr.validate_image(bytes(payload))
+    if chunk == b"VP8 ":
+        payload[26:30] = struct.pack("<HH", 3000, 3000)
+    elif chunk == b"VP8L":
+        payload[21:25] = struct.pack("<I", 2999 | (2999 << 14))
+    else:
+        payload[24:30] = (2999).to_bytes(3, "little") * 2
+    without_decoder(monkeypatch)
     with pytest.raises(ocr.PermanentImageError, match="image too large"):
-        next(image_tiles(bytes(payload)))
+        ocr.validate_image(bytes(payload))
+
+
+@pytest.mark.parametrize(("image_format", "marker_offset", "dimensions"), [
+    ("GIF", 6, struct.pack("<HH", 5000, 5000)),
+    ("JPEG", 5, struct.pack(">HH", 5000, 5000)),
+])
+def test_gif_and_progressive_jpeg_are_checked_before_open(
+    monkeypatch, image_format, marker_offset, dimensions
+):
+    payload = bytearray(image_bytes((72, 64), image_format=image_format, progressive=True))
+    ocr.validate_image(bytes(payload))
+    offset = payload.index(b"\xff\xc2") + marker_offset if image_format == "JPEG" else marker_offset
+    payload[offset:offset + 4] = dimensions
+    without_decoder(monkeypatch)
+    with pytest.raises(ocr.PermanentImageError, match="image too large"):
+        ocr.validate_image(bytes(payload))
+
+
+def test_gif_first_frame_cannot_expand_the_validated_canvas(monkeypatch):
+    payload = bytearray(image_bytes((72, 64), image_format="GIF", transparency=0, disposal=2))
+    ocr.validate_image(bytes(payload))
+    payload[6:10] = struct.pack("<HH", 64, 64)
+    without_decoder(monkeypatch)
+    with pytest.raises(ocr.PermanentImageError, match="GIF frame exceeds logical screen"):
+        ocr.validate_image(bytes(payload))
 
 
 def test_jpeg_decoder_is_downsampled_and_tile_plan_logged_before_loading(monkeypatch, capsys):
@@ -162,6 +218,39 @@ def test_tesseract_reads_the_same_bounded_tiles(monkeypatch):
     assert submitted == [(120, box[3] - box[1]) for box in ocr._tile_boxes(120, 3200)]
 
 
+def test_rapidocr_deadline_discards_partial_tiles(monkeypatch):
+    now = 0
+    calls = []
+
+    def engine(_tile):
+        nonlocal now
+        calls.append(now)
+        now += 1
+        return SimpleNamespace(txts=["공지"])
+
+    monkeypatch.setattr(ocr.time, "monotonic", lambda: now)
+    monkeypatch.setattr(ocr, "_engine", lambda: engine)
+    with pytest.raises(ocr.OCRDeadlineExceeded):
+        ocr.read_images([image_bytes((120, 3200))], deadline=2)
+    assert calls == [0, 1]
+
+
+def test_tesseract_cannot_extend_batch_deadline(monkeypatch):
+    now = 10
+
+    def run(_command, *, timeout, **_kwargs):
+        nonlocal now
+        assert timeout == 3
+        now += timeout
+        raise subprocess.TimeoutExpired("tesseract", timeout)
+
+    monkeypatch.setattr(ocr.time, "monotonic", lambda: now)
+    monkeypatch.setattr(shutil, "which", lambda _command: "/usr/bin/tesseract")
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ocr.OCRDeadlineExceeded):
+        ocr._tesseract([image_bytes((64, 64))], deadline=13)
+
+
 def test_permanent_skip_is_not_requeued_and_keeps_ready_result():
     import json
 
@@ -189,7 +278,7 @@ def test_batch_exit_code(monkeypatch, capsys, result, exit_code):
         def __init__(self, *_args):
             pass
 
-        def discover(self):
+        def discover(self, *, deadline=None):
             pass
 
         def close(self):

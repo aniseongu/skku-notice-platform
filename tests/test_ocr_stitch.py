@@ -1,6 +1,7 @@
 from io import BytesIO
 from types import SimpleNamespace
 
+import pytest
 from PIL import Image
 
 from skku_notice import ocr
@@ -93,3 +94,54 @@ def test_long_fragments_keep_both_ends_despite_high_overlap():
         ocr.Detection((832, 181, 1118, 213), (832, 0, 1500, 832), "12500 KRW / Page 12", 0.92),
     ]
     assert ocr._reconcile_tiles(hits, (1500, 6000), (1, 1)) == ["Hourly wage 12500 KRW / Page 12"]
+
+
+def test_clipped_character_does_not_repeat_the_rest_of_the_overlap():
+    hits = [
+        ocr.Detection((740, 181, 1084, 213), (416, 0, 1088, 832), "Hourly wage 12500 KRW / Page", 0.97),
+        ocr.Detection((832, 181, 1118, 213), (832, 0, 1500, 832), "/age 12500 KRW / Page 12", 0.92),
+    ]
+    assert ocr._reconcile_tiles(hits, (1500, 6000), (1, 1)) == ["Hourly wage 12500 KRW / Page 12"]
+
+
+def test_single_tile_preserves_engine_order_and_line_breaks(monkeypatch):
+    boxes = [box(230, 10, 340, 40), box(230, 60, 340, 90), box(20, 12, 120, 42)]
+    texts = ["right heading", "right body", "left heading"]
+    result = SimpleNamespace(boxes=boxes, txts=texts, scores=[0.99] * 3)
+    monkeypatch.setattr(ocr, "_engine", lambda: lambda _: result)
+    with Image.new("RGB", (400, 120)) as image, BytesIO() as payload:
+        image.save(payload, format="PNG")
+        assert ocr.read_images([payload.getvalue()]).splitlines() == texts
+
+
+@pytest.mark.parametrize(("dy", "expected"), [
+    (2, ["Apply"]), (10, ["Apply", "Apply"]), (24, ["Apply", "Apply"]),
+])
+def test_same_text_on_parallel_slanted_lines_is_preserved(dy, expected):
+    points = ((550, 40), (780, 110), (775, 128), (545, 58))
+    shifted = tuple((x, y + dy) for x, y in points)
+    hits = [
+        ocr.Detection(ocr._bounds(points), (0, 0, 832, 832), "Apply", 0.98, points),
+        ocr.Detection(ocr._bounds(shifted), (512, 0, 1200, 832), "Apply", 0.99, shifted),
+    ]
+    assert ocr._reconcile_tiles(hits, (1200, 832), (1, 1)) == expected
+
+
+def test_identical_boxes_with_different_text_are_not_duplicates():
+    first = ocr.Detection((550, 10, 750, 30), (0, 0, 832, 832), "Deadline 15", 0.99)
+    second = ocr.Detection(first.box, (512, 0, 1200, 832), "Deadline 16", 0.99)
+    assert not ocr._is_duplicate(first, second)
+
+
+@pytest.mark.parametrize(("alternative", "confidence", "expected"), [
+    ("Deadline 16 at six", 0.51, "Deadline 15 at six"),
+    ("Deadline 16 at six", 0.99, "Deadline 15 at six"),
+    ("Apply on Tuesday", 1.0, "Deadline 15 at six"),
+    ("Deadline 15 at six.", 1.0, "Deadline 15 at six."),
+])
+def test_seam_reread_requires_confidence_gain_and_text_agreement(alternative, confidence, expected):
+    hits = [
+        ocr.Detection((0, 0, 140, 20), (0, 0, 140, 100), "Deadline 15", 0.99),
+        ocr.Detection((100, 0, 240, 20), (100, 0, 300, 100), "15 at six", 0.98),
+    ]
+    assert ocr._reconcile_tiles(hits, (300, 100), (1, 1), lambda _: (alternative, confidence)) == [expected]

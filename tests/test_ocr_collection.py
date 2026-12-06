@@ -24,8 +24,9 @@ class MemoryStore:
         self.removed = False
         self.cutoff = None
         self.started = []
+        self.deferred = []
 
-    def discover(self):
+    def discover(self, *, deadline=None):
         pass
 
     def candidate(self, cutoff):
@@ -40,6 +41,9 @@ class MemoryStore:
 
     def start_attempt(self, notice_id, image_url, now):
         self.started.append((notice_id, image_url, now))
+
+    def defer_attempt(self, notice_id, image_url, now, previous):
+        self.deferred.append((notice_id, image_url, now, previous))
 
     def cached(self, digest):
         return digest in self.cache
@@ -56,10 +60,9 @@ class MemoryStore:
 
 def test_shared_ocr_is_cached_by_image_hash(monkeypatch):
     store = MemoryStore()
-    monkeypatch.setattr(job, "validate_image", lambda _: None)
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=b"image"))
     calls = []
-    monkeypatch.setattr(job, "read_images", lambda images: calls.append(images) or "한국어 공지")
+    monkeypatch.setattr(job, "read_images", lambda images, **_kwargs: calls.append(images) or "한국어 공지")
     assert job.run_one(store, "test", NOW) == "processed"
     assert list(store.cache.values()) == ["한국어 공지"]
     assert job.run_one(store, "test", NOW) == "cached"
@@ -72,11 +75,10 @@ def test_old_ready_ocr_is_kept_until_bytes_change(monkeypatch):
     old_content = b"old image"
     old_digest = hashlib.sha256(old_content).hexdigest()
     store.image.update(status="ready", content_sha256=old_digest, engine_version="legacy")
-    monkeypatch.setattr(job, "validate_image", lambda _: None)
     content = iter([old_content, b"replacement"])
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=next(content)))
     calls = []
-    monkeypatch.setattr(job, "read_images", lambda images: calls.extend(images) or "새 공지")
+    monkeypatch.setattr(job, "read_images", lambda images, **_kwargs: calls.extend(images) or "새 공지")
 
     assert job.run_one(store, "test", NOW) == "cached"
     assert store.started and not store.marked and not store.cache and not calls
@@ -101,21 +103,20 @@ def test_cache_reads_and_writes_use_the_new_engine_version():
         assert requests[1].url.params["engine_version"] == f"eq.{job.ENGINE_VERSION}"
         client.save_cache("digest", "새 공지")
         assert json.loads(requests[2].content)[0]["engine_version"] == job.ENGINE_VERSION
-        assert job.ENGINE_VERSION.endswith("-tiled-v2")
+        assert job.ENGINE_VERSION.endswith("-tiled-v3")
     finally:
         client.close()
 
 
 def test_user_added_board_ocr_uses_pinned_image_fetch_and_cache(monkeypatch):
     store = MemoryStore()
-    monkeypatch.setattr(job, "validate_image", lambda _: None)
     store.image["notice_id"] = "shared-123/1"
     def reject_unsafe(*_args, **_kwargs):
         raise AssertionError("unsafe fetch")
 
     monkeypatch.setattr(job, "fetch_image", reject_unsafe)
     monkeypatch.setattr(job, "fetch_shared_image", lambda _url: b"image")
-    monkeypatch.setattr(job, "read_images", lambda _images: "한국어 공지")
+    monkeypatch.setattr(job, "read_images", lambda _images, **_kwargs: "한국어 공지")
     assert job.run_one(store, "test", NOW) == "processed"
     assert list(store.cache.values()) == ["한국어 공지"]
     assert job.run_one(store, "test", NOW) == "cached"
@@ -139,15 +140,11 @@ def test_attempt_is_recorded_before_a_worker_crash(monkeypatch):
         assert store.started == [attempt]
         return SimpleNamespace(data=b"image")
 
-    def checked_validation(_image):
-        assert store.started == [attempt]
-
-    def crash(_images):
+    def crash(_images, **_kwargs):
         assert store.started == [attempt]
         raise RuntimeError("interrupted")
 
     monkeypatch.setattr(job, "fetch_image", checked_fetch)
-    monkeypatch.setattr(job, "validate_image", checked_validation)
     monkeypatch.setattr(job, "read_images", crash)
 
     with pytest.raises(RuntimeError, match="interrupted"):
@@ -193,10 +190,10 @@ def test_image_without_text_is_permanent_skip(monkeypatch):
     from PIL import Image
 
     payload = BytesIO()
-    Image.new("RGB", (20, 20), "white").save(payload, format="PNG")
+    Image.new("RGB", (64, 64), "white").save(payload, format="PNG")
     store = MemoryStore()
     monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=payload.getvalue()))
-    monkeypatch.setattr(job, "read_images", lambda _images: "")
+    monkeypatch.setattr(job, "read_images", lambda _images, **_kwargs: "")
     assert job.run_one(store, "test", NOW) == "skipped"
     assert job.run_one(store, "test", NOW) == "idle"
 
@@ -288,15 +285,85 @@ def test_batch_reuses_worker_and_stops_when_queue_is_empty(monkeypatch):
     calls = []
     monkeypatch.setattr(job.time, "sleep", lambda _seconds: None)
 
-    def run_one(_store, _agent, _now, *, discover):
-        calls.append(discover)
+    def run_one(_store, _agent, _now, *, discover, deadline):
+        calls.append((discover, deadline))
         return next(results)
 
     monkeypatch.setattr(job, "run_one", run_one)
     assert job.run_batch(store, "test", NOW) == {
-        "processed": 1, "cached": 1, "failed": 1, "skipped": 0, "stale": 0,
+        "processed": 1, "cached": 1, "failed": 1, "skipped": 0, "stale": 0, "deferred": 0,
     }
-    assert calls == [False, False, False, False]
+    assert calls == [(False, calls[0][1])] * 4
+
+
+def test_expired_batch_defers_current_image_until_next_run(monkeypatch):
+    store = MemoryStore()
+    previous = (NOW - timedelta(days=2)).isoformat()
+    store.image.update(status="ready", last_attempt_at=previous, content_sha256="old")
+    clock = 1
+    seen = []
+
+    def read(images, *, deadline):
+        nonlocal clock
+        seen.append(deadline)
+        if len(seen) == 1:
+            clock = deadline
+            raise job.OCRDeadlineExceeded
+        return "새 공지"
+
+    monkeypatch.setattr(job.time, "monotonic", lambda: clock)
+    monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=b"new image"))
+    monkeypatch.setattr(job, "read_images", read)
+    counts = job.run_batch(store, "test", NOW)
+    assert counts["deferred"] == 1 and counts["failed"] == counts["skipped"] == 0
+    assert seen == [1 + job.BATCH_SECONDS]
+    assert store.deferred == [(*store.started[0], previous)]
+    assert not store.marked and not store.cache
+    assert store.image["content_sha256"] == "old"
+    assert job.run_batch(store, "test", NOW, limit=1)["processed"] == 1
+
+
+def test_expired_discovery_leaves_the_queue_untouched(monkeypatch):
+    store = MemoryStore()
+
+    def discover(*, deadline):
+        assert deadline == 1 + job.BATCH_SECONDS
+        raise job.OCRDeadlineExceeded
+
+    monkeypatch.setattr(job.time, "monotonic", lambda: 1)
+    monkeypatch.setattr(store, "discover", discover)
+    assert not any(job.run_batch(store, "test", NOW).values())
+    assert not store.started and store.cutoff is None
+
+
+@pytest.mark.parametrize("previous", [None, (NOW - timedelta(days=2)).isoformat()])
+def test_defer_restores_only_the_current_attempt(previous):
+    client = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    requests = []
+    client.client._transport = httpx.MockTransport(
+        lambda request: requests.append(request) or httpx.Response(204)
+    )
+    try:
+        client.defer_attempt("school/1", "https://www.skku.edu/image.png", NOW, previous)
+        assert requests[0].url.params["last_attempt_at"] == f"eq.{NOW.isoformat()}"
+        assert json.loads(requests[0].content) == {"last_attempt_at": previous}
+    finally:
+        client.close()
+
+
+def test_exceeding_the_tile_limit_is_a_permanent_skip(monkeypatch, capsys):
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.new("1", (6500, 6500)) as image, BytesIO() as payload:
+        image.save(payload, format="PNG")
+        data = payload.getvalue()
+    store = MemoryStore()
+    monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=data))
+    assert job.run_one(store, "test", NOW) == "skipped"
+    assert job.run_one(store, "test", NOW) == "idle"
+    assert "too_many_tiles" in capsys.readouterr().out
 
 
 def test_줄표만_있는_본문은_글자가_없는_것으로_본다():
@@ -325,8 +392,12 @@ def test_read_until_complete_adds_missed_lines_and_stops_when_complete(monkeypat
     from skku_notice import ocr
     calls = []
     second = "처음 줄\n근무시간: 1일 8시간, 주 5일"
-    monkeypatch.setattr(ocr, "read_images", lambda images, sensitive=False: calls.append(sensitive) or second)
-    monkeypatch.setattr(ocr, "_tesseract", lambda images: calls.append("tess") or "")
+    def read(_images, *, sensitive=False, **_kwargs):
+        calls.append(sensitive)
+        return second
+
+    monkeypatch.setattr(ocr, "read_images", read)
+    monkeypatch.setattr(ocr, "_tesseract", lambda images, **_kwargs: calls.append("tess") or "")
     text = ocr.read_until_complete([b"x"], "처음 줄", lambda t: "1일 8시간" in t)
     assert text.splitlines() == ["처음 줄", "근무시간: 1일 8시간, 주 5일"]
     assert calls == [True]  # 충분해져서 tesseract는 부르지 않는다
@@ -335,10 +406,10 @@ def test_read_until_complete_adds_missed_lines_and_stops_when_complete(monkeypat
 def test_read_until_complete_survives_a_failing_step_and_keeps_earlier_text(monkeypatch):
     from skku_notice import ocr
 
-    def boom(images, sensitive=False):
+    def boom(images, sensitive=False, **_kwargs):
         raise RuntimeError("메모리 부족")
     monkeypatch.setattr(ocr, "read_images", boom)
-    monkeypatch.setattr(ocr, "_tesseract", lambda images: "보조 도구가 읽은 줄")
+    monkeypatch.setattr(ocr, "_tesseract", lambda images, **_kwargs: "보조 도구가 읽은 줄")
     text = ocr.read_until_complete([b"x"], "처음 줄", lambda t: False)
     assert text.splitlines() == ["처음 줄", "보조 도구가 읽은 줄"]
     assert ocr.read_until_complete([b"x"], "처음 줄", lambda t: True) == "처음 줄"
@@ -467,9 +538,8 @@ def test_tollgate_embedded_image_is_read_from_the_page(monkeypatch):
 
     monkeypatch.setattr(job, "fetch_image", no_url_fetch)
     monkeypatch.setattr(job, "fetch_detail", lambda url, *_: requested.append(url) or page)
-    monkeypatch.setattr(job, "validate_image", lambda data: None)
     seen = []
-    monkeypatch.setattr(job, "read_images", lambda images: seen.extend(images) or "운영 일정")
+    monkeypatch.setattr(job, "read_images", lambda images, **_kwargs: seen.extend(images) or "운영 일정")
     assert job.run_one(store, "test", NOW) == "processed"
     assert requested == [view] and seen == [png]
 

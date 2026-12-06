@@ -22,7 +22,13 @@ from skku_notice.fetch import (
     fetch_image,
 )
 from skku_notice.grad_intern_facts import lacks_key_facts, lacks_work_hours
-from skku_notice.ocr import PermanentImageError, read_images, read_until_complete, validate_image
+from skku_notice.ocr import (
+    OCRDeadlineExceeded,
+    PermanentImageError,
+    check_deadline,
+    read_images,
+    read_until_complete,
+)
 from skku_notice.parse import tollgate_embedded_image
 from skku_notice.scheduled_collection import NoticeStore, StoreError
 
@@ -68,8 +74,9 @@ def log_permanent(digest: str, reason: str) -> None:
     print(f"OCR permanent skip: image={digest[:12]} {reason}", flush=True)
 
 
-ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v2"
+ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v3"
 PERMANENT_ATTEMPT = datetime.max.replace(tzinfo=UTC)
+BATCH_SECONDS = 630  # 70% of TimeoutStartSec=900 in skku-notice-ocr.service.
 
 
 def allowed_image_url(url: str, *, shared: bool) -> bool:
@@ -104,7 +111,8 @@ class OCRStore(NoticeStore):
         except StoreError:
             return False
 
-    def discover(self) -> None:
+    def discover(self, *, deadline: float | None = None) -> None:
+        check_deadline(deadline)
         columns = "id,source_id,title,images,body,first_seen"
         notices = self._request(
             "GET",
@@ -117,6 +125,7 @@ class OCRStore(NoticeStore):
         ).json()
         # A newly subscribed board can contain older posts outside the 100
         # newest by posting date. Include recently fetched image notices too.
+        check_deadline(deadline)
         try:
             recently_fetched = self._request("GET", "platform_notices", params={
                 "select": columns, "fetched_at": "not.is.null", "images": "neq.[]",
@@ -127,9 +136,11 @@ class OCRStore(NoticeStore):
             notices = list(by_id.values())
         except StoreError:
             pass
+        check_deadline(deadline)
         external_ids = self.external_source_ids()
         rows = []
         for notice in notices:
+            check_deadline(deadline)
             if not wants_image_text(notice, external_ids) or skips_as_duplicate(self, notice):
                 continue
             images = notice.get("images")
@@ -148,6 +159,7 @@ class OCRStore(NoticeStore):
                     )
         if rows:
             # Update priority without resetting status, hashes or attempt timestamps.
+            check_deadline(deadline)
             self._request(
                 "POST",
                 "platform_notice_images",
@@ -161,7 +173,7 @@ class OCRStore(NoticeStore):
             "GET",
             "platform_notice_images",
             params={
-                "select": "notice_id,image_url,status,content_sha256",
+                "select": "notice_id,image_url,status,content_sha256,last_attempt_at",
                 "or": f"(last_attempt_at.is.null,last_attempt_at.lt.{cutoff.isoformat()})",
                 "order": "priority.asc,last_attempt_at.asc.nullsfirst,notice_seen_at.desc.nullslast",
                 "limit": "1",
@@ -210,6 +222,15 @@ class OCRStore(NoticeStore):
             "platform_notice_images",
             params={"notice_id": f"eq.{notice_id}", "image_url": f"eq.{image_url}"},
             json={"last_attempt_at": now.isoformat()},
+        )
+
+    def defer_attempt(self, notice_id: str, image_url: str, now: datetime, previous: str | None) -> None:
+        self._request(
+            "PATCH",
+            "platform_notice_images",
+            params={"notice_id": f"eq.{notice_id}", "image_url": f"eq.{image_url}",
+                    "last_attempt_at": f"eq.{now.isoformat()}"},
+            json={"last_attempt_at": previous},
         )
 
     def cached(self, digest: str) -> bool:
@@ -266,7 +287,9 @@ class OCRStore(NoticeStore):
         }, json=values)
 
 
-def deepen(store: "OCRStore", notice_id: str, images: list[bytes], text: str) -> str:
+def deepen(
+    store: "OCRStore", notice_id: str, images: list[bytes], text: str, *, deadline: float | None = None
+) -> str:
     """인턴 공고인데 회사·기간·업무나 근무 시간이 아직 안 읽혔으면 더 꼼꼼한 방법으로 놓친 줄을 보탠다."""
     notice = store.notice_row(notice_id) if hasattr(store, "notice_row") else None
     if not notice:
@@ -280,13 +303,19 @@ def deepen(store: "OCRStore", notice_id: str, images: list[bytes], text: str) ->
         combined = f"{body}\n{current}"
         return not (lacks_key_facts(title, combined) or lacks_work_hours(title, combined))
 
-    return read_until_complete(images, text, complete)
+    return read_until_complete(images, text, complete, deadline=deadline)
 
 
-def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool = True) -> str:
+def run_one(
+    store: OCRStore, user_agent: str, now: datetime, *, discover: bool = True, deadline: float | None = None
+) -> str:
     """Process one due image, optionally discovering recent images first."""
-    if discover:
-        store.discover()
+    try:
+        if discover:
+            store.discover(deadline=deadline)
+        check_deadline(deadline)
+    except OCRDeadlineExceeded:
+        return "deferred"
     candidate = store.candidate(now - timedelta(hours=24))
     if not candidate:
         return "idle"
@@ -295,6 +324,8 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
     if not store.current_image(notice_id, image_url):
         store.remove_image(notice_id, image_url)
         return "stale"
+    if deadline is not None and time.monotonic() >= deadline:
+        return "deferred"
     # Persist the 24-hour retry delay before any download or decode. The queue
     # currently has no counter to distinguish repeated kills from normal retries.
     store.start_attempt(notice_id, image_url, now)
@@ -328,26 +359,29 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
             log_permanent(url_digest, "file too large")
             return "skipped"
         image_data = image.data if image else None
-    if image_data is None:
-        store.mark(notice_id, image_url, now, None, was_ready=was_ready)
-        return "failed"
-    digest = hashlib.sha256(image_data).hexdigest()
-    # A version bump applies to new content. The existing ready row still
-    # points at its successful cache entry when the downloaded bytes match.
-    if was_ready and candidate.get("content_sha256") == digest:
-        return "cached"
-    if store.cached(digest):
-        store.mark(notice_id, image_url, now, digest, was_ready=was_ready)
-        return "cached"
     try:
-        validate_image(image_data)
-        text = read_images([image_data])
+        check_deadline(deadline)
+        if image_data is None:
+            store.mark(notice_id, image_url, now, None, was_ready=was_ready)
+            return "failed"
+        digest = hashlib.sha256(image_data).hexdigest()
+        # A ready row retains its previous successful cache when its bytes match.
+        if was_ready and candidate.get("content_sha256") == digest:
+            return "cached"
+        if store.cached(digest):
+            store.mark(notice_id, image_url, now, digest, was_ready=was_ready)
+            return "cached"
+        text = read_images([image_data], deadline=deadline)
+        if text:
+            text = deepen(store, notice_id, [image_data], text, deadline=deadline)
+        check_deadline(deadline)
+    except OCRDeadlineExceeded:
+        store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
+        return "deferred"
     except PermanentImageError as exc:
         store.skip_permanently(notice_id, image_url, was_ready=was_ready)
         log_permanent(digest, f"{exc} bytes={len(image_data)} ocr_inputs=none")
         return "skipped"
-    if text:
-        text = deepen(store, notice_id, [image_data], text)
     if not text or len(text.encode("utf-8")) > 1_000_000:
         # 같은 그림은 다시 읽어도 결과가 같다(글자 없는 사진, 지나치게 긴 결과).
         # 일시 실패가 아니라 영구 건너뛰기다.
@@ -361,15 +395,24 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
 
 def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5) -> dict[str, int]:
     """Process a bounded batch while reusing the initialized OCR engine."""
-    counts = {"processed": 0, "cached": 0, "failed": 0, "skipped": 0, "stale": 0}
-    store.discover()
+    deadline = time.monotonic() + BATCH_SECONDS
+    counts = {"processed": 0, "cached": 0, "failed": 0, "skipped": 0, "stale": 0, "deferred": 0}
+    try:
+        store.discover(deadline=deadline)
+    except OCRDeadlineExceeded:
+        return counts
     for index in range(min(5, max(0, limit))):
-        if index:
-            time.sleep(1.5)
-        result = run_one(store, user_agent, now, discover=False)
+        delay = 1.5 if index else 0
+        if time.monotonic() + delay >= deadline:
+            break
+        if delay:
+            time.sleep(delay)
+        result = run_one(store, user_agent, now, discover=False, deadline=deadline)
         if result == "idle":
             break
         counts[result] += 1
+        if result == "deferred":
+            break
     return counts
 
 
