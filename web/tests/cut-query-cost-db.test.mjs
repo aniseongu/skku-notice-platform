@@ -203,6 +203,7 @@ test('is_english: only notices with no Hangul at all are translated (mixed ones 
   const q = (await rows(db, `select notice_id from public.list_byok_pending_translation('${u1}', 3)`)).map((r) => r.notice_id);
   assert.ok(!q.includes('school/91') && !q.includes('school/92'));
   assert.ok(q.includes('school/94'));
-  const plan = (await rows(db, `select indexname from pg_indexes where indexname = 'platform_notices_english_idx'`));
-  assert.equal(plan.length, 1);
+  // 번역 대상 부분 색인은 HOT 갱신을 깨서 두지 않는다(리뷰 반영).
+  const plan = (await rows(db, `select indexname from pg_indexes where indexname in ('platform_notices_english_idx', 'user_notice_graduation_assessments_cover_idx')`));
+  assert.equal(plan.length, 0);
 });

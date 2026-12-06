@@ -7,6 +7,10 @@
 --  4) notice_matched_words는 제목·본문 정규화를 단어마다 반복하지 않는다.
 --  5) 공지 번호로 사용자 표를 찾는 색인과 졸업요건 표의 덮개 색인을 더한다.
 begin;
+-- 열 추가는 platform_notices를 다시 쓰며 ACCESS EXCLUSIVE를 잡는다. 워커 트랜잭션 뒤에 줄 서 다른 읽기까지 막지 않게
+-- 5초 안에 잠금을 못 얻으면 실패하고(다시 시도), 전체는 60초를 넘지 않는다.
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
 
 -- 번역 대상은 한글이 전혀 없는 영어 공지만이다(제목·본문 전체에 한글 자모·음절이 없고 영문자가 20자 이상).
 -- 옛 규칙(앞 2000자의 영문자 대비 한글 15% 미만)은 한글이 조금 섞인 글도 번역했다. 글자 종류만 보므로 정확하고 가장 싸다.
@@ -16,15 +20,13 @@ alter table public.platform_notices add column if not exists is_english boolean 
   and length(regexp_replace(title || ' ' || coalesce(body, ''), '[^A-Za-z]', '', 'g')) >= 20
 ) stored;
 
-create index if not exists platform_notices_english_idx on public.platform_notices (first_seen desc, id)
-  where is_english and fetched_at is not null;
+-- 번역 대상 부분 색인은 두지 않는다: 조건에 자주 바뀌는 fetched_at이 들어가 HOT 갱신을 깨고, 대상이 십여 건이라 이득이 없다.
 create index if not exists platform_notices_first_seen_idx on public.platform_notices (first_seen desc);
 create index if not exists user_notice_judgments_notice_idx on public.user_notice_judgments (notice_id, user_id);
 create index if not exists user_notice_translations_notice_idx on public.user_notice_translations (notice_id, user_id);
 create index if not exists user_notice_graduation_assessments_notice_idx
   on public.user_notice_graduation_assessments (notice_id, user_id);
-create index if not exists user_notice_graduation_assessments_cover_idx
-  on public.user_notice_graduation_assessments (user_id, notice_id) include (status, ai_status, assessed_at);
+-- (user_id, notice_id)는 기본 키가 이미 덮는다. 자주 바뀌는 열을 include하면 HOT 갱신만 막아서 두지 않는다.
 
 -- 번역 대기열: is_english 한 열로 거른다(번역 안 된 영어 공지만 남는다).
 create or replace function public.list_byok_pending_translation(p_user_id uuid, p_limit integer default 3)
