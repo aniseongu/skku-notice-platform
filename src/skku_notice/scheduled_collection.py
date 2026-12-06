@@ -259,7 +259,8 @@ class NoticeStore:
             **eligible, "source_id": f"in.({sources})", "source_gone_at": "not.is.null",
             "recheck_failed_at": f"lte.{(now - RECHECK_GONE_INTERVAL).isoformat()}",
             "or": f"(deadline.is.null,deadline.gte.{now.isoformat()})",
-            "order": "recheck_failed_at.asc,id.asc", "limit": str(RECHECK_PER_RUN),
+            # 실행당 1건만 쓰지만, 본문 한도를 다 쓴 게시판의 글이 앞을 막지 않게 넉넉히 읽는다.
+            "order": "recheck_failed_at.asc,id.asc", "limit": str(RECHECK_RECOVERY_POOL),
         }).json()
         return rows + recovery, important
 
@@ -631,6 +632,9 @@ RECHECK_404_WINDOW = timedelta(hours=6)
 RECHECK_5XX_LIMIT = 3
 RECHECK_5XX_WINDOW = timedelta(hours=24)
 RECHECK_GONE_INTERVAL = timedelta(days=7)
+# 복구 확인이 이만큼 더 밀리면(마지막 확인 뒤 10일) 다른 후보보다 먼저 한 자리를 받는다(영영 밀리지 않게).
+RECHECK_GONE_OVERDUE = timedelta(days=3)
+RECHECK_RECOVERY_POOL = 20
 EXTERNAL_INTERVAL = timedelta(minutes=55)
 
 
@@ -682,14 +686,22 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
     # 실행당 본문 한도가 있는 게시판(body_left)은 남은 수만큼만 고르고, 빈자리는 다음 후보로 채운다.
     left = dict(body_left or {})
     chosen = []
-    # 복구 확인은 중요한 글·새 글·고정 공지가 자리를 다 쓰고 남을 때만, 실행당 최대 1건 넣는다.
-    for _, _, row in urgent + fresh + stale + recovery[:1]:
+    # 복구 확인은 실행당 최대 1건: 평소엔 중요한 글·새 글·고정 공지가 자리를 다 쓰고 남을 때만,
+    # 마지막 확인 뒤 10일이 넘게 밀린 글은 맨 앞에서 한 자리를 받는다.
+    overdue = [item for item in recovery if now - item[0] >= RECHECK_GONE_INTERVAL + RECHECK_GONE_OVERDUE][:1]
+    order = overdue + urgent + fresh + stale + [item for item in recovery if item not in overdue]
+    recovery_taken = 0
+    for _, _, row in order:
+        is_recovery = bool(row.get("source_gone_at"))
+        if is_recovery and recovery_taken:
+            continue
         source_id = row.get("source_id")
         if source_id in left:
             if left[source_id] <= 0:
                 continue
             left[source_id] -= 1
         chosen.append(row)
+        recovery_taken += is_recovery
         if len(chosen) == RECHECK_PER_RUN:
             break
     return chosen
@@ -768,10 +780,11 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
         )
         update = {"body": detail.body_text, "body_html": detail.body_html, "attachments": attachments,
                   "images": list(detail.images), "fetched_at": stamp}
-        # 오래 제외됐거나 실패 이력이 있던 글의 첫 성공은 점검 안내 등으로 본문이 달라 보일 수 있어
+        # 원문이 사라졌다고 본 글(제외됨, 404·5xx 연속)의 첫 성공은 점검 안내 등으로 본문이 달라 보일 수 있어
         # 본문만 갱신하고 "수정됨"으로 알리지 않는다(다음 정기 다시 읽기부터 정상 감지).
-        had_failure = bool(row.get("source_gone_at") or row.get("recheck_failed_at")
-                           or row.get("recheck_404_since") or row.get("recheck_5xx_since"))
+        # 타임아웃 같은 일시 실패 한 번(recheck_failed_at만 있음)은 넣지 않는다: 진짜 수정이 묻히면 안 된다.
+        had_failure = bool(
+            row.get("source_gone_at") or row.get("recheck_404_since") or row.get("recheck_5xx_since"))
         if changed and not had_failure:
             update.update({"changed_at": stamp, "change_kind": "본문", "previous_title": None})
         updates.append((row, update))

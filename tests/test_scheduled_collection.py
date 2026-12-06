@@ -270,6 +270,46 @@ def test_old_body_is_rechecked_and_changes_are_recorded(monkeypatch):
     assert store.rows["school/123"]["first_seen"] == "2026-11-01T00:00:00+09:00"
 
 
+def test_one_transient_failure_does_not_hide_a_real_edit(monkeypatch):
+    """일시 실패 한 번(recheck_failed_at만 있음) 뒤 성공에서 바뀐 본문은 '수정됨'으로 기록한다."""
+    store = MemoryStore()
+    store.important = {"school/123"}
+    store.rows["school/123"] = {
+        "id": "school/123",
+        "source_id": "school",
+        "article_no": "123",
+        "title": NOTICE.title,
+        "category": NOTICE.category,
+        "url": NOTICE.url,
+        "posted_on": NOTICE.posted_on.isoformat(),
+        "pinned": False,
+        "deadline": None,
+        "first_seen": "2026-11-01T00:00:00+09:00",
+        "fetched_at": "2026-11-01T00:00:00+09:00",
+        "body": "이전 본문",
+        "body_html": "<p>이전 본문</p>",
+        "attachments": [],
+        "images": [],
+        "recheck_failed_at": "2026-11-01T06:00:00+09:00",
+    }
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: [NOTICE])
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: "detail")
+    monkeypatch.setattr(
+        job,
+        "parse_detail",
+        lambda *_: SimpleNamespace(
+            body_text="새 본문", body_html="<p>새 본문</p>", attachments=(), images=()
+        ),
+    )
+    assert job.run_collection(SETTINGS, store, NOW) == (1, 0)
+    assert store.rows["school/123"]["body"] == "새 본문"
+    assert store.rows["school/123"]["change_kind"] == "본문"
+    assert store.rows["school/123"]["changed_at"] == NOW.isoformat()
+    assert store.rows["school/123"]["first_seen"] == "2026-11-01T00:00:00+09:00"
+
+
 def test_old_notice_is_not_rechecked_unless_it_is_important_or_recent(monkeypatch):
     # 원본(alert)처럼 중요하지도 새 글도 아닌 글은 다시 읽지 않는다.
     assert _recheck_requests(monkeypatch, [("1", 200, 100), ("2", 300, 50)]) == []
@@ -386,6 +426,28 @@ def test_recovery_check_only_takes_slots_left_by_regular_candidates():
     picked = job.recheck_candidates(urgent[:2] + [gone, {**gone, "id": "school/901"}], important, NOW)
     assert [r["id"] for r in picked].count("school/900") + [r["id"] for r in picked].count("school/901") == 1
     assert len(picked) == 3
+
+
+def test_overdue_recovery_check_gets_a_slot_ahead_of_regular_candidates():
+    """복구 확인이 10일 넘게 밀리면 중요한 글이 자리를 다 써도 한 자리를 받는다. 여전히 실행당 1건."""
+    late = NOW - timedelta(days=11)
+    overdue = {**recheck_row(900, fetched_at=NOW - timedelta(days=30)),
+               "source_gone_at": late.isoformat(), "recheck_failed_at": late.isoformat()}
+    urgent = [{**recheck_row(n), "first_seen": (NOW - timedelta(days=9)).isoformat()} for n in (1, 2, 3)]
+    rows = urgent + [overdue, {**overdue, "id": "school/901"}]
+    picked = job.recheck_candidates(rows, {r["id"] for r in urgent}, NOW)
+    ids = [r["id"] for r in picked]
+    assert ids[0] == "school/900" and len(ids) == 3 and "school/901" not in ids
+
+
+def test_recovery_from_an_exhausted_board_does_not_block_other_recovery():
+    old = NOW - timedelta(days=8)
+    first = {**recheck_row(900, fetched_at=NOW - timedelta(days=20)), "source_id": "coop",
+             "source_gone_at": old.isoformat(), "recheck_failed_at": (old - timedelta(hours=1)).isoformat()}
+    second = {**recheck_row(901, fetched_at=NOW - timedelta(days=20)),
+              "source_gone_at": old.isoformat(), "recheck_failed_at": old.isoformat()}
+    picked = job.recheck_candidates([first, second], set(), NOW, {"coop": 0})
+    assert [r["id"] for r in picked] == ["school/901"]
 
 
 def test_failed_recovery_check_is_not_board_evidence(monkeypatch):
@@ -532,7 +594,7 @@ def test_recheck_pool_applies_separate_limits_for_regular_and_recovery_candidate
         if params["source_gone_at"] == "not.is.null":
             assert params["recheck_failed_at"] == "lte.2026-10-30T18:00:00+00:00"
             assert params["or"] == "(deadline.is.null,deadline.gte.2026-11-06T18:00:00+00:00)"
-            assert params["order"] == "recheck_failed_at.asc,id.asc" and params["limit"] == "3"
+            assert params["order"] == "recheck_failed_at.asc,id.asc" and params["limit"] == "20"
             assert params["source_id"] == "in.(school)" and params["fetched_at"] == "not.is.null"
             assert "first_seen" not in params and "pinned" not in params
             return SimpleNamespace(json=lambda: [recovery])
