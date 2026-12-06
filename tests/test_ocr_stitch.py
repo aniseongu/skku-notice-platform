@@ -1,3 +1,9 @@
+from io import BytesIO
+from types import SimpleNamespace
+
+from PIL import Image
+
+from skku_notice import ocr
 from skku_notice.ocr import stitch_lines
 
 
@@ -29,3 +35,61 @@ def test_korean_and_english_mixed():
 def test_empty_and_blank_texts_ignored():
     assert stitch_lines([], []) == []
     assert stitch_lines([box(0, 0, 10, 10)], ["  "]) == []
+
+
+def test_seam_boxes_are_restored_deduplicated_and_read_in_order(monkeypatch):
+    (_, first_end), (second_start, _) = ocr._axis_tiles(1400)
+    detections = iter([
+        ([box(40, 70, 260, 100), box(600, 685, 790, 710), box(200, 790, first_end - 1, 815)],
+         ["Left first", "Deadline 2026-12-15", "Work hours 09:00 to"]),
+        ([box(290, 66, 570, 96), box(600 - second_start, 685, 790 - second_start, 710),
+          box(1, 790, 1267 - second_start, 815)],
+         ["Right first", "Deadline 2026-12-15", "09:00 to 18:00"]),
+        ([box(600, 685 - second_start, 790, 710 - second_start), box(50, 340, 140, 368)],
+         ["Deadline 2026-12-15", "Apply"]),
+        ([box(600 - second_start, 685 - second_start, 790 - second_start, 710 - second_start),
+          box(340, 340, 510, 368)],
+         ["Deadline 2026-12-15", "Apply"]),
+    ])
+
+    class Engine:
+        use_det = True
+        text_score = 0.5
+
+        def __call__(self, data, *, use_det=True):
+            self.use_det = use_det
+            if not use_det:
+                with Image.open(BytesIO(data)) as crop:
+                    assert crop.size == (1071, 29)
+                return SimpleNamespace(txts=["Work hours 09:00 to 18:00"], scores=[0.99])
+            boxes, texts = next(detections)
+            return SimpleNamespace(boxes=boxes, txts=texts)
+
+        def update_params(self, *, use_det):
+            self.use_det = use_det
+
+    engine = Engine()
+    monkeypatch.setattr(ocr, "_engine", lambda: engine)
+    with Image.new("RGB", (1400, 1400), "white") as image, BytesIO() as payload:
+        image.save(payload, format="PNG")
+        text = ocr.read_images([payload.getvalue()])
+    assert text.splitlines() == [
+        "Left first", "Right first", "Deadline 2026-12-15", "Work hours 09:00 to 18:00", "Apply", "Apply",
+    ]
+    assert engine.use_det
+
+
+def test_clipped_suffix_is_discarded_when_the_neighbor_read_the_whole_line():
+    hits = [
+        ocr.Detection((47, 839, 437, 868), (0, 0, 668, 880), "Work hours / Page 11", 0.95),
+        ocr.Detection((412, 840, 439, 871), (412, 0, 1080, 880), "11", 0.98),
+    ]
+    assert ocr._reconcile_tiles(hits, (1080, 1200), (1, 1)) == ["Work hours / Page 11"]
+
+
+def test_long_fragments_keep_both_ends_despite_high_overlap():
+    hits = [
+        ocr.Detection((740, 181, 1084, 213), (416, 0, 1088, 832), "Hourly wage 12500 KRW / Page", 0.97),
+        ocr.Detection((832, 181, 1118, 213), (832, 0, 1500, 832), "12500 KRW / Page 12", 0.92),
+    ]
+    assert ocr._reconcile_tiles(hits, (1500, 6000), (1, 1)) == ["Hourly wage 12500 KRW / Page 12"]

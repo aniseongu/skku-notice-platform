@@ -1,38 +1,32 @@
 """Read text from public notice images with a lazy local OCR engine."""
 
+import csv
 import hashlib
 import logging
 import math
-import os
 import time
 import warnings
 from collections.abc import Iterator
-from functools import lru_cache
-from io import BytesIO
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import lru_cache, partial
+from io import BytesIO, StringIO
 from threading import Lock
 
 from PIL import Image, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
-MAX_IMAGE_PIXELS = 12_000_000
-# Pillow can use four bytes per RGB pixel. Keep the source raster under 80 MB.
-MAX_DECODED_PIXELS = 20_000_000
-MAX_SOURCE_PIXELS = 40_000_000
-MAX_SOURCE_SIDE = 20_000
-TILE_SIZE = 1400
-TILE_OVERLAP = 80
-DET_MAX_SIDE = 832  # Multiple of the detector's 32px stride.
+MAX_DECODE_BYTES = 80_000_000
+DET_STRIDE = 32
+TILE_SIZE = 832
+TILE_OVERLAP = 256  # A headline can cross a seam and still fit in either window.
+SEAM_MARGIN = 12  # DB detection can end a few pixels before the crop boundary.
+REREAD_SCORE = 0.94
+REREAD_MIN_GAIN = 0.02
+REREAD_PADDING = 2
 
-
-def _max_width_from_env() -> int | None:
-    try:
-        width = int(os.environ.get("SKKU_OCR_MAX_WIDTH", ""))
-        return width if width > 0 else None
-    except ValueError:
-        return None
-
-
-OCR_MAX_WIDTH = _max_width_from_env()
+PixelBox = tuple[int, int, int, int]
+Box = tuple[float, float, float, float]
 
 
 class PermanentImageError(ValueError):
@@ -56,27 +50,28 @@ def _open_image(data: bytes) -> Image.Image:
         raise PermanentImageError("unreadable image") from exc
 
 
-def _prepare_image(image: Image.Image) -> tuple[int, int]:
-    width, height = image.size
-    pixels = width * height
-    if pixels > MAX_SOURCE_PIXELS or max(width, height) > MAX_SOURCE_SIDE:
-        raise PermanentImageError(f"image too large original={width}x{height}")
+def _decode_bytes(image: Image.Image) -> int:
+    # Pillow uses one byte per pixel even for mode 1, and four for RGB.
+    bytes_per_pixel = {"1": 1, "L": 1, "P": 1, "I;16": 2, "I;16B": 2}.get(image.mode, 4)
+    if image.format == "WEBP":
+        bytes_per_pixel += 12  # libwebp canvases and a raw frame before Pillow's copy
+    if image.format == "JPEG" and image.info.get("progressive"):
+        bytes_per_pixel += 6  # full-resolution DCT coefficients, even in draft mode
+    return image.width * image.height * bytes_per_pixel
 
-    scale = min(1.0, math.sqrt(MAX_IMAGE_PIXELS / pixels))
-    if OCR_MAX_WIDTH is not None:
-        scale = min(scale, OCR_MAX_WIDTH / width)
-    target = (max(1, int(width * scale)), max(1, int(height * scale)))
-    # A progressive JPEG can allocate full-resolution coefficient buffers even
-    # in draft mode. PNG and other formats also need a bounded full decode.
+
+def _prepare_image(image: Image.Image) -> None:
+    width, height = image.size
     if image.format == "JPEG" and not image.info.get("progressive"):
-        draft = target
-        if pixels > MAX_DECODED_PIXELS:
-            draft = (min(target[0], max(1, width // 2)), min(target[1], max(1, height // 2)))
-        if draft != image.size:
-            image.draft("RGB", draft)
-    if image.width * image.height > MAX_DECODED_PIXELS:
+        # Reduce only when the full raster would exceed the decode budget.
+        for divisor in (2, 4, 8):
+            if _decode_bytes(image) <= MAX_DECODE_BYTES:
+                break
+            if math.ceil(width / divisor) * math.ceil(height / divisor) * 4 <= MAX_DECODE_BYTES:
+                image.draft("RGB", (max(1, width // divisor), max(1, height // divisor)))
+                break
+    if _decode_bytes(image) > MAX_DECODE_BYTES:
         raise PermanentImageError(f"image too large original={width}x{height}")
-    return min(target[0], image.width), min(target[1], image.height)
 
 
 def validate_image(data: bytes) -> None:
@@ -84,56 +79,80 @@ def validate_image(data: bytes) -> None:
         _prepare_image(image)
 
 
-def _tile_boxes(width: int, height: int) -> Iterator[tuple[int, int, int, int]]:
-    if max(width, height) <= TILE_SIZE + TILE_OVERLAP:
-        yield 0, 0, width, height
-        return
-    for top in range(0, height, TILE_SIZE):
-        for left in range(0, width, TILE_SIZE):
-            yield (max(0, left - TILE_OVERLAP), max(0, top - TILE_OVERLAP),
-                   min(width, left + TILE_SIZE + TILE_OVERLAP), min(height, top + TILE_SIZE + TILE_OVERLAP))
-
-
-def _image_tiles(data: bytes, *, stage: str = "rapidocr") -> Iterator[bytes]:
-    """Plan and log OCR inputs before Pillow loads the source raster."""
+@contextmanager
+def _prepared_image(data: bytes):
     try:
         image = _open_image(data)
     except UnsupportedImageError:
-        # Preserve the generic multi-image reader's engine fallback; the queue
-        # validates first and marks unsupported formats as permanent failures.
-        yield data
+        # Keep the reader's engine fallback. The queue validates formats first.
+        yield None, (0, 0)
         return
     with image:
         original = image.size
-        width, height = _prepare_image(image)
-        boxes = list(_tile_boxes(width, height))
-        sizes = dict.fromkeys(f"{right - left}x{bottom - top}" for left, top, right, bottom in boxes)
-        image_id = hashlib.sha256(data).hexdigest()[:12]
-        print(
-            f"OCR image={image_id} stage={stage} original={original[0]}x{original[1]} bytes={len(data)} "
-            f"decode={image.width}x{image.height} tiles={len(boxes)} ocr_inputs={','.join(sizes)}",
-            flush=True,
-        )
-        if len(boxes) == 1 and (width, height) == image.size == original:
-            yield data
-            return
-        for box in boxes:
-            yield _encode_tile(image, box, width, height)
+        _prepare_image(image)
+        yield image, original
 
 
-def _encode_tile(image: Image.Image, box: tuple[int, int, int, int], width: int, height: int) -> bytes:
-    left, top, right, bottom = box
-    source_box = (left * image.width // width, top * image.height // height,
-                  math.ceil(right * image.width / width), math.ceil(bottom * image.height / height))
-    size = right - left, bottom - top
-    # Copy and resize only this region after the bounded source decode.
-    with image.crop(source_box) as cropped, cropped.convert("RGB") as tile, BytesIO() as buffer:
-        if tile.size == size:
-            tile.save(buffer, format="PNG")
-        else:
-            with tile.resize(size, Image.Resampling.LANCZOS) as resized:
-                resized.save(buffer, format="PNG")
+def _axis_tiles(length: int) -> Iterator[tuple[int, int]]:
+    if length <= TILE_SIZE:
+        yield 0, length
+        return
+    span = _pad_axis(length) - TILE_OVERLAP
+    count = math.ceil(span / (TILE_SIZE - TILE_OVERLAP))
+    for index in range(count):
+        # Keep the detector's stride aligned through the overlap.
+        start = index * span // count // DET_STRIDE * DET_STRIDE
+        end = (index + 1) * span // count // DET_STRIDE * DET_STRIDE + TILE_OVERLAP
+        yield start, min(end, length)
+
+
+def _tile_boxes(width: int, height: int) -> Iterator[PixelBox]:
+    columns = list(_axis_tiles(width))
+    for top, bottom in _axis_tiles(height):
+        for left, right in columns:
+            yield left, top, right, bottom
+
+
+def _pad_axis(length: int) -> int:
+    return math.ceil(length / DET_STRIDE) * DET_STRIDE
+
+
+def _encode_crop(image: Image.Image, box: PixelBox, *, pad: bool = False) -> bytes:
+    with image.crop(box) as cropped, BytesIO() as buffer:
+        mode = "RGBA" if "A" in cropped.getbands() or "transparency" in cropped.info else "RGB"
+        with cropped.convert(mode) as tile:
+            width, height = _pad_axis(tile.width), _pad_axis(tile.height)
+            if not pad or tile.size == (width, height):
+                tile.save(buffer, format="PNG")
+            else:
+                fill = (0, 0, 0, 0) if mode == "RGBA" else "white"
+                with Image.new(mode, (width, height), fill) as padded:
+                    padded.paste(tile, (0, 0))
+                    padded.save(buffer, format="PNG")
         return buffer.getvalue()
+
+
+def _image_tiles(
+    image: Image.Image | None, data: bytes, original: tuple[int, int], *, stage: str
+) -> Iterator[tuple[bytes, PixelBox]]:
+    """Log the crop plan before loading the source raster."""
+    if image is None:
+        yield data, (0, 0, 0, 0)
+        return
+    boxes = list(_tile_boxes(*image.size))
+    sizes = dict.fromkeys(
+        f"{_pad_axis(right - left)}x{_pad_axis(bottom - top)}"
+        if stage != "tesseract" else f"{right - left}x{bottom - top}"
+        for left, top, right, bottom in boxes
+    )
+    image_id = hashlib.sha256(data).hexdigest()[:12]
+    print(
+        f"OCR image={image_id} stage={stage} original={original[0]}x{original[1]} bytes={len(data)} "
+        f"decode={image.width}x{image.height} tiles={len(boxes)} ocr_inputs={','.join(sizes)}",
+        flush=True,
+    )
+    for box in boxes:
+        yield _encode_crop(image, box, pad=stage != "tesseract"), box
 
 
 LINE_OVERLAP = 0.5  # 세로로 이 비율 이상 겹치면 같은 줄
@@ -173,7 +192,7 @@ def stitch_lines(boxes, texts) -> list[str]:
         else:
             rows.append([item])
             spans.append([y0, y1])
-    lines: list[tuple[float, str]] = []
+    lines = []
     for row in rows:
         row.sort(key=lambda item: item[0])
         group = [row[0]]
@@ -186,18 +205,182 @@ def stitch_lines(boxes, texts) -> list[str]:
                 group = [item]
                 groups.append(group)
         for group in groups:
-            top = min(member[1] for member in group)
-            lines.append((top, " ".join(member[4] for member in group)))
-    lines.sort(key=lambda line: line[0])
-    return [text for _, text in lines]
+            lines.append(" ".join(member[4] for member in group))
+    return lines
 
 
-def _tile_lines(result) -> list[str]:
+@dataclass(frozen=True)
+class Detection:
+    box: Box
+    tile: Box
+    text: str
+    score: float = 0.0
+
+
+def _quad(box: Box) -> tuple:
+    x0, y0, x1, y1 = box
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def _at_seam(hit: Detection, edge: int, extent: tuple[int, int], margin: tuple[float, float]) -> bool:
+    axis = edge % 2
+    return 0 < hit.tile[edge] < extent[axis] and abs(hit.box[edge] - hit.tile[edge]) <= margin[axis]
+
+
+def _overlap(a: Box, b: Box, axis: int) -> float:
+    return max(0.0, min(a[axis + 2], b[axis + 2]) - max(a[axis], b[axis]))
+
+
+def _area(box: Box) -> float:
+    return (box[2] - box[0]) * (box[3] - box[1])
+
+
+def _same_row(a: Box, b: Box, axis: int) -> bool:
+    # Compare the axis perpendicular to the seam fragment's extension.
+    overlap = _overlap(a, b, axis)
+    return overlap > 0 and overlap >= 0.7 * max(a[axis + 2] - a[axis], b[axis + 2] - b[axis])
+
+
+def _text_key(text: str) -> str:
+    return "".join(text.split()).casefold()
+
+
+def _is_duplicate(a: Detection, b: Detection) -> bool:
+    if a.tile == b.tile:
+        return False
+    shared_x = _overlap(a.box, b.box, 0)
+    shared_y = _overlap(a.box, b.box, 1)
+    shared = shared_x * shared_y
+    iou = shared / (_area(a.box) + _area(b.box) - shared)
+    if iou >= 0.35 and _text_key(a.text) == _text_key(b.text):
+        return True
+    # Long fragments can overlap heavily while still having distinct ends.
+    return (iou >= 0.65
+            and shared_x >= 0.8 * max(a.box[2] - a.box[0], b.box[2] - b.box[0])
+            and shared_y >= 0.8 * max(a.box[3] - a.box[1], b.box[3] - b.box[1]))
+
+
+def _covered_fragment(
+    fragment: Detection, whole: Detection, extent: tuple[int, int], margin: tuple[float, float]
+) -> bool:
+    if fragment.tile == whole.tile:
+        return False
+    shared = _overlap(fragment.box, whole.box, 0) * _overlap(fragment.box, whole.box, 1)
+    if shared < 0.64 * _area(fragment.box):
+        return False
+    for edge in range(4):
+        axis = edge % 2
+        direction = -1 if edge < 2 else 1
+        opposite = (edge + 2) % 4
+        if (_at_seam(fragment, edge, extent, margin)
+                and (whole.box[edge] - fragment.tile[edge]) * direction > 0
+                and (whole.box[opposite] - fragment.box[opposite]) * direction <= margin[axis]
+                and _same_row(fragment.box, whole.box, 1 - axis)):
+            return True
+    return False
+
+
+def _fragments_join(a: Detection, b: Detection, extent: tuple[int, int], margin: tuple[float, float]) -> bool:
+    if a.tile == b.tile:
+        return False
+    for axis in (0, 1):
+        start, end = sorted((a, b), key=lambda item: item.box[axis])
+        trailing = axis + 2
+        if (start.tile[axis] < end.tile[axis] < start.tile[trailing] < end.tile[trailing]
+                and _overlap(start.tile, end.tile, 1 - axis) > 0
+                and _at_seam(start, trailing, extent, margin)
+                and _at_seam(end, axis, extent, margin)
+                and start.box[trailing] < end.box[trailing]
+                and end.box[axis] - start.box[trailing] <= margin[axis]
+                and _same_row(start.box, end.box, 1 - axis)):
+            return True
+    return False
+
+
+def _union(boxes) -> Box:
+    return (min(box[0] for box in boxes), min(box[1] for box in boxes),
+            max(box[2] for box in boxes), max(box[3] for box in boxes))
+
+
+def _join_fragment_text(parts: list[Detection]) -> str:
+    text = parts[0].text
+    for part in parts[1:]:
+        other = part.text
+        for length in range(min(len(text), len(other)), 1, -1):
+            if text[-length:].casefold() == other[:length].casefold():
+                text += other[length:]
+                break
+        else:
+            text += " " + other
+    return text
+
+
+def _reconcile_tiles(
+    hits: list[Detection], extent: tuple[int, int], scale: tuple[float, float], reread=None
+) -> list[str]:
+    margin = SEAM_MARGIN * scale[0], SEAM_MARGIN * scale[1]
+
+    def quality(hit):
+        clips = sum(_at_seam(hit, edge, extent, margin) for edge in range(4))
+        return -clips, hit.score, _area(hit.box)
+
+    # Prefer complete detections and keep neighboring occurrences of the same text.
+    distinct: list[Detection] = []
+    for hit in sorted(hits, key=quality, reverse=True):
+        if not any(
+            _is_duplicate(hit, kept) or _covered_fragment(hit, kept, extent, margin)
+            for kept in distinct
+        ):
+            distinct.append(hit)
+
+    groups: list[list[Detection]] = []
+    for hit in sorted(distinct, key=lambda item: (item.box[1], item.box[0])):
+        # A fragment may connect two existing groups across a tile corner.
+        group = [hit]
+        separate = []
+        for others in groups:
+            if any(_fragments_join(hit, other, extent, margin) for other in others):
+                group.extend(others)
+            else:
+                separate.append(others)
+        groups = [*separate, group]
+
+    boxes, texts = [], []
+    for group in groups:
+        bounds = _union([hit.box for hit in group])
+        group.sort(key=lambda hit: (hit.box[0], hit.box[1]))
+        text = _join_fragment_text(group)
+        score = group[0].score
+        if reread and (len(group) > 1 or 0 < score < REREAD_SCORE):
+            alternative, confidence = reread(bounds)
+            if alternative and (len(group) > 1 or confidence >= score + REREAD_MIN_GAIN):
+                text = alternative
+        boxes.append(_quad(bounds))
+        texts.append(text)
+    return stitch_lines(boxes, texts)
+
+
+def _offset_box(box: Box, tile: PixelBox, scale: tuple[float, float]) -> Box:
+    left, top, right, bottom = tile
+    x0, y0, x1, y1 = box
+    return (min(right, max(0, x0) + left) * scale[0], min(bottom, max(0, y0) + top) * scale[1],
+            min(right, max(0, x1) + left) * scale[0], min(bottom, max(0, y1) + top) * scale[1])
+
+
+def _tile_detections(result, tile: PixelBox, scale: tuple[float, float], hits: list[Detection]) -> list[str]:
     texts = result.txts or ()
     boxes = getattr(result, "boxes", None)
     if boxes is None or len(boxes) != len(texts):
         return [text.strip() for text in texts if text.strip()]
-    return stitch_lines(boxes, texts)
+    scores = getattr(result, "scores", None)
+    footprint = _offset_box((0, 0, tile[2] - tile[0], tile[3] - tile[1]), tile, scale)
+    for index, (box, text) in enumerate(zip(boxes, texts, strict=True)):
+        bounds = _offset_box(_bounds(box), tile, scale)
+        text = text.strip()
+        if text and _area(bounds) > 0:
+            score = scores[index] if scores is not None else 0.0
+            hits.append(Detection(bounds, footprint, text, score))
+    return []
 
 
 # 2단계 읽기: 감지 기준을 낮추고 영역을 더 넓게 잡는다.
@@ -219,7 +402,8 @@ def _engine():
         "Det.model_type": ModelType.MOBILE,
         "Det.ocr_version": OCRVersion.PPOCRV5,
         "Det.limit_type": "max",
-        "Det.limit_side_len": DET_MAX_SIDE,
+        "Det.limit_side_len": TILE_SIZE,
+        "Global.use_vertical_padding": False,
         "Rec.engine_type": EngineType.ONNXRUNTIME,
         "Rec.lang_type": "korean",
         "Rec.model_type": ModelType.MOBILE,
@@ -228,32 +412,67 @@ def _engine():
     })
 
 
-def _read_tile(engine, tile: bytes, *, sensitive: bool) -> list[str]:
-    # RapidOCR 3.10.0 changes its detector parameters in place. Restore them
-    # after the sensitive pass so both passes can share the same ONNX sessions.
+def _read_tile(engine, tile: bytes, *, sensitive: bool):
+    # RapidOCR mutates its settings on every call. Restore them under the lock.
     with _ENGINE_LOCK:
         if not sensitive:
-            return _tile_lines(engine(tile))
+            return engine(tile)
         original = {key: engine.cfg.Det[key] for key in SENSITIVE}
         try:
-            return _tile_lines(engine(tile, **SENSITIVE))
+            return engine(tile, **SENSITIVE)
         finally:
             engine.update_params(**original)
+
+
+def _reread_line(engine, image: Image.Image, scale: tuple[float, float], bounds: Box) -> tuple[str, float]:
+    x0, y0, x1, y1 = bounds
+    left = max(0, math.floor(x0 / scale[0]) - REREAD_PADDING)
+    top = max(0, math.floor(y0 / scale[1]) - REREAD_PADDING)
+    right = min(image.width, math.ceil(x1 / scale[0]) + REREAD_PADDING)
+    bottom = min(image.height, math.ceil(y1 / scale[1]) + REREAD_PADDING)
+    width, height = right - left, bottom - top
+    # Recognition expands wide inputs to a fixed height. Bound that tensor too.
+    if max(width, height) > 2 * TILE_SIZE or width > 128 * height:
+        return "", 0.0
+    try:
+        tile = _encode_crop(image, (left, top, right, bottom))
+        with _ENGINE_LOCK:
+            use_det = engine.use_det
+            try:
+                result = engine(tile, use_det=False)
+            finally:
+                engine.update_params(use_det=use_det)
+        if result.txts and result.scores[0] >= engine.text_score:
+            return result.txts[0].strip(), result.scores[0]
+    except Exception as exc:
+        logger.warning("그림 경계 줄 읽기 실패: %s", type(exc).__name__)
+    return "", 0.0
 
 
 def read_images(images: list[bytes], *, sensitive: bool = False) -> str:
     engine = None
     lines = []
-    for image in images:
+    for data in images:
         try:
-            for tile in _image_tiles(image, stage="rapidocr-sensitive" if sensitive else "rapidocr"):
-                if engine is None:
-                    try:
-                        engine = _engine()
-                    except Exception as exc:
-                        logger.warning("그림 글자 읽기 실패: %s", type(exc).__name__)
-                        return ""
-                lines.extend(_read_tile(engine, tile, sensitive=sensitive))
+            with _prepared_image(data) as (image, original):
+                stage = "rapidocr-sensitive" if sensitive else "rapidocr"
+                scale = (original[0] / image.width, original[1] / image.height) if image else (1.0, 1.0)
+                hits: list[Detection] = []
+                try:
+                    for tile, box in _image_tiles(image, data, original, stage=stage):
+                        if engine is None:
+                            try:
+                                engine = _engine()
+                            except Exception as exc:
+                                logger.warning("그림 글자 읽기 실패: %s", type(exc).__name__)
+                                return ""
+                        result = _read_tile(engine, tile, sensitive=sensitive)
+                        lines.extend(_tile_detections(result, box, scale, hits))
+                        del result  # RapidOCR's output holds the tile raster.
+                finally:
+                    if image is not None and hits:
+                        reread = partial(_reread_line, engine, image, scale)
+                        lines.extend(_reconcile_tiles(hits, original, scale, reread))
         except PermanentImageError:
             raise
         except Exception as exc:
@@ -279,24 +498,46 @@ def _tesseract(images: list[bytes]) -> str:
     out = []
     for data in images:
         deadline = time.monotonic() + 120
-        for tile in _image_tiles(data, stage="tesseract"):
-            with tempfile.NamedTemporaryFile(suffix=".img") as handle:
-                handle.write(tile)
-                handle.flush()
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                try:
-                    run = subprocess.run(["tesseract", handle.name, "-", "-l", "kor+eng", "--psm", "6"],
-                                         capture_output=True, text=True, timeout=remaining, check=False)
-                except subprocess.TimeoutExpired as exc:
-                    logger.warning("tesseract 실패: %s", type(exc).__name__)
-                    break
-                except (OSError, subprocess.SubprocessError) as exc:
-                    logger.warning("tesseract 실패: %s", type(exc).__name__)
-                    continue
-                out.append(run.stdout)
+        hits: list[Detection] = []
+        with _prepared_image(data) as (image, original):
+            scale = (original[0] / image.width, original[1] / image.height) if image else (1.0, 1.0)
+            for tile, box in _image_tiles(image, data, original, stage="tesseract"):
+                with tempfile.NamedTemporaryFile(suffix=".img") as handle:
+                    handle.write(tile)
+                    handle.flush()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    try:
+                        run = subprocess.run(
+                            ["tesseract", handle.name, "-", "-l", "kor+eng", "--psm", "6", "tsv"],
+                            capture_output=True, text=True, timeout=remaining, check=False,
+                        )
+                    except subprocess.TimeoutExpired as exc:
+                        logger.warning("tesseract 실패: %s", type(exc).__name__)
+                        break
+                    except (OSError, subprocess.SubprocessError) as exc:
+                        logger.warning("tesseract 실패: %s", type(exc).__name__)
+                        continue
+                    hits.extend(_tesseract_detections(run.stdout, box, scale))
+            out.extend(_reconcile_tiles(hits, original, scale))
     return "\n".join(out)
+
+
+def _tesseract_detections(stdout: str, tile: PixelBox, scale: tuple[float, float]) -> list[Detection]:
+    lines = {}
+    for row in csv.DictReader(StringIO(stdout), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row["level"] == "5" and (text := (row.get("text") or "").strip()):
+            key = row["page_num"], row["block_num"], row["par_num"], row["line_num"]
+            x, y, width, height = (int(row[key]) for key in ("left", "top", "width", "height"))
+            if width > 0 and height > 0:
+                lines.setdefault(key, []).append(((x, y, x + width, y + height), text))
+    footprint = _offset_box((0, 0, tile[2] - tile[0], tile[3] - tile[1]), tile, scale)
+    return [
+        Detection(_offset_box(_union([box for box, _ in words]), tile, scale),
+                  footprint, " ".join(text for _, text in words))
+        for words in lines.values()
+    ]
 
 
 def read_until_complete(images: list[bytes], text: str, complete) -> str:

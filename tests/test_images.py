@@ -99,11 +99,12 @@ def test_large_ocr_image_is_split_with_overlapping_bounded_tiles(monkeypatch):
         return SimpleNamespace(txts=['공지'])
 
     monkeypatch.setattr(ocr, '_engine', lambda: engine)
-    assert ocr.read_images([payload.getvalue()]) == '공지\n공지\n공지'
-    assert sizes == [(120, 1480), (120, 1560), (120, 480)]
+    assert ocr.read_images([payload.getvalue()]).splitlines() == ['공지'] * 6
+    assert len(sizes) == 6
+    assert all(width == 128 and height <= ocr.TILE_SIZE for width, height in sizes)
 
 
-def test_ocr_downscales_large_images_instead_of_rejecting(monkeypatch):
+def test_ocr_tiles_large_images_instead_of_rejecting(monkeypatch):
     from io import BytesIO
 
     from PIL import Image
@@ -120,16 +121,15 @@ def test_ocr_downscales_large_images_instead_of_rejecting(monkeypatch):
 
     monkeypatch.setattr(ocr, '_engine', lambda: engine)
     assert '공지' in ocr.read_images([payload.getvalue()])
-    assert sizes and all(w * h <= ocr.MAX_IMAGE_PIXELS for w, h in sizes)
+    assert sizes and all(max(w, h) <= ocr.TILE_SIZE for w, h in sizes)
 
 
-def test_ocr_rejects_extreme_dimensions_without_running_engine(monkeypatch):
+def test_ocr_rejects_oversized_raster_without_running_engine(monkeypatch):
     from io import BytesIO
 
     from PIL import Image
 
-    # 1비트 그림이라 시험 메모리는 작지만 화소 수는 OCR 상한을 넘는다.
-    image = Image.new('1', (8000, 6000), 1)
+    image = Image.new('RGB', (4400, 4600), 'white')
     payload = BytesIO()
     image.save(payload, format='PNG')
     calls = []

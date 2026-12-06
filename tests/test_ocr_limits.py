@@ -4,6 +4,7 @@ import struct
 import subprocess
 import zlib
 from io import BytesIO
+from itertools import pairwise
 from types import SimpleNamespace
 
 import httpx
@@ -24,49 +25,38 @@ def image_bytes(size):
     return output.getvalue()
 
 
-def test_large_poster_is_scaled_before_tiling():
-    tiles = list(ocr._image_tiles(image_bytes((1200, 12000))))
-    assert len(tiles) > 1
-    with Image.open(BytesIO(tiles[0])) as tile:
-        assert 800 <= tile.width < 1200
+def image_tiles(data, stage="rapidocr"):
+    with ocr._prepared_image(data) as (image, original):
+        yield from ocr._image_tiles(image, data, original, stage=stage)
 
 
-def test_width_limit_scales_poster_before_tiling(monkeypatch):
-    monkeypatch.setattr(ocr, "OCR_MAX_WIDTH", 1600)
-    # Isolate the width rule; the ordinary 12MP rule is tested separately.
-    monkeypatch.setattr(ocr, "MAX_IMAGE_PIXELS", 40_000_000)
-    tiles = list(ocr._image_tiles(image_bytes((2400, 8000))))
-    sizes = []
-    for data in tiles:
-        with Image.open(BytesIO(data)) as tile:
-            sizes.append(tile.size)
-    assert len(sizes) == 8
-    assert sizes[:2] == [(1480, 1480), (280, 1480)]
-    assert sizes[-2:] == [(1480, 1213), (280, 1213)]
+@pytest.mark.parametrize("size", [(1400, 1400), (1080, 12000), (800, 20001), (20001, 800)])
+def test_tiles_cover_original_at_full_scale_with_overlap(size):
+    width, height = size
+    boxes = list(ocr._tile_boxes(width, height))
+    for axis, length in enumerate(size):
+        spans = sorted({(box[axis], box[axis + 2]) for box in boxes})
+        assert spans[0][0] == 0 and spans[-1][1] == length
+        assert all(end - start <= ocr.TILE_SIZE for start, end in spans)
+        assert all(first[1] - second[0] == ocr.TILE_OVERLAP for first, second in pairwise(spans))
+    assert len(boxes) == len(set(boxes))
 
 
-def test_unset_width_preserves_existing_tiles(monkeypatch):
-    monkeypatch.delenv("SKKU_OCR_MAX_WIDTH", raising=False)
-    assert ocr._max_width_from_env() is None
-    monkeypatch.setattr(ocr, "OCR_MAX_WIDTH", None)
-    data = image_bytes((2400, 8000))
-    tiles = list(ocr._image_tiles(data))
-    assert len(tiles) == 10
-    with Image.open(BytesIO(tiles[0])) as tile:
-        assert tile.size == (1480, 1480)
-    with Image.open(BytesIO(tiles[1])) as tile:
-        assert tile.size == (577, 1480)
-
-
-@pytest.mark.parametrize("value,expected", [("1600", 1600), ("0", None), ("-1", None), ("x", None)])
-def test_width_environment_validation(monkeypatch, value, expected):
-    monkeypatch.setenv("SKKU_OCR_MAX_WIDTH", value)
-    assert ocr._max_width_from_env() == expected
+def test_decode_budget_depends_on_mode():
+    # Pillow's palette image needs one byte per pixel; RGB needs four.
+    for mode, accepted in (("P", True), ("RGB", False)):
+        with Image.new(mode, (1000, 21000)) as image, BytesIO() as output:
+            image.save(output, format="PNG")
+            if accepted:
+                ocr.validate_image(output.getvalue())
+            else:
+                with pytest.raises(ocr.PermanentImageError, match="image too large"):
+                    ocr.validate_image(output.getvalue())
 
 
 def test_safety_ceiling_and_bad_format():
     with pytest.raises(ocr.PermanentImageError):
-        list(ocr._image_tiles(image_bytes((9000, 9000))))
+        list(image_tiles(image_bytes((4500, 5000))))
     with pytest.raises(ocr.PermanentImageError):
         ocr.validate_image(b"not an image")
 
@@ -81,7 +71,7 @@ def test_oversized_png_is_rejected_from_header_before_loading(monkeypatch):
 
     monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", unexpected_load)
     with pytest.raises(ocr.PermanentImageError, match="image too large"):
-        next(ocr._image_tiles(bytes(payload)))
+        next(image_tiles(bytes(payload)))
 
 
 def test_jpeg_decoder_is_downsampled_and_tile_plan_logged_before_loading(monkeypatch, capsys):
@@ -97,12 +87,14 @@ def test_jpeg_decoder_is_downsampled_and_tile_plan_logged_before_loading(monkeyp
             line, = capsys.readouterr().out.splitlines()
             assert f"image={hashlib.sha256(data).hexdigest()[:12]}" in line
             assert "original=3000x12000" in line and f"bytes={len(data)}" in line
-            assert "ocr_inputs=1480x1480," in line and "http" not in line
+            assert "ocr_inputs=672x832" in line and "http" not in line
         return original_load(image)
 
     monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", read_jpeg)
-    with Image.open(BytesIO(next(ocr._image_tiles(data)))) as tile:
-        assert tile.size == (1480, 1480)
+    data, box = next(image_tiles(data))
+    with Image.open(BytesIO(data)) as tile:
+        assert box == (0, 0, 672, 832)
+        assert tile.size == (672, 832)
     assert loads == [(1500, 6000)]
 
 
@@ -117,8 +109,9 @@ def test_pillow_decompression_bomb_is_permanent(monkeypatch, threshold):
 def test_installed_rapidocr_bounds_detector_input_and_session_threads():
     config = ocr._engine().cfg
     detector = DetPreProcess(config.Det.limit_side_len, config.Det.limit_type)
-    prepared = detector(np.zeros((1560, 120, 3), dtype=np.uint8))
-    assert prepared.shape == (1, 3, ocr.DET_MAX_SIDE, 64)
+    prepared = detector(np.zeros((ocr.TILE_SIZE, 128, 3), dtype=np.uint8))
+    assert prepared.shape == (1, 3, ocr.TILE_SIZE, 128)
+    assert not config.Global.use_preprocess_img and not config.Global.use_vertical_padding
     options = OrtInferSession._init_sess_opts(config.EngineConfig.onnxruntime)
     assert options.intra_op_num_threads == options.inter_op_num_threads == 1
     assert not options.enable_cpu_mem_arena
@@ -156,12 +149,17 @@ def test_tesseract_reads_the_same_bounded_tiles(monkeypatch):
         with Image.open(command[1]) as tile:
             submitted.append(tile.size)
         assert 0 < timeout <= 120
-        return SimpleNamespace(stdout="공지")
+        position = len(submitted) - 1
+        top = 10 if position == 0 else tile.height - 60
+        tsv = ("level\tpage_num\tblock_num\tpar_num\tline_num\tleft\ttop\twidth\theight\ttext\n"
+               f"5\t1\t1\t1\t1\t10\t{top}\t40\t20\t공지\n")
+        assert command[-1] == "tsv"
+        return SimpleNamespace(stdout=tsv)
 
     monkeypatch.setattr(shutil, "which", lambda _command: "/usr/bin/tesseract")
     monkeypatch.setattr(subprocess, "run", run)
-    assert ocr._tesseract([image_bytes((120, 3200))]) == "공지\n공지\n공지"
-    assert submitted == [(120, 1480), (120, 1560), (120, 480)]
+    assert ocr._tesseract([image_bytes((120, 3200))]).splitlines() == ["공지"] * 6
+    assert submitted == [(120, box[3] - box[1]) for box in ocr._tile_boxes(120, 3200)]
 
 
 def test_permanent_skip_is_not_requeued_and_keeps_ready_result():

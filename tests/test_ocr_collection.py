@@ -67,6 +67,45 @@ def test_shared_ocr_is_cached_by_image_hash(monkeypatch):
     assert store.cutoff == NOW - timedelta(hours=24)
 
 
+def test_old_ready_ocr_is_kept_until_bytes_change(monkeypatch):
+    store = MemoryStore()
+    old_content = b"old image"
+    old_digest = hashlib.sha256(old_content).hexdigest()
+    store.image.update(status="ready", content_sha256=old_digest, engine_version="legacy")
+    monkeypatch.setattr(job, "validate_image", lambda _: None)
+    content = iter([old_content, b"replacement"])
+    monkeypatch.setattr(job, "fetch_image", lambda *_, **__: SimpleNamespace(data=next(content)))
+    calls = []
+    monkeypatch.setattr(job, "read_images", lambda images: calls.extend(images) or "새 공지")
+
+    assert job.run_one(store, "test", NOW) == "cached"
+    assert store.started and not store.marked and not store.cache and not calls
+    assert store.image["engine_version"] == "legacy"
+    assert job.run_one(store, "test", NOW) == "processed"
+    new_digest = hashlib.sha256(b"replacement").hexdigest()
+    assert calls == [b"replacement"]
+    assert store.cache == {new_digest: "새 공지"}
+    assert store.marked[0][-2:] == (new_digest, True)
+
+
+def test_cache_reads_and_writes_use_the_new_engine_version():
+    client = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    requests = []
+    client.client._transport = httpx.MockTransport(
+        lambda request: requests.append(request) or httpx.Response(200, json=[])
+    )
+    try:
+        client.candidate(NOW)
+        assert "content_sha256" in requests[0].url.params["select"].split(",")
+        client.cached("digest")
+        assert requests[1].url.params["engine_version"] == f"eq.{job.ENGINE_VERSION}"
+        client.save_cache("digest", "새 공지")
+        assert json.loads(requests[2].content)[0]["engine_version"] == job.ENGINE_VERSION
+        assert job.ENGINE_VERSION.endswith("-tiled-v2")
+    finally:
+        client.close()
+
+
 def test_user_added_board_ocr_uses_pinned_image_fetch_and_cache(monkeypatch):
     store = MemoryStore()
     monkeypatch.setattr(job, "validate_image", lambda _: None)

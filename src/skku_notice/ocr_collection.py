@@ -68,7 +68,7 @@ def log_permanent(digest: str, reason: str) -> None:
     print(f"OCR permanent skip: image={digest[:12]} {reason}", flush=True)
 
 
-ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v1"
+ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v2"
 PERMANENT_ATTEMPT = datetime.max.replace(tzinfo=UTC)
 
 
@@ -161,7 +161,7 @@ class OCRStore(NoticeStore):
             "GET",
             "platform_notice_images",
             params={
-                "select": "notice_id,image_url,status",
+                "select": "notice_id,image_url,status,content_sha256",
                 "or": f"(last_attempt_at.is.null,last_attempt_at.lt.{cutoff.isoformat()})",
                 "order": "priority.asc,last_attempt_at.asc.nullsfirst,notice_seen_at.desc.nullslast",
                 "limit": "1",
@@ -332,6 +332,10 @@ def run_one(store: OCRStore, user_agent: str, now: datetime, *, discover: bool =
         store.mark(notice_id, image_url, now, None, was_ready=was_ready)
         return "failed"
     digest = hashlib.sha256(image_data).hexdigest()
+    # A version bump applies to new content. The existing ready row still
+    # points at its successful cache entry when the downloaded bytes match.
+    if was_ready and candidate.get("content_sha256") == digest:
+        return "cached"
     if store.cached(digest):
         store.mark(notice_id, image_url, now, digest, was_ready=was_ready)
         return "cached"
