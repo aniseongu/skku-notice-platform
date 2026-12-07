@@ -311,13 +311,13 @@ test('admin console: status strip says everything is fine, and the old "확인�
   await expect(page.getByText('모두 정상이에요')).toBeVisible();
   await expect(page.getByRole('region', { name: '확인할 일' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '화면 전체 새로고침' })).toBeVisible();
-  // 서버 구역 제목 줄에 기록 시각과 켜진 지, 순서는 서버 → 워커 → 처리 대기 → 사용자 → 그래프
+  // 서버 구역 제목 줄에 기록 시각과 켜진 지, 정상이면 서버 → 처리 대기 → 저장 공간 → 워커 → 사용자 → 그래프(숫자 현황이 먼저, 한 줄 요약이 뒤)
   await expect(page.getByRole('region', { name: '서버', exact: true })).toContainText('방금 기록');
   await expect(page.getByRole('region', { name: '서버', exact: true })).toContainText('켜진 지 10일');
   const order = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')));
-  expect(order.indexOf('서버')).toBeLessThan(order.indexOf('워커'));
-  expect(order.indexOf('워커')).toBeLessThan(order.indexOf('처리 대기'));
-  expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('사용자'));
+  expect(order.indexOf('서버')).toBeLessThan(order.indexOf('처리 대기'));
+  expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('워커'));
+  expect(order.indexOf('워커')).toBeLessThan(order.indexOf('사용자'));
   expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('서버 그래프'));
   await expect(page.getByText('확인 필요', { exact: true })).toHaveCount(0);
 });
@@ -334,6 +334,14 @@ test('admin console: abnormal strip lists what to check, a click scrolls to the 
   await expect(page.getByRole('region', { name: '워커', exact: true }).getByText('확인 필요', { exact: true })).toBeVisible();   // 색만이 아니라 글자 배지
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' }).getByText('확인 필요', { exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: /신고/ })).toHaveAccessibleName(/, 대기 2건$/);
+  // 문제가 있는 구역이 정상 구역보다 위: 확인 필요 배지가 붙은 구역이 모두 배지 없는 구역보다 앞에 온다.
+  const flags = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => !!el.querySelector('h2 span') && /확인 필요/.test(el.querySelector('h2')?.textContent ?? '')));
+  const lastFlag = flags.lastIndexOf(true);
+  expect(lastFlag).toBeGreaterThanOrEqual(0);
+  const sections = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')));
+  expect(flags.slice(0, lastFlag + 1).filter(Boolean).length).toBeGreaterThan(0);
+  expect(sections.indexOf('사용자')).toBeGreaterThan(lastFlag);
+  expect(flags.indexOf(false)).toBeGreaterThan(flags.indexOf(true));
   await strip.click();                                                                  // 첫 이상 구역(워커)으로 이동·포커스
   await expect(page.getByRole('heading', { name: /워커/ })).toBeFocused();
   await expect(page.getByRole('region', { name: '워커', exact: true })).toBeInViewport();

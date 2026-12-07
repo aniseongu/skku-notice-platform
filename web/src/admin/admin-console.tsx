@@ -2,7 +2,7 @@ import { Refine, useCustomMutation } from '@refinedev/core';
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { BOX as SETTINGS_BOX, HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
@@ -259,13 +259,14 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
   const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
   const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending);
   const [info, setInfo] = useState(false);
-  return <>
-    <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
-    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gaps.join('·')}을 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
-    {(ops.isError && s && ops.dataUpdatedAt) || (more.isError && m && more.dataUpdatedAt)
-      ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...[ops.isError && s ? ops.dataUpdatedAt : null, more.isError && m ? more.dataUpdatedAt : null].filter((v): v is number => !!v))).toISOString())} 받은 값을 보여 줘요.</p> : null}
+  /* 구역 순서: 손볼 문제가 있는 구역이 맨 위(워커·실패 게시판·늦은 게시판·알림·처리 대기·서버·저장 공간 순), 그다음 정상 구역은 숫자 현황(서버·처리 대기·저장 공간)→한 줄 요약(워커·알림·게시판). 받는 중에는 흔들리지 않게 기본 순서로 둔다. */
+  const part_server = <Fragment key="server">
     {ops.isError && !s ? <Section title="서버"><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
+  </Fragment>;
+  const part_workers = <Fragment key="workers">
     <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} failed={!s && ops.isError} onRetry={refetch} info={m?.workers} flag={flagged('workers')} />
+  </Fragment>;
+  const part_queue = <Fragment key="queue">
     <Section id="queue" flag={flagged('queue')} title="처리 대기">
       {!s ? <TileSkeleton count={6} grid={TILE_GRID} subs={[1, 3, 5]} /> : <div className={TILE_GRID}>
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
@@ -276,6 +277,8 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
         <Tile label="AI 키 오류 24시간" value={keyErrorTile(s.ai).value} sub={keyErrorTile(s.ai).sub} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
       </div>}
     </Section>
+  </Fragment>;
+  const part_push = <Fragment key="push">
     <Section id="push" flag={flagged('push')} title="알림 못 보냄 (24시간)">
       {!s ? <TileSkeleton count={4} grid={TILE_GRID} subs={[2, 3]} /> : <div className={TILE_GRID}>
         <Tile label="못 보낸 알림" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
@@ -286,6 +289,8 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
         </> : moreLoading ? <><Tile label="전송 실패" value="–" /><Tile label="기기 만료(404)" value="–" sub=" " /><Tile label="기기 만료(410)" value="–" sub=" " /></> : null}
       </div>}
     </Section>
+  </Fragment>;
+  const part_stale = <Fragment key="stale">
     <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판">
       {!s ? <Loading rows={1} />
         : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했어요.</Empty>
@@ -294,6 +299,8 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
           <p className={`${ROW_META} ${ROW_SIDE} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
         </div>)}</div>}
     </Section>
+  </Fragment>;
+  const part_boards = <Fragment key="boards">
     {m ? <Section id="boards" flag={flagged('boards')} title="수집에 실패한 게시판 (24시간)">
       {!m.boards?.length ? <Empty>실패한 게시판이 없어요.</Empty>
         : <div className={BOX}>{[...m.boards].sort((a, b) => Number(!!a.recovered) - Number(!!b.recovered)).map((board) => <div key={board.source_id} className={ROW}>
@@ -303,22 +310,40 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
           <p className={`${ROW_META} ${ROW_SIDE} ${board.recovered ? '' : TONE.warn}`}>실패 {board.failures_24h}회</p>
         </div>)}</div>}
     </Section> : moreLoading ? <Section title="수집에 실패한 게시판 (24시간)"><Loading rows={1} /></Section> : null}
+  </Fragment>;
+  const part_db = <Fragment key="db">
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section> : null}
-    <Section title="사용자" action={<span className="inline-flex items-center gap-[4px]">
-      <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center no-underline`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
-      <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className={HEADER_ICON_BUTTON}><InfoIcon /></button>
-    </span>}>
-      {overview.isError && !o ? <Failed onRetry={refetch} /> : !o ? <TileSkeleton count={6} grid={TILE_GRID} /> : <div className={TILE_GRID}>
-        <Tile label="전체 가입" value={o.users_total} />
-        <Tile label="24시간 사용" value={o.active_1d} />
-        <Tile label="7일 사용" value={o.active_7d} />
-        <Tile label="7일 새 가입" value={o.users_new_7d} />
-        <Tile label="알림 켠 사람" value={`${o.push_users}`} />
-        <Tile label="AI 키 연결" value={o.ai_key_users} />
-      </div>}
-      {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봐요.</p> : null}
-    </Section>
-    <OpsCharts flow={flow} chartsRef={charts} />
+  </Fragment>;
+  const normalOrder: SectionKey[] = ['server', 'queue', 'db', 'workers', 'push', 'stale', 'boards'];
+  const problemOrder: SectionKey[] = ['workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
+  const parts: Record<string, ReactNode> = { server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
+  const hot = new Set(ready ? items.map((item) => item.section) : []);
+  const ordered = [...problemOrder.filter((key) => hot.has(key)), ...normalOrder.filter((key) => !hot.has(key))];
+  return <>
+    <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
+    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gaps.join('·')}을 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
+    {(ops.isError && s && ops.dataUpdatedAt) || (more.isError && m && more.dataUpdatedAt)
+      ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...[ops.isError && s ? ops.dataUpdatedAt : null, more.isError && m ? more.dataUpdatedAt : null].filter((v): v is number => !!v))).toISOString())} 받은 값을 보여 줘요.</p> : null}
+    {/* 구역 순서가 데이터에 따라 정해지므로 다 받기 전에는 자리표시만 둔다(받은 뒤 구역이 서로 자리를 바꾸며 화면이 움직이지 않게). 아래 그래프는 갱신 흐름에 필요해 숨긴 채로 먼저 붙는다. */}
+    {!ready ? <div aria-busy="true" aria-label="불러오는 중"><Loading rows={3} /></div> : null}
+    <div hidden={!ready}>
+      {ordered.map((key) => parts[key])}
+      <Section title="사용자" action={<span className="inline-flex items-center gap-[4px]">
+        <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center no-underline`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
+        <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className={HEADER_ICON_BUTTON}><InfoIcon /></button>
+      </span>}>
+        {overview.isError && !o ? <Failed onRetry={refetch} /> : !o ? <TileSkeleton count={6} grid={TILE_GRID} /> : <div className={TILE_GRID}>
+          <Tile label="전체 가입" value={o.users_total} />
+          <Tile label="24시간 사용" value={o.active_1d} />
+          <Tile label="7일 사용" value={o.active_7d} />
+          <Tile label="7일 새 가입" value={o.users_new_7d} />
+          <Tile label="알림 켠 사람" value={`${o.push_users}`} />
+          <Tile label="AI 키 연결" value={o.ai_key_users} />
+        </div>}
+        {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봐요.</p> : null}
+      </Section>
+      <OpsCharts flow={flow} chartsRef={charts} />
+    </div>
   </>;
 }
 
@@ -651,7 +676,7 @@ function RequestsPage() {
       setPending((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
     }
   };
-  return <>
+  const requestSection = (
     <Section title="게시판 추가 요청">
       {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <EmptyLoading />
         : requestRows.length === 0 ? <Empty>받은 요청이 없어요</Empty>
@@ -667,6 +692,8 @@ function RequestsPage() {
           </div>;
         })}</div>}
     </Section>
+  );
+  const feedbackSection = (
     <Section title="문의">
       {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
       {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <EmptyLoading />
@@ -679,5 +706,10 @@ function RequestsPage() {
           </> : null}
         </>}
     </Section>
+  );
+  // 할 일(반영할 문의)이 있으면 문의가 위, 없으면 요청이 위.
+  const todoFirst = openRows.length > 0;
+  return <>
+    {todoFirst ? <>{feedbackSection}{requestSection}</> : <>{requestSection}{feedbackSection}</>}
   </>;
 }
