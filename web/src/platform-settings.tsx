@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { MANUAL_INSTALL_HINT, type ManualInstallMode } from './install-hint';
 import { isSoftwareOriginal, threePAnswer, threePFields, type ThreePAnswer } from './graduation-assessment';
 import { AiRows } from './ai-connect';
-import type { AiKeyStatus, AiPreferences, AiProvider } from './ai-providers';
+import { PROVIDER_GUIDE, type AiKeyStatus, type AiPreferences, type AiProvider } from './ai-providers';
 import { type ByokStatus, type CanvasStatus } from './byok';
 import { CANVAS_MODES, composeSummaryTime, displayDeviceName, summaryParts, validDeviceName, type CanvasMode } from './devices';
 import { ADMISSION_YEARS, ENROLLMENT, MILITARY, OLD_ADMISSION_YEAR, PROFILE_TEXT_LIMIT, type ProfileTextField, type UserProfile } from './profile';
@@ -20,7 +20,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
+import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
@@ -970,6 +970,10 @@ function Keys({ model }: { model: SettingsModel }) {
     <Section id="s-ai" label="AI 연결">
       {/* 키를 몇 개 연결했느냐에 따라 달라지는 동작을 한 줄로 말한다(구역 제목 바로 아래, 구역마다 하나). */}
       {model.byok?.available ? <p className={SECTION_NOTE}>{aiKeysLead(connectedAiKeys(model))}</p> : null}
+      {/* 키가 없을 때만: 받는 곳 링크를 입력칸 위(첫 화면)에 둔다. 단계별 안내는 아래 "키는 어디서 받나요?"에 그대로 있다. */}
+      {model.byok?.available && connectedAiKeys(model) === 0 ? <p className="ai-key-links m-0 flex flex-wrap items-center gap-x-[4px] pt-[2px] text-[14px] leading-[21px] text-ink-2">무료 키 받는 곳
+        <a className={INLINE_LINK_BUTTON} href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini</a>
+        <a className={INLINE_LINK_BUTTON} href={PROVIDER_GUIDE.groq.url} target="_blank" rel="noopener noreferrer">Groq</a></p> : null}
       <AiRows byok={model.byok} alignEnd={allConnected} />
     </Section>
   </div>;

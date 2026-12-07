@@ -257,7 +257,7 @@ export class AppController extends Reactive {
     deepId: { state: true }, preview: { state: true }, deepNotice: { state: true },
     summarizing: { state: true }, summaryError: { state: true }, summaryErrorId: { state: true },
     profile: { state: true }, isAdmin: { state: true }, profileStatus: { state: true }, profileMessage: { state: true }, profileError: { state: true }, settingsSection: { state: true },
-    onboardingOpen: { state: true }, onboardingDismissed: { state: true }, onboardingBusy: { state: true }, onboardingError: { state: true },
+    aiWelcomeUserId: { state: true }, onboardingOpen: { state: true }, onboardingDismissed: { state: true }, onboardingBusy: { state: true }, onboardingError: { state: true },
     keywordNote: { state: true },
     subscriptions: { state: true }, subscriptionsLoading: { state: true }, subscriptionsError: { state: true },
     boardOrder: { state: true }, boardOrderStatus: { state: true }, savedOrder: { state: true }, savedOrderStatus: { state: true }, savedOrderAccount: { state: true }, reordering: { state: true }, statusMenuOpen: { state: true },
@@ -364,6 +364,8 @@ export class AppController extends Reactive {
   settingsSection: string | null = settingsSectionFromUrl();
   private returningToSettingsHome = false;
   private closingSettings = false;
+  /** 첫 설정을 막 끝낸 계정(첫 목록에서 AI 키 안내 시트의 문구를 "첫 설정을 마쳤어요"로 바꾼다). 계정이 바뀌면 지운다. */
+  aiWelcomeUserId: string | null = null;
   onboardingOpen = false;
   onboardingDismissed = false;
   onboardingBusy = false;
@@ -683,7 +685,7 @@ export class AppController extends Reactive {
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
-          this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null;
+          this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
           this.byokLoading = !!userId && this.byokOn;
           this.pushChain = null;
           if (previousUserId) setTimeout(() => {
@@ -2005,6 +2007,9 @@ export class AppController extends Reactive {
     return !!this.authUserId && (this.profileStatus === 'idle' || this.profileStatus === 'loading') && !isRememberedOnboarded(this.authUserId);
   }
 
+  /** 안내 시트를 닫았거나 연결하러 갔으면 "첫 설정 직후" 문구는 더 쓰지 않는다. */
+  clearAiWelcome() { this.aiWelcomeUserId = null; }
+
   closeOnboarding() { this.onboardingOpen = false; this.onboardingError = ''; }
 
   /**
@@ -2022,6 +2027,7 @@ export class AppController extends Reactive {
   async completeOnboarding(): Promise<boolean> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch, client = authClient;
     if (!client || !userId || this.onboardingBusy) return false;
+    const wasOnboarded = !!this.profile.onboardedAt;
     const next: UserProfile = { ...this.profile, onboardedAt: this.profile.onboardedAt ?? new Date().toISOString() };
     this.onboardingBusy = true; this.onboardingError = '';
     try {
@@ -2030,6 +2036,7 @@ export class AppController extends Reactive {
       if (epoch !== this.subscriptionsEpoch) return false;
       this.profile = next;
       this.recordSetting(userId, epoch, 'profile', next);
+      if (!wasOnboarded) this.aiWelcomeUserId = userId;
       rememberOnboarded(userId, true); this.closeOnboarding();
       return true;
     } catch {
@@ -2076,6 +2083,7 @@ export class AppController extends Reactive {
     try {
       await current.run();
       if (!this.isCurrentAccount(userId, epoch)) return false;
+      if (final && !this.profile.onboardedAt) this.aiWelcomeUserId = userId;
       this.applyOnboardingSaved(nextProfile); this.subscriptions = boards; this.setKeywords(words);
       this.recordSetting(userId, epoch, 'subscriptions', boards);
       this.recordSetting(userId, epoch, 'keywords', words);
@@ -2160,7 +2168,9 @@ export class AppController extends Reactive {
       await registerByokKey(authClient, apiKey);
       const status = await loadByokStatus(authClient, userId);
       if (this.isCurrentAccount(userId, epoch)) {
+        const had = this.hasUsableAiKey() === true;
         this.byokStatus = status;
+        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했어요');
         this.recordAiSettings(userId, epoch);
         this.refreshWaitingAfterAiChange(userId, epoch);
       }
@@ -2540,7 +2550,9 @@ export class AppController extends Reactive {
       await registerAiKey(authClient, provider, apiKey, model);
       const keys = await loadAiKeyStatuses(authClient, userId, true);
       if (this.isCurrentAccount(userId, epoch)) {
+        const had = this.hasUsableAiKey() === true;
         this.aiKeys = keys;
+        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했어요');
         this.recordAiSettings(userId, epoch);
         this.refreshWaitingAfterAiChange(userId, epoch);
       }

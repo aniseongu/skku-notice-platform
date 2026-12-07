@@ -3171,8 +3171,8 @@ test('AI key sheet: opens on an empty-summary notice, leads to the key page and 
   const title = (await row.locator('.title').first().innerText().catch(() => ''))?.trim();
   await row.click();
   await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText('AI 키를 연결하면 이 기능을 쓸 수 있어요');
-  await expect(sheet).toContainText('요약, 번역, 인턴십 판정은 내 AI 키로 처리돼요.');
+  await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요');
+  await expect(sheet).toContainText('요약, 번역, 인턴십 판정도 내 AI 키로 처리돼요.');
   expect((await sheet.getByRole('button', { name: '설정에서 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
   await expect(page).toHaveURL(/keys=1/);
@@ -3232,6 +3232,78 @@ test('AI key sheet also opens after the app opens (list shown + delay), once per
   await withApp(page, { aiKeys: [liveKey], authUserId: 'account-c' });
   await page.waitForTimeout(2200);
   await expect(sheet).toHaveCount(0);
+});
+
+test('AI key sheet right after first setup uses the welcome line; three dismissals stop it (link stays), moving to settings is not counted', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => { localStorage.removeItem('platform:ai-key-sheet:account-a'); localStorage.removeItem('platform:ai-key-sheet-closes:account-a'); });
+  const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
+  await withApp(page, { ...hintState, pushStatus: 'on', aiWelcomeUserId: 'account-a' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText('첫 설정을 마쳤어요. 맞춤 알림은 AI 키를 연결하면 받을 수 있어요');
+  // 설정으로 가기는 닫은 횟수에 세지 않는다.
+  await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
+  await expect(page).toHaveURL(/keys=1/);
+  expect(await page.evaluate(() => localStorage.getItem('platform:ai-key-sheet-closes:account-a'))).toBeNull();
+  await page.goBack();
+  // 세 번 닫으면(2일 기록은 매번 지우고 확인) 더 뜨지 않는다.
+  for (let i = 1; i <= 3; i += 1) {
+    await page.evaluate(() => localStorage.removeItem('platform:ai-key-sheet:account-a'));
+    await withApp(page, { authUserId: 'account-b' }); await withApp(page, { ...hintState, pushStatus: 'on' });   // 시트를 새로 그리게(같은 방문에서는 닫은 채로 있다)
+    await expect(sheet).toBeVisible();
+    // 설정으로 간 뒤에는 첫 설정 직후 문구를 더 쓰지 않는다.
+    await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요');
+    if (i === 1) await sheet.getByRole('button', { name: '나중에' }).click();
+    else if (i === 2) await page.keyboard.press('Escape');
+    else await page.mouse.click(5, 5);
+    await expect(sheet).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('platform:ai-key-sheet-closes:account-a'))).toBe(String(i));
+  }
+  await page.evaluate(() => localStorage.removeItem('platform:ai-key-sheet:account-a'));
+  await withApp(page, { authUserId: 'account-b' }); await withApp(page, { ...hintState, pushStatus: 'on' });
+  await page.locator('notice-rows-screen a.row').nth(1).click();
+  await page.waitForTimeout(2200);
+  await expect(sheet).toHaveCount(0);
+  // 밑줄 글자 안내는 남는다.
+  await expect(page.getByRole('region', { name: 'AI 연결 안내' }).getByRole('button', { name: 'AI 키 연결하기' })).toBeVisible();
+  // 연결하면 안내가 사라진다.
+  await withApp(page, { aiKeys: [liveKey] });
+  await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);
+});
+
+test('AI key page shows where to get free keys and the input above the fold', async ({ page }, info) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(sheetSeen('account-a'));
+  await withApp(page, { ...hintState, pushStatus: 'on' });
+  await page.goto('/?api=sample/api/v1&view=settings&keys=1');
+  await withApp(page, { ...hintState, pushStatus: 'on' });
+  const links = page.locator('.ai-key-links');
+  await expect(links).toBeVisible();
+  await expect(links.getByRole('link', { name: 'Gemini' })).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+  await expect(links.getByRole('link', { name: 'Groq' })).toHaveAttribute('href', /console\.groq\.com/);
+  const input = page.getByLabel('Gemini 키', { exact: true });
+  await expect(input).toBeVisible();
+  const box = (await input.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await withApp(page, { aiKeys: [liveKey] });
+  await expect(links).toHaveCount(0);
+});
+
+test('AI key sheet appears after the push panel is dismissed by its own button (no re-render from outside)', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => { localStorage.clear(); });
+  const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
+  await withApp(page, { ...hintState, pushStatus: 'off' });
+  const push = page.getByRole('region', { name: '알림 켜기' });
+  await expect(push).toBeVisible();
+  await page.waitForTimeout(1800);
+  await expect(sheet).toHaveCount(0);
+  await push.getByRole('button', { name: '다음에 할게요' }).click();
+  await expect(push).toHaveCount(0);
+  await expect(sheet).toBeVisible({ timeout: 6000 });   // 1초 확인 + 1.5초 지연 안에
 });
 
 test('AI key sheet stays away for a connected key and an unknown key state', async ({ page }) => {
