@@ -670,3 +670,43 @@ test('admin users: hovering the users tab starts the list call before the click'
   await expect(page.getByText('김성대')).toBeVisible();
   expect(users.calls.length).toBe(1);   // 눌러 열 때 같은 쪽을 다시 받지 않는다(5초 안)
 });
+
+// 새로고침해도 관리자·설정 하위 쪽이 처음부터 그 자리에 그려져야 한다(설정 홈이 잠깐 비치지 않는다).
+async function sampleReload(page: Page, path: string, ready: () => Promise<unknown>) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __frames: string[] };
+    w.__frames = [];
+    const tick = () => {
+      const h1 = Array.from(document.querySelectorAll('h1')).map((el) => (el.textContent ?? '').trim()).join('|');
+      const home = (document.querySelector('notice-app')?.textContent ?? '').includes('받을 게시판과 이 기기 알림');
+      const blank = h1.includes('관리자') && !document.querySelector('[role=radio],[aria-busy=true]');
+      if ((home || blank) && !(w as unknown as { __dump?: string }).__dump) (w as unknown as { __dump?: string }).__dump = (document.querySelector('notice-app')?.textContent ?? '').slice(0, 300);
+      w.__frames.push(`${location.search}#${h1}#${home ? 'home' : blank ? 'blank' : ''}`);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.reload();
+  await ready();
+  await page.waitForTimeout(300);
+  return page.evaluate(() => (window as unknown as { __frames: string[] }).__frames);
+}
+test('reload on settings > admin never shows the settings home in between', async ({ page }) => {
+  await mock(page, true, 300);
+  // 실제 네트워크처럼 관리자 여부 확인은 조금 늦게 온다.
+  await page.route('https://mock-admin.supabase.co/rest/v1/rpc/is_admin', async (route) => { await new Promise((resolve) => setTimeout(resolve, 600)); await route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }); });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-r'))]);
+  // 두 번째 방문처럼 설정 캐시가 있어 설정이 바로 그려지는 상태(관리자 여부 확인은 아직 끝나지 않았다).
+  await page.addInitScript((data) => {
+    const req = indexedDB.open('keyval-store');
+    req.onupgradeneeded = () => { req.result.createObjectStore('keyval'); };
+    req.onsuccess = () => { const db = req.result; if (db.objectStoreNames.contains('keyval')) db.transaction('keyval', 'readwrite').objectStore('keyval').put({ version: 1, data }, 'settings-cache:admin-r'); };
+  }, { profile: { programs: [], year: null, semester: null, enrollmentStatus: null, militaryService: null, onboardedAt: '2026-01-01T00:00:00Z', admissionYear: null, university3pInternshipSelected: null, deptInternshipDone: null, university3pInternshipDone: null, interests: '', wants: '', avoids: '' }, ai: { available: false, status: null, keys: [], prefs: { aiEnabled: true }, backfill: 0 }, keywords: [] });
+  await page.goto('/?api=sample/api/v1&view=settings&section=admin');
+  await expect(page.getByRole('heading', { name: '관리자', level: 1 })).toBeVisible();
+  const frames = await sampleReload(page, '', async () => { await page.getByText('전체 가입').waitFor({ timeout: 8000 }).catch(() => undefined); });
+  const bad = frames.filter((f) => f.endsWith('#home') || f.endsWith('#blank'));
+  console.log('admin reload frames', frames.length, 'bad', bad.length, [...new Set(frames)].join(' || '));
+  expect(bad).toEqual([]);
+  expect(frames.every((f) => f.startsWith('?') ? /section=admin/.test(f) : true)).toBe(true);
+});

@@ -44,6 +44,7 @@ function useAdminWarmup(isAdmin: boolean | undefined, userId: string | null, cli
 
 export interface SettingsModel {
   isAdmin?: boolean;
+  adminChecked?: boolean;
   onAdminDenied?: () => void;
   authClient?: SupabaseClient | null;
   configured: boolean;
@@ -1055,6 +1056,8 @@ function Feedback({ model }: { model: SettingsModel }) {
   </div>;
 }
 
+const adminFrame = <div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>;
+
 export function PlatformSettings({ model }: { model: SettingsModel }) {
   switch (model.section) {
     case 'notifications': return <Notifications model={model} />;
@@ -1066,7 +1069,7 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'feedback': return <Feedback model={model} />;
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;
-    case 'admin': return model.isAdmin && model.authClient && model.userId ? <Suspense fallback={<div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>}><AdminConsole key={model.userId} client={model.authClient} userId={model.userId} onDenied={() => model.onAdminDenied?.()} /></Suspense> : <Overview model={model} />;
+    case 'admin': return !model.isAdmin && model.adminChecked === false && model.userId ? adminFrame : model.isAdmin && model.authClient && model.userId ? <Suspense fallback={adminFrame}><AdminConsole key={model.userId} client={model.authClient} userId={model.userId} onDenied={() => model.onAdminDenied?.()} /></Suspense> : <Overview model={model} />;
     case 'blocks': return model.questionBlocks ? <BlockedAuthors key={model.questionBlocks.key} model={model.questionBlocks} /> : <Overview model={model} />;
     default: return <Overview model={model} />;
   }

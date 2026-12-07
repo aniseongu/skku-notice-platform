@@ -212,7 +212,7 @@ export function NoticeShell({ app }: { app: AppController }) {
             </header>
           </div>
 
-          {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile'))
+          {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
             ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3"><Icon name="search" />
@@ -318,7 +318,7 @@ function settingsModel(app: AppController, pending: boolean) {
     submitBoardRequest: (userId: string, name: string, url: string) => app.submitBoardRequest(userId, name, url),
     showToast: (message: string) => app.showToast(message),
     questionBlocks: app.questionBlocksModel(),
-    isAdmin: app.isAdmin, onAdminDenied: app.denyAdmin, authClient,
+    isAdmin: app.isAdmin, adminChecked: app.adminChecked, onAdminDenied: app.denyAdmin, authClient,
     pending, section: app.settingsSection, openSection: (section: string | null) => app.openSettingsSection(section),
     theme: app.theme, setTheme: (theme: 'auto' | 'light' | 'dark') => app.setTheme(theme),
     canInstall: !!app.install && !isStandalone(), manualInstall: ((mode) => (mode === 'prompt' || mode === 'none' ? null : mode))(installMode(navigator.userAgent, isStandalone(), !!app.install)), install: () => { void app.runInstall(); }, showShortcuts: () => { app.shortcutsOpen = true; },
