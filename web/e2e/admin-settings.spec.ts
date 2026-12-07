@@ -150,10 +150,12 @@ test('admin console: entering and switching tabs does not move the screen (layou
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
   await expect(page.getByText('OCR 건너뜀')).toBeVisible();
-  await openCharts(page);
-  await expect(page.getByRole('figure').first()).toBeVisible();
   await page.waitForTimeout(1200);
   const entry = await readShift(page);
+  // 사용자가 직접 펼친 그래프는 그 아래 내용이 밀리는 것이 당연하므로 진입 측정에 넣지 않는다.
+  await openCharts(page);
+  await expect(page.getByRole('figure').first()).toBeVisible();
+  await page.waitForTimeout(800);
   await resetShift(page);
   await page.getByRole('radio', { name: '사용자' }).click();
   await expect(page.getByText('김성대')).toBeVisible();
