@@ -12,7 +12,7 @@ import { Chart } from './admin-chart';
 import { openAdminStore, peekAdminStore } from './admin-cache';
 import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
 import { createFlow, type Flow } from './admin-flow';
-import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
+import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchUsers, type UsersOnly } from './admin-hooks';
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
 import { monthDay } from '../feedback';
@@ -124,12 +124,14 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
 
 /** 탭의 대기 건수 배지는 글자 뒤 칸(SegmentedChoice 네 번째 값)에 두어 낭독이 "요청·문의, 대기 N건" 순서가 된다.
    화면 위치는 감싸는 칸 기준 절대 위치라 폭·높이가 안 바뀐다(탭이 움직이지 않는다): 휴대폰·PC 모두 아이콘+글자 묶음의 오른쪽 위 모서리 바깥이다. 글자·아이콘을 가리지 않는다. */
-function Tabs({ tab, onPick, counts }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>> }) {
+function Tabs({ tab, onPick, counts, onWarm }: { tab: Tab; onPick: (tab: Tab) => void; counts?: Partial<Record<Tab, number>>; onWarm?: () => void }) {
   const options = TABS.map(([id, text, icon]) => {
     const n = counts?.[id] ?? 0;
     return [id, text, icon, n > 0 ? { label: `대기 ${n}건`, node: <span aria-hidden="true" className={`${BADGE_COUNT} absolute -top-[8px] -right-[18px]`}>{n > 99 ? '99+' : n}</span> } : undefined] as const;
   });
-  return <nav aria-label="관리 메뉴" className="pt-[8px]">
+  // 사용자 탭을 누르기 전(마우스 올림·누르기 시작·키보드 포커스)에 첫 쪽을 미리 받아 두면 눌렀을 때 이미 와 있다.
+  const warm = (event: { target: EventTarget }) => { if (onWarm && (event.target as HTMLElement).closest?.('[role="radio"]')?.textContent?.startsWith('사용자')) onWarm(); };
+  return <nav aria-label="관리 메뉴" className="pt-[8px]" onPointerOver={warm} onPointerDown={warm} onFocus={warm}>
     <SegmentedChoice label="관리 메뉴" options={options} value={tab} onPick={onPick} grid columns={4} touchHeight />
   </nav>;
 }
@@ -159,10 +161,11 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
     const timer = setInterval(() => { void refresh(); }, 60_000);
     return () => clearInterval(timer);
   }, [ops, refresh]);
+  const warmUsers = usePrefetchUsers(PAGE_SIZE);
   const o = overview.query.data?.data;
   const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + openFeedback(o) };
   return <>
-    <Tabs tab={tab} onPick={onPick} counts={counts} />
+    <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
       {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
@@ -556,6 +559,16 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
 interface UserRow {
   user_id: string; email: string | null; name: string | null; created_at: string; last_sign_in_at: string | null; last_active_at: string | null;
   onboarded: boolean; department: string | null; subscriptions: number; devices: number; saved: number; ai_providers: string[]; ai_key_error: boolean;
+  /** 아래 두 칸은 서버가 새 함수일 때만 온다. 없으면(옛 응답) 표시하지 않는다. */
+  dormant?: boolean; sanction?: { hidden_posts?: number; reports_received?: number; blocked_by_users?: number };
+}
+const USER_FILTERS: readonly (readonly [UsersOnly, string])[] = [['all', '전체'], ['dormant', '휴면'], ['sanctioned', '제재']];
+const USER_EMPTY: Record<UsersOnly, string> = { all: '아직 사용자가 없어요', dormant: '휴면 사용자가 없어요', sanctioned: '제재받은 사용자가 없어요' };
+/** 제재 숫자만 한 줄로(신고로 숨긴 글·받은 신고·차단된 횟수). 차단한 사람이 누구인지는 서버가 주지 않고 화면에도 없다. */
+function sanctionText(user: UserRow): string | null {
+  const s = user.sanction;
+  if (!s) return null;
+  return [s.hidden_posts ? `신고로 숨김 ${s.hidden_posts}` : null, s.reports_received ? `신고 ${s.reports_received}` : null, s.blocked_by_users ? `차단됨 ${s.blocked_by_users}` : null].filter(Boolean).join(' · ') || null;
 }
 
 const AI_PROVIDER_NAME: Record<string, string> = { gemini: 'Gemini', groq: 'Groq' };
@@ -563,27 +576,33 @@ const AI_PROVIDER_NAME: Record<string, string> = { gemini: 'Gemini', groq: 'Groq
 function UsersPage() {
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
+  const [only, setOnly] = useState<UsersOnly>('all');
   const [page, setPage] = useState(1);
   useEffect(() => { const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [draft]);
-  const list = useAdminList<UserRow>('users', { paged: true, page, pageSize: PAGE_SIZE, query });
-  const rows = list.query.data?.data ?? [];
-  const total = list.query.data?.total ?? 0;
+  const pick = (next: UsersOnly) => { setOnly(next); setPage(1); };
+  const list = useAdminUsers(only, query, page, PAGE_SIZE);
+  const rows = (list.data?.data ?? []) as unknown as UserRow[];
+  const total = list.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  return <Section title={list.query.data ? `사용자 ${total}명` : '사용자'}>
+  return <Section title={list.data ? `사용자 ${total}명` : '사용자'}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
-    {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <Loading rows={3} />
-      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : '아직 사용자가 없어요'}</Empty>
+    <div className="mb-[8px]"><SegmentedChoice label="사용자 거르기" options={USER_FILTERS} value={only} onPick={pick} grid columns={3} touchHeight /></div>
+    {list.isError && !list.data ? <Failed onRetry={() => { void list.refetch(); }} /> : !list.data ? <Loading rows={6} />
+      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
       : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
         <div className={`${ROW_MAIN} flex flex-col gap-[4px]`}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
           <p className={`${ROW_META} mt-0`}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
-        {!user.onboarded || user.ai_providers?.length || user.ai_key_error ? <div className="flex flex-wrap items-center gap-[6px]">
+        {!user.onboarded || user.ai_providers?.length || user.ai_key_error || user.dormant || sanctionText(user) ? <div className="flex flex-wrap items-center gap-[6px]">
+          {user.dormant ? <span className={BADGE_TONE.soon}>휴면</span> : null}
+          {sanctionText(user) ? <span className={BADGE_TONE.danger}>제재</span> : null}
           {!user.onboarded ? <span className={BADGE_TONE.soon}>첫 설정 전</span> : null}
           {user.ai_key_error ? <span className={`${BADGE_TONE.danger} inline-flex items-center gap-[4px]`}><span aria-hidden="true" className="size-[6px] rounded-full bg-danger" />키 오류</span> : null}
           {user.ai_providers?.map((id) => <span key={id} className={BADGE}>{AI_PROVIDER_NAME[id] ?? id}</span>)}
         </div> : null}
+        {sanctionText(user) ? <p className={`${ROW_META} mt-0`}>{sanctionText(user)}</p> : null}
         <p className={`${ROW_META} mt-0`}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>)}</div>}

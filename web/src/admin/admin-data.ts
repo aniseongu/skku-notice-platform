@@ -38,7 +38,10 @@ export function adminDataProvider(client: SupabaseClient): DataProvider {
         const pageSize = Math.min(pagination?.pageSize ?? PAGE_SIZE, 100);
         const page = Math.max(pagination?.currentPage ?? 1, 1);
         const query = filters?.find((filter) => 'field' in filter && filter.field === 'q')?.value;
+        const only = filters?.find((filter) => 'field' in filter && filter.field === 'only')?.value;
         args = { p_query: typeof query === 'string' ? query : '', p_limit: pageSize, p_offset: (page - 1) * pageSize };
+        // 휴면·제재 거르기. 없으면(전체) 인자를 아예 보내지 않아 옛 함수와도 같은 호출이다.
+        if (only === 'dormant' || only === 'sanctioned') args.p_filter = only;
       }
       const { data, error } = await client.rpc(rpc, args);
       if (error) fail(error);

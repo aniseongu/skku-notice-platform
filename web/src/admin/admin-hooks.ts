@@ -1,4 +1,5 @@
-import { useCustom, useList, type BaseRecord, type HttpError } from '@refinedev/core';
+import { useCustom, useDataProvider, useList, type BaseRecord, type HttpError } from '@refinedev/core';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect } from 'react';
 import type { AdminStore } from './admin-cache';
 
@@ -40,4 +41,30 @@ export function useAdminList<T extends BaseRecord>(resource: string, options: { 
     pagination: options.paged ? { currentPage: page, pageSize: options.pageSize, mode: 'server' } : { mode: 'off' },
     filters: options.paged ? [{ field: 'q', operator: 'eq', value: options.query ?? '' }] : undefined,
   });
+}
+
+export type UsersOnly = 'all' | 'dormant' | 'sanctioned';
+/** 사용자 목록 조회. 운영 탭의 순차 대기열(createFlow)과 따로 바로 부른다. 같은 키로 탭을 누르기 전에 미리 받아 둘 수 있고(usePrefetchUsers),
+ *  검색·거르기·쪽을 바꿀 때는 이전 목록을 둔 채 새로 받는다. 이름·이메일이 들어 있어 기기에는 저장하지 않는다. */
+const usersKey = (only: UsersOnly, query: string, page: number) => ['admin-users', only, query, page] as const;
+const USERS_FRESH_MS = 5_000;
+function usersFetch(provider: ReturnType<ReturnType<typeof useDataProvider>>, only: UsersOnly, query: string, page: number, pageSize: number) {
+  return () => provider.getList<BaseRecord>({
+    resource: 'users', pagination: { currentPage: page, pageSize, mode: 'server' },
+    filters: [{ field: 'q', operator: 'eq', value: query }, { field: 'only', operator: 'eq', value: only }],
+  });
+}
+export function useAdminUsers(only: UsersOnly, query: string, page: number, pageSize: number) {
+  const provider = useDataProvider()();
+  return useQuery({
+    queryKey: usersKey(only, query, page),
+    queryFn: usersFetch(provider, only, query, page, pageSize),
+    placeholderData: keepPreviousData, staleTime: USERS_FRESH_MS,
+  });
+}
+/** 사용자 탭 위에 마우스를 올리거나 누르기 시작할 때 첫 쪽을 미리 받는다(이미 받았으면 건너뜀). */
+export function usePrefetchUsers(pageSize: number) {
+  const client = useQueryClient();
+  const provider = useDataProvider()();
+  return () => { void client.prefetchQuery({ queryKey: usersKey('all', '', 1), queryFn: usersFetch(provider, 'all', '', 1, pageSize), staleTime: USERS_FRESH_MS }); };
 }

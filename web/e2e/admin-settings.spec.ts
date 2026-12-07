@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean; track?: { active: number; peak: number; order: string[] } }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -67,6 +67,22 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1, limited_24h: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
+    if (rpc === 'admin_list_users' && options.users) {
+      const body = route.request().postDataJSON() as { p_filter?: string | null; p_query?: string; p_offset?: number };
+      options.users.calls.push({ filter: body.p_filter ?? null, query: body.p_query ?? '', offset: body.p_offset ?? 0, at: Date.now() });
+      const none = { hidden_posts: 0, reports_received: 0, blocked_by_users: 0 };
+      const base = { created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: ago(3600_000), onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: [] as string[], ai_key_error: false };
+      const all = [
+        { ...base, user_id: 'u1', email: 'a@example.com', name: '김성대', ai_providers: ['gemini'], ai_key_error: true, dormant: false, sanction: none },
+        { ...base, user_id: 'u2', email: 'dormant@example.com', name: '이휴면', devices: 0, last_active_at: ago(30 * 86400_000), dormant: true, sanction: none },
+        { ...base, user_id: 'u3', email: 'sanction@example.com', name: '박제재', dormant: false, sanction: { hidden_posts: 2, reports_received: 3, blocked_by_users: 1 } },
+        { ...base, user_id: 'u4', email: 'both@example.com', name: '최둘다', devices: 0, last_active_at: null, dormant: true, sanction: { hidden_posts: 0, reports_received: 1, blocked_by_users: 0 } },
+      ];
+      const q = (body.p_query ?? '').toLowerCase();
+      const rows = all.filter((u) => (!q || u.email.includes(q) || u.name.includes(q))
+        && (body.p_filter === 'dormant' ? u.dormant : body.p_filter === 'sanctioned' ? u.sanction.hidden_posts + u.sanction.reports_received + u.sanction.blocked_by_users > 0 : true));
+      return json(rows.map((u) => options.users?.legacy ? Object.fromEntries(Object.entries(u).filter(([k]) => k !== 'dormant' && k !== 'sanction')) : u).map((u) => ({ ...u, total: rows.length })));
+    }
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
     if (rpc?.startsWith('admin_list_')) return json([]);
     return json(url.pathname.includes('/rpc/') ? null : []);
@@ -556,4 +572,101 @@ test('admin console: first load, manual refresh and the 1-minute refresh all go 
   await expect.poll(() => track.order.length, { timeout: 15000 }).toBeGreaterThanOrEqual(before + 4);
   expect(track.order.slice(before, before + 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
   expect(track.peak).toBe(1);
+});
+
+test('admin users: time from tab click to first row (400ms mock latency)', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
+  await open(page, 'admin-time', true, '/?api=sample/api/v1&view=settings', 400, { users });
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  // 마우스를 올린 뒤 누르기까지 0.3초 걸린다고 본다(휴대폰은 올림이 없어 누르는 순간 시작).
+  const usersTab = page.getByRole('radio', { name: '사용자' });
+  const start = Date.now();
+  await usersTab.hover();
+  await page.waitForTimeout(300);
+  await usersTab.click();
+  await expect(page.getByText('김성대')).toBeVisible();
+  const first = Date.now() - start - 300;
+  const callAt = users.calls[0] ? users.calls[0].at - start : -1;
+  console.log(`[${test.info().project.name}] users first row after click=${first}ms, rpc started +${callAt}ms`);
+});
+
+const openUsers = async (page: Page, users: NonNullable<MockOptions['users']>, delay = 0) => {
+  await open(page, 'admin-users', true, '/?api=sample/api/v1&view=settings', delay, { users });
+  await row(page).click();
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('김성대')).toBeVisible();
+};
+
+test('admin users: dormant and sanction badges, filters send p_filter and reset the page', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
+  await openUsers(page, users);
+  await expect(page.getByText('사용자 4명')).toBeVisible();
+  await expect(page.locator('.badge', { hasText: /^휴면$/ })).toHaveCount(2);
+  await expect(page.locator('.badge', { hasText: /^제재$/ })).toHaveCount(2);
+  await expect(page.getByText('신고로 숨김 2 · 신고 3 · 차단됨 1')).toBeVisible();
+  await expect(page.getByText('키 오류')).toBeVisible();
+  expect(users.calls[0].filter).toBeNull();
+  await page.getByRole('radio', { name: '휴면', exact: true }).click();
+  await expect(page.getByText('사용자 2명')).toBeVisible();
+  await expect(page.getByText('박제재')).toHaveCount(0);
+  expect(users.calls.at(-1)).toMatchObject({ filter: 'dormant', offset: 0 });
+  await page.getByRole('radio', { name: '제재', exact: true }).click();
+  await expect(page.getByText('사용자 2명')).toBeVisible();
+  await expect(page.getByText('이휴면')).toHaveCount(0);
+  expect(users.calls.at(-1)).toMatchObject({ filter: 'sanctioned' });
+  await page.getByRole('searchbox').fill('없는사람');
+  await expect(page.getByText('찾는 사용자가 없어요')).toBeVisible();
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('radio', { name: '전체', exact: true }).click();
+  await expect(page.getByText('김성대')).toBeVisible();
+  expect(users.calls.at(-1)).toMatchObject({ filter: null });
+  await noOverflow(page);
+});
+
+test('admin users: empty filter result shows a one-line notice', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
+  await openUsers(page, users);
+  await page.getByRole('radio', { name: '휴면', exact: true }).click();
+  await page.getByRole('searchbox').fill('성대');       // 휴면 사용자 중 이름에 '성대'가 있는 사람은 없다
+  await expect(page.getByText('찾는 사용자가 없어요')).toBeVisible();
+  await page.getByRole('searchbox').fill('');
+  await expect(page.getByText('이휴면')).toBeVisible();
+});
+
+test('admin users: an old server response without the new fields shows no badges and does not break', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }>, legacy: true };
+  await openUsers(page, users);
+  await expect(page.locator('.badge', { hasText: /^휴면$/ })).toHaveCount(0);
+  await expect(page.locator('.badge', { hasText: /^제재$/ })).toHaveCount(0);
+  await expect(page.getByText('키 오류')).toBeVisible();
+});
+
+test('admin users: typing is debounced (one call), and refetching keeps the previous rows instead of a loading placeholder', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
+  await openUsers(page, users, 300);
+  const before = users.calls.length;
+  await page.getByRole('searchbox').pressSequentially('dormant', { delay: 40 });
+  // 입력이 끝나기 전에는 새 호출이 없고(300ms 디바운스), 새로 받는 동안에도 이전 줄이 그대로 있다(로딩 자리로 바뀌지 않는다).
+  expect(users.calls.length).toBe(before);
+  await page.waitForTimeout(450);
+  await expect(page.getByText('김성대')).toBeVisible();
+  await expect(page.getByLabel('불러오는 중')).toHaveCount(0);
+  await expect(page.getByText('이휴면')).toBeVisible();
+  await expect(page.getByText('김성대')).toHaveCount(0);
+  expect(users.calls.length - before).toBe(1);
+  expect(users.calls.at(-1)?.query).toBe('dormant');
+});
+
+test('admin users: hovering the users tab starts the list call before the click', async ({ page }) => {
+  const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
+  await open(page, 'admin-warm', true, '/?api=sample/api/v1&view=settings', 0, { users });
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible();
+  expect(users.calls.length).toBe(0);
+  await page.getByRole('radio', { name: '사용자' }).hover();
+  await expect.poll(() => users.calls.length).toBe(1);
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('김성대')).toBeVisible();
+  expect(users.calls.length).toBe(1);   // 눌러 열 때 같은 쪽을 다시 받지 않는다(5초 안)
 });
