@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attention, failureText, keyErrorTile, stripText, workerState } from '../src/admin/admin-status.ts';
+import { attention, failureText, keyErrorTile, stripTarget, stripText, workerState } from '../src/admin/admin-status.ts';
 
 const okOps = (extra = {}) => ({
   server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000, available: 400, swap_total: 1000, swap_free: 900 }, disk_bytes: { total: 100, free: 50 }, units: {} }, ...extra },
@@ -45,8 +45,8 @@ test('a failure newer than the last success, or a missed run, flags the worker',
 test('strip text counts every item and groups many workers', () => {
   const s = healthy(); s.server.snapshot.units = {};
   const items = attention({ reported_posts: 2, board_requests_open: 0, feedback_7d: 1 }, s, {});
-  assert.match(stripText(items), /^확인 필요 10건 · 워커 8개$/);
-  assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건 · OCR 워커');
+  assert.match(stripText(items), /^확인 필요 10건 · 워커 8, 신고 2, 문의 1$/);
+  assert.equal(stripText([{ section: 'workers', label: 'OCR 워커', tone: 'bad', worker: true }, { section: 'requests', label: '문의 1', tone: 'warn' }]), '확인 필요 2건 · 워커 1, 문의 1');
 });
 
 test('recovered boards are not counted as attention, unrecovered or unknown ones are', () => {
@@ -86,4 +86,9 @@ test('keyErrorTile: 분모 없이 개수만, 사용 한도는 보조 글줄(없�
   assert.deepEqual(keyErrorTile({ key_errors_24h: 0 }), { value: '0개', sub: undefined });
   const s = okOps(); s.ai.limited_24h = 5;
   assert.equal(attention(undefined, s, undefined).some((item) => /한도/.test(item.label)), false);
+});
+
+test('strip target prefers an on-page section over report and request tabs', () => {
+  assert.equal(stripTarget([{ section: 'reports', label: '신고 1', tone: 'warn' }, { section: 'push', label: '알림 못 보냄 2', tone: 'warn' }]).section, 'push');
+  assert.equal(stripTarget([{ section: 'requests', label: '문의 1', tone: 'warn' }]).section, 'requests');
 });

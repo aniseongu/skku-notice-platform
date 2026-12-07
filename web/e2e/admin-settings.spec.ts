@@ -82,6 +82,8 @@ async function open(page: Page, user: string, admin: boolean, path = '/?api=samp
 async function settled(page: Page) { await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible({ timeout: 15000 }); }
 // 그래프는 접혀 있어서 보려면 한 번 펼친다.
 const openCharts = async (_page: Page) => { /* 그래프는 처음부터 보인다 */ };
+/* 정상 구역(워커·알림·늦은 게시판·실패 게시판)은 접힌 한 줄 카드 안에 있다. 있으면 펼친다. */
+const unfold = async (page: Page) => { const fold = page.getByRole('button', { name: /이상 없어요 · / }); await expect(fold).toBeVisible(); if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click(); };
 const row = (page: Page) => page.getByRole('link', { name: /^관리자/ });
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -316,8 +318,16 @@ test('admin console: status strip says everything is fine, and the old "확인�
   await expect(page.getByRole('region', { name: '서버', exact: true })).toContainText('켜진 지 10일');
   const order = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')));
   expect(order.indexOf('서버')).toBeLessThan(order.indexOf('처리 대기'));
-  expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('워커'));
-  expect(order.indexOf('워커')).toBeLessThan(order.indexOf('사용자'));
+  // 정상 구역(워커·알림·늦은 게시판·실패 게시판)은 접힌 한 줄 카드 하나로 합쳐져 있고, 펼치면 구역들이 나온다.
+  expect(order).not.toContain('워커');
+  const fold = page.getByRole('button', { name: /이상 없어요 · 워커 \d+, 알림 0/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(page.getByRole('region', { name: '워커', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: '알림 못 보냄 (24시간)' })).toBeVisible();
+  const opened = await page.locator('section[aria-label]').evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')));
+  expect(opened.indexOf('처리 대기')).toBeLessThan(opened.indexOf('워커'));
+  expect(opened.indexOf('워커')).toBeLessThan(opened.indexOf('사용자'));
   expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('서버 그래프'));
   await expect(page.getByText('확인 필요', { exact: true })).toHaveCount(0);
 });
@@ -327,7 +337,7 @@ test('admin console: abnormal strip lists what to check, a click scrolls to the 
   await row(page).click();
   const strip = page.getByRole('button', { name: /^확인 필요 \d+건/ });
   await expect(strip).toBeVisible();
-  await expect(strip).toHaveText(/^확인 필요 \d+건 · [^,]+$/);                          // 가장 급한 항목 하나만(나열하지 않는다)
+  await expect(strip).toHaveText(/^확인 필요 \d+건 · 워커 \d+, /);                      // 건수가 항목별로 풀려 있다
   const box = (await strip.boundingBox())!;
   expect(box.height).toBeLessThanOrEqual(60);                                          // 말줄임 없이 한두 줄에 들어온다
   expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -356,6 +366,7 @@ test('admin console: ops details (failure reason, overdue worker, DB size, AI li
   await expect(workers).toContainText('후보 조회 시간 초과(57014)');
   await expect(workers).toContainText('후보 조회 140ms');
   await expect(workers).toContainText('실행 누락');
+  await unfold(page);
   await expect(page.getByRole('region', { name: '알림 못 보냄 (24시간)' })).toContainText('기기 만료(410)');
   await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toContainText('cscience-notice');
   await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toContainText('불러오기 실패');
@@ -373,6 +384,7 @@ test('admin console: without admin_ops_more the rest is normal and only that par
   await expect(page.getByText('모두 정상이에요')).toBeVisible();
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toHaveCount(0);
+  await unfold(page);
   await expect(page.getByRole('region', { name: '알림 못 보냄 (24시간)' })).toBeVisible();
 });
 
@@ -515,7 +527,7 @@ test('admin console: when only the status call fails, real failures from the rec
   await open(page, 'admin-status-fail', true, '/?api=sample/api/v1&view=settings', 0, { statusFail: true, more: 'data' });
   await row(page).click();
   await expect(page.getByRole('button', { name: /^확인 필요 \d+건/ })).toBeVisible({ timeout: 20000 });
-  await expect(page.getByRole('button', { name: /알림 워커/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^확인 필요 \d+건 · .*워커 \d+/ })).toBeVisible();
   await expect(page.getByText('모두 정상이에요')).toHaveCount(0);
   const workers = page.getByRole('region', { name: '워커', exact: true });
   await expect(workers).toContainText('불러오지 못했어요');

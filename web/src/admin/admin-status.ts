@@ -176,13 +176,18 @@ export function urgentItem(items: Item[]): Item | undefined {
   return items.find((item) => item.tone === 'bad') ?? items[0];
 }
 
-/** 띠에 보일 글: "확인 필요 N건 · 가장 급한 항목". 워커가 셋 넘게 걸리면 항목은 "워커 N개"로 묶는다. 나머지는 누른 뒤 구역마다 배지로 보인다. */
+/** 띠에 보일 글: "확인 필요 N건 · 워커 2, 게시판 실패 1, DB 용량 85%". 워커는 개수로 묶고 나머지는 항목 이름 그대로 풀어 쓴다(맨 위 항목 이름만 말하지 않는다). */
 export function stripText(items: Item[]): string {
-  const top = urgentItem(items);
-  if (!top) return '';
-  const workers = items.filter((item) => item.worker);
-  const name = top.worker && workers.length > 2 ? `워커 ${workers.length}개` : top.label;
-  return `확인 필요 ${items.length}건 · ${name}`;
+  if (!items.length) return '';
+  const workers = items.filter((item) => item.worker).length;
+  const others = items.filter((item) => !item.worker).map((item) => item.label);
+  const parts = [workers ? `워커 ${workers}` : null, ...others.slice(0, 5), others.length > 5 ? `외 ${others.length - 5}건` : null].filter(Boolean);
+  return `확인 필요 ${items.length}건 · ${parts.join(', ')}`;
+}
+
+/** 띠를 눌렀을 때 갈 곳: 같은 화면 안의 구역이 먼저(스크롤 이동만), 신고·문의뿐이면 그 탭. */
+export function stripTarget(items: Item[]): Item | undefined {
+  return urgentItem(items.filter((item) => item.section !== 'reports' && item.section !== 'requests')) ?? urgentItem(items);
 }
 
 /** 'AI 키 오류 24시간' 타일의 값. 오류는 비활성(인증 거부) 키도 세므로 활성 키 수를 분모로 쓰지 않는다.

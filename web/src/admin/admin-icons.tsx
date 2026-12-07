@@ -18,3 +18,4 @@ export const WorkerIcon = make(<><path d="M12 3 3 8l9 5 9-5z" /><path d="m3 13 9
 export const PlusSquareIcon = make(<><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M12 8v8M8 12h8" /></>);
 export const InfoIcon = make(<><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>);
 export const DatabaseIcon = make(<><ellipse cx="12" cy="6" rx="8" ry="3" /><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></>);
+export const InboxIcon = make(<><path d="M4 13l2.2-7h11.6L20 13v6H4z" /><path d="M4 13h4.5l1 2h5l1-2H20" /></>);

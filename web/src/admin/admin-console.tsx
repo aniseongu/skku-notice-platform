@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
-import { BOX as SETTINGS_BOX, HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
+import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
@@ -13,14 +13,15 @@ import { openAdminStore, peekAdminStore } from './admin-cache';
 import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
 import { createFlow, type Flow } from './admin-flow';
 import { StoreContext, useAdminCustom, useAdminList } from './admin-hooks';
-import { AlertIcon, CheckCircleIcon, FlagIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
+import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { LIMITS, WORKERS, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripText, urgentItem, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 /* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
-const BOX = `${SETTINGS_BOX} min-[720px]:border-t min-[720px]:border-line`;
+/* 운영·사용자·신고·요청 탭 모두 같은 카드 하나(휴대폰은 면, PC는 선 테두리)만 쓴다. 숫자 타일도 같은 카드 모양이다. */
+const BOX = 'box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:border min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-[16px]';
 const ROW = SETTING_ROW_CLASS;
 const ROW_MAIN = 'min-w-0';
 const ROW_TITLE = 'm-0 text-[15px] leading-[22px] font-medium text-ink [overflow-wrap:anywhere]';
@@ -32,8 +33,6 @@ const TILE_GRID = 'grid grid-cols-2 gap-[8px] min-[720px]:grid-cols-4';
 /* 카드 면·모서리는 설정 BOX와 같다: 휴대폰은 면(bg-surface), PC는 면 없이 선(border-line)으로만 나눈다. */
 const TILE_BASE = 'rounded-lg bg-surface px-[16px] py-[12px] border min-[720px]:bg-transparent';
 const TILE = `${TILE_BASE} border-transparent min-[720px]:border-line`;
-/* 임계값을 넘은 타일은 테두리를 색으로 바꾼다(글자색과 함께, 구역 제목의 "확인 필요" 배지가 글자로도 알려 준다). */
-const TILE_EDGE = { warn: `${TILE_BASE} border-soon`, bad: `${TILE_BASE} border-danger` } as const;
 const TILE_LABEL = 'm-0 text-[13px] leading-[18px] text-ink-2';
 const TILE_VALUE = 'm-0 mt-[4px] whitespace-nowrap text-[18px] leading-[24px] font-bold tabular-nums text-ink min-[720px]:text-[22px] min-[720px]:leading-[28px]';
 /* 구역 제목 오른쪽 보조 정보는 모두 같은 작은 회색 글자다. */
@@ -45,6 +44,7 @@ const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[7
 /* 모든 타일에 보조 글줄이 있는 묶음(서버·저장 공간)만 로딩 자리와 실제가 같은 높이로 잡는다. 값만 있는 칸은 낮게 두고, 같은 줄 타일은 격자가 같은 높이로 늘린다. */
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 
+const FOLDABLE: readonly SectionKey[] = ['workers', 'push', 'stale', 'boards'];
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
 const TABS: readonly (readonly [Tab, string, ReactNode])[] = [['ops', '운영', <PulseIcon />], ['users', '사용자', <UsersIcon />], ['reports', '신고', <FlagIcon />], ['requests', '요청·문의', <MessageIcon />]];
 const tabFromUrl = (): Tab => {
@@ -169,7 +169,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   </>;
 }
 
-/** flag가 있으면 제목 옆에 "확인 필요" 배지를 단다(색에만 기대지 않게 글자로도 알린다). */
+/** flag가 있으면 제목 옆에 "확인 필요" 배지를 단다(색에만 기대지 않게 글자로도 알린다). 경고는 구역 제목 배지 한 번과 문제 값의 글자색뿐이고 테두리·바탕색은 겹쳐 쓰지 않는다. */
 function Section({ title, action, children, id, flag }: { title: string; action?: ReactNode; children: ReactNode; id?: SectionKey; flag?: boolean }) {
   return <section aria-label={title} id={id ? `admin-sec-${id}` : undefined} className="scroll-mt-[16px]">
     <div className={HEAD_ROW}><h2 tabIndex={-1} className={`${HEAD_ROW_TITLE} inline-flex items-center gap-[8px] outline-none`}>{title}{flag ? <span className={BADGE_TONE.soon}>확인 필요</span> : null}</h2>{action}</div>
@@ -188,7 +188,7 @@ function Loading({ rows = 3 }: { rows?: number }) {
 }
 /** 관리자의 "없음" 안내는 모두 이 한 줄 카드다(여러 구역이 한 화면이라 큰 빈 화면은 쓰지 않는다). 로딩 자리(EmptyLoading)와 높이가 같다. */
 function Empty({ children }: { children: ReactNode }) {
-  return <div className={BOX}><p className="m-0 flex min-h-[56px] items-center text-[14px] leading-[20px] text-ink-2">{children}</p></div>;
+  return <div className={BOX}><p className="m-0 flex min-h-[56px] items-center gap-[10px] text-[14px] leading-[20px] text-ink-2"><span className="text-ink-3"><InboxIcon /></span><span className="min-w-0 [overflow-wrap:anywhere]">{children}</span></p></div>;
 }
 /** subs: 실제로는 보조 글줄이 붙는 타일의 순서. 그 칸만 글줄 자리를 같이 잡아 값이 와도 줄 높이가 안 바뀐다. */
 function TileSkeleton({ count, grid, minH, subs }: { count: number; grid: string; minH?: string; subs?: readonly number[] }) {
@@ -209,7 +209,7 @@ function Failed({ onRetry }: { onRetry: () => void }) {
 }
 
 function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; tone?: keyof typeof TONE; sub?: string }) {
-  return <div className={tone === 'warn' || tone === 'bad' ? TILE_EDGE[tone] : TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
+  return <div className={TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
 }
 
 type Query<T> = { error?: unknown; data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
@@ -221,22 +221,22 @@ const scrollToSection = (id: SectionKey) => {
   el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
 };
 
-/** 탭 바로 아래 한 줄: 정상이면 "모두 정상이에요", 이상이면 "확인 필요 N건: …"(색과 글자 모두). 누르면 첫 이상 구역으로 간다(신고·문의는 그 탭으로). */
+/** 탭 바로 아래 한 줄: 정상이면 "모두 정상이에요", 이상이면 "확인 필요 N건 · 항목별 건수"(아이콘·글자색). 누르면 첫 문제 구역으로 부드럽게 스크롤하고 그 구역 제목에 포커스를 둔다(화면 전환 없음, 신고·문의뿐이면 그 탭). */
 function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Item[]; gaps: string[]; ready: boolean; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
   const worst = items.some((item) => item.tone === 'bad') ? 'bad' : 'warn';
-  const shell = 'flex min-h-[52px] items-center gap-[8px] rounded-lg border';
+  const shell = 'mt-[12px] flex min-h-[52px] items-center gap-[8px] rounded-lg border border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[16px]';
   const refresh = <button type="button" className={`${TEXT_BUTTON} flex-none`} disabled={busy} aria-busy={busy} onClick={onRefresh} aria-label="화면 전체 새로고침">전체 새로고침</button>;
-  if (!ready) return <div className={`${shell} mt-[12px] border-transparent bg-surface px-[var(--gutter)] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-[12px]`} role="status" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[45%]`} /></div>;
-  if (!items.length && gaps.length) return <div className={`${shell} mt-[12px] pl-[var(--gutter)] pr-[8px] min-[720px]:pl-[12px] border-soon bg-[color-mix(in_oklch,var(--soon)_10%,transparent)]`}>
+  if (!ready) return <div className={`${shell} pr-[var(--gutter)]`} role="status" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[45%]`} /></div>;
+  if (!items.length && gaps.length) return <div className={shell}>
     <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gaps.join('·')}을 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
   </div>;
-  if (allClear(items, gaps)) return <div className={`${shell} mt-[12px] border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[12px]`}>
+  if (allClear(items, gaps)) return <div className={shell}>
     <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span className="text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
   </div>;
   const text = stripText(items);
-  return <div className={`${shell} mt-[12px] pl-[var(--gutter)] pr-[8px] min-[720px]:pl-[12px] ${worst === 'bad' ? 'border-danger bg-[color-mix(in_oklch,var(--danger)_8%,transparent)]' : 'border-soon bg-[color-mix(in_oklch,var(--soon)_10%,transparent)]'}`}>
-    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동해요`} onClick={() => { const top = urgentItem(items); if (top) onGo(top); }}
-      className={`inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-[8px] border-0 bg-transparent p-0 text-left text-[15px] font-semibold ${TONE[worst]}`}>
+  return <div className={shell}>
+    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동해요`} onClick={() => { const top = stripTarget(items); if (top) onGo(top); }}
+      className={`inline-flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-[8px] border-0 bg-transparent p-0 text-left text-[15px] font-semibold ${TONE[worst]}`}>
       <AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </button>{refresh}
   </div>;
@@ -259,6 +259,7 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
   const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
   const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending);
   const [info, setInfo] = useState(false);
+  const [folded, setFolded] = useState(false);
   /* 구역 순서: 손볼 문제가 있는 구역이 맨 위(워커·실패 게시판·늦은 게시판·알림·처리 대기·서버·저장 공간 순), 그다음 정상 구역은 숫자 현황(서버·처리 대기·저장 공간)→한 줄 요약(워커·알림·게시판). 받는 중에는 흔들리지 않게 기본 순서로 둔다. */
   const part_server = <Fragment key="server">
     {ops.isError && !s ? <Section title="서버"><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
@@ -314,11 +315,18 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
   const part_db = <Fragment key="db">
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section> : null}
   </Fragment>;
-  const normalOrder: SectionKey[] = ['server', 'queue', 'db', 'workers', 'push', 'stale', 'boards'];
-  const problemOrder: SectionKey[] = ['workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
   const parts: Record<string, ReactNode> = { server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
   const hot = new Set(ready ? items.map((item) => item.section) : []);
-  const ordered = [...problemOrder.filter((key) => hot.has(key)), ...normalOrder.filter((key) => !hot.has(key))];
+  // 숫자 현황(서버·처리 대기·저장 공간)은 늘 펼쳐 둔다. 워커·알림·수집 늦음·실패 게시판은 문제가 없으면 접힌 한 줄 카드 하나로 합친다.
+  const settled: Record<string, string | null> = {
+    workers: s ? `워커 ${WORKERS.length}` : null, push: s ? `알림 ${s.push.not_sent_24h}` : null,
+    stale: s ? `늦은 게시판 ${s.stale_sources.length}` : null, boards: m ? `실패 게시판 ${openBoards(m).length}` : null,
+  };
+  const foldKeys = ready ? FOLDABLE.filter((key) => !hot.has(key) && settled[key] !== null) : [];
+  const problemOrder: SectionKey[] = ['workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
+  const numberOrder: SectionKey[] = ['server', 'queue', 'db'];
+  const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
+  const foldText = `${foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
   return <>
     <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
     {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gaps.join('·')}을 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
@@ -327,7 +335,14 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
     {/* 구역 순서가 데이터에 따라 정해지므로 다 받기 전에는 자리표시만 둔다(받은 뒤 구역이 서로 자리를 바꾸며 화면이 움직이지 않게). 아래 그래프는 갱신 흐름에 필요해 숨긴 채로 먼저 붙는다. */}
     {!ready ? <div aria-busy="true" aria-label="불러오는 중"><Loading rows={3} /></div> : null}
     <div hidden={!ready}>
-      {ordered.map((key) => parts[key])}
+      {shown.map((key) => parts[key])}
+      {foldKeys.length ? <Section title="정상 구역"><div className={BOX}>
+        <button type="button" aria-expanded={folded} aria-controls="admin-folded" onClick={() => setFolded(!folded)} className={COLLAPSE_ROW}>
+          <span className="inline-flex min-w-0 items-start gap-[8px]"><span aria-hidden="true" className="mt-[2px] flex-none text-accent"><CheckCircleIcon /></span><span className="min-w-0 [overflow-wrap:anywhere]">{foldText}</span></span>
+          <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${folded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      </div></Section> : null}
+      <div id="admin-folded">{folded ? foldKeys.map((key) => parts[key]) : null}</div>
       <Section title="사용자" action={<span className="inline-flex items-center gap-[4px]">
         <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center no-underline`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
         <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className={HEADER_ICON_BUTTON}><InfoIcon /></button>
@@ -505,7 +520,7 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
   return <Section id="workers" flag={flag} title="워커">
     <div className={BOX}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={COLLAPSE_ROW}>
-        <span className={`inline-flex min-w-0 items-start gap-[8px] ${worst === 'bad' ? 'font-semibold text-danger' : worst === 'warn' ? 'font-semibold text-soon' : ''}`}><span aria-hidden="true" className={`mt-[7px] size-[8px] flex-none rounded-full ${DOT[worst]}`} /><span className="min-w-0 [overflow-wrap:anywhere]">{summary}</span></span>
+        <span className={`inline-flex min-w-0 items-start gap-[8px] ${worst === 'bad' || worst === 'warn' ? 'font-semibold' : ''}`}><span aria-hidden="true" className={`mt-[7px] size-[8px] flex-none rounded-full ${DOT[worst]}`} /><span className="min-w-0 [overflow-wrap:anywhere]">{summary}</span></span>
         <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open ? sorted.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} info={row.info} state={row.state} />) : null}
@@ -513,7 +528,7 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
   </Section>;
 }
 
-const BAD_TINT = ' -mx-[var(--gutter)] px-[var(--gutter)] bg-[color-mix(in_oklch,var(--danger)_8%,transparent)] min-[720px]:mx-0 min-[720px]:rounded-md min-[720px]:px-[12px] font-semibold';
+
 function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitStatus; info?: WorkerInfo; state: { text: string; tone: Tone } }) {
   const history = [
     info?.last_success_at ? `${ago(info.last_success_at)} 마지막 성공` : info ? '성공 기록 없음' : null,
@@ -522,18 +537,17 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
   ].filter(Boolean).join(' · ');
   if (!unit || !unit.active) {
     const bad = info && (state.tone === 'bad' || state.tone === 'warn');
-    return <div className={`${ROW}${bad && state.tone === 'bad' ? BAD_TINT : ''}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={ROW_META}>{history}</p> : null}</div>
+    return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={ROW_META}>{history}</p> : null}</div>
       <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었어요` : '상태를 못 읽었어요'}</p></div>;
   }
-  const tint = state.tone === 'bad' ? BAD_TINT : '';
-  const meta = [
+    const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
     unit.memory_bytes ? `메모리 ${bytes(unit.memory_bytes)}` : null,
     info?.duration_ms != null ? `걸린 시간 ${duration(info.duration_ms)}` : null,
     info?.candidate_ms != null ? `후보 조회 ${duration(info.candidate_ms)}` : null,
   ].filter(Boolean).join(' · ');
-  return <div className={`${ROW}${tint}`}>
+  return <div className={ROW}>
     <div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{meta ? <p className={ROW_META}>{meta}</p> : null}{history ? <p className={ROW_META}>{history}</p> : null}</div>
     <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${ROW_SIDE} ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
   </div>;
@@ -597,7 +611,7 @@ function ReportsPage() {
   };
   const rows = list.query.data?.data ?? [];
   return <Section title="신고된 글">
-    <p className={`${NOTE_TEXT} mb-[12px]`}>신고 3건이면 저절로 숨겨져요. 다시 보이게 하면 그 글의 신고 기록은 지워져요.</p>
+    <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <EmptyLoading />
       : rows.length === 0 ? <Empty>신고된 글이 없어요</Empty>
