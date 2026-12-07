@@ -1,18 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import { BOTTOM_SHEET_CARD, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, SHEET_GHOST_BUTTON, SHEET_SOLID_BUTTON } from './cls';
 import type { AppController } from './app-controller';
-import { aiKeySheetDue, aiKeySheetWanted } from './ai-key-sheet-rule';
+import { AI_KEY_SHEET_OPEN_DELAY_MS, aiKeySheetArmable, aiKeySheetDue, aiKeySheetWanted } from './ai-key-sheet-rule';
 
 const storageKey = (userId: string) => `platform:ai-key-sheet:${userId}`;
 const readAt = (userId: string): string | null => { try { return localStorage.getItem(storageKey(userId)); } catch { return null; } };
 const writeAt = (userId: string) => { try { localStorage.setItem(storageKey(userId), String(Date.now())); } catch { /* 저장하지 못하면 이번 방문 동안만 닫는다 */ } };
 
-/** AI 키가 없는 사용자가 요약이 빈 공지를 열었을 때 한 번 올라오는 시트. 요약 자리의 한 줄 안내와는 별개다. */
-export function AiKeySheet({ app, summaryEmpty, otherSheetOpen }: { app: AppController; summaryEmpty: boolean; otherSheetOpen: boolean }) {
+/** AI 키가 없는 사용자에게 한 번 올라오는 시트: 요약이 빈 공지를 열었을 때, 또는 앱을 열고 첫 목록이 보인 뒤 약 1.5초 지나서(둘이 같은 기록을 써 2일에 한 번만). 요약 자리의 한 줄 안내와는 별개다. */
+export function AiKeySheet({ app, summaryEmpty, otherSheetOpen, listReady }: { app: AppController; summaryEmpty: boolean; otherSheetOpen: boolean; listReady: boolean }) {
   const userId = app.authUserId;
   const [closed, setClosed] = useState(false);
   const ref = useRef<HTMLElement>(null);
-  const shown = !!userId && !app.toast && aiKeySheetWanted({ keyMissing: app.aiHintShown(), summaryEmpty, due: aiKeySheetDue(userId ? readAt(userId) : null, Date.now()), otherSheetOpen, closed });
+  const [armed, setArmed] = useState(false);
+  const base = { keyMissing: app.aiHintShown(), due: aiKeySheetDue(userId ? readAt(userId) : null, Date.now()), otherSheetOpen: otherSheetOpen || !!app.toast, closed };
+  const armable = !!userId && listReady && aiKeySheetArmable(base);
+  useEffect(() => {
+    if (!armable) { setArmed(false); return; }
+    const timer = window.setTimeout(() => setArmed(true), AI_KEY_SHEET_OPEN_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [armable]);
+  const shown = !!userId && aiKeySheetWanted({ ...base, summaryEmpty, openReady: armed });
   const close = () => { if (userId) writeAt(userId); setClosed(true); };
   useEffect(() => {
     if (!shown) return;

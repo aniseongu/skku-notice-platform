@@ -10,7 +10,15 @@ export function aiKeySheetDue(raw: string | null, now: number): boolean {
   return now - at >= AI_KEY_SHEET_WAIT_DAYS * DAY;
 }
 
-/** 시트를 띄울지: 키가 없다고 확인됐고, AI가 필요한 순간(요약 자리가 빔)이며, 2일 규칙을 지났고, 다른 아래 시트·토스트가 없을 때만. */
-export function aiKeySheetWanted(input: { keyMissing: boolean; summaryEmpty: boolean; due: boolean; otherSheetOpen: boolean; closed: boolean }): boolean {
-  return input.keyMissing && input.summaryEmpty && input.due && !input.otherSheetOpen && !input.closed;
+/** 앱을 연 뒤 첫 목록이 보이고 이 시간이 지나면(화면이 밀리거나 클릭을 가로막지 않도록) 공지를 열지 않아도 시트를 띄운다. */
+export const AI_KEY_SHEET_OPEN_DELAY_MS = 1500;
+
+/** 시트를 띄울지: 키가 없다고 확인됐고, AI가 필요한 순간(요약 자리가 빔) 또는 앱을 연 뒤 지연이 지났으며(openReady), 2일 규칙을 지났고, 다른 아래 시트·토스트가 없을 때만. */
+export function aiKeySheetWanted(input: { keyMissing: boolean; summaryEmpty: boolean; openReady?: boolean; due: boolean; otherSheetOpen: boolean; closed: boolean }): boolean {
+  return input.keyMissing && (input.summaryEmpty || !!input.openReady) && input.due && !input.otherSheetOpen && !input.closed;
+}
+
+/** 앱을 연 경로로 기다릴 수 있는 상태인지(타이머를 시작할 조건): 키 없음, 2일 규칙 통과, 다른 시트 없음, 아직 안 닫음. */
+export function aiKeySheetArmable(input: { keyMissing: boolean; due: boolean; otherSheetOpen: boolean; closed: boolean }): boolean {
+  return input.keyMissing && input.due && !input.otherSheetOpen && !input.closed;
 }

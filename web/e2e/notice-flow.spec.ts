@@ -1856,8 +1856,12 @@ test('software original major is asked for the admission year and the internship
   const notes = page.getByLabel('인턴십 요건 안내');
   await expect(notes).toContainText('실제 인정 여부는 학교와 학과에 확인해 주세요');
   await expect(notes).not.toContainText('Gemini');   // 업체 이름이 아니라 AI 키라고 쓴다
-  await expect(notes).toContainText('AI를 연결하면 담당 업무까지 확인해요');
-  await expect(notes.getByRole('button', { name: '연결하기' })).toBeVisible();
+  // 키가 없다는 안내는 결과 자리(구역) 안에 한 줄 + 밑줄 글자로 둔다. 규칙 판정은 그대로 보인다.
+  const gradHint = section.getByRole('region', { name: '인턴십 AI 연결 안내' });
+  await expect(gradHint).toContainText('AI 키를 연결하면 담당 업무까지 확인해 줘요');
+  expect((await gradHint.getByRole('button', { name: 'AI 키 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await gradHint.getByRole('button', { name: 'AI 키 연결하기' }).evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('underline');
+  await expect(notes).not.toContainText('AI를 연결하면 담당 업무까지 확인해요');
   await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인해요')).toHaveCount(0);
   const criteria = notes.getByRole('button', { name: /판정 근거/ });
   expect((await criteria.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -1866,7 +1870,6 @@ test('software original major is asked for the admission year and the internship
   await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인해요')).toBeVisible();
   // AI가 돌지 않았으면 담당 업무를 "공고에 없다"고 하지 않는다(아래 AI 안내가 이유를 말한다, 2026-12-05 사용자 제보).
   await expect(notes.getByText(/확인하지 못한 내용/)).toHaveCount(0);
-  await expect(notes.getByText('AI를 연결하면 담당 업무까지 확인해요')).toBeVisible();
   await expect(notes.getByText('솦은 소프트웨어 업무인지와 근무 기간·시간을 확인해요')).toBeVisible();
   await expect(section.getByText('솦 인턴십 확인 필요', { exact: true })).toBeVisible();
   const p3 = section.getByText('3품 인턴십 어려움', { exact: true });
@@ -1877,7 +1880,7 @@ test('software original major is asked for the admission year and the internship
   expect(await p3.evaluate((el) => getComputedStyle(el).color)).toBe(await page.evaluate(() => { const probe = document.createElement('span'); probe.style.color = 'var(--text-3)'; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; }));
   // 인정 기준은 적지 않는다. 판정 한 줄과 이유 한 문장만 보인다.
   await expect(section).not.toContainText('인정 기준');
-  await expect(section.getByRole('button')).toHaveCount(0);  // 판정은 서버가 미리 해 두므로 누를 것이 없다
+  await expect(section.getByRole('button')).toHaveCount(1);  // 판정은 서버가 미리 해 두므로 누를 것은 AI 키 연결하기뿐이다
   await expect(section).not.toContainText(/인정 완료|합격|승인됨/);
 });
 
@@ -3162,9 +3165,8 @@ test('AI key sheet: opens on an empty-summary notice, leads to the key page and 
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(() => { localStorage.removeItem('platform:ai-key-sheet:account-a'); localStorage.removeItem('platform:ai-key-sheet:account-b'); });
   await withApp(page, { ...hintState, pushStatus: 'on' });
-  // 처음 자동으로 골라진 공지에서는 뜨지 않는다.
+  // 앱을 연 경로(첫 목록 뒤 약 1.5초)는 아래 따로 시험한다. 여기서는 그 전에 요약이 빈 공지를 바로 연다.
   const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
-  await expect(sheet).toHaveCount(0);
   const row = page.locator('notice-rows-screen a.row').nth(1);
   const title = (await row.locator('.title').first().innerText().catch(() => ''))?.trim();
   await row.click();
@@ -3195,6 +3197,40 @@ test('AI key sheet: opens on an empty-summary notice, leads to the key page and 
   await withApp(page, { aiPrefs: { aiEnabled: false } }); await withApp(page, { aiPrefs: { aiEnabled: true } });
   await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('AI key sheet also opens after the app opens (list shown + delay), once per 2 days, and waits for other sheets', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => { localStorage.removeItem('platform:ai-key-sheet:account-a'); });
+  const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
+  // 알림 시트가 먼저 열려 있으면 기다리고, 닫힌 뒤에 뜬다.
+  await withApp(page, { ...hintState, pushStatus: 'off' });
+  const push = page.getByRole('region', { name: '알림 켜기' });
+  await expect(push).toBeVisible();
+  await page.waitForTimeout(2200);
+  await expect(sheet).toHaveCount(0);
+  await withApp(page, { pushStatus: 'on' });
+  await page.waitForTimeout(600);
+  await expect(sheet).toHaveCount(0);   // 지연 1.5초가 지나기 전에는 목록을 가리지 않는다
+  await expect(sheet).toBeVisible();
+  expect((await sheet.getByRole('button', { name: '나중에' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole('button', { name: '나중에' }).click();
+  await expect(sheet).toHaveCount(0);
+  // 같은 기록을 공유하므로 요약이 빈 공지를 열어도, 다시 열어도 2일 안에는 뜨지 않는다.
+  await page.locator('notice-rows-screen a.row').nth(1).click();
+  await page.waitForTimeout(2200);
+  await expect(sheet).toHaveCount(0);
+  await page.reload();
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await withApp(page, { ...hintState, pushStatus: 'on' });
+  await page.waitForTimeout(2200);
+  await expect(sheet).toHaveCount(0);
+  // 키가 있는 계정에는 뜨지 않는다.
+  await page.evaluate(() => localStorage.removeItem('platform:ai-key-sheet:account-a'));
+  await withApp(page, { aiKeys: [liveKey], authUserId: 'account-c' });
+  await page.waitForTimeout(2200);
   await expect(sheet).toHaveCount(0);
 });
 

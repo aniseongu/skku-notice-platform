@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { useDelayed } from './ui';
 import { summaryLines } from './summary-lines';
 import type { GradPart } from './graduation-assessment';
+import { AiConnectHint } from './ai-connect-hint';
 import { GraduationNotes, GraduationSection, type GraduationModel } from './graduation-assessment-view';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, NOTE_MAX, type OpportunityStatus } from './opportunities';
 import { DETAIL_SECTION, IMAGE_MISSING_CLASS, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON } from './cls';
@@ -182,13 +183,6 @@ function SummaryLoading() {
 }
 
 /** AI 키가 없는 사용자에게 요약이 들어갈 자리에서 연결을 권한다. 카드가 아니라 한 줄이고 글자 단추 하나다. 키를 연결할 때까지 계속 둔다(아래 시트는 따로 2일에 한 번). */
-function AiConnectHint({ hint }: { hint: { connect: () => void } }) {
-  return <section className="ai-hint mt-[12px] flex items-center gap-[4px]" aria-label="AI 연결 안내">
-    <p className="m-0 min-w-0 flex-1 text-[14px] leading-[21px] text-ink-2 break-keep text-pretty">AI 키를 연결하면 세 줄로 요약해 줘요</p>
-    <button type="button" className={`${TEXT_BUTTON} flex-none !font-semibold !text-accent`} onClick={hint.connect}>AI 키 연결하기</button>
-  </section>;
-}
-
 function LockedDetailLine({ onClick, children }: { onClick: () => void; children: string }) {
   return <div className="mt-[8px] border-t border-line pt-[4px]">
     <button type="button" className={`${TEXT_BUTTON} ${NOTE_TEXT} flex w-full text-[13px]! items-center gap-[8px] text-left underline decoration-ink-3 underline-offset-4`} onClick={onClick}>
@@ -223,7 +217,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있어요</LockedDetailLine>
       : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
       : model.summarizing ? <SummaryLoading key={`summary-${notice.id}`} />
-      : model.aiHint ? <AiConnectHint key={`aihint-${notice.id}`} hint={model.aiHint} />
+      : model.aiHint ? <AiConnectHint key={`aihint-${notice.id}`} text="AI 키를 연결하면 세 줄로 요약해 줘요" connect={model.aiHint.connect} />
       : null}
     {guest?.graduation ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 인턴십 요건 확인하기</LockedDetailLine> : null}
     {model.graduation ? <GraduationSection key={`grad-${notice.id}`} title={title} model={model.graduation} /> : null}

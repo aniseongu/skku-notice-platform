@@ -105,3 +105,6 @@ export const TOAST_PLACE = 'fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-are
 const TOAST_BUTTON = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border-0 bg-transparent px-[8px] [font:inherit] [@media(hover:hover)]:hover:bg-on-toast/10 active:bg-on-toast/10 -my-[11px]';
 export const TOAST_BUTTON_MAIN = `${TOAST_BUTTON} font-semibold text-on-toast underline underline-offset-[3px]`;
 export const TOAST_BUTTON_SUB = `${TOAST_BUTTON} font-normal text-on-toast/70`;
+
+/** 설명 문장 뒤에 이어지는 밑줄 글자 단추(AI 키 연결하기 등). 눌림 44px은 위아래 음수 여백으로 줄 높이를 밀지 않고 얻는다. */
+export const INLINE_LINK_BUTTON = 'text-button [@media(hover:hover)]:hover:bg-hover active:bg-hover -my-[13px] inline-flex min-h-[44px] items-center rounded-sm border-0 bg-transparent px-[6px] py-0 align-middle text-[14px] font-semibold text-accent underline underline-offset-[3px]';
