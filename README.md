@@ -1,11 +1,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="web/public/icon-192-dark.png">
-  <img src="web/public/icon-192.png" width="96" height="96" alt="성공 아이콘">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/brand-lockup-dark.svg">
+  <img src="assets/readme/brand-lockup-light.svg" width="219" height="96" alt="성공">
 </picture>
-
-# 성공
 
 성균관대 공지, 인턴 공고, 현장실습을 한곳에 모아 보고 나에게 맞는 소식만 알림으로 받는 웹 앱
 
