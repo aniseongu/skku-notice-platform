@@ -369,10 +369,12 @@ test('connection keys page follows the original rows: Gemini key and iCampus tok
   await row.getByRole('button', { name: '숨기기' }).click();
   // 받는 방법은 키마다 두지 않고 맨 아래에 하나만 있다.
   await expect(screen.getByText('키는 어디서 받나요?')).toHaveCount(1);
-  await expect(screen.getByRole('link', { name: 'Gemini', exact: true })).toBeHidden();
+  // 맨 위 '무료 키 받는 곳'(키가 없을 때만)과 같은 이름이라, 아래 접힌 안내의 링크는 그 바깥에서만 찾는다.
+  const guideLink = (name: string) => screen.locator('.setting, section, div').filter({ hasNotText: '무료 키 받는 곳' }).getByRole('link', { name, exact: true }).last();
+  await expect(guideLink('Gemini')).toBeHidden();
   await screen.getByText('키는 어디서 받나요?').click();
-  await expect(screen.getByRole('link', { name: 'Gemini', exact: true })).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
-  await expect(screen.getByRole('link', { name: 'Groq', exact: true })).toHaveAttribute('href', 'https://console.groq.com/keys');
+  await expect(guideLink('Gemini')).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
+  await expect(guideLink('Groq')).toHaveAttribute('href', 'https://console.groq.com/keys');
   await expect(screen.getByRole('link', { name: 'OpenRouter' })).toHaveCount(0);
   await save.click();
   expect(await calls(page)).toEqual([['register', key]]);
