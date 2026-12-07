@@ -403,10 +403,28 @@ test('an expired update screen never reopens an old notice on a normal refresh',
     saved.savedAt = Date.now() - 6 * 60_000;
     saved.screen.query = 'stale update draft';
     sessionStorage.setItem('update-screen', JSON.stringify(saved));
+    // 직접 새로고침은 떠나는 순간 새로 저장하므로, 만료 저장분만 시험하려면 새 저장을 막는다.
+    (document.querySelector('notice-app') as unknown as { prepareReload(): boolean }).prepareReload = () => false;
   });
   await page.reload();
   await expect(page.locator(rows).first()).toBeVisible();
   await expect(page.getByRole('searchbox', { name: '공지 검색' })).toHaveValue('');
   await expect(page.locator('.reading')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('update-screen'))).toBeNull();
+});
+
+test('a direct browser reload keeps the opened notice and its reading position', async ({ page }) => {
+  await openApp(page);
+  await page.locator(rows).nth(4).click();
+  await expect(page.locator('.detail-title')).toContainText('업데이트 시험 공고 5');
+  const scroll = async () => page.evaluate(() => Math.round(Math.max(scrollY, document.querySelector('.detail-pane')?.scrollTop ?? 0)));
+  await expect(page.locator('.reading, .detail-pane').getByText('공지 본문 60')).toBeAttached();
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, 400);
+  await page.locator('.detail-pane').evaluate((pane) => pane.scrollTo(0, 300)).catch(() => {});
+  await expect.poll(scroll).toBeGreaterThan(100);
+  const before = await scroll();
+  await page.reload();
+  await expect(page.locator('.detail-title')).toContainText('업데이트 시험 공고 5');
+  await expect.poll(scroll).toBeGreaterThan(before - 6);
 });

@@ -13,6 +13,12 @@ if (!root) throw new Error('Application root is missing');
 if (!root.querySelector('notice-app')) root.append(document.createElement('notice-app'));
 
 startScrollMemory();
+// 직접 새로고침(당겨서 새로고침 포함)도 업데이트로 다시 열 때와 같이 보던 탭·공지·스크롤을 남긴다. 저장분은 같은 주소·5분 안에서만 쓴다.
+// bfcache로 보관되는 이동(persisted)은 문서가 그대로 살아 있으니 남기지 않는다.
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  try { (document.querySelector('notice-app') as unknown as { prepareReload?: () => boolean } | null)?.prepareReload?.(); } catch { /* 못 남기면 목록으로 열린다 */ }
+});
 if (authClient) saveWorkerConfig(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 
 // 폼마다 저장 여부가 다르므로 지금 남아 있는 입력으로 판단한다. 검색어는 화면 상태와 함께 복원한다.
