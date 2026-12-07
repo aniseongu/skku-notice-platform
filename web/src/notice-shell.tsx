@@ -24,8 +24,9 @@ import { type AppController, STALE_MS, TABS, remember, settingsTitle } from './a
 import type { UserProfile } from './profile';
 import { Avatar } from './ui';
 import { Onboarding } from './onboarding';
-import { InstallBanner } from './install-banner';
+import { InstallBanner, installBannerWanted } from './install-banner';
 import { PushSheet, pushSheetShown } from './push-sheet';
+import { AiKeySheet } from './ai-key-sheet';
 import { LoginScreen, LoginStatus } from './login-screen';
 import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
@@ -145,6 +146,8 @@ export function NoticeShell({ app }: { app: AppController }) {
   const entryPanelsAllowed = !!app.authUserId && !onboarding && !settings && !mobileReading && !app.selecting;
   const noticeShown = entryPanelsAllowed && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && boardRequestNotice.rows.length > 0;
   const entryPanelsBlocked = entryPanelsAllowed && (noticeShown || boardRequestNotice.pending || (!accountReady && !accountWaitOver && app.profileStatus !== 'unavailable'));
+  // AI 키 안내 시트는 사용자가 직접 연 공지(휴대폰은 읽는 중, PC는 눌러 고른 공지)에서만 뜬다. 처음 자동으로 골라진 공지에서는 뜨지 않는다.
+  const aiSheetNotice = usesDetailPane ? (app.selectedId ? selected : undefined) : reading;
   const noDetail = usesDetailPane && (!app.detailOpen || (!selected && !missing));
   const classes = [settings ? 'is-settings' : '', noDetail ? 'no-detail' : '', mobileReading ? 'is-reading' : ''].join(' ');
   // 1080px 이상에서는 목록·상세 두 칸, 설정이거나 상세를 닫았으면 한 칸이다.
@@ -249,6 +252,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     </nav>
     {entryPanelsBlocked ? null : <UpdateBar />}
     {entryPanelsAllowed ? <BottomSheets app={app} blocked={entryPanelsBlocked} /> : null}
+    {aiSheetNotice && !settings && !onboarding && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && !noticeShown && !app.selecting ? <AiKeySheet key={app.authUserId} app={app} summaryEmpty={!app.myInfo(aiSheetNotice)?.summary && app.summarizing !== aiSheetNotice.id} otherSheetOpen={entryPanelsBlocked || app.pushStatus === 'checking' || (entryPanelsAllowed && (pushSheetShown(app, false) || installBannerWanted(app)))} /> : null}
     {noticeShown ? <BoardRequestNotice rows={boardRequestNotice.rows} onClose={boardRequestNotice.dismiss} /> : null}
     {/* 토스트는 모든 화면 폭에서 아래 가운데(TDS Toast의 아래 위치: 동작 단추를 둘 수 있다). 휴대폰은 탭 바 위, 넓은 화면은 바닥에서 24px. */}
     <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
@@ -664,7 +668,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     notice: shown, source: app.sourceName(notice),
     subscription: app.showsShareSubscription(notice) ? { pending: app.subscriptionsLoading, onSubscribe: () => { void app.subscribeFromShare(notice); } } : undefined,
     today: todayKst(), body: shownBody, mySummary: mine?.summary ?? null,
-    aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys'), dismiss: () => app.dismissAiHint() } : undefined, summarizing: app.summarizing === notice.id, interests,
+    aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),

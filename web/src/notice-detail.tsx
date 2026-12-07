@@ -26,7 +26,7 @@ export interface NoticeDetailModel {
   mySummary?: string | null;
   summarizing?: boolean;
   /** 키가 없는 사용자에게 요약 자리에서 AI 연결을 권하는 한 줄. 없으면 안 보인다. */
-  aiHint?: { connect: () => void; dismiss: () => void };
+  aiHint?: { connect: () => void };
   interests: string[];
   ai: { verdict: Verdict; reason: string } | null;
   rule: string | null;
@@ -181,13 +181,11 @@ function SummaryLoading() {
     <div className={`grid gap-[16px] py-[5px] ${shown ? '' : 'invisible'}`} aria-hidden="true"><span className={`${SKELETON_BAR} w-full`}></span><span className={`${SKELETON_BAR} w-[88%]`}></span><span className={`${SKELETON_BAR} w-[56%]`}></span></div></section>;
 }
 
-/** AI 키가 없는 사용자에게 요약이 들어갈 자리에서 연결을 권한다. 카드가 아니라 한 줄이다(글자 단추 하나와 닫기). 닫으면 이 계정에는 다시 안 보인다. */
-function AiConnectHint({ hint }: { hint: { connect: () => void; dismiss: () => void } }) {
+/** AI 키가 없는 사용자에게 요약이 들어갈 자리에서 연결을 권한다. 카드가 아니라 한 줄이고 글자 단추 하나다. 키를 연결할 때까지 계속 둔다(아래 시트는 따로 2일에 한 번). */
+function AiConnectHint({ hint }: { hint: { connect: () => void } }) {
   return <section className="ai-hint mt-[12px] flex items-center gap-[4px]" aria-label="AI 연결 안내">
-    <p className="m-0 min-w-0 flex-1 text-[14px] leading-[21px] text-ink-2 break-keep text-pretty">AI를 연결하면 세 줄로 요약해 줘요</p>
-    <button type="button" className={`${TEXT_BUTTON} flex-none !font-semibold !text-accent`} aria-label="AI 연결하기" onClick={hint.connect}>연결하기</button>
-    <button type="button" className="icon-button [@media(hover:hover)]:hover:bg-hover active:bg-hover grid size-[44px] flex-none place-items-center rounded-sm border-0 bg-transparent text-ink-2" aria-label="AI 안내 닫기" onClick={hint.dismiss}>
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    <p className="m-0 min-w-0 flex-1 text-[14px] leading-[21px] text-ink-2 break-keep text-pretty">AI 키를 연결하면 세 줄로 요약해 줘요</p>
+    <button type="button" className={`${TEXT_BUTTON} flex-none !font-semibold !text-accent`} onClick={hint.connect}>AI 키 연결하기</button>
   </section>;
 }
 

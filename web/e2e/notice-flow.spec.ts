@@ -3135,47 +3135,90 @@ test('install banner buttons are unobstructed at 412 and dismiss in one click', 
 // 키가 없는 사용자에게 공지 상세에서 AI 연결을 한 줄로 권한다(첫 설정에서 AI 키를 뺐다, 2026-11-18).
 const hintState = { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, subscriptionsLoading: false, byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [], profile: doneProfile, subscriptions: ['skku-notice01'], aiPrefs: { aiEnabled: true } };
 
-test('detail without an AI key offers one connect line, never a waiting label, and remembers a dismissal per account', async ({ page }) => {
+const sheetSeen = (userId: string) => `localStorage.setItem('platform:ai-key-sheet:${userId}', String(Date.now()))`;
+
+test('detail without an AI key keeps one connect line (no dismiss), never a waiting label, and it opens the AI key page', async ({ page }) => {
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
-  await page.evaluate(() => { localStorage.removeItem('platform:ai-hint-dismissed:account-a'); localStorage.removeItem('platform:ai-hint-dismissed:account-b'); });
+  await page.evaluate(sheetSeen('account-a'));   // 아래 시트는 따로 시험한다
   await withApp(page, hintState);
   await expect(page.getByText('AI가 확인하고 있어요')).toHaveCount(0);   // 키가 없으면 대기 표시가 없다
   await page.locator('notice-rows-screen a.row').nth(1).click();
   const hint = page.getByRole('region', { name: 'AI 연결 안내' });
   await expect(hint).toBeVisible();
-  await expect(hint).toContainText('AI를 연결하면 세 줄로 요약해 줘요');
-  expect((await hint.getByRole('button', { name: 'AI 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  expect((await hint.getByRole('button', { name: 'AI 안내 닫기' }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  // 닫으면 같은 계정에는 다시 안 보이고, 다른 계정에는 보인다.
-  await hint.getByRole('button', { name: 'AI 안내 닫기' }).click();
-  await expect(hint).toHaveCount(0);
-  await withApp(page, { authUserId: 'account-b' });
-  await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toBeVisible();
-  await withApp(page, { authUserId: 'account-a' });
-  await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);
-});
-
-test('the connect button in the detail opens the AI connection page, and a connected key hides the line', async ({ page }) => {
-  await page.goto('/?api=sample/api/v1');
-  await page.locator('notice-rows-screen a.row').first().waitFor();
-  await page.evaluate(() => localStorage.removeItem('platform:ai-hint-dismissed:account-a'));
-  await withApp(page, hintState);
-  await page.locator('notice-rows-screen a.row').nth(1).click();
-  const hint = page.getByRole('region', { name: 'AI 연결 안내' });
-  await expect(hint).toBeVisible();
+  await expect(hint).toContainText('AI 키를 연결하면 세 줄로 요약해 줘요');
+  expect((await hint.getByRole('button', { name: 'AI 키 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(hint.getByRole('button', { name: 'AI 안내 닫기' })).toHaveCount(0);
   await withApp(page, { aiKeys: [liveKey] });
   await expect(hint).toHaveCount(0);
   await withApp(page, { aiKeys: [] });
-  await hint.getByRole('button', { name: 'AI 연결하기' }).click();
+  await hint.getByRole('button', { name: 'AI 키 연결하기' }).click();
   await expect(page).toHaveURL(/keys=1/);
   await expect(page.locator('platform-settings-screen')).toBeVisible();
+});
+
+test('AI key sheet: opens on an empty-summary notice, leads to the key page and back, and stays quiet for 2 days after dismissal', async ({ page }, info) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => { localStorage.removeItem('platform:ai-key-sheet:account-a'); localStorage.removeItem('platform:ai-key-sheet:account-b'); });
+  await withApp(page, { ...hintState, pushStatus: 'on' });
+  // 처음 자동으로 골라진 공지에서는 뜨지 않는다.
+  const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
+  await expect(sheet).toHaveCount(0);
+  const row = page.locator('notice-rows-screen a.row').nth(1);
+  const title = (await row.locator('.title').first().innerText().catch(() => ''))?.trim();
+  await row.click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toContainText('AI 키를 연결하면 이 기능을 쓸 수 있어요');
+  await expect(sheet).toContainText('요약, 번역, 인턴십 판정은 내 AI 키로 처리돼요.');
+  expect((await sheet.getByRole('button', { name: '설정에서 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
+  await expect(page).toHaveURL(/keys=1/);
+  await expect(page.locator('platform-settings-screen')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await page.goBack();
+  // 휴대폰은 보던 공지로 돌아온다. PC는 설정에서 나올 때 상세 칸을 닫는 기존 규칙(usability.md)을 따른다.
+  if (info.project.name === 'mobile') {
+    await expect(page.locator('notice-detail-screen')).toBeVisible();
+    if (title) await expect(page.locator('notice-detail-screen')).toContainText(title.slice(0, 6));
+  } else await expect(page).not.toHaveURL(/view=settings/);
+  await expect(sheet).toHaveCount(0);   // 연결하러 다녀왔으면 2일 동안 다시 묻지 않는다
+  if (info.project.name !== 'mobile') await page.locator('notice-rows-screen a.row').nth(1).click();
+  // 다른 계정에서는 따로 뜬다. [나중에]·ESC·바깥 누르기로 닫고 같은 계정에는 다시 안 뜬다.
+  await withApp(page, { authUserId: 'account-b' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: '나중에' }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(await page.evaluate(() => Number(localStorage.getItem('platform:ai-key-sheet:account-b')))).toBeGreaterThan(0);
+  await withApp(page, { authUserId: 'account-a' });
+  await page.evaluate(() => localStorage.removeItem('platform:ai-key-sheet:account-a'));
+  await withApp(page, { aiPrefs: { aiEnabled: false } }); await withApp(page, { aiPrefs: { aiEnabled: true } });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+});
+
+test('AI key sheet stays away for a connected key and an unknown key state', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => localStorage.removeItem('platform:ai-key-sheet:account-a'));
+  await withApp(page, { ...hintState, pushStatus: 'on', aiKeys: [liveKey] });
+  await page.locator('notice-rows-screen a.row').nth(1).click();
+  const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
+  await expect(page.locator('notice-detail-screen')).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await withApp(page, { aiKeys: [], byokLoading: true });
+  await expect(sheet).toHaveCount(0);
+  await withApp(page, { byokLoading: false, byokOn: false });
+  await expect(sheet).toHaveCount(0);
+  await withApp(page, { byokOn: true });
+  await expect(sheet).toBeVisible();
 });
 
 test('the AI connect line stays hidden while the key state is unknown (loading, unreachable, feature off)', async ({ page }) => {
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
-  await page.evaluate(() => localStorage.removeItem('platform:ai-hint-dismissed:account-a'));
+  await page.evaluate(sheetSeen('account-a'));
   await withApp(page, { ...hintState, byokLoading: true });
   await page.locator('notice-rows-screen a.row').nth(1).click();
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);

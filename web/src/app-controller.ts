@@ -254,7 +254,7 @@ export class AppController extends Reactive {
     calendarAuto: { state: true },
     accountBusy: { state: true }, accountError: { state: true },
     sharedDetail: { state: true }, shareWide: { state: true },
-    aiHintTick: { state: true }, deepId: { state: true }, preview: { state: true }, deepNotice: { state: true },
+    deepId: { state: true }, preview: { state: true }, deepNotice: { state: true },
     summarizing: { state: true }, summaryError: { state: true }, summaryErrorId: { state: true },
     profile: { state: true }, isAdmin: { state: true }, profileStatus: { state: true }, profileMessage: { state: true }, profileError: { state: true }, settingsSection: { state: true },
     onboardingOpen: { state: true }, onboardingDismissed: { state: true }, onboardingBusy: { state: true }, onboardingError: { state: true },
@@ -348,8 +348,6 @@ export class AppController extends Reactive {
   summaryTime: string | null = null;
   summarizing: string | null = null;
   /** AI 연결 안내를 닫은 횟수 표시(바뀌면 화면이 다시 그려진다). */
-  aiHintTick = 0;
-  private aiHintSession = new Set<string>();
   accountBusy = false;
   /** 서버가 캘린더를 자동으로 맞추는 상태(연결할 때 맡긴 구글 열쇠가 있는지, 마지막으로 맞춘 시각, 오류) */
   calendarAuto: GoogleAutoStatus = { active: false, error: null, lastRunAt: null };
@@ -1476,22 +1474,11 @@ export class AppController extends Reactive {
     return next;
   }
 
-  /** 키가 없는 사용자에게 공지 상세에서 AI 연결을 한 줄로 권할지(첫 설정에서 AI 키를 빼서 이 자리에서 권한다, 2026-11-18).
-   * 키 상태를 다 불러와 "없다"고 확인됐고, 이 계정이 안내를 닫은 적이 없을 때만 true다. 닫기는 이 기기에 계정별로 기억한다(다른 계정의 닫기는 보지 않는다). */
+  /** 키가 없는 사용자에게 공지 상세에서 AI 연결을 권할지(첫 설정에서 AI 키를 빼서 이 자리에서 권한다, 2026-11-18).
+   * 키 상태를 다 불러와 "없다"고 확인됐고 요약·판정을 켜 둔 계정일 때 true다. 연결하기 전까지 요약 자리의 한 줄은 계속 둔다. */
   aiHintShown(): boolean {
-    const userId = this.authUserId;
-    if (!userId || this.hasUsableAiKey() !== false) return false;
-    if (!this.aiPrefs.aiEnabled) return false;   // 요약·판정을 꺼 둔 사용자에게는 연결을 권하지 않는다
-    if (this.aiHintSession.has(userId)) return false;
-    try { return localStorage.getItem(`platform:ai-hint-dismissed:${userId}`) !== '1'; } catch { return true; }
-  }
-
-  dismissAiHint(): void {
-    const userId = this.authUserId;
-    if (!userId) return;
-    this.aiHintSession.add(userId);
-    try { localStorage.setItem(`platform:ai-hint-dismissed:${userId}`, '1'); } catch { /* 저장하지 못하면 이번 방문 동안만 닫는다 */ }
-    this.aiHintTick += 1;
+    if (!this.authUserId || this.hasUsableAiKey() !== false) return false;
+    return this.aiPrefs.aiEnabled;   // 요약·판정을 꺼 둔 사용자에게는 연결을 권하지 않는다
   }
 
   /** 상세에 "내 진행 상태"를 보일지: 기록을 불러왔고, 저장했거나 이미 기록이 있을 때. */

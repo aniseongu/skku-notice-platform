@@ -6,6 +6,11 @@ import { installBannerDismissed, installBannerDue, installMode, isStandalone, MA
 
 const KEY = 'install-banner';
 
+/** 설치 배너가 지금 뜨는 조건(닫은 기록·토스트 제외). 다른 시트가 기다릴지 정할 때 쓴다. */
+export function installBannerWanted(app: AppController): boolean {
+  return installMode(navigator.userAgent, isStandalone(), !!app.install) !== 'none' && installBannerDue(remember(KEY), Date.now()) && window.matchMedia('(max-width: 719px)').matches;
+}
+
 /** 휴대폰 브라우저에서 홈 화면 설치 방법을 화면 아래에 보여 준다. */
 export function InstallBanner({ app }: { app: AppController }) {
   const [closed, setClosed] = useState(false);
