@@ -81,7 +81,7 @@ async function open(page: Page, user: string, admin: boolean, path = '/?api=samp
 // 계정 정보를 다 받기 전까지(최대 5초) 설정은 숨겨 두므로 첫 확인만 넉넉히 기다린다.
 async function settled(page: Page) { await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible({ timeout: 15000 }); }
 // 그래프는 접혀 있어서 보려면 한 번 펼친다.
-const openCharts = async (page: Page) => { const head = page.getByRole('button', { name: '그래프 보기' }); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); };
+const openCharts = async (_page: Page) => { /* 그래프는 처음부터 보인다 */ };
 const row = (page: Page) => page.getByRole('link', { name: /^관리자/ });
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -318,7 +318,7 @@ test('admin console: status strip says everything is fine, and the old "확인�
   expect(order.indexOf('서버')).toBeLessThan(order.indexOf('워커'));
   expect(order.indexOf('워커')).toBeLessThan(order.indexOf('처리 대기'));
   expect(order.indexOf('처리 대기')).toBeLessThan(order.indexOf('사용자'));
-  expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('그래프'));
+  expect(order.indexOf('사용자')).toBeLessThan(order.indexOf('서버 그래프'));
   await expect(page.getByText('확인 필요', { exact: true })).toHaveCount(0);
 });
 

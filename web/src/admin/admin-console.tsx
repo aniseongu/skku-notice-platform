@@ -438,17 +438,7 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
   const status = lastAt == null ? null : liveNow
     ? <span className={`inline-flex items-center gap-[6px] ${SIDE_INFO}`}><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
     : <span className={SIDE_INFO}>멈춤</span>;
-  const [open, setOpen] = useState(false);
   return <>
-    <Section title="그래프">
-      <div className={BOX}>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={COLLAPSE_ROW}>
-          <span>그래프 보기</span>
-          <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-        </button>
-      </div>
-    </Section>
-    {open ? <>
     <Section title="서버 그래프" action={<span className="inline-flex items-center gap-[10px]">{status}<SegmentedChoice label="그래프 기간" options={RANGES} value={range} onPick={setRange} /></span>}>
       {series.query.isError && !data ? <Failed onRetry={() => { void series.query.refetch(); }} /> : !data ? <ChartSkeleton count={3} grid={grid} /> : <div className={grid}>
         <Chart title="메모리 사용률" kind="line" x={cols.sx} y={cols.mem} max={100} format={pct} />
@@ -464,7 +454,6 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
         <Chart title="새 공지" kind="bars" x={cols.hx} y={cols.notices} format={num} headline="sum" />
       </div>}
     </Section>
-    </> : null}
   </>;
 }
 
