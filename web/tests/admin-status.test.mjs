@@ -92,3 +92,15 @@ test('strip target prefers an on-page section over report and request tabs', () 
   assert.equal(stripTarget([{ section: 'reports', label: '신고 1', tone: 'warn' }, { section: 'push', label: '알림 못 보냄 2', tone: 'warn' }]).section, 'push');
   assert.equal(stripTarget([{ section: 'requests', label: '문의 1', tone: 'warn' }]).section, 'requests');
 });
+
+import { isLongIdle, LONG_IDLE_DAYS } from '../src/admin/admin-format.ts';
+test('isLongIdle: 휴면이 아닌데 21일을 넘게 안 쓴 사람만', () => {
+  const day = 86400_000;
+  const at = (days) => new Date(Date.now() - days * day).toISOString();
+  assert.equal(LONG_IDLE_DAYS, 21);
+  assert.equal(isLongIdle({ dormant: false, last_active_at: at(23) }), true);
+  assert.equal(isLongIdle({ dormant: true, last_active_at: at(30) }), false);   // 휴면이면 '휴면'만
+  assert.equal(isLongIdle({ dormant: false, last_active_at: at(5) }), false);
+  assert.equal(isLongIdle({ dormant: false, last_active_at: null }), false);    // 사용 기록 없음은 해당 없음
+  assert.equal(isLongIdle({ last_active_at: at(30) }), false);                  // 옛 응답(dormant 없음)
+});

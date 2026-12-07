@@ -76,6 +76,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
         { ...base, user_id: 'u1', email: 'a@example.com', name: '김성대', ai_providers: ['gemini'], ai_key_error: true, dormant: false, sanction: none },
         { ...base, user_id: 'u2', email: 'dormant@example.com', name: '이휴면', devices: 0, last_active_at: ago(30 * 86400_000), dormant: true, sanction: none },
         { ...base, user_id: 'u3', email: 'sanction@example.com', name: '박제재', dormant: false, sanction: { hidden_posts: 2, reports_received: 3, blocked_by_users: 1 } },
+        { ...base, user_id: 'u5', email: 'idle@example.com', name: '정오래', last_active_at: ago(23 * 86400_000), dormant: false, sanction: none },
         { ...base, user_id: 'u4', email: 'both@example.com', name: '최둘다', devices: 0, last_active_at: null, dormant: true, sanction: { hidden_posts: 0, reports_received: 1, blocked_by_users: 0 } },
       ];
       const q = (body.p_query ?? '').toLowerCase();
@@ -601,9 +602,13 @@ const openUsers = async (page: Page, users: NonNullable<MockOptions['users']>, d
 test('admin users: dormant and sanction badges, filters send p_filter and reset the page', async ({ page }) => {
   const users = { calls: [] as Array<{ filter: string | null; query: string; offset: number; at: number }> };
   await openUsers(page, users);
-  await expect(page.getByText('사용자 4명')).toBeVisible();
+  await expect(page.getByText('사용자 5명')).toBeVisible();
   await expect(page.locator('.badge', { hasText: /^휴면$/ })).toHaveCount(2);
   await expect(page.locator('.badge', { hasText: /^제재$/ })).toHaveCount(2);
+  // 기기가 있어 휴면은 아니지만 23일 전에 쓴 사람은 '오래 안 씀'만, 휴면은 '휴면'만(둘 다 달리지 않는다), 최근에 쓴 사람·기록 없는 사람은 없음.
+  await expect(page.locator('.badge', { hasText: /^오래 안 씀$/ })).toHaveCount(1);
+  await expect(page.locator('div.row, [class*=row]', { hasText: '정오래' }).locator('.badge', { hasText: /^휴면$/ })).toHaveCount(0);
+  await expect(page.getByText('23일 전 사용')).toBeVisible();
   await expect(page.getByText('신고로 숨김 2 · 신고 3 · 차단됨 1')).toBeVisible();
   await expect(page.getByText('키 오류')).toBeVisible();
   expect(users.calls[0].filter).toBeNull();
@@ -639,6 +644,7 @@ test('admin users: an old server response without the new fields shows no badges
   await openUsers(page, users);
   await expect(page.locator('.badge', { hasText: /^휴면$/ })).toHaveCount(0);
   await expect(page.locator('.badge', { hasText: /^제재$/ })).toHaveCount(0);
+  await expect(page.locator('.badge', { hasText: /^오래 안 씀$/ })).toHaveCount(0);   // dormant 필드가 없으면 휴면 여부를 모르니 달지 않는다
   await expect(page.getByText('키 오류')).toBeVisible();
 });
 

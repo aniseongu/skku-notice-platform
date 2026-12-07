@@ -14,7 +14,7 @@ import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
 import { createFlow, type Flow } from './admin-flow';
 import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchUsers, type UsersOnly } from './admin-hooks';
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
-import { ago, bytes, until } from './admin-format';
+import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
 import { LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
@@ -591,12 +591,12 @@ function UsersPage() {
     <div className="mb-[8px]"><SegmentedChoice label="사용자 거르기" options={USER_FILTERS} value={only} onPick={pick} grid columns={3} touchHeight /></div>
     {list.isError && !list.data ? <Failed onRetry={() => { void list.refetch(); }} /> : !list.data ? <Loading rows={6} />
       : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
-      : <div className={BOX}>{rows.map((user) => <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
+      : <div className={BOX}>{rows.map((user) => { const longIdle = isLongIdle(user); return <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
         <div className={`${ROW_MAIN} flex flex-col gap-[4px]`}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
           <p className={`${ROW_META} mt-0`}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
-        {!user.onboarded || user.ai_providers?.length || user.ai_key_error || user.dormant || sanctionText(user) ? <div className="flex flex-wrap items-center gap-[6px]">
-          {user.dormant ? <span className={BADGE_TONE.soon}>휴면</span> : null}
+        {!user.onboarded || user.ai_providers?.length || user.ai_key_error || user.dormant || longIdle || sanctionText(user) ? <div className="flex flex-wrap items-center gap-[6px]">
+          {user.dormant ? <span className={BADGE_TONE.soon}>휴면</span> : longIdle ? <span className={BADGE}>오래 안 씀</span> : null}
           {sanctionText(user) ? <span className={BADGE_TONE.danger}>제재</span> : null}
           {!user.onboarded ? <span className={BADGE_TONE.soon}>첫 설정 전</span> : null}
           {user.ai_key_error ? <span className={`${BADGE_TONE.danger} inline-flex items-center gap-[4px]`}><span aria-hidden="true" className="size-[6px] rounded-full bg-danger" />키 오류</span> : null}
@@ -605,7 +605,7 @@ function UsersPage() {
         {sanctionText(user) ? <p className={`${ROW_META} mt-0`}>{sanctionText(user)}</p> : null}
         <p className={`${ROW_META} mt-0`}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
         </div>
-      </div>)}</div>}
+      </div>; })}</div>}
     {pages > 1 ? <div className="mt-[8px] flex items-center justify-between gap-[8px]">
       <button type="button" className={TEXT_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
       <span className="text-[13px] text-ink-2 tabular-nums">{page} / {pages}</span>
