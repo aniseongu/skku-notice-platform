@@ -1168,7 +1168,9 @@ test('first-run setup layout: header and body share one column, the close contro
       expect(brand.x).toBeLessThan(main.x);
       expect(brand.x + brand.width).toBeLessThanOrEqual(main.x + 1);
       await expect(page.locator('.onb-brand-lockup')).toHaveText('성공');
-      await expect(page.locator('.onb-brand-lockup svg')).toBeVisible();
+      await expect(page.locator('.onb-brand-lockup svg')).toHaveCount(2);
+      await expect(page.locator('.onb-brand-lockup svg').first()).toBeVisible();
+      await expect(page.locator('.onb-brand-lockup svg').last()).toBeVisible();
       await expect(page.locator('.onb-steplist li[data-state="current"]')).toContainText('주전공');
     } else {
       await expect(page.locator('.onb-brand')).toBeHidden();

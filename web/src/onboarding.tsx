@@ -11,7 +11,7 @@ import {
   KEYWORD_SUGGESTIONS, REQUIRED_ITEMS, STEPS, STEP_LABEL, canContinue, earlierMissing, filterDepartments, initialDraft, missingHint, nextStep, previousStep,
   resumeStep, savedBefore, stepIndex, toggleValue, withPrograms, type Draft, type DoubleAnswer, type Step,
 } from './onboarding-flow';
-import { APP_NAME } from './brand';
+import { BrandLockup } from './notice-layout';
 import { NoticeExample } from './notice-example';
 import { AlertIcon } from './alert-icon';
 import { BoardRequest } from './board-request';
@@ -379,7 +379,7 @@ export function Onboarding({ app }: { app: AppController }) {
     {app.toast ? <div className="toast fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-[70] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status">{app.toast}</div> : null}
     {/* 넓은 화면에서만 보이는 왼쪽 칸: 앱 아이콘과 이름, 설명, 단계 목록. 진행 정보는 오른쪽 progressbar가 알리므로 낭독기에서는 건너뛴다. */}
     <aside className="onb-brand hidden min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-between min-[900px]:gap-[32px] min-[900px]:border-r min-[900px]:border-line min-[900px]:bg-[color-mix(in_oklch,var(--accent)_8%,var(--bg))] min-[900px]:pt-[40px] min-[900px]:pr-[44px] min-[900px]:pb-[48px] min-[900px]:pl-[44px]" aria-hidden="true">
-      <div className="onb-brand-lockup flex items-center gap-[10px] text-[17px] font-bold tracking-[-0.02em]"><svg className="brand-mark size-[32px] text-accent"><use href="icons/sprite.svg#brand" /></svg>{APP_NAME}</div>
+      <div className="onb-brand-lockup flex items-center"><BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" /></div>
       <div className="onb-brand-copy grid gap-[10px]">
         <h2 className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em]">내 전공에 맞는 공지만<br />골라서 받아요</h2>
         <p className="m-0 text-[15px] text-ink-2">{step === 'notify' ? '알림을 켜면 새 공지를 바로 받아 볼 수 있어요.' : '몇 가지만 고르면 필요한 게시판과 알림을 맞춰 드려요.'}</p>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 // 로그인 전용 화면. 로그인하기 전에는 앱의 어떤 부분도 보이지 않고 이 화면만 뜬다.
-import { APP_NAME } from './brand';
+import { BrandLockup } from './notice-layout';
 import type { AppController } from './app-controller';
 import { InstallBanner } from './install-banner';
 import { NoticeExample } from './notice-example';
@@ -29,7 +29,7 @@ export function LoginScreen({ app }: { app: AppController }) {
     <div className="flex flex-1 flex-col w-full px-[20px] py-0 min-[720px]:my-auto min-[720px]:flex-none min-[720px]:max-w-[420px] min-[720px]:self-center min-[720px]:px-0 min-[720px]:py-[48px]">
       <div className="flex flex-1 flex-col pt-[calc(48px_+_env(safe-area-inset-top))] min-[720px]:flex-none min-[720px]:pt-0">
         {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다), 그 아래 TDS Top의 그림 자리에 알림 예시를 둔다. */}
-        <div className="flex items-center gap-[10px] mb-[28px] text-[22px] leading-[30px] font-bold text-ink"><svg className="w-[48px] h-[48px] flex-none" aria-hidden="true"><use href="icons/sprite.svg#brand" /></svg><span>{APP_NAME}</span></div>
+        <div className="mb-[28px]"><BrandLockup symbolClass="size-[48px]" wordmarkClass="h-[26px] w-[47.6px]" className="gap-[8px]" /></div>
         <NoticeExample idPrefix="login" />
         <div className="pt-[32px]">
           <h1 className="m-0 text-[28px] leading-[38px] font-bold tracking-[-0.02em] overflow-visible text-clip whitespace-normal break-keep min-[720px]:text-[30px] min-[720px]:leading-[40px]">필요한 성균관대 공지만<br />알려 줘요</h1>
