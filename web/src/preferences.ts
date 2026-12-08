@@ -49,3 +49,18 @@ export async function saveSavedOrderPreference(client: SupabaseClient, userId: s
   const { error } = await client.from('user_preferences').upsert({ user_id: userId, saved_order: order }, { onConflict: 'user_id' });
   if (error) throw error;
 }
+
+/** 내 질문에 답이 달리면 알릴지. 열이 아직 없으면(마이그레이션 전) null이라 스위치를 숨긴다. 행이 없으면 기본값(켜짐). */
+export async function loadQuestionRepliesPreference(client: SupabaseClient, userId: string): Promise<boolean | null> {
+  const { data, error } = await client.from('user_preferences').select('notify_question_replies').eq('user_id', userId).maybeSingle();
+  if (error) {
+    if ((error as { code?: unknown }).code === '42703') return null;
+    throw error;
+  }
+  return typeof data?.notify_question_replies === 'boolean' ? data.notify_question_replies : true;
+}
+
+export async function saveQuestionRepliesPreference(client: SupabaseClient, userId: string, enabled: boolean): Promise<void> {
+  const { error } = await client.from('user_preferences').upsert({ user_id: userId, notify_question_replies: enabled }, { onConflict: 'user_id' });
+  if (error) throw error;
+}

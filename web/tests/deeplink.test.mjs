@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isNoticeId, noticeLink, noticeIdFromSearch, withoutNotice, withRestoredNotice, loadPublicNotice, publicRowToNotice } from '../src/deeplink.ts';
+import { focusFromSearch, focusFromValue, isNoticeId, noticeLink, noticeIdFromSearch, withoutNotice, withRestoredNotice, loadPublicNotice, publicRowToNotice } from '../src/deeplink.ts';
 
 test('notice id format matches the database function', () => {
   for (const id of ['skku-notice01/12345', 'linkareer/987', 'a/1']) assert.equal(isNoticeId(id), true, id);
@@ -56,4 +56,13 @@ test('update reload carries the open notice and restore flag, and entry cleanup 
   const cleaned = new URL(withoutNotice(url)).searchParams;
   assert.equal(cleaned.has('notice') || cleaned.has('restore'), false);
   assert.equal(cleaned.get('tab'), 'saved');
+});
+
+test('focus=questions is the only known focus value and is dropped with the notice query', () => {
+  assert.equal(focusFromSearch('?notice=a%2F1&focus=questions'), 'questions');
+  for (const value of ['', 'Questions', 'other', 'questions ', null, undefined, 5]) assert.equal(focusFromValue(value), null, String(value));
+  assert.equal(focusFromSearch('?notice=a%2F1&focus=nope'), null);
+  assert.equal(noticeLink('a/1', 'https://app.example/?x=1', 'questions'), 'https://app.example/?notice=a%2F1&focus=questions');
+  assert.equal(noticeLink('a/1', 'https://app.example/'), 'https://app.example/?notice=a%2F1');
+  assert.equal(withoutNotice('https://app.example/?notice=a%2F1&focus=questions&tab=all'), 'https://app.example/?tab=all');
 });

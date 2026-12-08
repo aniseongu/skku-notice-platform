@@ -7,6 +7,9 @@ export interface ReviewDraft { satisfaction: Stars | null; learning: Stars | nul
 
 export interface QuestionsModel {
   key: string;
+  /** 내 질문에 답이 달린 알림으로 들어왔다. 구역을 펼치고 그 자리로 스크롤한다. */
+  focus?: boolean;
+  focused?: () => void;
   status: 'loading' | 'ready' | 'failed';
   questions: Question[];
   experiences: Experiences;
@@ -186,10 +189,20 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
   const [reviewing, setReviewing] = useState(false);
   const [asking, setAsking] = useState(false);
   const autoOpened = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const focusDone = useRef(false);
   useEffect(() => { model.load(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.questions.some((q) => q.mine) || model.experiences.posts.some((p) => p.mine)) setOpen(true); }
   }, [model.status, model.questions, model.experiences]);
+  // 알림으로 들어오면 구역을 펼치고 글이 올 때까지 기다렸다가(불러오기가 끝난 뒤) 그 자리로 한 번만 스크롤한다.
+  useEffect(() => {
+    if (!model.focus || focusDone.current || model.status === 'loading') return;
+    focusDone.current = true;
+    setOpen(true);
+    model.focused?.();
+    requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ block: 'nearest' }));
+  }, [model.focus, model.status]);  // eslint-disable-line react-hooks/exhaustive-deps
   const top = model.questions.filter((q) => !q.parentId && !q.detached);
   const detached = model.questions.filter((q) => q.detached);
   const repliesOf = (id: string) => model.questions.filter((q) => q.parentId === id && !q.detached);
@@ -200,7 +213,7 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
   const { experiences } = model;
   const summary = model.status === 'loading' ? '불러오는 중' : model.status === 'failed' ? '불러오지 못했어요' :
     [experiences.count ? `후기 ${experiences.count}` : '', top.length ? `질문 ${top.length}` : ''].filter(Boolean).join(' · ');
-  return <section className={`${DETAIL_SECTION} qe [&:has([data-qe-editing])_.qe-create]:hidden`} aria-labelledby="sec-qe">
+  return <section ref={sectionRef} className={`${DETAIL_SECTION} qe [&:has([data-qe-editing])_.qe-create]:hidden`} aria-labelledby="sec-qe">
     <h3 id="sec-qe" className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="qe-body" onClick={() => setOpen(!open)}>
         <span>질문·후기</span><span className="flex items-center gap-[8px] font-medium">{open ? null : summary}

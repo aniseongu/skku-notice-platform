@@ -418,3 +418,45 @@ test('waitUntil work is capped so a stuck task cannot keep the old worker busy',
   assert.ok(delays.includes(10000));
   assert.equal(w.opened[0], 'https://cse.skku.edu/a');   // 이동 동작은 그대로다
 });
+
+test('a question-reply alert opens the app notice with the question section focus', async () => {
+  const w = worker();
+  const url = `${w.scope}?notice=skku-notice01%2F12345&focus=questions`;
+  await w.push({ title: '장학 안내', body: '내 질문에 새 답이 달렸어요', url, tag: 'qe:7f3c2a10-1111-4222-8333-444455556666' });
+  const notification = w.notifications.at(-1);
+  assert.equal(notification.data.notice, 'skku-notice01/12345');
+  assert.equal(notification.data.focus, 'questions');
+  await w.click(notification);
+  assert.equal(w.opened.at(-1), `${w.scope}?notice=skku-notice01%2F12345&focus=questions&push=1`);
+});
+
+test('a question-reply alert focuses the open app window through the message channel', async () => {
+  const messages = [];
+  const client = { url: 'https://example.github.io/skku-notice-alert/', focus: async () => {}, postMessage(message, ports) { messages.push(message); ports[0].postMessage(true); } };
+  const w = worker([client], { MessageChannel });
+  const url = `${w.scope}?notice=skku-notice01%2F12345&focus=questions`;
+  await w.push({ title: 't', url, tag: 'qe:abc-123' });
+  await w.click(w.notifications.at(-1));
+  assert.equal(JSON.stringify(messages), JSON.stringify([{ type: 'open-notice', noticeId: 'skku-notice01/12345', focus: 'questions' }]));
+  assert.deepEqual(w.opened, []);
+});
+
+test('a question-reply alert never trusts a loose url or tag', async () => {
+  const w = worker();
+  const good = `${w.scope}?notice=skku-notice01%2F12345&focus=questions`;
+  const cases = [
+    [`${w.scope}?notice=skku-notice01%2F12345&focus=questions&x=1`, 'qe:abc'],
+    [`${w.scope}?notice=skku-notice01%2F12345&focus=other`, 'qe:abc'],
+    [`${w.scope}?notice=bad&focus=questions`, 'qe:abc'],
+    [`${w.scope}?notice=skku-notice01%2F12345&focus=questions#x`, 'qe:abc'],
+    [`https://evil.example/skku-notice-alert/?notice=skku-notice01%2F12345&focus=questions`, 'qe:abc'],
+    [`${w.scope}other/?notice=skku-notice01%2F12345&focus=questions`, 'qe:abc'],
+    [good, 'qe:../x'], [good, 'qe:'], [good, 'notice-x'],
+  ];
+  for (const [url, tag] of cases) {
+    await w.push({ title: 't', url, tag });
+    const data = w.notifications.at(-1).data;
+    assert.equal(data.focus, null, `${tag} ${url}`);
+    assert.equal(data.notice, null, `${tag} ${url}`);
+  }
+});

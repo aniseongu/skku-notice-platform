@@ -87,7 +87,7 @@ test('an OS notification click while the inbox window is open closes it and open
   const start = source.indexOf('  private onWorkerMessage = ');
   const text = source.slice(start, source.indexOf('\n  };', start) + 5).replace('private onWorkerMessage =', 'onWorkerMessage =');
   const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${text.replace('onWorkerMessage = (event: MessageEvent) =>', 'onWorkerMessage(event)')} })`)).runInNewContext({
-    isNoticeId: () => true, navigator: { serviceWorker: { controller: 'sw' } }, location: { href: 'https://x/' }, history: { pushState() {} }, noticeLink: () => 'https://x/',
+    isNoticeId: () => true, focusFromValue: (value) => (value === 'questions' ? 'questions' : null), navigator: { serviceWorker: { controller: 'sw' } }, location: { href: 'https://x/' }, history: { pushState() {} }, noticeLink: () => 'https://x/',
   });
   const app = Object.assign(new Controller(), {
     authReady: true, gated: false, view: 'all', inboxDialogOwner: 'u', deepId: null, deepLookup: null,

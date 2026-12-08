@@ -6,7 +6,8 @@ import os
 import re
 import time
 from datetime import UTC, datetime
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
+from uuid import UUID
 
 import requests
 from py_vapid import Vapid
@@ -97,6 +98,22 @@ class PushStore(NoticeStore):
             "p_status": status,
         }
         self._request("POST", "rpc/mark_saved_deadline_reminder", json=payload)
+
+    def question_reply_candidates(self) -> list[dict]:
+        return self._request("POST", "rpc/list_question_reply_push_candidates", json={"p_limit": 20}).json()
+
+    def claim_question_reply(self, candidate: dict) -> dict | None:
+        payload = {
+            "p_user_id": candidate["user_id"],
+            "p_subscription_id": candidate["subscription_id"],
+            "p_question_id": candidate["question_id"],
+        }
+        return self._request("POST", "rpc/claim_question_reply_push", json=payload).json()
+
+    def mark_question_reply(self, claim: dict, status: str) -> None:
+        self._request("POST", "rpc/mark_question_reply_push", json={
+            "p_claim_token": claim["claim_token"], "p_status": status,
+        })
 
     def mark_required(self, user_id: str, missing_key: str) -> None:
         payload = {"p_user": user_id, "p_missing_key": missing_key}
@@ -376,6 +393,59 @@ DIGEST_MAX_BYTES = 3800
 DIGEST_MAX_ITEMS = 20
 
 
+def question_reply_url(app_url: str, notice_id: str) -> str | None:
+    """Only target the app over HTTPS, with encoded, bounded notice identifiers."""
+    try:
+        url = urlsplit(app_url)
+        if (
+            url.scheme != "https" or url.hostname != urlsplit(APP_URL).hostname
+            or url.username or url.password or url.port not in (None, 443)
+            or url.path not in ("", "/") or url.query or url.fragment
+            or not isinstance(notice_id, str) or not notice_id or len(notice_id) > 512
+            or re.search(r"[\x00-\x20\x7f]", notice_id)
+            or re.search(r"[\x00-\x20\x7f]", app_url)
+        ):
+            return None
+        return urljoin(app_url, "?" + urlencode({"notice": notice_id, "focus": "questions"}))
+    except (TypeError, ValueError):
+        return None
+
+
+def compose_question_reply(candidate: dict) -> tuple[str, str]:
+    count = candidate["answer_count"]
+    body = "내 질문에 새 답이 달렸어요" if count == 1 else f"새 답 {count}개가 달렸어요"
+    return candidate["title"], body
+
+
+def run_question_reply_batch(
+    store: PushStore, private_key: str, subject: str, now: datetime, app_url: str = APP_URL,
+) -> dict[str, int]:
+    counts = {"sent": 0, "expired": 0, "retry": 0, "skipped": 0}
+    for candidate in store.question_reply_candidates()[:20]:
+        claim = store.claim_question_reply(candidate)
+        if claim is None:
+            counts["skipped"] += 1
+            continue
+        url = question_reply_url(app_url, claim["notice_id"])
+        try:
+            question_id = str(UUID(claim["question_id"]))
+        except (ValueError, TypeError, AttributeError):
+            question_id = None
+        outcome = "retry"
+        if url and question_id and isinstance(claim["answer_count"], int) and claim["answer_count"] > 0:
+            title, body = compose_question_reply(claim)
+            outcome = send_one(
+                _subscription(claim), private_key, subject, user_id=claim["user_id"], title=title, body=body,
+                url=url, tag=f"qe:{question_id}",
+            )
+        if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
+            outcome = "expired"
+        else:
+            store.mark_question_reply(claim, "sent" if outcome == "sent" else "failed")
+        counts[outcome] += 1
+    return counts
+
+
 def _digest_payload(candidates: list[dict], tag: str, inbox_url: str) -> bytes | None:
     payload = {
         "title": f"밤사이 알림 {len(candidates)}건",
@@ -628,6 +698,15 @@ def main() -> int:
                 ops.fail(error)
                 print(f"Saved deadline reminder batch error: {type(error).__name__}", flush=True)
                 saved = {"sent": 0, "expired": 0, "retry": -1}
+            ops.stage = "question_reply"
+            try:
+                replies = run_question_reply_batch(store, private_key, subject, datetime.now(UTC), app_url)
+                if replies["retry"] and (not ops.failure or ops.failure.get("partial")):
+                    ops.fail("DeliveryFailed")
+            except Exception as error:
+                ops.fail(error)
+                print(f"Question reply push batch error: {type(error).__name__}", flush=True)
+                replies = {"sent": 0, "expired": 0, "retry": -1}
             ops.stage = "feedback"
             feedback = run_feedback_batch(
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
@@ -654,6 +733,8 @@ def main() -> int:
         f"required_sent={required['required_sent']} required_failed={required['required_failed']} "
         f"saved_deadline_sent={saved['sent']} saved_deadline_expired={saved['expired']} "
         f"saved_deadline_retry={saved['retry']} "
+        f"question_reply_sent={replies['sent']} question_reply_expired={replies['expired']} "
+        f"question_reply_retry={replies['retry']} "
         f"feedback_sent={feedback['feedback_sent']} feedback_retry={feedback['feedback_retry']} "
         f"feedback_dropped={feedback['feedback_dropped']}",
         flush=True,
@@ -664,6 +745,7 @@ def main() -> int:
         or deferred["retry"] != 0
         or required["required_failed"] != 0
         or saved["retry"] != 0
+        or replies["retry"] != 0
     )
 
 

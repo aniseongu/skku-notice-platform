@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changeInbox, clearInbox, inboxTime, loadInbox, pruneInbox, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, visibleInbox, noticeIdOfItem, listenInboxChanged, INBOX_KEY } from '../src/inbox.ts';
+import { changeInbox, clearInbox, inboxTime, loadInbox, pruneInbox, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, visibleInbox, noticeIdOfItem, focusOfItem, listenInboxChanged, INBOX_KEY } from '../src/inbox.ts';
 
 function fakeStore(initial = []) {
   const data = new Map(initial);
@@ -181,3 +181,8 @@ test('unread count, notice id check and short time labels', () => {
   assert.match(inboxTime(NOW - 20 * DAY, NOW), /월 \d+일$/);
 });
 
+
+test('an inbox item opens the question section only when it carries the known focus', () => {
+  assert.equal(focusOfItem({ focus: 'questions' }), 'questions');
+  for (const focus of [undefined, 'other', '', null]) assert.equal(focusOfItem({ focus }), null, String(focus));
+});

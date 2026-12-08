@@ -1593,6 +1593,28 @@ test('notifications page: this device and the device list, like the original set
   expect((await calls(page)).filter((c) => c[0] === 'remove')).toEqual([['remove', 'd2']]);
 });
 
+test('notifications page: the question-reply switch is one tap and sits between 이 기기 and 받을 게시판', async ({ page }) => {
+  await settingsAt(page, '&section=notifications');
+  const screen = page.locator('platform-settings-screen');
+  const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true,
+    refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies' });
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 질문', '받을 게시판', '알림 기기']);
+  const toggle = screen.getByRole('switch', { name: /내 질문에 답이 달리면 알려줘요/ });
+  await toggle.scrollIntoViewIfNeeded();
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  expect((await calls(page)).filter((c) => c[0] === 'replies')).toEqual([['replies', false]]);
+  await withApp(page, { questionReplies: false });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  expect((await calls(page)).filter((c) => c[0] === 'replies')).toEqual([['replies', true]]);
+  // 열이 없으면(null) 스위치를 그리지 않는다.
+  await withApp(page, { questionReplies: null });
+  await expect(toggle).toHaveCount(0);
+});
+
 test('notifications page: a failed device list shows one retry line, and a device save error shows once under 이 기기', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');

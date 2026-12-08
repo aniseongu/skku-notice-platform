@@ -8,6 +8,22 @@ function noticeIdOf(tag) {
   return id.length <= 200 && NOTICE_ID.test(id) ? id : null;
 }
 
+// 내 질문에 답이 달린 알림: tag `qe:<질문 id>`, url `<앱 주소>?notice=<공지 id>&focus=questions`.
+// 앱 주소(같은 출처·이 워커의 범위)이고 쿼리가 이 둘뿐일 때만 앱 안의 공지 질문 구역으로 연다. 그 밖은 일반 알림처럼 검사한 주소로 간다.
+const QUESTION_TAG = /^qe:[0-9a-zA-Z-]{1,64}$/;
+function questionTarget(tag, value) {
+  if (typeof tag !== 'string' || !QUESTION_TAG.test(tag) || typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    const scope = new URL(self.registration.scope);
+    if (url.origin !== scope.origin || url.pathname !== scope.pathname || url.username || url.password || url.hash) return null;
+    const keys = [...url.searchParams.keys()].sort().join(',');
+    const id = url.searchParams.get('notice');
+    if (keys !== 'focus,notice' || url.searchParams.get('focus') !== 'questions' || typeof id !== 'string' || id.length > 200 || !NOTICE_ID.test(id)) return null;
+    return { noticeId: id, focus: 'questions' };
+  } catch { return null; }
+}
+
 // waitUntil에 넘기는 작업이 끝없이 걸리면 이 워커가 바쁜 채로 남아 새 버전이 켜지지 못한다(대기 워커가 waiting에 머문다).
 // 알림 표시와 이동 동작은 그대로 두고, 기다리는 시간만 상한을 둔다.
 const WAIT_UNTIL_MAX_MS = 10000;
@@ -17,7 +33,7 @@ function capped(work) {
   return Promise.race([Promise.resolve(work), limit]).finally(() => clearTimeout(timer));
 }
 
-function openInApp(client, noticeId) {
+function openInApp(client, noticeId, focus) {
   if (typeof MessageChannel === 'undefined' || typeof client.postMessage !== 'function') return Promise.resolve(false);
   const { port1, port2 } = new MessageChannel();
   return new Promise((resolve) => {
@@ -28,7 +44,7 @@ function openInApp(client, noticeId) {
     };
     const timeout = setTimeout(() => finish(false), 250);
     port1.onmessage = (event) => finish(event.data === true);
-    try { client.postMessage({ type: 'open-notice', noticeId }, [port2]); }
+    try { client.postMessage(focus ? { type: 'open-notice', noticeId, focus } : { type: 'open-notice', noticeId }, [port2]); }
     catch { port2.close(); finish(false); }
   });
 }
@@ -138,7 +154,9 @@ self.addEventListener('push', (event) => {
   const body = typeof payload.body === 'string' ? payload.body : '새 공지가 도착했어요';
   const target = checkedTarget(payload.url);
   const tag = typeof payload.tag === 'string' ? payload.tag : GENERIC_TAG;
-  const noticeId = noticeIdOf(tag);
+  const question = questionTarget(tag, payload.url);
+  const noticeId = noticeIdOf(tag) ?? (question ? question.noticeId : null);
+  const focus = question ? question.focus : null;
   // 알림 표시를 먼저 시작하고 알림함 저장은 따로 시작한다. 저장이 느리거나 실패해도 알림은 뜬다.
   const shown = self.registration.showNotification(title, {
     body,
@@ -146,11 +164,11 @@ self.addEventListener('push', (event) => {
     badge: new URL('icon-monochrome-512.png', self.registration.scope).href,
     tag,
     silent: payload.silent === true,
-    data: { url: target, notice: noticeId },
+    data: { url: target, notice: noticeId, focus },
   });
   const entries = tag.startsWith('digest:') && Array.isArray(payload.items)
     ? digestEntries(payload.items)
-    : [{ tag, title, body, noticeId, url: target }];
+    : [{ tag, title, body, noticeId, url: target, ...(focus ? { focus } : {}) }];
   const kept = rememberInbox(entries, payload.to);
   event.waitUntil(capped(Promise.all([shown, kept, prefetchNotice(noticeId).catch(() => undefined)])));
 });
@@ -193,10 +211,12 @@ self.addEventListener('notificationclick', (event) => {
   // 공지 알림은 원문이 아니라 앱 안의 그 공지(./?notice=<id>)로 연다. 열린 앱 창이 있으면 그 창을 앞으로 가져와 이동한다.
   // 그 밖의 알림(아이캠퍼스, 필수 정보, 옛 알림)은 push 수신 때 검사한 URL을 그대로 연다.
   const noticeId = noticeIdOf(event.notification.tag) ?? noticeIdOf('notice:' + (event.notification.data?.notice ?? ''));
+  const focus = event.notification.data?.focus === 'questions' && QUESTION_TAG.test(String(event.notification.tag)) ? 'questions' : null;
   if (noticeId) {
     const click = ++latestNoticeClick;
     const link = new URL('./', self.registration.scope);
     link.searchParams.set('notice', noticeId);
+    if (focus) link.searchParams.set('focus', focus);
     link.searchParams.set('push', '1');
     event.waitUntil(capped((async () => {
       try {
@@ -206,7 +226,7 @@ self.addEventListener('notificationclick', (event) => {
         if (open) {
           await open.focus();
           if (click !== latestNoticeClick) return;
-          if (await openInApp(open, noticeId)) return;
+          if (await openInApp(open, noticeId, focus)) return;
           if (click !== latestNoticeClick) return;
           if (await open.navigate(link.href)) return;
         }

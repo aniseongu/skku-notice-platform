@@ -8,9 +8,9 @@ export function isNoticeId(value: unknown): value is string {
 }
 
 /** 앱 안 공지 주소. id의 슬래시는 인코딩하고 기준 주소의 다른 쿼리(?api 등)와 해시는 버린다. */
-export function noticeLink(id: string, base: string): string {
+export function noticeLink(id: string, base: string, focus?: DeepFocus | null): string {
   const url = new URL('./', base);
-  url.search = `?notice=${encodeURIComponent(id)}`;
+  url.search = `?notice=${encodeURIComponent(id)}${focus ? `&focus=${focus}` : ''}`;
   return url.href;
 }
 
@@ -18,6 +18,16 @@ export function noticeLink(id: string, base: string): string {
 export function noticeIdFromSearch(search: string): string | null {
   const value = new URLSearchParams(search).get('notice');
   return isNoticeId(value) ? value : null;
+}
+
+export type DeepFocus = 'questions';
+
+/** 주소의 ?focus= 값. 알려진 값만 받고 나머지는 무시한다(null). */
+export function focusFromValue(value: unknown): DeepFocus | null {
+  return value === 'questions' ? 'questions' : null;
+}
+export function focusFromSearch(search: string): DeepFocus | null {
+  return focusFromValue(new URLSearchParams(search).get('focus'));
 }
 
 /** 업데이트로 다시 열 때 지금 보던 공지를 주소에 실어 둔다. restore=1이면 보던 탭은 그대로 둔다. */
@@ -33,6 +43,7 @@ export function withoutNotice(href: string): string {
   const url = new URL(href);
   url.searchParams.delete('notice');
   url.searchParams.delete('restore');
+  url.searchParams.delete('focus');
   if (url.searchParams.get('push') === '1') url.searchParams.delete('push');
   return url.href;
 }

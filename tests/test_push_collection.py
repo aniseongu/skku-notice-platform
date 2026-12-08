@@ -402,6 +402,9 @@ def test_main_reports_required_batch_error_as_failure_but_finishes_other_batches
         def saved_deadline_reminders(self):
             return []
 
+        def question_reply_candidates(self):
+            return []
+
     calls = []
     monkeypatch.setattr(worker, "PushStore", Store)
     monkeypatch.setattr(worker.Vapid, "from_string", lambda key: None)
