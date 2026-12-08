@@ -142,3 +142,15 @@ window.addEventListener('vite:preloadError', (event) => {
   markUpdateReady(askSwap);   // 기다리는 새 워커가 있으면 같은 교체 함수를 쓴다
   trySilentSwap();
 });
+
+// 터치 기기: 스크롤하는 동안에만 스크롤바를 보인다(styles/platform.css의 [data-scrolling]). 마우스는 :hover가 맡는다.
+{
+  const timers = new WeakMap<Element, number>();
+  document.addEventListener('scroll', (event) => {
+    const el = event.target;
+    if (!(el instanceof HTMLElement)) return;
+    el.setAttribute('data-scrolling', '');
+    window.clearTimeout(timers.get(el));
+    timers.set(el, window.setTimeout(() => el.removeAttribute('data-scrolling'), 900));
+  }, { capture: true, passive: true });
+}
