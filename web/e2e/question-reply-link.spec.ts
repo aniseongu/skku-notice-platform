@@ -27,3 +27,36 @@ test('without focus the notice link behaves as before', async ({ page }) => {
   const head = page.getByRole('button', { name: /^질문·후기/ });
   await expect(head).toHaveAttribute('aria-expanded', 'false');
 });
+
+// 이미 열려 있는 공지에 질문 알림이 다시 들어오는 경로(서비스 워커 메시지·알림함 모두 deepId·deepFocus를 넣고 resumeDeepLink를 부른다).
+async function enterAgain(page: import('@playwright/test').Page, id: string) {
+  await page.evaluate((noticeId) => {
+    const app = (document.querySelector('notice-app') as unknown as { controller: Record<string, any> }).controller; // eslint-disable-line @typescript-eslint/no-explicit-any
+    app.deepId = noticeId; app.deepFocus = 'questions'; app.resumeDeepLink();
+  }, id);
+}
+
+test('a reply notification for the already open notice reads the questions again', async ({ page }) => {
+  const fixture = await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  await page.goto(link(`${school}/100`));
+  const head = page.getByRole('button', { name: /^질문·후기/ });
+  await expect(head).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const count = () => fixture.requests.filter((r) => /question/i.test(r.endpoint ?? '')).length;
+  const before = count();
+  expect(before, '질문 구역이 처음 마운트될 때 한 번은 읽는다').toBeGreaterThan(0);
+  await enterAgain(page, `${school}/100`);
+  await expect.poll(count).toBeGreaterThan(before);
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a second reply notification opens the section again after the user closed it', async ({ page }) => {
+  await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  await page.goto(link(`${school}/100`, 'questions'));
+  const head = page.getByRole('button', { name: /^질문·후기/ });
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  await enterAgain(page, `${school}/100`);
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+});

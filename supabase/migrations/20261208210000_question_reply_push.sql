@@ -5,6 +5,31 @@ begin;
 alter table public.user_preferences
   add column if not exists notify_question_replies boolean not null default true;
 
+do $$
+begin
+  -- 처음 적용할 때만: 이미 달려 있던 답은 새 알림이 아니므로 처리 끝으로 채운다(적용 직후 과거 답 폭주 방지).
+  if to_regclass('public.question_reply_push_history') is null then
+    create table public.question_reply_push_history (
+      subscription_id uuid not null,
+      user_id uuid not null,
+      answer_id uuid not null references public.qe_posts(id) on delete cascade,
+      claim_token uuid not null,
+      status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
+      attempt_count integer not null default 1 check (attempt_count between 1 and 3),
+      updated_at timestamptz not null default statement_timestamp(),
+      primary key (subscription_id, answer_id),
+      foreign key (subscription_id, user_id) references public.user_push_subscriptions(id, user_id) on delete cascade
+    );
+    insert into public.question_reply_push_history (subscription_id, user_id, answer_id, claim_token, status)
+    select d.id, q.user_id, a.id, gen_random_uuid(), 'sent'
+    from public.qe_posts a
+    join public.qe_posts q on q.id = a.parent_id and q.question_notice_id = a.question_notice_id
+    join public.user_push_subscriptions d on d.user_id = q.user_id
+    where q.kind = 'question' and q.parent_id is null and a.kind = 'question' and a.user_id <> q.user_id
+    on conflict do nothing;
+  end if;
+end $$;
+
 create table if not exists public.question_reply_push_history (
   subscription_id uuid not null,
   user_id uuid not null,
@@ -39,6 +64,8 @@ returns table (
     and a.kind = 'question' and a.user_id <> q.user_id
     and a.deleted_at is null and a.hidden_at is null
     and a.created_at >= p_now - interval '24 hours' and a.created_at <= p_now
+    -- 이 기기를 등록하기 전에 달린 답은 새 알림이 아니다(기기를 새로 등록한 직후 과거 답 폭주 방지).
+    and a.created_at >= d.created_at
     and public.qe_visible(a, q.user_id)
     and coalesce(pref.notify_question_replies, true)
     -- Quiet hours do not consume the answer; it is eligible after quiet hours, within the 24h window.

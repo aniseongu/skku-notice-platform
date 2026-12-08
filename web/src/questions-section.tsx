@@ -9,6 +9,8 @@ export interface QuestionsModel {
   key: string;
   /** 내 질문에 답이 달린 알림으로 들어왔다. 구역을 펼치고 그 자리로 스크롤한다. */
   focus?: boolean;
+  /** 알림으로 들어올 때마다 바뀌는 번호. 같은 번호는 한 번만 처리한다. */
+  focusSeq?: number;
   focused?: () => void;
   status: 'loading' | 'ready' | 'failed';
   questions: Question[];
@@ -190,19 +192,20 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
   const [asking, setAsking] = useState(false);
   const autoOpened = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
-  const focusDone = useRef(false);
+  const focusDone = useRef(0);
   useEffect(() => { model.load(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.questions.some((q) => q.mine) || model.experiences.posts.some((p) => p.mine)) setOpen(true); }
   }, [model.status, model.questions, model.experiences]);
   // 알림으로 들어오면 구역을 펼치고 글이 올 때까지 기다렸다가(불러오기가 끝난 뒤) 그 자리로 한 번만 스크롤한다.
   useEffect(() => {
-    if (!model.focus || focusDone.current || model.status === 'loading') return;
-    focusDone.current = true;
+    const seq = model.focusSeq ?? 1;
+    if (!model.focus || focusDone.current === seq || model.status === 'loading') return;
+    focusDone.current = seq;
     setOpen(true);
     model.focused?.();
     requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ block: 'nearest' }));
-  }, [model.focus, model.status]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model.focus, model.focusSeq, model.status]);  // eslint-disable-line react-hooks/exhaustive-deps
   const top = model.questions.filter((q) => !q.parentId && !q.detached);
   const detached = model.questions.filter((q) => q.detached);
   const repliesOf = (id: string) => model.questions.filter((q) => q.parentId === id && !q.detached);

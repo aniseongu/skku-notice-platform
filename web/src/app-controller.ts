@@ -413,6 +413,8 @@ export class AppController extends Reactive {
   deepFocus: DeepFocus | null = focusFromSearch(location.search);
   /** 지금 연 공지에서 질문·후기 구역을 펼쳐 보여 줄 공지 id(한 번 쓰면 비운다). */
   focusQuestionsId: string | null = null;
+  /** 질문 알림으로 들어올 때마다 올린다. 구역이 접힌 뒤 같은 공지로 다시 들어와도 한 번 더 펼치게 한다. */
+  focusQuestionsSeq = 0;
   private inboxOpenFocus: DeepFocus | null = null;
   /** 업데이트로 다시 열린 문서다. 보던 탭을 공지 종류의 탭으로 바꾸지 않는다. */
   private restoredReload = new URLSearchParams(location.search).get('restore') === '1';
@@ -966,7 +968,11 @@ export class AppController extends Reactive {
     const pendingLookup = notice && found === undefined ? this.deepLookup : null;
     const focus = this.deepFocus;
     this.clearDeepLink();
-    if (notice && focus === 'questions') this.focusQuestionsId = id;
+    if (notice && focus === 'questions') {
+      this.focusQuestionsId = id; this.focusQuestionsSeq++;
+      // 이미 열려 있던 공지면 질문 구역이 다시 마운트되지 않아 새 답을 못 읽는다. 계정 확인은 loadQuestions가 한다.
+      if (this.qeState.noticeId === id) void this.loadQuestions(id);
+    }
     this.deepLookup = pendingLookup;
     if (found) this.deepNotice = found;
     if (this.restoringNotice) {
@@ -1444,6 +1450,7 @@ export class AppController extends Reactive {
     return {
       key: `qe-${userId}-${epoch}-${id}`,
       focus: this.focusQuestionsId === id,
+      focusSeq: this.focusQuestionsSeq,
       focused: () => { if (this.focusQuestionsId === id) this.focusQuestionsId = null; },
       status: mine ? this.qeState.status : 'loading', questions: mine ? this.qeState.questions : [], experiences: mine ? this.qeState.experiences : EMPTY_EXPERIENCES, busy: this.qeBusy,
       load: () => { if (current()) this.loadQuestions(id); },
