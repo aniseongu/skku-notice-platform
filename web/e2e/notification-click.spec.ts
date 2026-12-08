@@ -38,3 +38,18 @@ test('notification entry asks for the notice summary and judgment before the oth
   await expect.poll(() => fixture.requests.some((r) => r.endpoint === 'user_source_subscriptions')).toBe(true);
   await expect(page.getByText('판정 이유예요.')).toBeVisible();
 });
+
+// PC에서 행을 눌러 상세를 연 뒤 Enter: 행에 포커스가 남아 있어도 상세가 닫히지 않고 원문이 열려야 한다.
+test('Enter after clicking a row opens the original and keeps the detail open', async ({ page, context }, info) => {
+  test.skip(info.project.name.includes('mobile') || (page.viewportSize()?.width ?? 0) < 1080, 'PC 전용');
+  await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  await page.goto('/');
+  const row = page.locator('a.row').first();
+  await row.waitFor();
+  await row.click();
+  await expect(row).toHaveAttribute('aria-current', 'true');
+  const popup = context.waitForEvent('page', { timeout: 3000 }).catch(() => null);
+  await page.keyboard.press('Enter');
+  expect(await popup, 'Enter가 원문을 새 탭으로 열어야 한다').not.toBeNull();
+  await expect(row).toHaveAttribute('aria-current', 'true');
+});

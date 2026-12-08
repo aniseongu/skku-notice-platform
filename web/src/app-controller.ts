@@ -3406,7 +3406,10 @@ export class AppController extends Reactive {
     if (event.key === 'Escape' && this.sharedDetail) { this.closeSharedDetail(); return; }
     if (event.key === 'Escape' && this.isWide && this.detailOpen && this.shownId) { this.setDetail(false); return; }
     // 단추나 링크에 포커스가 있으면 Enter는 그 요소의 기본 동작에 맡긴다.
-    if (event.key === 'Enter' && target?.closest(INTERACTIVE)) return;
+    // 예외: 지금 상세로 열려 있는 행 자신에 포커스가 남아 있으면(행을 누른 직후) 기본 동작이 상세를 닫아 버리므로 원문 열기로 넘긴다.
+    const focusedRow = target?.closest<HTMLElement>('a.row');
+    const onShownRow = !!focusedRow && this.isWide && this.detailOpen && focusedRow.dataset.id === this.shownId;
+    if (event.key === 'Enter' && target?.closest(INTERACTIVE) && !onShownRow) return;
     const list = this.visible();
     const index = list.findIndex((n) => n.id === (this.selectedId ?? this.shownId));
     const move = (step: number) => {
