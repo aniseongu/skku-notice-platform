@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, TEXT_BUTTON, TEXT_BUTTON_DANGER } from './cls';
+import { BADGE, COLLAPSE_HEAD, DETAIL_SECTION, FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON, TEXT_BUTTON_DANGER } from './cls';
+import { useDelayed } from './ui';
 import { CAPACITY_CHOICES, DEFAULT_CAPACITY, INTRO_MAX, MESSAGE_MAX, ROLE_MAX, contactHref, validateContact, validateTeamDraft, type TeamApplicant, type TeamDraft, type TeamPost } from './team';
 
 export interface TeamModel {
@@ -172,6 +173,14 @@ function CreateForm({ model, onDone }: { model: TeamModel; onDone: () => void })
   </form>;
 }
 
+/** 팀을 기다리는 자리. 빈 상태(안내 한 줄 19px + 단추 44px)와 같은 높이의 정지 막대라 도착해도 아래 글이 밀리지 않는다. 낭독용 상태 글은 처음부터 있다. */
+function TeamLoading({ canCreate }: { canCreate: boolean }) {
+  const shown = useDelayed();
+  return <div className="contents" role="status"><span className="visually-hidden">팀을 불러오고 있어요</span>
+    <span className={`flex h-[19px] items-center ${shown ? '' : 'invisible'}`} aria-hidden="true"><span className={`${SKELETON_BAR} w-[56%]`}></span></span>
+    {canCreate ? <span className={`block h-[44px] w-full rounded-md border border-line bg-sunken ${shown ? '' : 'invisible'}`} aria-hidden="true"></span> : null}</div>;
+}
+
 /** 공고 상세 안의 "팀원 모집" 구역. 접어 두고 개수만 보인다. 내 모집·신청이 있으면 처음부터 펼친다. */
 export function TeamSection({ model }: { model: TeamModel }) {
   const [open, setOpen] = useState(false);
@@ -182,7 +191,7 @@ export function TeamSection({ model }: { model: TeamModel }) {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.posts.some((post) => post.mine || post.myStatus)) setOpen(true); }
   }, [model.status, model.posts]);
   const live = model.posts.filter((post) => post.state === 'open').length;
-  const summary = model.status === 'loading' ? '불러오는 중' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
+  const summary = model.status === 'loading' ? '' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
   return <section className={`${DETAIL_SECTION} team`} aria-labelledby="sec-team">
     <h3 className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="team-body" onClick={() => setOpen(!open)}>
@@ -190,7 +199,7 @@ export function TeamSection({ model }: { model: TeamModel }) {
           <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></span></button></h3>
     <div id="team-body" hidden={!open} className="mt-[6px] grid gap-[8px]">
       {open ? <>
-        {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">팀을 불러오고 있어요</p> : null}
+        {model.status === 'loading' ? <TeamLoading canCreate={model.canCreate} /> : null}
         {model.status === 'failed' ? <>
           <p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p>
           <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button>

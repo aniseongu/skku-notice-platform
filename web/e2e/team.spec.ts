@@ -118,3 +118,59 @@ test('team section is hidden for notices that are not team-like and when the fea
   await page.evaluate(() => { (document.querySelector('notice-app') as unknown as App).teamUnavailable = true; });
   await expect(page.getByRole('region', { name: '팀원 모집' })).toHaveCount(0);
 });
+
+// 불러오는 동안과 불러온 뒤 구역 높이가 같아야 한다(로딩은 최종 모양과 같은 크기의 정지 자리).
+for (const viewport of [{ width: 412, height: 900 }, { width: 1440, height: 900 }]) {
+  test(`team section keeps its height while loading and after (${viewport.width}px)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await setup(page);
+    const heights = await page.evaluate(async () => {
+      const app = document.querySelector('notice-app') as unknown as App;
+      const w = window as unknown as { releaseList: () => void };
+      const real = app.controller.teamApiOverride.list;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      w.releaseList = release;
+      app.controller.teamApiOverride.list = async (...args: unknown[]) => { await gate; return real(...args); };
+      const id = app.notices.find((n: { title: string }) => n.title.includes('공모전')).id;
+      app.teamState = { noticeId: 'other', status: 'ready', posts: [] };
+      app.loadTeam(id);
+      return null;
+    });
+    void heights;
+    const section = page.locator('section.team');
+    await section.getByRole('button', { name: /^팀원 모집/ }).click();
+    await expect(section.getByText('팀을 불러오고 있어요')).toHaveCount(1);
+    const loading = await section.boundingBox();
+    const head = await section.getByRole('button', { name: /^팀원 모집/ }).boundingBox();
+    await page.evaluate(() => (window as unknown as { releaseList: () => void }).releaseList());
+    await expect(section.getByRole('button', { name: '팀원 모집하기' })).toBeVisible();
+    const ready = await section.boundingBox();
+    expect(Math.abs(ready!.height - loading!.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(ready!.y - loading!.y)).toBeLessThanOrEqual(1);
+    expect(head!.height).toBeGreaterThanOrEqual(44);
+  });
+
+  test(`team section summary does not change layout while loading, closed (${viewport.width}px)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await setup(page);
+    await page.evaluate(() => {
+      const app = document.querySelector('notice-app') as unknown as App;
+      const w = window as unknown as { releaseList: () => void };
+      const real = app.controller.teamApiOverride.list;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      w.releaseList = release;
+      app.controller.teamApiOverride.list = async (...args: unknown[]) => { await gate; return real(...args); };
+      app.teamState = { noticeId: 'other', status: 'ready', posts: [] };
+      app.loadTeam(app.notices.find((n: { title: string }) => n.title.includes('공모전')).id);
+    });
+    const section = page.locator('section.team');
+    await expect(section.getByText('불러오는 중')).toHaveCount(0);   // 닫힌 줄에는 '불러오는 중' 글을 쓰지 않는다
+    const loading = await section.boundingBox();
+    await page.evaluate(() => (window as unknown as { releaseList: () => void }).releaseList());
+    await expect(section).toContainText('모집 중인 팀이 없어요');
+    const ready = await section.boundingBox();
+    expect(Math.abs(ready!.height - loading!.height)).toBeLessThanOrEqual(1);
+  });
+}
