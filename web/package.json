@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.15",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/libsodium-wrappers": "0.8.2",
     "@types/react": "^19.3.0",
