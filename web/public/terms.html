@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이용약관 · 성공</title>
+<meta name="description" content="성공(성균관대 공지 알림 서비스)을 쓰는 조건을 알려 드려요.">
+<link rel="icon" href="favicon.svg">
+<style>
+  /* 색은 앱(src/styles.css)의 토큰과 같은 값이다. 앱에서 고른 화면 모드도 따른다. */
+  :root { color-scheme: light dark; --h: 163;
+    --bg: light-dark(oklch(0.972 0.004 var(--h)), oklch(0.17 0.006 var(--h)));
+    --text: light-dark(oklch(0.24 0.012 var(--h)), oklch(0.94 0.005 var(--h)));
+    --muted: light-dark(oklch(0.45 0.014 var(--h)), oklch(0.78 0.01 var(--h)));
+    --line: light-dark(oklch(0.912 0.006 var(--h)), oklch(0.3 0.008 var(--h)));
+    --accent: light-dark(oklch(0.4 0.075 var(--h)), oklch(0.8 0.1 var(--h))); }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; background: var(--bg); color: var(--text); word-break: keep-all; overflow-wrap: break-word; font: 16px/1.75 "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; line-height: 1.35; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 36px 0 8px; padding-top: 20px; border-top: 1px solid var(--line); }
+  p, li { color: var(--text); text-wrap: pretty; }
+  .meta, .note { color: var(--muted); font-size: 14px; }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 8px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; width: 34%; }
+  a { color: var(--accent); }
+  .summary { margin: 20px 0 8px; padding: 4px 0; }
+  .summary p { margin: 0 0 4px; }
+  .summary ul { margin: 0; }
+  .toc ol { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
+  .toc li { margin: 0; }
+  h2 { scroll-margin-top: 16px; }
+  .back { display: inline-block; margin-bottom: 20px; font-size: 14px; }
+</style>
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<main>
+  <a class="back" href="./" id="back-link">← 성공으로 돌아가기</a>
+  <script>document.getElementById("back-link").addEventListener("click",function(e){try{if(history.length>1&&document.referrer&&new URL(document.referrer).origin===location.origin){e.preventDefault();history.back()}}catch(x){}})</script>
+  <h1>이용약관</h1>
+  <p class="meta">시행일 2026년 12월 8일</p>
+  <p>이 약관은 성공(이하 "서비스")을 쓰는 사람과 운영자 사이의 이용 조건을 정합니다. 서비스를 쓰면 이 약관과 <a href="privacy.html">개인정보 처리방침</a>에 동의한 것으로 봅니다.</p>
+
+  <h2 id="t1">1. 서비스와 운영자</h2>
+  <ul>
+    <li>성균관대학교 공지와 인턴 공고를 모아 보여 주고 알림을 보내는 웹 앱입니다.</li>
+    <li>학생 개인이 영리 목적 없이 운영합니다. 요금을 받지 않고 광고도 하지 않습니다. 성균관대학교의 공식 서비스가 아닙니다.</li>
+    <li>운영자 연락처는 <a href="mailto:asw3521@g.skku.edu">asw3521@g.skku.edu</a>입니다.</li>
+  </ul>
+
+  <h2 id="t2">2. 정보의 정확성</h2>
+  <ul>
+    <li>공지는 학교와 각 공고 사이트의 공개 게시판에서 자동으로 가져옵니다. 원문과 다르거나 늦거나 빠질 수 있으니 중요한 일정과 자격은 꼭 원문에서 확인해 주세요.</li>
+    <li>AI 요약, 판정, 번역, 졸업요건 확인은 참고용입니다. 틀릴 수 있고 학교의 공식 판단이 아닙니다. 이 결과만 믿고 한 선택의 책임은 질 수 없습니다.</li>
+    <li>알림은 기기와 네트워크 사정으로 늦거나 오지 않을 수 있습니다.</li>
+  </ul>
+
+  <h2 id="t3">3. 이용자가 지킬 일</h2>
+  <ul>
+    <li>내 계정으로만 쓰고, 남의 계정이나 키, 토큰을 쓰지 않습니다.</li>
+    <li>서비스 운영을 방해하는 자동 접속, 과도한 요청, 취약점 악용을 하지 않습니다.</li>
+    <li>질문, 후기, 팀 모집 같은 글에 불법적이거나 남을 해치는 내용, 개인정보, 광고를 올리지 않습니다. 이런 글은 신고를 받아 숨기거나 지울 수 있고, 반복하면 이용을 막을 수 있습니다.</li>
+    <li>내가 올린 글의 책임은 올린 사람에게 있습니다.</li>
+  </ul>
+
+  <h2 id="t4">4. 이용 중단과 계정 삭제</h2>
+  <ul>
+    <li>설정 맨 아래의 계정 삭제로 언제든 그만둘 수 있습니다. 삭제하면 정보가 지워지고 되돌릴 수 없습니다.</li>
+    <li>운영자는 약관을 어긴 계정의 이용을 제한할 수 있습니다.</li>
+    <li>무료 자원으로 운영해서 점검, 장애, 한도 소진으로 서비스가 멈추거나 바뀌거나 끝날 수 있습니다. 끝낼 때는 가능하면 미리 알립니다.</li>
+  </ul>
+
+  <h2 id="t5">5. 책임의 한계</h2>
+  <p>서비스는 무료로 있는 그대로 제공합니다. 운영자의 고의나 중대한 잘못이 없는 한, 정보의 오류와 지연, 알림 누락, 서비스 중단으로 생긴 손해에 책임지지 않습니다. 법이 정한 이용자의 권리는 이 약관으로 줄어들지 않습니다.</p>
+
+  <h2 id="t6">6. 약관이 바뀔 때</h2>
+  <p>약관을 바꾸면 이 글의 시행일을 고치고, 이용자에게 불리한 중요한 변경은 서비스 안에서 미리 알립니다. 바뀐 뒤에도 계속 쓰면 동의한 것으로 봅니다. 대한민국 법을 따르며, 다툼은 민사소송법의 관할 법원에서 다룹니다.</p>
+</main>
+</body>
+</html>
