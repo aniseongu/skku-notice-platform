@@ -585,7 +585,7 @@ function Notifications({ model }: { model: SettingsModel }) {
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
         {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
-        {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 소식을 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
+        {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">

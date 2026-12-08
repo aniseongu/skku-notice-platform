@@ -11,6 +11,8 @@ export interface QuestionsModel {
   focus?: boolean;
   /** 알림으로 들어올 때마다 바뀌는 번호. 같은 번호는 한 번만 처리한다. */
   focusSeq?: number;
+  /** 같은 공지를 알림으로 다시 읽는 중이면 true. 끝난 뒤에 펼치고 스크롤한다. */
+  focusWait?: boolean;
   focused?: () => void;
   status: 'loading' | 'ready' | 'failed';
   questions: Question[];
@@ -200,12 +202,12 @@ export function QuestionsSection({ model }: { model: QuestionsModel }) {
   // 알림으로 들어오면 구역을 펼치고 글이 올 때까지 기다렸다가(불러오기가 끝난 뒤) 그 자리로 한 번만 스크롤한다.
   useEffect(() => {
     const seq = model.focusSeq ?? 1;
-    if (!model.focus || focusDone.current === seq || model.status === 'loading') return;
+    if (!model.focus || focusDone.current === seq || model.focusWait || model.status === 'loading') return;
     focusDone.current = seq;
     setOpen(true);
     model.focused?.();
     requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ block: 'nearest' }));
-  }, [model.focus, model.focusSeq, model.status]);  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model.focus, model.focusSeq, model.status, model.focusWait]);  // eslint-disable-line react-hooks/exhaustive-deps
   const top = model.questions.filter((q) => !q.parentId && !q.detached);
   const detached = model.questions.filter((q) => q.detached);
   const repliesOf = (id: string) => model.questions.filter((q) => q.parentId === id && !q.detached);

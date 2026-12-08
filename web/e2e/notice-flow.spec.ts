@@ -1624,7 +1624,7 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
   const section = screen.getByRole('region', { name: '내 활동' });
   await expect(section.getByRole('switch')).toHaveCount(2);
-  const toggle = section.getByRole('switch', { name: /팀원 모집 소식을 알려줘요/ });
+  const toggle = section.getByRole('switch', { name: /팀원 모집 신청과 결과를 알려줘요/ });
   await toggle.scrollIntoViewIfNeeded();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(toggle).toHaveAttribute('aria-checked', 'true');

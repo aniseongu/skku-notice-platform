@@ -60,3 +60,23 @@ test('a second reply notification opens the section again after the user closed 
   await enterAgain(page, `${school}/100`);
   await expect(head).toHaveAttribute('aria-expanded', 'true');
 });
+
+test('re-entering an open notice waits for the questions to be read again before expanding', async ({ page }) => {
+  await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  await page.goto(link(`${school}/100`));
+  const head = page.getByRole('button', { name: /^질문·후기/ });
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  await page.waitForLoadState('networkidle');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let held = 0;
+  await page.route(/\/qe_list_questions$/, async (route) => { held++; await gate; await route.fallback(); });
+  await enterAgain(page, `${school}/100`);
+  await expect.poll(() => held).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  await expect(head, '다시 읽는 동안에는 펼치지 않는다').toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { controller: { focusQuestionsId: string | null } }).controller.focusQuestionsId), '읽기가 끝나기 전에는 소비하지 않는다').not.toBeNull();
+  release();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await expect(head).toBeInViewport();
+});

@@ -419,6 +419,9 @@ export class AppController extends Reactive {
   /** 팀원 모집 알림으로 들어온 공지. 팀원 모집 구역을 펼치고 그 자리로 스크롤한다(질문 구역과 같은 방식). */
   focusTeamId: string | null = null;
   focusTeamSeq = 0;
+  /** 알림으로 다시 들어와 같은 공지의 질문·팀을 다시 읽는 중이다. 읽기가 끝나기 전에는 펼침·스크롤·소비를 미룬다(상태는 'ready'로 둬 구역이 깜빡이지 않는다). */
+  private focusQuestionsReloading = false;
+  private focusTeamReloading = false;
   private inboxOpenFocus: DeepFocus | null = null;
   /** 업데이트로 다시 열린 문서다. 보던 탭을 공지 종류의 탭으로 바꾸지 않는다. */
   private restoredReload = new URLSearchParams(location.search).get('restore') === '1';
@@ -672,7 +675,7 @@ export class AppController extends Reactive {
             this.restoringNotice = false;
             this.restoredSharedId = null;
             this.deepId = noticeIdFromSearch(location.search); this.deepFocus = focusFromSearch(location.search);
-            this.inboxOpenId = null; this.inboxOpenFocus = null; this.focusQuestionsId = null; this.focusTeamId = null;
+            this.inboxOpenId = null; this.inboxOpenFocus = null; this.focusQuestionsId = null; this.focusTeamId = null; this.focusQuestionsReloading = false; this.focusTeamReloading = false;
             this.selectedId = null; this.openedId = null;
             void clearDetailCache(previousUserId);
           }
@@ -975,12 +978,12 @@ export class AppController extends Reactive {
     if (notice && focus === 'questions') {
       this.focusQuestionsId = id; this.focusQuestionsSeq++;
       // 이미 열려 있던 공지면 질문 구역이 다시 마운트되지 않아 새 답을 못 읽는다. 계정 확인은 loadQuestions가 한다.
-      if (this.qeState.noticeId === id) void this.loadQuestions(id);
+      if (this.qeState.noticeId === id) { this.focusQuestionsReloading = true; void this.loadQuestions(id); }
     }
     if (notice && focus === 'team') {
       this.focusTeamId = id; this.focusTeamSeq++;
       // 이미 열려 있던 공지면 팀 구역이 다시 마운트되지 않아 새 신청·결과를 못 읽는다. 계정 확인은 loadTeam이 한다.
-      if (this.teamState.noticeId === id) this.loadTeam(id);
+      if (this.teamState.noticeId === id) { this.focusTeamReloading = true; this.loadTeam(id); }
     }
     this.deepLookup = pendingLookup;
     if (found) this.deepNotice = found;
@@ -1294,16 +1297,17 @@ export class AppController extends Reactive {
 
   loadTeam(noticeId: string): void {
     const api = this.teamApi(), userId = this.authUserId;
-    if (!api || !userId) return;
+    if (!api || !userId) { this.focusTeamReloading = false; return; }
     const seq = ++this.teamSeq, epoch = this.subscriptionsEpoch;
     if (this.teamState.noticeId !== noticeId) this.teamState = { noticeId, status: 'loading', posts: [] };
     else if (this.teamState.status === 'failed') this.teamState = { ...this.teamState, status: 'loading' };
     const guard = () => epoch === this.subscriptionsEpoch && this.authUserId === userId && seq === this.teamSeq;
     void api.list(noticeId, guard).then((posts) => {
-      if (guard()) this.teamState = { noticeId, status: 'ready', posts };
+      if (guard()) { this.focusTeamReloading = false; this.teamState = { noticeId, status: 'ready', posts }; }
     }, (error: unknown) => {
       if (error instanceof AccountChanged || !guard()) return;
-      if (isTeamUnavailable(error)) { this.teamUnavailable = true; return; }
+      this.focusTeamReloading = false;
+      if (isTeamUnavailable(error)) { this.teamUnavailable = true; this.requestUpdate(); return; }
       this.teamState = { noticeId, status: 'failed', posts: [] };
     });
   }
@@ -1336,6 +1340,7 @@ export class AppController extends Reactive {
     return {
       focus: this.focusTeamId === id,
       focusSeq: this.focusTeamSeq,
+      focusWait: this.focusTeamReloading,
       focused: () => { if (this.focusTeamId === id) this.focusTeamId = null; },
       status: mine ? this.teamState.status : 'loading', posts: mine ? this.teamState.posts : [], busy: this.teamBusy,
       canCreate: !notice.deadline || !deadlinePassed(notice.deadline),
@@ -1384,7 +1389,7 @@ export class AppController extends Reactive {
 
   loadQuestions(noticeId: string): Promise<void> {
     const api = this.qeApi(), userId = this.authUserId;
-    if (!api || !userId) return Promise.resolve();
+    if (!api || !userId) { this.focusQuestionsReloading = false; return Promise.resolve(); }
     const seq = ++this.qeSeq, epoch = this.subscriptionsEpoch;
     if (this.qeState.noticeId !== noticeId) this.qeState = { noticeId, status: 'loading', questions: [], experiences: EMPTY_EXPERIENCES };
     else if (this.qeState.status === 'failed') this.qeState = { ...this.qeState, status: 'loading' };
@@ -1394,10 +1399,11 @@ export class AppController extends Reactive {
       return experiences;
     });
     return Promise.all([api.listQuestions(noticeId, guard), reviews]).then(([questions, experiences]) => {
-      if (guard()) this.qeState = { noticeId, status: 'ready', questions, experiences };
+      if (guard()) { this.focusQuestionsReloading = false; this.qeState = { noticeId, status: 'ready', questions, experiences }; }
     }, (error: unknown) => {
       if (error instanceof AccountChanged || !guard()) return;
-      if (isQeUnavailable(error)) { this.qeUnavailable = true; return; }
+      this.focusQuestionsReloading = false;
+      if (isQeUnavailable(error)) { this.qeUnavailable = true; this.requestUpdate(); return; }
       this.qeState = { noticeId, status: 'failed', questions: [], experiences: EMPTY_EXPERIENCES };
     });
   }
@@ -1463,6 +1469,7 @@ export class AppController extends Reactive {
       key: `qe-${userId}-${epoch}-${id}`,
       focus: this.focusQuestionsId === id,
       focusSeq: this.focusQuestionsSeq,
+      focusWait: this.focusQuestionsReloading,
       focused: () => { if (this.focusQuestionsId === id) this.focusQuestionsId = null; },
       status: mine ? this.qeState.status : 'loading', questions: mine ? this.qeState.questions : [], experiences: mine ? this.qeState.experiences : EMPTY_EXPERIENCES, busy: this.qeBusy,
       load: () => { if (current()) this.loadQuestions(id); },

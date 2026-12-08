@@ -58,3 +58,25 @@ test('an unknown focus value leaves the team section closed, and focus=questions
   await enter(page, 'questions');
   await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('re-entering with focus=team waits for the teams to be read again before expanding', async ({ page }) => {
+  await setup(page);
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as { controller: App }).controller;
+    const api = app.teamApiOverride;
+    const w = window as unknown as { releaseList: () => void; held: number };
+    w.held = 0;
+    const gateP = new Promise<void>((resolve) => { w.releaseList = resolve; });
+    const original = api.list;
+    api.list = async (...args: unknown[]) => { w.held++; await gateP; return original(...args); };
+  });
+  await enter(page, 'team');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { held: number }).held)).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  await expect(head(page), '다시 읽는 동안에는 펼치지 않는다').toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { controller: App }).controller.focusTeamId), '읽기가 끝나기 전에는 소비하지 않는다').not.toBeNull();
+  await page.evaluate(() => (window as unknown as { releaseList: () => void }).releaseList());
+  await expect(head(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(head(page)).toBeInViewport();
+});
