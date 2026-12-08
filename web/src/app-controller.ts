@@ -702,26 +702,34 @@ export class AppController extends Reactive {
           this.accountDataLoaded = !userId; this.aiStateLoaded = !userId; this.settingsCapped = !userId;
           if (userId) setTimeout(() => {
             if (!this.isCurrentAccount(userId, epoch)) return;
+            const deepId = this.deepId;
             this.resumeDeepLink();
             void this.restoreSettings(userId, epoch);
             const restoring = this.restoreList(userId, epoch);
-            const first = [this.refreshMyDeadlines(userId, epoch), this.refreshMyTranslations(userId, epoch), this.refreshMine(userId, epoch),
-              this.refreshSubscriptions(userId, epoch), this.refreshPreferences(userId, epoch), this.refreshBoardOrder(userId, epoch)];
-            void Promise.allSettled(first).then(() => {
+            void this.refreshProfile(userId, epoch);
+            const rest = () => {
               if (!this.isCurrentAccount(userId, epoch)) return;
-              this.accountDataLoaded = true;
-              void restoring.then(() => {
+              const first = [this.refreshMyDeadlines(userId, epoch), this.refreshMyTranslations(userId, epoch), this.refreshMine(userId, epoch),
+                this.refreshSubscriptions(userId, epoch), this.refreshPreferences(userId, epoch), this.refreshBoardOrder(userId, epoch)];
+              void Promise.allSettled(first).then(() => {
                 if (!this.isCurrentAccount(userId, epoch)) return;
-                this.liveAccountReady = true;
-                this.saveCurrentListCache(userId, epoch);
+                this.accountDataLoaded = true;
+                void restoring.then(() => {
+                  if (!this.isCurrentAccount(userId, epoch)) return;
+                  this.liveAccountReady = true;
+                  this.saveCurrentListCache(userId, epoch);
+                });
               });
-            });
-            setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) { this.accountDataLoaded = true; this.aiStateLoaded = true; this.settingsCapped = true; } }, AppController.FIRST_LOAD_LIMIT_MS);
-            if (this.byokChecked) void this.refreshByok(userId, epoch);
-            else void this.recheckByok();
-            void this.refreshPush(userId, epoch); void this.refreshCalendar(userId, epoch); void this.syncStates(); void this.refreshProfile(userId, epoch); void this.refreshAdmin(userId, epoch);
-            void this.refreshOpportunities(userId, epoch); void this.refreshSavedOrder(userId, epoch);
-            void this.refreshDevices();
+              setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) { this.accountDataLoaded = true; this.aiStateLoaded = true; this.settingsCapped = true; } }, AppController.FIRST_LOAD_LIMIT_MS);
+              if (this.byokChecked) void this.refreshByok(userId, epoch);
+              else void this.recheckByok();
+              void this.refreshPush(userId, epoch); void this.refreshCalendar(userId, epoch); void this.syncStates(); void this.refreshAdmin(userId, epoch);
+              void this.refreshOpportunities(userId, epoch); void this.refreshSavedOrder(userId, epoch);
+              void this.refreshDevices();
+            };
+            // 알림·공유 링크로 열면 그 공지의 요약·판정 조회를 먼저 보낸다. 나머지 조회(약 40개)가 한꺼번에 나가면 서버가 모두 느려져 정작 필요한 것이 1~7초 늦는다.
+            if (deepId) void this.afterDetailInfo(deepId, AppController.DEEP_INFO_FIRST_MS).then(rest);
+            else rest();
           }, 0);
           setLocalOwner(userId);
           this.saved = loadSaved();
@@ -3610,6 +3618,25 @@ export class AppController extends Reactive {
     return this.view !== 'settings' && (this.isWide ? this.detailOpen && this.shownId === id : this.openedId === id);
   }
 
+  static readonly DEEP_INFO_FIRST_MS = 1500;
+  private infoWaiters = new Map<string, Array<() => void>>();
+
+  /** 그 공지의 요약·판정 조회가 끝나거나 제한 시간이 지나면 풀리는 약속. */
+  private afterDetailInfo(id: string, capMs: number): Promise<void> {
+    if (this.liveInfo.has(id)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(done, capMs);
+      this.infoWaiters.set(id, [...(this.infoWaiters.get(id) ?? []), done]);
+    });
+  }
+
+  private settleInfoWaiters(id: string): void {
+    const waiting = this.infoWaiters.get(id);
+    this.infoWaiters.delete(id);
+    waiting?.forEach((done) => done());
+  }
+
   private loadDetailInfo(id: string) {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.summaries.has(id)) return;
@@ -3627,8 +3654,10 @@ export class AppController extends Reactive {
       this.summaries.set(id, info);
       this.cacheDetail(id, 'info', info);
       this.requestUpdate();
+      this.settleInfoWaiters(id);
     }, () => {
       // 서버 읽기가 실패하면 캐시는 그대로 둔다. 행이 없다고 확인하기 전에는 요약을 생성하지 않는다.
+      this.settleInfoWaiters(id);
     });
   }
 

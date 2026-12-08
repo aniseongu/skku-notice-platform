@@ -23,3 +23,18 @@ for (const [label, id] of [['목록에 있는 공지', `${school}/100`], ['목�
     expect(opened, 'Enter가 원문을 새 탭으로 열어야 한다').not.toBeNull();
   });
 }
+
+test('notification entry asks for the notice summary and judgment before the other account requests', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const fixture = await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  fixture.settings.infoGate = () => gate;
+  await page.goto(deepLink());
+  await expect.poll(() => fixture.requests.some((r) => r.endpoint === 'user_notice_summaries' && r.id === 'unsubscribed/777')).toBe(true);
+  await page.waitForTimeout(700);
+  expect(fixture.requests.some((r) => ['user_source_subscriptions', 'user_preferences', 'user_push_subscriptions'].includes(r.endpoint)),
+    '요약·판정이 오기 전에는 다른 계정 조회를 보내지 않는다').toBe(false);
+  release();
+  await expect.poll(() => fixture.requests.some((r) => r.endpoint === 'user_source_subscriptions')).toBe(true);
+  await expect(page.getByText('판정 이유예요.')).toBeVisible();
+});
