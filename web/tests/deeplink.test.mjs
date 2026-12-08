@@ -58,7 +58,11 @@ test('update reload carries the open notice and restore flag, and entry cleanup 
   assert.equal(cleaned.get('tab'), 'saved');
 });
 
-test('focus=questions is the only known focus value and is dropped with the notice query', () => {
+test('focus=questions and focus=team are the only known focus values and are dropped with the notice query', () => {
+  assert.equal(focusFromSearch('?notice=a%2F1&focus=team'), 'team');
+  assert.equal(noticeLink('a/1', 'https://app.example/?x=1', 'team'), 'https://app.example/?notice=a%2F1&focus=team');
+  assert.equal(withoutNotice('https://app.example/?notice=a%2F1&focus=team&tab=all'), 'https://app.example/?tab=all');
+  for (const value of ['Team', 'team ', 'teams']) assert.equal(focusFromValue(value), null, value);
   assert.equal(focusFromSearch('?notice=a%2F1&focus=questions'), 'questions');
   for (const value of ['', 'Questions', 'other', 'questions ', null, undefined, 5]) assert.equal(focusFromValue(value), null, String(value));
   assert.equal(focusFromSearch('?notice=a%2F1&focus=nope'), null);

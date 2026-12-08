@@ -64,3 +64,18 @@ export async function saveQuestionRepliesPreference(client: SupabaseClient, user
   const { error } = await client.from('user_preferences').upsert({ user_id: userId, notify_question_replies: enabled }, { onConflict: 'user_id' });
   if (error) throw error;
 }
+
+/** 팀원 모집 소식(새 신청·승인·거절)을 알릴지. 열이 아직 없으면(마이그레이션 전) null이라 스위치를 숨긴다. 행이 없으면 기본값(켜짐). */
+export async function loadTeamActivityPreference(client: SupabaseClient, userId: string): Promise<boolean | null> {
+  const { data, error } = await client.from('user_preferences').select('notify_team_activity').eq('user_id', userId).maybeSingle();
+  if (error) {
+    if ((error as { code?: unknown }).code === '42703') return null;
+    throw error;
+  }
+  return typeof data?.notify_team_activity === 'boolean' ? data.notify_team_activity : true;
+}
+
+export async function saveTeamActivityPreference(client: SupabaseClient, userId: string, enabled: boolean): Promise<void> {
+  const { error } = await client.from('user_preferences').upsert({ user_id: userId, notify_team_activity: enabled }, { onConflict: 'user_id' });
+  if (error) throw error;
+}

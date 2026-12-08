@@ -182,7 +182,8 @@ test('unread count, notice id check and short time labels', () => {
 });
 
 
-test('an inbox item opens the question section only when it carries the known focus', () => {
+test('an inbox item opens the question or team section only when it carries the known focus', () => {
   assert.equal(focusOfItem({ focus: 'questions' }), 'questions');
+  assert.equal(focusOfItem({ focus: 'team' }), 'team');
   for (const focus of [undefined, 'other', '', null]) assert.equal(focusOfItem({ focus }), null, String(focus));
 });

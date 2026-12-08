@@ -10,7 +10,7 @@ export const INBOX_MAX_ITEMS = 200;
 export const INBOX_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const GENERIC_TAG = 'skku-notice';
 
-export interface InboxItem { id: string; owner: string; tag: string; title: string; body: string; noticeId: string | null; url: string; at: number; read: boolean; focus?: 'questions' }
+export interface InboxItem { id: string; owner: string; tag: string; title: string; body: string; noticeId: string | null; url: string; at: number; read: boolean; focus?: 'questions' | 'team' }
 /** 소유자: 이 기기에 로그인한 사용자와, 그 계정으로 서버에 등록한 이 기기 푸시 구독의 주소. 주소가 null이면(등록 전·해제 뒤·계정 전환 중) 워커는 저장하지 않는다. */
 export interface InboxOwner { userId: string; endpoint: string | null; recipientHash?: string }
 // 소유자와 항목은 한 레코드에 둔다. 소유자를 바꾸면서 남의 항목을 지우는 일이 한 트랜잭션이라 사이에 푸시가 끼어들지 못한다.
@@ -178,6 +178,6 @@ export function inboxTime(at: number, now = Date.now()): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 }
 
-/** 내 질문에 답이 달린 알림이면 그 공지의 질문 구역으로 간다. */
-export const focusOfItem = (item: Pick<InboxItem, 'focus'>): 'questions' | null => item.focus === 'questions' ? 'questions' : null;
+/** 내 질문에 답이 달린 알림이면 그 공지의 질문 구역으로, 팀원 모집 알림이면 팀원 모집 구역으로 간다. */
+export const focusOfItem = (item: Pick<InboxItem, 'focus'>): 'questions' | 'team' | null => item.focus === 'questions' || item.focus === 'team' ? item.focus : null;
 export const noticeIdOfItem = (item: Pick<InboxItem, 'noticeId'>): string | null => isNoticeId(item.noticeId) ? item.noticeId : null;

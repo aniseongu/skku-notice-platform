@@ -1599,7 +1599,7 @@ test('notifications page: the question-reply switch is one tap and sits between 
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true,
     refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies' });
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 질문', '받을 게시판', '알림 기기']);
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
   const toggle = screen.getByRole('switch', { name: /내 질문에 답이 달리면 알려줘요/ });
   await toggle.scrollIntoViewIfNeeded();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -1613,6 +1613,35 @@ test('notifications page: the question-reply switch is one tap and sits between 
   // 열이 없으면(null) 스위치를 그리지 않는다.
   await withApp(page, { questionReplies: null });
   await expect(toggle).toHaveCount(0);
+});
+
+test('notifications page: the team-activity switch shares the 내 활동 section, is one tap, and hides without its column', async ({ page }) => {
+  await settingsAt(page, '&section=notifications');
+  const screen = page.locator('platform-settings-screen');
+  const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true, teamActivity: true,
+    refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team' });
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
+  const section = screen.getByRole('region', { name: '내 활동' });
+  await expect(section.getByRole('switch')).toHaveCount(2);
+  const toggle = section.getByRole('switch', { name: /팀원 모집 소식을 알려줘요/ });
+  await toggle.scrollIntoViewIfNeeded();
+  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(section).toContainText('신청자 정보는 알림에 보이지 않아요');
+  await toggle.click();
+  expect((await calls(page)).filter((c) => c[0] === 'team')).toEqual([['team', false]]);
+  await withApp(page, { teamActivity: false });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  expect((await calls(page)).filter((c) => c[0] === 'team')).toEqual([['team', true]]);
+  // 팀 열만 없으면 그 줄만 숨고 질문 줄과 구역은 남는다.
+  await withApp(page, { teamActivity: null });
+  await expect(toggle).toHaveCount(0);
+  await expect(section.getByRole('switch', { name: /내 질문에 답이 달리면 알려줘요/ })).toHaveCount(1);
+  // 둘 다 없으면 구역도 없다.
+  await withApp(page, { questionReplies: null });
+  await expect(screen.locator('h2.settings-head', { hasText: '내 활동' })).toHaveCount(0);
 });
 
 test('notifications page: a failed device list shows one retry line, and a device save error shows once under 이 기기', async ({ page }) => {

@@ -17,7 +17,7 @@ import type { TeamModel } from './team-section';
 import { EMPTY_EXPERIENCES, createQuestionsApi, isQeUnavailable, qeErrorMessage, type ExperienceInput, type Experiences, type Question, type QuestionsApi, type QuestionsSessionGuard } from './questions';
 import type { QuestionsModel, ReviewDraft } from './questions-section';
 import { loadSubscriptions, setSubscription } from './source-subscriptions';
-import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, parseKeywords, saveQuestionRepliesPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
+import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
 import { loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
 import { connectionChain } from './connection-chain';
@@ -250,7 +250,7 @@ export class AppController extends Reactive {
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
     calendarId: { state: true }, calendarBusy: { state: true }, calendarMessage: { state: true }, calendarError: { state: true }, calendarSyncedAt: { state: true },
     myJudgments: { state: true }, myInterests: { state: true }, graduationStatuses: { state: true }, graduationOnly: { state: true }, graduationBusy: { state: true }, graduationError: { state: true },
-    devices: { state: true }, thisDeviceId: { state: true }, devicesBusy: { state: true }, devicesError: { state: true }, devicesLoadFailed: { state: true }, summaryTime: { state: true }, questionReplies: { state: true },
+    devices: { state: true }, thisDeviceId: { state: true }, devicesBusy: { state: true }, devicesError: { state: true }, devicesLoadFailed: { state: true }, summaryTime: { state: true }, questionReplies: { state: true }, teamActivity: { state: true },
     calendarAuto: { state: true },
     accountBusy: { state: true }, accountError: { state: true },
     sharedDetail: { state: true }, shareWide: { state: true },
@@ -348,6 +348,7 @@ export class AppController extends Reactive {
   summaryTime: string | null = null;
   /** 내 질문에 답이 달리면 알림(계정 설정). null이면 열이 없거나 아직 못 받아서 스위치를 숨긴다. */
   questionReplies: boolean | null = null;
+  teamActivity: boolean | null = null;
   summarizing: string | null = null;
   /** AI 연결 안내를 닫은 횟수 표시(바뀌면 화면이 다시 그려진다). */
   accountBusy = false;
@@ -415,6 +416,9 @@ export class AppController extends Reactive {
   focusQuestionsId: string | null = null;
   /** 질문 알림으로 들어올 때마다 올린다. 구역이 접힌 뒤 같은 공지로 다시 들어와도 한 번 더 펼치게 한다. */
   focusQuestionsSeq = 0;
+  /** 팀원 모집 알림으로 들어온 공지. 팀원 모집 구역을 펼치고 그 자리로 스크롤한다(질문 구역과 같은 방식). */
+  focusTeamId: string | null = null;
+  focusTeamSeq = 0;
   private inboxOpenFocus: DeepFocus | null = null;
   /** 업데이트로 다시 열린 문서다. 보던 탭을 공지 종류의 탭으로 바꾸지 않는다. */
   private restoredReload = new URLSearchParams(location.search).get('restore') === '1';
@@ -668,7 +672,7 @@ export class AppController extends Reactive {
             this.restoringNotice = false;
             this.restoredSharedId = null;
             this.deepId = noticeIdFromSearch(location.search); this.deepFocus = focusFromSearch(location.search);
-            this.inboxOpenId = null; this.inboxOpenFocus = null; this.focusQuestionsId = null;
+            this.inboxOpenId = null; this.inboxOpenFocus = null; this.focusQuestionsId = null; this.focusTeamId = null;
             this.selectedId = null; this.openedId = null;
             void clearDetailCache(previousUserId);
           }
@@ -693,7 +697,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
+          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
@@ -972,6 +976,11 @@ export class AppController extends Reactive {
       this.focusQuestionsId = id; this.focusQuestionsSeq++;
       // 이미 열려 있던 공지면 질문 구역이 다시 마운트되지 않아 새 답을 못 읽는다. 계정 확인은 loadQuestions가 한다.
       if (this.qeState.noticeId === id) void this.loadQuestions(id);
+    }
+    if (notice && focus === 'team') {
+      this.focusTeamId = id; this.focusTeamSeq++;
+      // 이미 열려 있던 공지면 팀 구역이 다시 마운트되지 않아 새 신청·결과를 못 읽는다. 계정 확인은 loadTeam이 한다.
+      if (this.teamState.noticeId === id) this.loadTeam(id);
     }
     this.deepLookup = pendingLookup;
     if (found) this.deepNotice = found;
@@ -1325,6 +1334,9 @@ export class AppController extends Reactive {
     const mine = this.teamState.noticeId === id;
     const run = async <T,>(work: (api: TeamApi, guard: () => Promise<boolean>) => Promise<T>, done: string | null, reload = true) => (await this.teamRun(id, work, done, reload)).ok;
     return {
+      focus: this.focusTeamId === id,
+      focusSeq: this.focusTeamSeq,
+      focused: () => { if (this.focusTeamId === id) this.focusTeamId = null; },
       status: mine ? this.teamState.status : 'loading', posts: mine ? this.teamState.posts : [], busy: this.teamBusy,
       canCreate: !notice.deadline || !deadlinePassed(notice.deadline),
       load: () => this.loadTeam(id),
@@ -2250,7 +2262,7 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) { this.devicesLoaded = true; return; }   // 받을 기기 목록이 없으면 기다리지 않는다
     try {
-      const [devices, time, replies] = await Promise.all([loadDevices(authClient, userId), loadSummaryTime(authClient, userId).catch(() => undefined), loadQuestionRepliesPreference(authClient, userId).catch(() => undefined)]);
+      const [devices, time, replies, teamActivity] = await Promise.all([loadDevices(authClient, userId), loadSummaryTime(authClient, userId).catch(() => undefined), loadQuestionRepliesPreference(authClient, userId).catch(() => undefined), loadTeamActivityPreference(authClient, userId).catch(() => undefined)]);
       let endpoint = '';
       // 서비스 워커나 구독 조회가 답하지 않는 브라우저(삼성 인터넷)에서 기기 목록이 끝없이 기다리지 않게 한다.
       const registration = this.pushRegistration ?? await Promise.race([
@@ -2261,6 +2273,7 @@ export class AppController extends Reactive {
       if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
       this.devices = devices;
       if (replies !== undefined) this.questionReplies = replies;
+      if (teamActivity !== undefined) this.teamActivity = teamActivity;
       if (time !== undefined) this.summaryTime = time;
       else this.summaryTime ??= this.cachedSetting('devices')?.summaryTime ?? null;
       this.devicesLoadFailed = false;
@@ -2306,6 +2319,21 @@ export class AppController extends Reactive {
       await saveQuestionRepliesPreference(authClient, userId, enabled);
     } catch {
       if (this.isCurrentAccount(userId, epoch)) { this.questionReplies = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+    } finally {
+      if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
+    }
+  }
+
+  /** 팀원 모집 소식(새 신청·승인·거절)을 알릴지(계정 설정). 바로 바꿔 보이고 저장에 실패하면 되돌린다. */
+  async setTeamActivity(enabled: boolean): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId || this.teamActivity === null || this.devicesBusy) return;
+    const before = this.teamActivity;
+    this.teamActivity = enabled; this.devicesBusy = true; this.devicesError = '';
+    try {
+      await saveTeamActivityPreference(authClient, userId, enabled);
+    } catch {
+      if (this.isCurrentAccount(userId, epoch)) { this.teamActivity = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }

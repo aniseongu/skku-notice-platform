@@ -460,3 +460,43 @@ test('a question-reply alert never trusts a loose url or tag', async () => {
     assert.equal(data.notice, null, `${tag} ${url}`);
   }
 });
+
+test('a team alert opens the app notice with the team section focus', async () => {
+  const w = worker();
+  const url = `${w.scope}?notice=skku-notice01%2F12345&focus=team`;
+  await w.push({ title: '공모전', body: '신청이 승인됐어요', url, tag: 'team:7f3c2a10-1111-4222-8333-444455556666' });
+  const notification = w.notifications.at(-1);
+  assert.equal(notification.data.notice, 'skku-notice01/12345');
+  assert.equal(notification.data.focus, 'team');
+  await w.click(notification);
+  assert.equal(w.opened.at(-1), `${w.scope}?notice=skku-notice01%2F12345&focus=team&push=1`);
+});
+
+test('a team alert focuses the open app window through the message channel', async () => {
+  const messages = [];
+  const client = { url: 'https://example.github.io/skku-notice-alert/', focus: async () => {}, postMessage(message, ports) { messages.push(message); ports[0].postMessage(true); } };
+  const w = worker([client], { MessageChannel });
+  await w.push({ title: 't', url: `${w.scope}?notice=skku-notice01%2F12345&focus=team`, tag: 'team:abc-123' });
+  await w.click(w.notifications.at(-1));
+  assert.equal(JSON.stringify(messages), JSON.stringify([{ type: 'open-notice', noticeId: 'skku-notice01/12345', focus: 'team' }]));
+});
+
+test('a team alert never trusts a loose url, tag, or a focus that does not match its tag', async () => {
+  const w = worker();
+  const good = `${w.scope}?notice=skku-notice01%2F12345&focus=team`;
+  const cases = [
+    [`${good}&x=1`, 'team:abc'], [`${w.scope}?notice=skku-notice01%2F12345&focus=other`, 'team:abc'],
+    [`${w.scope}?notice=bad&focus=team`, 'team:abc'], [`${good}#x`, 'team:abc'],
+    [`https://evil.example/skku-notice-alert/?notice=skku-notice01%2F12345&focus=team`, 'team:abc'],
+    [`${w.scope}other/?notice=skku-notice01%2F12345&focus=team`, 'team:abc'],
+    [`https://user:pw@example.github.io/skku-notice-alert/?notice=skku-notice01%2F12345&focus=team`, 'team:abc'],
+    [good, 'team:../x'], [good, 'team:'], [good, 'qe:abc'],   // 질문 태그에 team 주소는 안 된다
+    [`${w.scope}?notice=skku-notice01%2F12345&focus=questions`, 'team:abc'],
+  ];
+  for (const [url, tag] of cases) {
+    await w.push({ title: 't', url, tag });
+    const data = w.notifications.at(-1).data;
+    assert.equal(data.focus, null, `${tag} ${url}`);
+    assert.equal(data.notice, null, `${tag} ${url}`);
+  }
+});

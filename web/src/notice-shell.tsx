@@ -342,7 +342,7 @@ function settingsModel(app: AppController, pending: boolean) {
     devicesInfo: { devices: devices?.items ?? app.devices, loaded: !!devices || app.devicesLoaded,
       thisId: devices ? devices.thisId : app.thisDeviceId, summaryTime: devices ? devices.summaryTime : app.summaryTime,
       hasCanvasToken: !!byok.canvas, busy: !!devices || app.devicesBusy, error: app.devicesError, loadFailed: !devices && app.devicesLoadFailed,
-      refresh: () => { void app.refreshDevices(); }, setMode: (mode: string) => { void app.setCanvasMode(mode as CanvasMode); }, setAlertAll: (enabled: boolean) => { void app.setDeviceAlertAll(enabled); }, questionReplies: app.questionReplies, setQuestionReplies: (enabled: boolean) => { void app.setQuestionReplies(enabled); }, remove: (id: string) => { void app.removeDevice(id); }, rename: (id: string, name: string) => app.renameDevice(id, name),
+      refresh: () => { void app.refreshDevices(); }, setMode: (mode: string) => { void app.setCanvasMode(mode as CanvasMode); }, setAlertAll: (enabled: boolean) => { void app.setDeviceAlertAll(enabled); }, questionReplies: app.questionReplies, setQuestionReplies: (enabled: boolean) => { void app.setQuestionReplies(enabled); }, teamActivity: app.teamActivity, setTeamActivity: (enabled: boolean) => { void app.setTeamActivity(enabled); }, remove: (id: string) => { void app.removeDevice(id); }, rename: (id: string, name: string) => app.renameDevice(id, name),
       setSummaryTime: (period: 'am' | 'pm', hour: number, minute: number) => { void app.setSummaryTime(period, hour, minute); } },
     explore: app.settingsSection === 'explore' ? exploreModel(app) : undefined,
     inbox: inboxModel(app, () => app.openSettingsSection('notifications')),

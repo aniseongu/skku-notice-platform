@@ -4,6 +4,11 @@ import { useDelayed } from './ui';
 import { CAPACITY_CHOICES, DEFAULT_CAPACITY, INTRO_MAX, MESSAGE_MAX, ROLE_MAX, contactHref, validateContact, validateTeamDraft, type TeamApplicant, type TeamDraft, type TeamPost } from './team';
 
 export interface TeamModel {
+  /** 팀원 모집 알림으로 들어왔다. 구역을 펼치고 그 자리로 스크롤한다. */
+  focus?: boolean;
+  /** 알림으로 들어올 때마다 바뀌는 번호. 같은 번호는 한 번만 처리한다. */
+  focusSeq?: number;
+  focused?: () => void;
   status: 'loading' | 'ready' | 'failed';
   posts: TeamPost[];
   busy: boolean;
@@ -186,13 +191,24 @@ export function TeamSection({ model }: { model: TeamModel }) {
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const autoOpened = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const focusDone = useRef(0);
   useEffect(() => { model.load(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+  // 알림으로 들어오면 구역을 펼치고 불러오기가 끝난 뒤 그 자리로 한 번만 스크롤한다(사용자가 접은 뒤 온 알림에도 다시 펼친다).
+  useEffect(() => {
+    const seq = model.focusSeq ?? 1;
+    if (!model.focus || focusDone.current === seq || model.status === 'loading') return;
+    focusDone.current = seq;
+    setOpen(true);
+    model.focused?.();
+    requestAnimationFrame(() => sectionRef.current?.scrollIntoView({ block: 'nearest' }));
+  }, [model.focus, model.focusSeq, model.status]);  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.posts.some((post) => post.mine || post.myStatus)) setOpen(true); }
   }, [model.status, model.posts]);
   const live = model.posts.filter((post) => post.state === 'open').length;
   const summary = model.status === 'loading' ? '' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
-  return <section className={`${DETAIL_SECTION} team`} aria-labelledby="sec-team">
+  return <section ref={sectionRef} className={`${DETAIL_SECTION} team`} aria-labelledby="sec-team">
     <h3 className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="team-body" onClick={() => setOpen(!open)}>
         <span id="sec-team" className="shrink-0 text-ink-2">팀원 모집</span><span className="flex items-center gap-[8px] text-right font-medium">{open ? null : summary}

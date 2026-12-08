@@ -20,11 +20,11 @@ export function noticeIdFromSearch(search: string): string | null {
   return isNoticeId(value) ? value : null;
 }
 
-export type DeepFocus = 'questions';
+export type DeepFocus = 'questions' | 'team';
 
 /** 주소의 ?focus= 값. 알려진 값만 받고 나머지는 무시한다(null). */
 export function focusFromValue(value: unknown): DeepFocus | null {
-  return value === 'questions' ? 'questions' : null;
+  return value === 'questions' || value === 'team' ? value : null;
 }
 export function focusFromSearch(search: string): DeepFocus | null {
   return focusFromValue(new URLSearchParams(search).get('focus'));

@@ -175,7 +175,7 @@ def test_main_runs_reply_batch_and_reports_failures_without_exposing_details(mon
     monkeypatch.setattr(worker.Vapid, "from_string", lambda _: None)
     monkeypatch.setenv("VAPID_SUBJECT", "mailto:test@example.com")
     monkeypatch.setattr(worker.WorkerRun, "record", lambda *args: None)
-    for name in ["run_deferred_batch", "run_batch", "run_saved_deadline_batch"]:
+    for name in ["run_deferred_batch", "run_batch", "run_saved_deadline_batch", "run_team_activity_batch"]:
         monkeypatch.setattr(worker, name, lambda *args: {"sent": 0, "expired": 0, "retry": 0})
     monkeypatch.setattr(worker, "run_canvas_batch", lambda *args: {"canvas_sent": 0, "canvas_failed": 0})
     monkeypatch.setattr(

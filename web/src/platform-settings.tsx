@@ -124,6 +124,9 @@ export interface SettingsModel {
     /** 내 질문에 답이 달리면 알림(계정 설정). null이면 스위치를 숨긴다. */
     questionReplies?: boolean | null;
     setQuestionReplies?: (enabled: boolean) => void;
+    /** 팀원 모집 소식(새 신청·승인·거절) 알림(계정 설정). null이면 스위치를 숨긴다. */
+    teamActivity?: boolean | null;
+    setTeamActivity?: (enabled: boolean) => void;
     remove: (id: string) => void;
     rename: (id: string, name: string) => Promise<boolean>;
     setSummaryTime: (period: 'am' | 'pm', hour: number, minute: number) => void;
@@ -579,9 +582,10 @@ function Notifications({ model }: { model: SettingsModel }) {
     </Section>
     {/* 기기 목록을 받기 전에는 받을 게시판과 알림 기기 구역을 그리지 않는다. 이 기기 구역의 줄이 나중에 늘어 아래가 밀리지 않게. 보통은 로그인 때 미리 받아 둔다. */}
     {waitDevices ? null : <>
-    {model.userId && info && info.questionReplies != null && info.setQuestionReplies
-      ? <Section id="s-question-replies" title="내 질문">
-        <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} />
+    {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
+      ? <Section id="s-my-activity" title="내 활동">
+        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
+        {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 소식을 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">

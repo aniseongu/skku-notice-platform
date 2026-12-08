@@ -115,6 +115,23 @@ class PushStore(NoticeStore):
             "p_claim_token": claim["claim_token"], "p_status": status,
         })
 
+    def team_activity_candidates(self) -> list[dict]:
+        return self._request("POST", "rpc/list_team_activity_push_candidates", json={"p_limit": 20}).json()
+
+    def claim_team_activity(self, candidate: dict) -> dict | None:
+        payload = {
+            "p_user_id": candidate["user_id"],
+            "p_subscription_id": candidate["subscription_id"],
+            "p_post_id": candidate["post_id"],
+            "p_event_kind": candidate["event_kind"],
+        }
+        return self._request("POST", "rpc/claim_team_activity_push", json=payload).json()
+
+    def mark_team_activity(self, claim: dict, status: str) -> None:
+        self._request("POST", "rpc/mark_team_activity_push", json={
+            "p_claim_token": claim["claim_token"], "p_status": status,
+        })
+
     def mark_required(self, user_id: str, missing_key: str) -> None:
         payload = {"p_user": user_id, "p_missing_key": missing_key}
         self._request("POST", "rpc/mark_required_reminder", json=payload)
@@ -446,6 +463,54 @@ def run_question_reply_batch(
     return counts
 
 
+def team_activity_url(app_url: str, notice_id: str) -> str | None:
+    # Reuse the existing app/notice allowlist and encoding; only the fixed focus differs.
+    url = question_reply_url(app_url, notice_id)
+    return urljoin(app_url, "?" + urlencode({"notice": notice_id, "focus": "team"})) if url else None
+
+
+def compose_team_activity(candidate: dict) -> tuple[str, str]:
+    kind = candidate["event_kind"]
+    if kind == "application":
+        count = candidate["event_count"]
+        body = "내 팀원 모집에 새 신청이 왔어요" if count == 1 else f"새 신청 {count}개가 왔어요"
+    elif kind == "approved":
+        body = "신청이 승인됐어요"
+    else:
+        body = "신청 결과가 나왔어요"
+    return candidate["title"], body
+
+
+def run_team_activity_batch(
+    store: PushStore, private_key: str, subject: str, now: datetime, app_url: str = APP_URL,
+) -> dict[str, int]:
+    counts = {"sent": 0, "expired": 0, "retry": 0, "skipped": 0}
+    for candidate in store.team_activity_candidates()[:20]:
+        claim = store.claim_team_activity(candidate)
+        if claim is None:
+            counts["skipped"] += 1
+            continue
+        url = team_activity_url(app_url, claim["notice_id"])
+        try:
+            post_id = str(UUID(claim["post_id"]))
+        except (ValueError, TypeError, AttributeError):
+            post_id = None
+        outcome = "retry"
+        if (url and post_id and isinstance(claim["event_count"], int) and claim["event_count"] > 0
+                and claim["event_kind"] in ("application", "approved", "rejected")):
+            title, body = compose_team_activity(claim)
+            outcome = send_one(
+                _subscription(claim), private_key, subject, user_id=claim["user_id"], title=title, body=body,
+                url=url, tag=f"team:{post_id}",
+            )
+        if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
+            outcome = "expired"
+        else:
+            store.mark_team_activity(claim, "sent" if outcome == "sent" else "failed")
+        counts[outcome] += 1
+    return counts
+
+
 def _digest_payload(candidates: list[dict], tag: str, inbox_url: str) -> bytes | None:
     payload = {
         "title": f"밤사이 알림 {len(candidates)}건",
@@ -707,6 +772,15 @@ def main() -> int:
                 ops.fail(error)
                 print(f"Question reply push batch error: {type(error).__name__}", flush=True)
                 replies = {"sent": 0, "expired": 0, "retry": -1}
+            ops.stage = "team_activity"
+            try:
+                team = run_team_activity_batch(store, private_key, subject, datetime.now(UTC), app_url)
+                if team["retry"] and (not ops.failure or ops.failure.get("partial")):
+                    ops.fail("DeliveryFailed")
+            except Exception as error:
+                ops.fail(error)
+                print(f"Team activity push batch error: {type(error).__name__}", flush=True)
+                team = {"sent": 0, "expired": 0, "retry": -1}
             ops.stage = "feedback"
             feedback = run_feedback_batch(
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
@@ -735,6 +809,8 @@ def main() -> int:
         f"saved_deadline_retry={saved['retry']} "
         f"question_reply_sent={replies['sent']} question_reply_expired={replies['expired']} "
         f"question_reply_retry={replies['retry']} "
+        f"team_activity_sent={team['sent']} team_activity_expired={team['expired']} "
+        f"team_activity_retry={team['retry']} "
         f"feedback_sent={feedback['feedback_sent']} feedback_retry={feedback['feedback_retry']} "
         f"feedback_dropped={feedback['feedback_dropped']}",
         flush=True,
@@ -746,6 +822,7 @@ def main() -> int:
         or required["required_failed"] != 0
         or saved["retry"] != 0
         or replies["retry"] != 0
+        or team["retry"] != 0
     )
 
 

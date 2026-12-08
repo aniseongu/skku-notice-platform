@@ -76,7 +76,7 @@ def test_push_records_expirations_and_preserves_delivery(monkeypatch, mock_store
             return httpx.Response(500, json={"message": SECRET})
         if request.method == "GET" or name in {
             "claim_deferred_pushes", "list_required_info_reminders", "list_saved_deadline_reminders",
-            "list_question_reply_push_candidates",
+            "list_question_reply_push_candidates", "list_team_activity_push_candidates",
         }:
             return httpx.Response(200, json=[])
         return httpx.Response(204)
