@@ -9,7 +9,7 @@ dependencies = [
     "cryptography>=50.0.2",
     "google-genai>=2.34.0",
     "httpx>=0.28.1",
-    "nh3==0.3.7",
+    "nh3==0.3.8",
     "onnxruntime>=1.31.1",
     "pillow>=13.0.0",
     "python-dotenv>=1.2.4",
