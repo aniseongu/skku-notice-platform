@@ -29,7 +29,7 @@
     "workbox-window": "7.4.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.15",
+    "@electric-sql/pglite": "^0.6.1",
     "@playwright/test": "^1.65.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/libsodium-wrappers": "0.8.2",
