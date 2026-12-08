@@ -3413,7 +3413,7 @@ export class AppController extends Reactive {
     const actions: Record<string, () => void> = {
       '/': () => qs<HTMLInputElement>('.search input')?.focus(),
       j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1),
-      Enter: () => { const notice = list[index]; if (notice) { this.markRead(notice); window.open(safeUrl(notice.url), '_blank', 'noopener'); } },
+      Enter: () => { const notice = this.deepShown(this.sharedDetail) ?? list[index]; if (notice) { this.markRead(notice); window.open(safeUrl(notice.url), '_blank', 'noopener'); } },
       r: () => this.collectNow(), 1: () => this.openTab('all'), 2: () => this.openTab('intern'), 3: () => { if (this.hasCoop()) this.openTab('coop'); }, 4: () => this.openTab('saved'),
       s: () => {
         const id = this.openedId ?? (this.detailOpen ? this.shownId : null);
