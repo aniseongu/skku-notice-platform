@@ -153,6 +153,6 @@ test('logged-in browsers hide the server-rendered body and long title before the
   const html=renderPublicContent(HTML,notice,'school/1');
   assert.ok(html.includes('<div data-ssr '));
   const script=html.match(/<script>(try\{if\(Object\.keys\(localStorage\).*?)<\/script>/s)[1];
-  assert.ok(script.includes("document.title='성공'")); assert.ok(script.includes('[data-ssr]{display:none}'));
+  assert.ok(script.includes("document.title='성공'")); assert.ok(script.includes('[data-ssr]{display:none}')); assert.ok(script.includes('body:has([data-ssr])'));
   assert.ok(html.includes('원문 보기')); assert.ok(html.includes(' · 성공</title>'));
 });
