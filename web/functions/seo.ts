@@ -93,6 +93,7 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   <link rel="alternate" type="application/rss+xml" title="성공 새 공지" href="${SITE_URL}/rss.xml">
   ${notice ? '' : `<meta property="og:type" content="website"><meta property="og:title" content="${SITE_TITLE}"><meta property="og:description" content="${SITE_DESCRIPTION}"><meta property="og:url" content="${pageUrl}"><meta property="og:site_name" content="성공">`}
   <script type="application/ld+json">${jsonLd(structured)}</script>
+  <script>try{if(Object.keys(localStorage).some(function(k){return /^sb-.*-auth-token$/.test(k)})){document.title='성공';var s=document.createElement('style');s.textContent='[data-ssr]{display:none}';document.head.appendChild(s)}}catch(e){}</script>
   <!-- /public-seo -->`;
   let out = withHead(notice ? injectMeta(html, notice, pageUrl) : html, tags);
   // 검색 결과 제목: 첫 화면은 서비스 설명을, 공지는 끝에 사이트 이름을 붙인다(og:title은 공지 제목 그대로).
@@ -103,7 +104,7 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   const source = notice ? `<p class="${NOTE_TEXT}">${escapeHtml(notice.source_name)}${notice.posted_on ? ` · ${escapeHtml(notice.posted_on)}` : ''}</p>` : '';
   const link = notice?.url ? `<a class="${SOLID_BUTTON} inline-flex items-center justify-center no-underline" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>` : '';
   // PC 폭에서는 앱 CSS가 body 스크롤을 잠근다(desktop.css). 앱이 뜨기 전 서버 본문은 이 상자 안에서 스크롤한다.
-  const content = `<notice-app><div class="min-[720px]:h-dvh min-[720px]:overflow-y-auto"><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1><div class="w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]">${escapeHtml(text)}</div>${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main>${notice ? '' : recentLinks(recent)}</div></notice-app>`;
+  const content = `<notice-app><div data-ssr class="min-[720px]:h-dvh min-[720px]:overflow-y-auto"><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1><div class="w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]">${escapeHtml(text)}</div>${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main>${notice ? '' : recentLinks(recent)}</div></notice-app>`;
   out = out.replace('<div id="app"></div>', () => `<div id="app">${content}</div>`);
   return out;
 }

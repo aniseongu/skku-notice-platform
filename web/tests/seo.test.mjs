@@ -148,3 +148,11 @@ test('homepage links recent public notices below the app shell and stays up with
     assert.ok(!(await (await home(context('/'))).text()).includes('<nav'));
   } finally { globalThis.fetch=saved.fetch; globalThis.caches=saved.caches; }
 });
+
+test('logged-in browsers hide the server-rendered body and long title before the app boots, crawlers still get both',()=>{
+  const html=renderPublicContent(HTML,notice,'school/1');
+  assert.ok(html.includes('<div data-ssr '));
+  const script=html.match(/<script>(try\{if\(Object\.keys\(localStorage\).*?)<\/script>/s)[1];
+  assert.ok(script.includes("document.title='성공'")); assert.ok(script.includes('[data-ssr]{display:none}'));
+  assert.ok(html.includes('원문 보기')); assert.ok(html.includes(' · 성공</title>'));
+});
