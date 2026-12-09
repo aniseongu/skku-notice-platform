@@ -26,6 +26,7 @@ import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { ExploreMapPage, type ExploreModel } from './explore-map-view';
 import type { SettingsDevice } from './settings-cache';
+import type { NotifyKind, NotifyKinds } from './preferences';
 import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
 
 /** 관리자 화면은 관리자 계정이 열 때만 내려받는다(Refine·ECharts가 본 번들에 섞이지 않게 따로 나눈다). */
@@ -127,6 +128,10 @@ export interface SettingsModel {
     /** 팀원 모집 소식(새 신청·승인·거절) 알림(계정 설정). null이면 스위치를 숨긴다. */
     teamActivity?: boolean | null;
     setTeamActivity?: (enabled: boolean) => void;
+    /** 받을 공지 종류 스위치(계정 설정). null이면 구역을 숨긴다. 현장실습 줄은 현장실습 탭이 보일 때만 그린다. */
+    notifyKinds?: NotifyKinds | null;
+    showCoopKind?: boolean;
+    setNotifyKind?: (kind: NotifyKind, enabled: boolean) => void;
     remove: (id: string) => void;
     rename: (id: string, name: string) => Promise<boolean>;
     setSummaryTime: (period: 'am' | 'pm', hour: number, minute: number) => void;
@@ -582,6 +587,7 @@ function Notifications({ model }: { model: SettingsModel }) {
     </Section>
     {/* 기기 목록을 받기 전에는 받을 게시판과 알림 기기 구역을 그리지 않는다. 이 기기 구역의 줄이 나중에 늘어 아래가 밀리지 않게. 보통은 로그인 때 미리 받아 둔다. */}
     {waitDevices ? null : <>
+    {model.userId && info && info.notifyKinds && info.setNotifyKind ? <NotifyKindsSection kinds={info.notifyKinds} showCoop={!!info.showCoopKind} busy={info.busy} onChange={info.setNotifyKind} /> : null}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
         {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
@@ -603,6 +609,22 @@ function Notifications({ model }: { model: SettingsModel }) {
     </Section> : null}
     </>}
   </div>;
+}
+
+const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }[] = [
+  { kind: 'school', label: '성균관대 공지', description: '받는 게시판의 새 공지와 수정 소식이에요' },
+  { kind: 'intern', label: '인턴 공고', description: 'AI가 관련 있다고 본 인턴 공고만 알려요' },
+  // 현장실습 줄은 뺀다: 현장실습 공지는 새 공지 알림이 없어(20261113140000) 켜고 꺼도 달라지는 게 없다. 알림이 생기면 { kind: 'coop', label: '현장실습', ... }를 다시 넣는다. DB 열·필터는 그대로다.
+];
+
+/** 받을 공지 종류별 알림. 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요. 현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). */
+function NotifyKindsSection({ kinds, showCoop, busy, onChange }: { kinds: NotifyKinds; showCoop: boolean; busy: boolean; onChange: (kind: NotifyKind, enabled: boolean) => void }) {
+  const rows = NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || showCoop);   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
+  const allOff = rows.every((row) => !kinds[row.kind]);
+  return <Section id="s-notify-kinds" title="받을 공지 종류">
+    <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
+    {rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={busy} onChange={(next) => onChange(row.kind, next)} />)}
+  </Section>;
 }
 
 function BoardsSection({ model }: { model: SettingsModel }) {

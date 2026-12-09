@@ -30,6 +30,7 @@ import { LoginScreen, LoginStatus } from './login-screen';
 import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
 import type { CanvasMode } from './devices';
+import type { NotifyKind } from './preferences';
 import { bodyInterests, withMyDeadline } from './notice-view';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 
@@ -355,7 +356,7 @@ function settingsModel(app: AppController, pending: boolean) {
     devicesInfo: { devices: devices?.items ?? app.devices, loaded: !!devices || app.devicesLoaded,
       thisId: devices ? devices.thisId : app.thisDeviceId, summaryTime: devices ? devices.summaryTime : app.summaryTime,
       hasCanvasToken: !!byok.canvas, busy: !!devices || app.devicesBusy, error: app.devicesError, loadFailed: !devices && app.devicesLoadFailed,
-      refresh: () => { void app.refreshDevices(); }, setMode: (mode: string) => { void app.setCanvasMode(mode as CanvasMode); }, setAlertAll: (enabled: boolean) => { void app.setDeviceAlertAll(enabled); }, questionReplies: app.questionReplies, setQuestionReplies: (enabled: boolean) => { void app.setQuestionReplies(enabled); }, teamActivity: app.teamActivity, setTeamActivity: (enabled: boolean) => { void app.setTeamActivity(enabled); }, remove: (id: string) => { void app.removeDevice(id); }, rename: (id: string, name: string) => app.renameDevice(id, name),
+      refresh: () => { void app.refreshDevices(); }, setMode: (mode: string) => { void app.setCanvasMode(mode as CanvasMode); }, setAlertAll: (enabled: boolean) => { void app.setDeviceAlertAll(enabled); }, questionReplies: app.questionReplies, setQuestionReplies: (enabled: boolean) => { void app.setQuestionReplies(enabled); }, notifyKinds: app.notifyKinds, showCoopKind: app.coopTabShown(), setNotifyKind: (kind: NotifyKind, enabled: boolean) => { void app.setNotifyKind(kind, enabled); }, teamActivity: app.teamActivity, setTeamActivity: (enabled: boolean) => { void app.setTeamActivity(enabled); }, remove: (id: string) => { void app.removeDevice(id); }, rename: (id: string, name: string) => app.renameDevice(id, name),
       setSummaryTime: (period: 'am' | 'pm', hour: number, minute: number) => { void app.setSummaryTime(period, hour, minute); } },
     explore: app.settingsSection === 'explore' ? exploreModel(app) : undefined,
     inbox: inboxModel(app, () => app.openSettingsSection('notifications')),

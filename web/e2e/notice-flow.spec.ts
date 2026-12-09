@@ -1644,6 +1644,43 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   await expect(screen.locator('h2.settings-head', { hasText: '내 활동' })).toHaveCount(0);
 });
 
+test('notifications page: 받을 공지 종류 switches are one tap each and there is never a 현장실습 row', async ({ page }) => {
+  await settingsAt(page, '&section=notifications');
+  const screen = page.locator('platform-settings-screen');
+  const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1',
+    notifyKinds: { school: true, coop: true, intern: true }, refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind' });
+  const section = screen.getByRole('region', { name: '받을 공지 종류' });
+  // 현장실습 공지가 있어도(현장실습 탭이 보여도) 줄은 두 개다. 현장실습은 새 공지 알림이 없다.
+  await expect(section.getByRole('switch')).toHaveCount(2);
+  await expect(section.getByRole('switch', { name: /현장실습/ })).toHaveCount(0);
+  const school = section.getByRole('switch', { name: /성균관대 공지/ });
+  await school.scrollIntoViewIfNeeded();
+  expect((await school.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(school).toHaveAttribute('aria-checked', 'true');
+  await expect(section).toContainText('저장한 공지의 마감 알림은 그대로 와요');
+  await school.click();
+  expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'school', false]]);
+  await withApp(page, { notifyKinds: { school: false, coop: true, intern: true } });
+  await expect(school).toHaveAttribute('aria-checked', 'false');
+  await section.getByRole('switch', { name: /인턴 공고/ }).click();
+  expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'intern', false]]);
+  // 두 종류가 모두 꺼지면 안내 한 줄(저장된 현장실습 값은 상관없다)
+  await withApp(page, { notifyKinds: { school: false, coop: true, intern: false } });
+  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었어요');
+  await withApp(page, { notifyKinds: { school: false, coop: false, intern: true } });
+  await expect(section).toContainText('저장한 공지의 마감 알림은 그대로 와요');
+  // 현장실습 공지가 0건이어도 같다.
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { notices: { source_id: string }[] };
+    app.notices = app.notices.filter((n) => n.source_id !== 'skku-coop');
+  });
+  await expect(section.getByRole('switch')).toHaveCount(2);
+  // 열이 없으면(null) 구역이 없다.
+  await withApp(page, { notifyKinds: null });
+  await expect(screen.locator('h2.settings-head', { hasText: '받을 공지 종류' })).toHaveCount(0);
+});
+
 test('notifications page: a failed device list shows one retry line, and a device save error shows once under 이 기기', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');

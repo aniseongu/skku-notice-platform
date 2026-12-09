@@ -19,7 +19,8 @@ import type { TeamModel } from './team-section';
 import { EMPTY_EXPERIENCES, createQuestionsApi, isQeUnavailable, qeErrorMessage, type ExperienceInput, type Experiences, type Question, type QuestionsApi, type QuestionsSessionGuard } from './questions';
 import type { QuestionsModel, ReviewDraft } from './questions-section';
 import { loadSubscriptions, setSubscription } from './source-subscriptions';
-import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
+import type { NotifyKind, NotifyKinds } from './preferences';
+import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
 import { loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
 import { connectionChain } from './connection-chain';
@@ -253,7 +254,7 @@ export class AppController extends Reactive {
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
     calendarId: { state: true }, calendarBusy: { state: true }, calendarMessage: { state: true }, calendarError: { state: true }, calendarSyncedAt: { state: true },
     myJudgments: { state: true }, myInterests: { state: true }, graduationStatuses: { state: true }, graduationOnly: { state: true }, graduationBusy: { state: true }, graduationError: { state: true },
-    devices: { state: true }, thisDeviceId: { state: true }, devicesBusy: { state: true }, devicesError: { state: true }, devicesLoadFailed: { state: true }, summaryTime: { state: true }, questionReplies: { state: true }, teamActivity: { state: true },
+    devices: { state: true }, thisDeviceId: { state: true }, devicesBusy: { state: true }, devicesError: { state: true }, devicesLoadFailed: { state: true }, summaryTime: { state: true }, questionReplies: { state: true }, teamActivity: { state: true }, notifyKinds: { state: true },
     calendarAuto: { state: true },
     accountBusy: { state: true }, accountError: { state: true },
     sharedDetail: { state: true }, shareWide: { state: true },
@@ -352,6 +353,8 @@ export class AppController extends Reactive {
   /** 내 질문에 답이 달리면 알림(계정 설정). null이면 열이 없거나 아직 못 받아서 스위치를 숨긴다. */
   questionReplies: boolean | null = null;
   teamActivity: boolean | null = null;
+  /** 받을 공지 종류 스위치(계정 설정). null이면 아직 모르거나 열이 없어 구역을 숨긴다. */
+  notifyKinds: NotifyKinds | null = null;
   summarizing: string | null = null;
   /** AI 연결 안내를 닫은 횟수 표시(바뀌면 화면이 다시 그려진다). */
   accountBusy = false;
@@ -703,7 +706,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
+          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
@@ -2300,7 +2303,7 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) { this.devicesLoaded = true; return; }   // 받을 기기 목록이 없으면 기다리지 않는다
     try {
-      const [devices, time, replies, teamActivity] = await Promise.all([loadDevices(authClient, userId), loadSummaryTime(authClient, userId).catch(() => undefined), loadQuestionRepliesPreference(authClient, userId).catch(() => undefined), loadTeamActivityPreference(authClient, userId).catch(() => undefined)]);
+      const [devices, time, replies, teamActivity, notifyKinds] = await Promise.all([loadDevices(authClient, userId), loadSummaryTime(authClient, userId).catch(() => undefined), loadQuestionRepliesPreference(authClient, userId).catch(() => undefined), loadTeamActivityPreference(authClient, userId).catch(() => undefined), loadNotifyKindsPreference(authClient, userId).catch(() => undefined)]);
       let endpoint = '';
       // 서비스 워커나 구독 조회가 답하지 않는 브라우저(삼성 인터넷)에서 기기 목록이 끝없이 기다리지 않게 한다.
       const registration = this.pushRegistration ?? await Promise.race([
@@ -2312,6 +2315,7 @@ export class AppController extends Reactive {
       this.devices = devices;
       if (replies !== undefined) this.questionReplies = replies;
       if (teamActivity !== undefined) this.teamActivity = teamActivity;
+      if (notifyKinds !== undefined) this.notifyKinds = notifyKinds;
       if (time !== undefined) this.summaryTime = time;
       else this.summaryTime ??= this.cachedSetting('devices')?.summaryTime ?? null;
       this.devicesLoadFailed = false;
@@ -2372,6 +2376,21 @@ export class AppController extends Reactive {
       await saveTeamActivityPreference(authClient, userId, enabled);
     } catch {
       if (this.isCurrentAccount(userId, epoch)) { this.teamActivity = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+    } finally {
+      if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
+    }
+  }
+
+  /** 받을 공지 종류 하나를 켜고 끈다(계정 설정). 바로 바꿔 보이고 저장에 실패하면 되돌린다. */
+  async setNotifyKind(kind: NotifyKind, enabled: boolean): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId || this.notifyKinds === null || this.devicesBusy) return;
+    const before = this.notifyKinds[kind];
+    this.notifyKinds = { ...this.notifyKinds, [kind]: enabled }; this.devicesBusy = true; this.devicesError = '';
+    try {
+      await saveNotifyKindPreference(authClient, userId, kind, enabled);
+    } catch {
+      if (this.isCurrentAccount(userId, epoch) && this.notifyKinds) { this.notifyKinds = { ...this.notifyKinds, [kind]: before }; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3104,10 +3123,15 @@ export class AppController extends Reactive {
   /** 접수 중인 현장실습이 하나라도 있는지. 기한이 지난 공지는 refresh()에서 이미 빠져 있다. */
   hasCoop(): boolean { return this.notices.some((notice) => this.kindOf(notice) === 'coop'); }
 
+  /** 현장실습 탭이 메뉴에 보이는지. 설정의 현장실습 알림 스위치도 같은 조건으로 보인다. */
+  coopTabShown(): boolean {
+    return this.notices.length || !this.loading ? this.hasCoop() : remember('has-coop') !== '0';
+  }
+
   /** 메뉴에 보일 탭. 현장실습은 모두 마감되면 메뉴에서 숨긴다(사용자 결정 2026-11-13). 단축키 번호는 TABS 순서 그대로다. */
   shownTabs(): typeof TABS {
     // 공지를 받기 전에는 마지막으로 본 상태(이 기기에 기억)로 그린다. 받은 뒤에 탭이 생기거나 사라지면 메뉴 아래가 밀린다.
-    const coop = this.notices.length || !this.loading ? this.hasCoop() : remember('has-coop') !== '0';
+    const coop = this.coopTabShown();
     return TABS.filter((t) => t.id !== 'coop' || coop);
   }
   visible(): Notice[] {
