@@ -558,7 +558,7 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
 
 interface UserRow {
   user_id: string; email: string | null; name: string | null; created_at: string; last_sign_in_at: string | null; last_active_at: string | null;
-  onboarded: boolean; department: string | null; subscriptions: number; devices: number; saved: number; ai_providers: string[]; ai_key_error: boolean;
+  onboarded: boolean; department: string | null; /** 복수전공 학과(없으면 빈 배열, 옛 응답엔 없다). */ double_majors?: string[]; subscriptions: number; devices: number; saved: number; ai_providers: string[]; ai_key_error: boolean;
   /** 아래 두 칸은 서버가 새 함수일 때만 온다. 없으면(옛 응답) 표시하지 않는다. */
   dormant?: boolean; sanction?: { hidden_posts?: number; reports_received?: number; blocked_by_users?: number };
 }
@@ -594,7 +594,7 @@ function UsersPage() {
       : <div className={BOX}>{rows.map((user) => { const longIdle = isLongIdle(user); return <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
         <div className={`${ROW_MAIN} flex flex-col gap-[4px]`}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
-          <p className={`${ROW_META} mt-0`}>{[user.department ?? '전공 미입력', `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
+          <p className={`${ROW_META} mt-0`}>{[user.department ?? '전공 미입력', ...(user.double_majors?.length ? [`복수전공 ${user.double_majors.join(', ')}`] : []), `구독 ${user.subscriptions}`, `기기 ${user.devices}`, `저장 ${user.saved}`].join(' · ')}</p>
         {!user.onboarded || user.ai_providers?.length || user.ai_key_error || user.dormant || longIdle || sanctionText(user) ? <div className="flex flex-wrap items-center gap-[6px]">
           {user.dormant ? <span className={BADGE_TONE.soon}>휴면</span> : longIdle ? <span className={BADGE}>오래 안 씀</span> : null}
           {sanctionText(user) ? <span className={BADGE_TONE.danger}>제재</span> : null}

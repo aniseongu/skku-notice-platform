@@ -75,9 +75,9 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
       const body = route.request().postDataJSON() as { p_filter?: string | null; p_query?: string; p_offset?: number };
       options.users.calls.push({ filter: body.p_filter ?? null, query: body.p_query ?? '', offset: body.p_offset ?? 0, at: Date.now() });
       const none = { hidden_posts: 0, reports_received: 0, blocked_by_users: 0 };
-      const base = { created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: ago(3600_000), onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: [] as string[], ai_key_error: false };
+      const base = { created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: ago(3600_000), onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: [] as string[], ai_key_error: false, double_majors: [] as string[] };
       const all = [
-        { ...base, user_id: 'u1', email: 'a@example.com', name: '김성대', ai_providers: ['gemini'], ai_key_error: true, dormant: false, sanction: none },
+        { ...base, user_id: 'u1', email: 'a@example.com', name: '김성대', ai_providers: ['gemini'], ai_key_error: true, dormant: false, sanction: none, double_majors: ['컴퓨터공학과', '경영학과'] },
         { ...base, user_id: 'u2', email: 'dormant@example.com', name: '이휴면', devices: 0, last_active_at: ago(30 * 86400_000), dormant: true, sanction: none },
         { ...base, user_id: 'u3', email: 'sanction@example.com', name: '박제재', dormant: false, sanction: { hidden_posts: 2, reports_received: 3, blocked_by_users: 1 } },
         { ...base, user_id: 'u5', email: 'idle@example.com', name: '정오래', last_active_at: ago(23 * 86400_000), dormant: false, sanction: none },
@@ -782,4 +782,10 @@ test('admin console: when the retry fails too, the error shows only then', async
   console.log('fail-twice', seq.join(' > '));
   expect(seq[0]).toBe('strip:load failed:0 flags:0');
   expect(seq.some(isError)).toBe(true);
+});
+
+test('사용자 줄은 복수전공이 있을 때만 학과를 보여 준다', async ({ page }) => {
+  await openUsers(page, { calls: [] });
+  await expect(page.getByText('복수전공 컴퓨터공학과, 경영학과')).toHaveCount(1);
+  await expect(page.getByText('복수전공')).toHaveCount(1);   // 복수전공이 없는 나머지 사용자 줄에는 아무 말도 붙지 않는다
 });
