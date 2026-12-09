@@ -89,7 +89,7 @@ sources:
   - id: sscience-notice
     name: 사회과학대학 공지
     kind: skku-cms
-    url: https://sscience.skku.edu/sscience/community/under_notice.do
+    url: https://sscience.skku.edu/sscience/notice.do
     on_demand: true
 
   - id: ecostat-notice
