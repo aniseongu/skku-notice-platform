@@ -26,6 +26,8 @@
     });
     window.addEventListener('appinstalled', () => { window.__skkuInstallPrompt = null; });
   </script>
+  <!-- 로그인한 적이 있으면(새로고침) 앱 코드가 오기 전 첫 페인트부터 '불러오고 있어요'가 보인다. 앱이 그리면 같은 자리의 앱 문구(LoginStatus)로 이어진다. 비로그인 첫 방문은 건드리지 않는다. -->
+  <script>try{if(Object.keys(localStorage).some(function(k){return /^sb-.*-auth-token$/.test(k)})){var s=document.createElement('style');s.textContent='body:is(:has(#app:empty),:has(notice-app:empty),:has(notice-app>[data-ssr]:only-child))::before{content:"불러오고 있어요";position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:15px;line-height:22px;color:var(--text-2)}';document.head.appendChild(s)}}catch(e){}</script>
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>

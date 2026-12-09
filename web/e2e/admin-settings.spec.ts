@@ -839,11 +839,16 @@ test('admin errors: with recent errors the section comes first, strip counts it,
   await expect(first).toHaveAttribute('aria-expanded', 'false');
   await first.click();
   await expect(first).toHaveAttribute('aria-expanded', 'true');
-  await expect(region.getByText(/at render/)).toBeVisible();
   await expect(region.getByText(/버전 abc1234/)).toBeVisible();
-  // 메시지는 접힌 동안 한 줄이다.
-  const long = region.getByRole('button').nth(1).locator('span').first();
-  expect(await long.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(30);
+  // 스택은 펼친 뒤에도 '자세히'를 눌러야 보인다.
+  await expect(region.getByText(/at render/)).toHaveCount(0);
+  await region.getByRole('button', { name: '스택 자세히 보기' }).click();
+  await expect(region.getByText(/at render/)).toBeVisible();
+  // 긴 메시지는 잘리지 않고 최대 3줄까지 줄바꿈한다(한 줄 22px).
+  const long = region.getByRole('button', { name: /refreshPush/ }).locator('span').first();
+  const h = await long.evaluate((el) => el.getBoundingClientRect().height);
+  expect(h).toBeGreaterThan(30);
+  expect(h).toBeLessThanOrEqual(70);
   await noOverflow(page);
 });
 
@@ -908,4 +913,70 @@ test('admin errors: captures', async ({ page }, info) => {
       await page.screenshot({ path: `${process.env.ERR_CAPS}/errors-${name}-${scheme}.png`, fullPage: false });
     }
   }
+});
+
+/* 관리자 화면을 보다가 [업데이트]를 누르면: 다시 열린 문서도 설정 › 관리자이고, 중간에 설정 홈·빈 화면·오류가 비치지 않으며, 뒤로 가기는 설정 홈이다. 업데이트 줄은 내용을 가리거나 밀지 않는다. */
+test('applying the update on settings > admin reopens the same admin screen without a flash', async ({ page }) => {
+  await page.route(/virtual:pwa-register/, (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'export function registerSW(options) { window.testWorker = options; }',
+  }));
+  await mock(page, true, 300, { more: 'data' });
+  await page.route('https://mock-admin.supabase.co/rest/v1/rpc/is_admin', async (route) => { await new Promise((resolve) => setTimeout(resolve, 600)); await route.fulfill({ status: 200, contentType: 'application/json', body: 'true' }); });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-u'))]);
+  await page.goto('/?api=sample/api/v1&view=settings');
+  await settled(page);
+  await row(page).click();
+  await expect(page.getByRole('heading', { name: '관리자', level: 1 })).toBeVisible();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 10000 });
+  await expect(page).toHaveURL(/section=admin/);
+
+  // 업데이트 줄이 뜨기 전후로 내용 위치가 같고, 줄이 탭·단추를 가리지 않는다.
+  const radio = page.getByRole('radio').first();
+  const before = (await radio.boundingBox())!;
+  await page.evaluate(() => (window as unknown as { testWorker: { onNeedRefresh: () => void } }).testWorker.onNeedRefresh());
+  const bar = page.locator('.update-bar');
+  await expect(bar.getByRole('button', { name: '업데이트' })).toBeVisible();
+  const after = (await radio.boundingBox())!;
+  expect(after.y).toBe(before.y);
+  const barBox = (await bar.boundingBox())!;
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  for (const target of await page.getByRole('radio').all()) {
+    const box = await target.boundingBox();
+    if (box && box.y < page.viewportSize()!.height) expect(overlaps(box, barBox)).toBe(false);
+  }
+  await noOverflow(page);
+
+  // 다시 열린 문서에서 프레임을 기록한다.
+  await page.evaluate(() => { sessionStorage.setItem('__rec', '1'); });
+  await page.addInitScript(() => {
+    const w = window as unknown as { __frames: string[] };
+    w.__frames = [];
+    const tick = () => {
+      const text = document.querySelector('notice-app')?.textContent ?? '';
+      const h1 = Array.from(document.querySelectorAll('h1')).map((el) => (el.textContent ?? '').trim()).join('|');
+      const home = text.includes('받을 게시판과 이 기기 알림');
+      const blank = h1.includes('관리자') && !document.querySelector('[role=radio],[aria-busy=true]');
+      const err = text.includes('확인하지 못했어요');
+      w.__frames.push(`${location.search}#${h1}#${home ? 'home' : blank ? 'blank' : err ? 'error' : ''}`);
+      setTimeout(tick, 25);
+    };
+    setTimeout(tick, 0);
+  });
+  const updated = page.waitForEvent('load');
+  await bar.getByRole('button', { name: '업데이트' }).click();
+  await updated;
+  await expect(page.getByRole('heading', { name: '관리자', level: 1 })).toBeVisible();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 10000 });
+  await expect(page).toHaveURL(/section=admin/);
+  await page.waitForTimeout(300);
+  const frames = await page.evaluate(() => (window as unknown as { __frames: string[] }).__frames);
+  const bad = frames.filter((f) => /#(home|blank|error)$/.test(f));
+  console.log('admin update frames', frames.length, 'bad', bad.length, [...new Set(frames)].join(' || '));
+  expect(bad).toEqual([]);
+  await expect(page.locator('.update-bar')).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: '설정', exact: true, level: 1 })).toBeVisible();
+  await expect(page).not.toHaveURL(/section=admin/);
 });

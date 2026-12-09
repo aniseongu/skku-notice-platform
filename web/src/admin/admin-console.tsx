@@ -379,6 +379,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, refresh, flow, charts }:
 /** 최근 3일 클라이언트 오류. 줄 = 메시지 한 줄 + 횟수·화면·브라우저·마지막 시각, 눌러 펼치면 스택·버전. rows가 undefined면 받는 중(자리만). */
 function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | undefined; failed: boolean; onRetry: () => void; flag: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [showStack, setShowStack] = useState<string | null>(null);
   const title = '오류 기록 (3일)';
   if (failed) return <Section id="errors" title={title}><Failed onRetry={onRetry} /></Section>;
   if (!rows) return <Section title={title}><Loading rows={1} /></Section>;
@@ -386,16 +387,20 @@ function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | 
   return <Section id="errors" flag={flag} title={title}><div className={BOX}>{rows.map((row) => {
     const key = `${row.kind}|${row.message}|${row.stack?.split('\n')[1] ?? ''}`;
     const expanded = open === key;
-    const meta = [`${row.count}회`, row.route, row.ua_family, `${ago(row.last_seen)} 마지막`].filter(Boolean).join(' · ');
+    const meta = [`${row.count}회`, ERROR_KIND_LABEL[row.kind] ?? row.kind, row.route, row.ua_family, `${ago(row.last_seen)} 마지막`].filter(Boolean).join(' · ');
     return <div key={key} className={ROW}>
       <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : key)}
         className="m-0 min-h-[44px] w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left">
-        <span className={`${ROW_TITLE} block ${expanded ? '' : 'truncate'}`}>{row.message}</span>
+        <span className={`${ROW_TITLE} ${expanded ? 'block' : 'line-clamp-3'}`}>{row.message}</span>
         <span className={`${ROW_META} block`}>{meta}</span>
       </button>
       {expanded ? <div className={`${ROW_META} min-[1280px]:col-span-full`}>
-        <p className="m-0">{ERROR_KIND_LABEL[row.kind] ?? row.kind} · 버전 {row.version ?? '–'} · 처음 {ago(row.first_seen)}</p>
-        {row.stack ? <pre className="m-0 mt-[8px] max-w-full overflow-x-auto text-[12px] leading-[18px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{row.stack}</pre> : null}
+        <p className="m-0">버전 {row.version ?? '–'} · 처음 {ago(row.first_seen)}</p>
+        {row.stack ? <>
+          <button type="button" aria-expanded={showStack === key} aria-label="스택 자세히 보기" onClick={() => setShowStack(showStack === key ? null : key)}
+            className={`${TEXT_BUTTON} mt-[4px] min-h-[44px]`}>{showStack === key ? '스택 접기' : '스택 자세히'}</button>
+          {showStack === key ? <pre className="m-0 max-w-full overflow-x-auto text-[12px] leading-[18px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{row.stack}</pre> : null}
+        </> : null}
       </div> : null}
     </div>;
   })}</div></Section>;
