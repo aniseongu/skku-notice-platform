@@ -16,9 +16,22 @@ export const GoogleG = () => <svg className="flex-none w-[20px] h-[20px]" width=
 export const LOADING_TEXT_DELAY_MS = 300;
 /** 기다리는 화면. 로그인 확인과 내 정보 불러오기가 같은 문구, 같은 자리라 이어서 기다려도 화면이 한 번만 보인다.
  * 0.3초 안에 끝나는 기다림은 문구를 그리지 않고(잠깐 번쩍이지 않게), 그보다 길면 문구 하나를 보여 줘 멈춘 게 아님을 알린다. 배경은 도착할 화면의 본문 색이다(사용자 결정 2026-12-09: 3초 지연안은 되돌림). */
+// 한 번의 기다림 동안 화면 단계가 바뀌어 이 화면이 다시 그려져도 시간을 이어 센다(문구가 떴다 사라졌다 다시 뜨지 않게).
+// 마지막으로 사라진 지 150ms가 넘으면 새로운 기다림으로 본다.
+let waitStart = 0;
+let waitEnd = 0;
 export function LoginStatus({ text = '불러오고 있어요' }: { text?: string }) {
-  const [shown, setShown] = useState(false);
-  useEffect(() => { const timer = window.setTimeout(() => setShown(true), LOADING_TEXT_DELAY_MS); return () => window.clearTimeout(timer); }, []);
+  const [shown, setShown] = useState(() => {
+    const now = performance.now();
+    if (!waitStart || now - waitEnd > 150) waitStart = now;
+    return now - waitStart >= LOADING_TEXT_DELAY_MS;
+  });
+  useEffect(() => {
+    waitEnd = performance.now();
+    const left = LOADING_TEXT_DELAY_MS - (waitEnd - waitStart);
+    const timer = left > 0 ? window.setTimeout(() => setShown(true), left) : undefined;
+    return () => { if (timer) window.clearTimeout(timer); waitEnd = performance.now(); };
+  }, []);
   return <div className="flex min-h-dvh items-center justify-center bg-surface px-[24px]"><div role="status" className={`text-center ${shown ? '' : 'invisible'}`}><p className="m-0 text-[15px] leading-[22px] text-ink-2">{text}</p></div></div>;
 }
 
