@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-q2oEjGF0hRP2QeZeJJAkAWWdJNdWJtlRycLGtv2O28s=' 'sha256-opRjTqQ1E5eUpc4SE9v3YoU5wuVpgtqT7zsobCj245Q=' 'sha256-Jflhfv+Icj/8NGeZtpUOI0qzA0+th5WHzRRd5S3Jx94=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-q2oEjGF0hRP2QeZeJJAkAWWdJNdWJtlRycLGtv2O28s=' 'sha256-opRjTqQ1E5eUpc4SE9v3YoU5wuVpgtqT7zsobCj245Q=' 'sha256-Jflhfv+Icj/8NGeZtpUOI0qzA0+th5WHzRRd5S3Jx94=' 'sha256-lWQibYwEm7kEvPDHsbAN+Pwy9wWfCZ3eUpNbtdtFRn8=' 'sha256-/UUZTiG1I7SY9YejG+f0BMxPe6+8LF7JX5Kb2z1vfiM=' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
