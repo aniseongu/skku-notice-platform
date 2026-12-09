@@ -13,9 +13,9 @@ export const GoogleG = () => <svg className="flex-none w-[20px] h-[20px]" width=
   <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
 </svg>;
 
-export const LOADING_TEXT_DELAY_MS = 3000;
+export const LOADING_TEXT_DELAY_MS = 300;
 /** 기다리는 화면. 로그인 확인과 내 정보 불러오기가 같은 문구, 같은 자리라 이어서 기다려도 화면이 한 번만 보인다.
- * 대부분의 기다림은 1~2초 안에 끝나므로 처음에는 도착할 화면의 본문 색만 둔다. 3초를 넘기면 그때 문구 하나를 보여 줘 멈춘 게 아님을 알린다(글자가 떴다 사라지지 않게, 토스 기준). */
+ * 0.3초 안에 끝나는 기다림은 문구를 그리지 않고(잠깐 번쩍이지 않게), 그보다 길면 문구 하나를 보여 줘 멈춘 게 아님을 알린다. 배경은 도착할 화면의 본문 색이다(사용자 결정 2026-12-09: 3초 지연안은 되돌림). */
 export function LoginStatus({ text = '불러오고 있어요' }: { text?: string }) {
   const [shown, setShown] = useState(false);
   useEffect(() => { const timer = window.setTimeout(() => setShown(true), LOADING_TEXT_DELAY_MS); return () => window.clearTimeout(timer); }, []);

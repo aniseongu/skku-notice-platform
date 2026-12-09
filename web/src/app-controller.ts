@@ -2742,7 +2742,9 @@ export class AppController extends Reactive {
     } catch { /* 다음 로그인에서 소유자 표시로 다시 정리한다 */ }
   }
 
-  async refreshPush(userId: string, epoch: number): Promise<void> {
+  private static readonly PUSH_CHECK_RETRIES = 3;
+  /** attempt: 확인이 일시 실패하면(서비스 워커 교체 중, 느린 응답) 켜 둔 알림을 꺼짐으로 바꾸지 않고 조용히 다시 확인한다. 끝내 실패할 때만 오류를 보인다. */
+  async refreshPush(userId: string, epoch: number, attempt = 0): Promise<void> {
     if (!authClient) return;
     const isCurrent = () => this.isCurrentAccount(userId, epoch);
     const supported = isSecureContext && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -2767,6 +2769,10 @@ export class AppController extends Reactive {
       if (!isCurrent()) return;
       this.setCheckedPush(userId, epoch, on ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off');
     } catch (error) {
+      if (isCurrent() && attempt < AppController.PUSH_CHECK_RETRIES && Notification.permission !== 'denied') {
+        window.setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) void this.refreshPush(userId, epoch, attempt + 1); }, 2000 * (attempt + 1));
+        return;
+      }
       if (isCurrent()) {
         this.pushStatus = Notification.permission === 'denied' ? 'denied' : 'off';
         this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
