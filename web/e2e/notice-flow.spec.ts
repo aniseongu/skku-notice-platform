@@ -2078,6 +2078,7 @@ test('board order: edit mode shows drag handles only, the keyboard can lift, mov
   });
   const screen = page.locator('platform-settings-screen');
   const names = () => screen.locator('.order-list li .order-name').allInnerTexts();
+  await screen.locator('.order-list li').first().waitFor(); // 설정 화면은 따로 받으므로 뜬 뒤에 센다
   await expect(screen.locator('.order-handle')).toHaveCount(0);                   // 평소에는 손잡이가 없고 스위치만 있다
   const before = await names();
   expect(before.length).toBeGreaterThanOrEqual(2);

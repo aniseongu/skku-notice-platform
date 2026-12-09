@@ -49,3 +49,8 @@ export function SavedReorderList({ app, items }: { app: AppController; items: Re
     {app.savedOrderStatus === 'failed' ? <p className="m-0 mt-[8px] text-[14px] leading-[20px] text-danger" role="alert">저장하지 못했어요. 다시 옮기면 또 저장해요</p> : null}
   </div>;
 }
+
+/** 셸이 필요할 때만 받는 진입점(끌어서 순서를 바꾸는 라이브러리가 첫 화면 번들에 들어가지 않게). */
+export default function SavedReorderScreen({ app, list }: { app: AppController; list: Notice[] }) {
+  return <SavedReorderList app={app} items={reorderItems(app, list)} />;
+}

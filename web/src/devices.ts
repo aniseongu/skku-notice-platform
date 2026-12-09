@@ -1,5 +1,4 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { UAParser } from 'ua-parser-js';
 
 export type CanvasMode = 'off' | 'summary' | 'reminders';
 export const CANVAS_MODES: readonly (readonly [CanvasMode, string])[] = [['off', '끄기'], ['summary', '하루 요약'], ['reminders', '요약과 마감']];
@@ -13,6 +12,7 @@ export function validDeviceName(value: string): boolean {
 
 /** 기기 이름 제안. 브라우저가 모델을 알려 주면(휴대폰) 모델명, 아니면 "Windows PC", "iPhone" 같은 종류 이름을 쓴다. */
 export async function suggestDeviceName(userAgent: string = navigator.userAgent, hints = true): Promise<string> {
+  const { UAParser } = await import('ua-parser-js'); // 기기 이름을 정할 때만 받는다
   const parser = new UAParser(userAgent);
   let device = parser.getDevice();
   if (hints) { try { device = await device.withClientHints(); } catch { /* 모델을 제공하지 않으면 기기 종류를 쓴다 */ } }

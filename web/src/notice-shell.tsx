@@ -1,9 +1,10 @@
 // 앱 화면. 상태와 동작은 AppController가 맡고, 이 파일은 구독해서 그리기만 한다.
 // 그림자 DOM을 쓰지 않아 전역 토큰과 글꼴을 그대로 받는다. 학교 글자는 React가 자동으로 이스케이프한다.
 import { UpdateBar } from './update-bar';
-import { aiConnectModel } from './ai-connect';
+import { aiConnectModel } from './ai-connect-model';
+import { useScreenLoaded, warmScreens } from './lazy-screens';
 import { visibleTracks } from './graduation-assessment';
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { applyBoardOrder } from './board-order';
 import { BoardRequestNotice, useBoardRequestNotice } from './board-request-notice';
 import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, deadlinePassed, kstDateOf, postedGroup, safeUrl, todayKst } from './data';
@@ -13,7 +14,6 @@ import { installMode, isStandalone } from './install-hint';
 import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
-import { SavedReorderList, reorderItems } from './saved-reorder';
 import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
@@ -23,7 +23,6 @@ import type { ExploreModel } from './explore-map-view';
 import { type AppController, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
 import type { UserProfile } from './profile';
 import { Avatar } from './ui';
-import { Onboarding } from './onboarding';
 import { InstallBanner, installBannerWanted } from './install-banner';
 import { PushSheet, pushSheetShown } from './push-sheet';
 import { AiKeySheet } from './ai-key-sheet';
@@ -32,9 +31,10 @@ import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
 import type { CanvasMode } from './devices';
 import { bodyInterests, withMyDeadline } from './notice-view';
-import './platform-settings';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 
+const SavedReorderScreen = lazy(() => import('./saved-reorder'));
+const Onboarding = lazy(() => import('./onboarding').then((m) => ({ default: m.Onboarding })));
 const ACCOUNT_WAIT_LIMIT_MS = 8000;
 import './notice-detail';
 
@@ -109,6 +109,9 @@ export function NoticeShell({ app }: { app: AppController }) {
   const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
   if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
+  const onboardingLoaded = useScreenLoaded('onboarding', onboarding);
+  const settingsLoaded = useScreenLoaded('settings', app.view === 'settings');
+  useEffect(() => { warmScreens(false); }, []);
   const accountReady = app.authReady && app.accountDataLoaded && app.aiStateLoaded && app.profileStatus === 'ready' && !onboarding;
   // 계정 정보가 끝내 준비되지 않아도(프로필 조회가 멈춤 등) 업데이트 줄·알림 패널을 계속 막지 않는다(교차 리뷰 지적).
   const [accountWaitOver, setAccountWaitOver] = useState(false);
@@ -121,6 +124,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const boardRequestNotice = useBoardRequestNotice(app, accountReady ? app.authUserId : null);
 
   if (!app.authReady) return <LoginStatus />;
+  if (onboarding && !onboardingLoaded && !app.gated) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
   if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
   // 첫 목록이 준비되기 전의 개수는 계정 정보가 오면 바뀌므로(판정 대기 공지가 빠진다) 보이지 않는다.
@@ -218,7 +222,7 @@ export function NoticeShell({ app }: { app: AppController }) {
           </div>
 
           {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
-            ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : <>
+            ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3"><Icon name="search" />
                 <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" value={app.query}
@@ -267,7 +271,7 @@ export function NoticeShell({ app }: { app: AppController }) {
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
-    {onboarding ? <Onboarding app={app} /> : null}
+    {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;
 }
 
@@ -442,7 +446,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     })();
     return <>{picker}{note}</>;
   }
-  if (app.reordering && app.view === 'saved') return <SavedReorderList app={app} items={reorderItems(app, list)} />;
+  if (app.reordering && app.view === 'saved') return <Suspense fallback={null}><SavedReorderScreen app={app} list={list} /></Suspense>;
   const today = todayKst();
   const groups = new Map<string, Notice[]>();
   const savedDay = new Map(app.saved.map((item) => [item.id, kstDateOf(item.saved_at)]));
