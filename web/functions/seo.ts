@@ -93,7 +93,7 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   <link rel="alternate" type="application/rss+xml" title="성공 새 공지" href="${SITE_URL}/rss.xml">
   ${notice ? '' : `<meta property="og:type" content="website"><meta property="og:title" content="${SITE_TITLE}"><meta property="og:description" content="${SITE_DESCRIPTION}"><meta property="og:url" content="${pageUrl}"><meta property="og:site_name" content="성공">`}
   <script type="application/ld+json">${jsonLd(structured)}</script>
-  <script>try{if(Object.keys(localStorage).some(function(k){return /^sb-.*-auth-token$/.test(k)})){document.title='성공';var s=document.createElement('style');s.textContent='[data-ssr]{display:none}body:has([data-ssr]){background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163))}';document.head.appendChild(s)}}catch(e){}</script>
+  <script>try{var li=Object.keys(localStorage).some(function(k){return /^sb-.*-auth-token$/.test(k)});if(li)document.title='성공';if(li||${notice ? 'false' : 'true'}){var s=document.createElement('style');s.textContent='[data-ssr]{display:none}body:has([data-ssr]){background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163))}';document.head.appendChild(s)}}catch(e){}</script>
   <!-- /public-seo -->`;
   let out = withHead(notice ? injectMeta(html, notice, pageUrl) : html, tags);
   // 검색 결과 제목: 첫 화면은 서비스 설명을, 공지는 끝에 사이트 이름을 붙인다(og:title은 공지 제목 그대로).

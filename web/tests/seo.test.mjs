@@ -152,7 +152,15 @@ test('homepage links recent public notices below the app shell and stays up with
 test('logged-in browsers hide the server-rendered body and long title before the app boots, crawlers still get both',()=>{
   const html=renderPublicContent(HTML,notice,'school/1');
   assert.ok(html.includes('<div data-ssr '));
-  const script=html.match(/<script>(try\{if\(Object\.keys\(localStorage\).*?)<\/script>/s)[1];
+  const script=html.match(/<script>(try\{var li=Object\.keys\(localStorage\).*?)<\/script>/s)[1];
   assert.ok(script.includes("document.title='성공'")); assert.ok(script.includes('[data-ssr]{display:none}')); assert.ok(script.includes('body:has([data-ssr])'));
   assert.ok(html.includes('원문 보기')); assert.ok(html.includes(' · 성공</title>'));
+});
+
+test('home page hides the server body for every browser with JS (no flash before the login screen), notice pages only for logged-in',()=>{
+  const home=renderPublicContent(HTML);
+  assert.ok(home.includes('if(li||true)'));
+  const notice1=renderPublicContent(HTML,notice,'school/1');
+  assert.ok(notice1.includes('if(li||false)'));
+  assert.ok(home.includes('<div data-ssr ')); assert.ok(home.includes('성균관대 공지와 인턴 알림'));   // 검색 로봇이 받는 HTML에는 그대로 있다
 });
