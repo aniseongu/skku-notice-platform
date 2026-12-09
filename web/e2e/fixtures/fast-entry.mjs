@@ -94,6 +94,12 @@ export async function fastEntryFixture(page, options = {}) {
           break;
         }
         if (!id) {
+          // 최신 일부만 먼저 읽는 요청(limit=120, offset 없음)은 전체 조회를 붙잡는 feedGate를 기다리지 않는다.
+          if (requestUrl.searchParams.get('limit') === '120' && !requestUrl.searchParams.has('offset')) {
+            if (settings.deltaGate) await settings.deltaGate(owner);
+            result = [...(settings.deltaNotices ?? []), first, extra];
+            break;
+          }
           if (settings.feedGate) await settings.feedGate;
           result = [first, extra, ...(settings.additionalNotices ?? [])];
           break;

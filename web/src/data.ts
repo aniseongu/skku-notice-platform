@@ -1,6 +1,6 @@
 // 공통 공지 형식과 화면에서 쓰는 날짜와 분류 계산.
 import { authClient } from './auth';
-import { loadPublicBody, loadPublicFeed } from './platform-data';
+import { loadLatestNotices, loadPublicBody, loadPublicFeed } from './platform-data';
 
 // external: 외부 인턴 공고(링커리어, 자소설닷컴, D-026). 성대 공지 탭에는 넣지 않는다.
 // coop: 톨게이트 현장실습(학교 로그인이 필요한 공고). external이기도 하며 인턴 공고 탭이 아닌 현장실습 탭에 보인다.
@@ -133,6 +133,12 @@ export async function fetchJson<T>(name: string, optional = false, signal?: Abor
   if (optional && response.status === 404) return null;
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   return (await response.json()) as T;
+}
+
+/** 로그인한 DB 경로일 때만 최신 공지 일부를 먼저 읽는다(개발용 api 주소나 공개 스냅샷에서는 null). */
+export async function fetchLatestNotices(): Promise<Notice[] | null> {
+  if (!authClient || (import.meta.env.DEV && requested)) return null;
+  return loadLatestNotices(authClient);
 }
 
 export const VERDICT_LABEL: Record<Verdict, string> = { relevant: '해당', maybe: '확인 필요', not_relevant: '해당 없음' };

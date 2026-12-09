@@ -6,6 +6,16 @@ import { readAllRows } from './paged-rows.ts';
 // 로그인한 사용자만 읽는다(공지 표는 authenticated 전용). 개인 설정과 개인 응답은 오프라인 캐시에 넣지 않는다.
 const NOTICE_COLUMNS = 'id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,changed_at,change_kind,previous_title,dup_key,dup_text_key';
 
+/** 전체 조회가 끝나기 전에 먼저 보여 줄 최신 공지. 전체 조회와 같은 열·같은 정렬에서 위쪽만 읽는다. */
+export const LATEST_ROWS = 120;
+export async function loadLatestNotices(client: SupabaseClient, limit = LATEST_ROWS): Promise<Notice[] | null> {
+  const read = (columns: string) => client.from('platform_notices').select(columns)
+    .order('posted_on', { ascending: false }).order('first_seen', { ascending: false }).order('id', { ascending: false }).limit(limit);
+  const withExpiry = await read(`${NOTICE_COLUMNS},expires_at`);
+  const result = withExpiry.error ? await read(NOTICE_COLUMNS) : withExpiry;
+  return result.error ? null : (result.data as unknown as Notice[] | null);
+}
+
 export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFile | null> {
   // external, coop 컬럼이 아직 없는 데이터베이스에서도 피드가 깨지지 않게 한 칸씩 줄여 다시 읽는다.
   const readSources = async () => {

@@ -1,10 +1,11 @@
 import { loadSaveCounts } from './save-counts';
+import { mergeLatestNotices } from './notice-delta';
 import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
   type IconName, type Judgement, type MatchedFile, type Notice, type NoticeBody, type NoticesFile, type Source,
-  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
+  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, fetchLatestNotices, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
 } from './data';
 import { type SavedNotice, type SavedSort, SAVED_ORDER_LIMIT, loadSaved, orderSaved, parseSavedOrder, savedOrderToStore, storeSaved, toggleSaved } from './saved-notices';
 import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState } from './read-notices';
@@ -867,9 +868,13 @@ export class AppController extends Reactive {
   async refresh(initial = false) {
     if (this.authReady === false || this.gated) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    const seq = ++this.feedSeq;
+    let fullDone = false;
     this.loading = true;
+    if (userId) void this.showLatestFirst(userId, epoch, seq, () => fullDone);
     try {
       const notices = await fetchJson<NoticesFile>('notices.json');
+      fullDone = true;
       if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
       // 뒤늦게 채운 본문도 새 수집 결과와 함께 다시 받는다.
       if (this.generatedAt !== notices!.generated_at) {
@@ -912,6 +917,7 @@ export class AppController extends Reactive {
       if (this.board !== 'all' && !this.sources.some((s) => s.id === this.board)) this.board = 'all';
       void this.syncStates();
     } catch (error) {
+      fullDone = true;
       if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
       console.error(error);
       this.failed = true;
@@ -923,6 +929,23 @@ export class AppController extends Reactive {
     if (!this.failed && this.tab() === 'coop' && !this.hasCoop() && !this.sharedDetail && !this.openedId && !(this.detailOpen && this.selectedId)) {
       if (this.view === 'settings') this.listTab = 'all'; else this.setView('all');
     }
+  }
+
+  private feedSeq = 0;
+
+  /** 전체 공지 조회(1000행씩 여러 쪽)가 끝나기 전에, 최신 공지 일부를 먼저 받아 캐시 목록에 합쳐 보여 준다.
+   * 전체 결과가 오면 refresh가 그것으로 교체한다. 목록에 쓸 출처를 아직 모르거나(캐시 없음) 내 AI 상태를 받기 전에는
+   * AI 확인 전인 새 공지가 먼저 보일 수 있으므로 둘이 준비될 때까지(최대 3초) 기다리고, 끝내 없으면 합치지 않는다. 새 새로고침이 시작됐거나 계정이 바뀌면 버린다. */
+  private async showLatestFirst(userId: string, epoch: number, seq: number, fullDone: () => boolean): Promise<void> {
+    let latest: Notice[] | null;
+    try { latest = await fetchLatestNotices(); } catch { return; }
+    if (!latest?.length) return;
+    for (let waited = 0; !(this.aiStateLoaded && this.sources.length) && !fullDone() && waited < 3000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (fullDone() || seq !== this.feedSeq || !this.isCurrentAccount(userId, epoch) || !this.aiStateLoaded || !this.sources.length) return;
+    const bySource = new Map(this.sources.map((source) => [source.id, source]));
+    const merged = mergeLatestNotices(this.notices, latest, (notice) =>
+      !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)) && !this.judgePending(notice));
+    this.notices = merged;
   }
 
   /** 비로그인 미리보기: get_public_notice 한 건만 읽는다. */

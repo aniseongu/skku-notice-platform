@@ -34,7 +34,7 @@ test('every judgment is loaded even past the 1000-row page size (server max rows
   const map = await loadMyJudgments(c, 'user-a');
   assert.equal(map.size, 2345, 'older judgments past the first page are not dropped');
   assert.ok(map.has('a/2344'));
-  assert.deepEqual(c.asked.map((a) => a.range), [[0, 999], [1000, 1999], [2000, 2999]]);
+  assert.deepEqual(c.asked.map((a) => a.range), [[0, 999], [1000, 1999], [2000, 2999], [3000, 3999]]);
   assert.ok(c.asked.every((a) => a.eq?.user_id === 'user-a'));
 });
 
