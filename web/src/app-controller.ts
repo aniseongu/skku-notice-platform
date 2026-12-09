@@ -1,3 +1,4 @@
+import { preloadSavedReorder } from './lazy-screens';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { showTestNotification } from './test-notification';
@@ -1841,9 +1842,14 @@ export class AppController extends Reactive {
     if (!this.canReorderSaved()) return;
     this.selecting = false; this.selectedReads = [];
     this.statusMenuOpen = false; this.sortMenuOpen = false;
-    this.savedSort = 'custom'; remember('saved-sort', 'custom');
-    this.reordering = true;
-    this.listChanged();
+    // 순서 바꾸기 화면 조각이 도착한 뒤에 모드를 켠다(조각을 기다리는 동안 목록이 빈 틀로 비지 않게).
+    const enter = () => {
+      if (!this.canReorderSaved()) return;
+      this.savedSort = 'custom'; remember('saved-sort', 'custom');
+      this.reordering = true;
+      this.listChanged();
+    };
+    preloadSavedReorder().then(enter, enter);
   }
 
   /** 순서를 놓은 직후 저장할 배열: 화면에 보이던 순서 + 보이지 않던 저장 공지. */

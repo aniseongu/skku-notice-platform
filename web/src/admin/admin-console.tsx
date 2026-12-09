@@ -260,12 +260,15 @@ function OpsPage({ onOpen, overview, ops, more, errors, refresh, flow, charts }:
   const busy = overview.isFetching || ops.isFetching || more.isFetching || errors.isFetching;
   const refetch = refresh;
   const items = attention(o, s, m, Date.now(), errorRows);
-  const flagged = (key: SectionKey) => items.some((item) => item.section === key);
+  // 받는 중(가려 둔 동안)에는 일부만 온 값으로 '확인 필요' 표시가 DOM에 먼저 생기지 않게, 다 받은 뒤에만 센다.
+  const flagged = (key: SectionKey) => ready && items.some((item) => item.section === key);
   const go = (item: Item) => { if (item.section === 'reports') onOpen('reports'); else if (item.section === 'requests') onOpen('requests'); else scrollToSection(item.section); };
   // (admin_ops_more 함수 자체가 아직 없는 경우는 이 기능을 쓰지 않는 상태라 못 받은 것으로 세지 않는다.)
   // 받지 못한 묶음이 하나라도 있으면 "모두 정상"이라고 하지 않는다. 게시판·저장 공간(more)이 올 때까지도 띠는 자리만 둔다.
   const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
-  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending) && (!!errorRows || errors.isError || !errors.isPending);
+  // 기기에 남은 값으로 시작했으면 오류 기록(기기에 저장하지 않고 맨 뒤에 받는다)을 기다리지 않고 먼저 그린다. 오류 구역은 자리만 잡고 받는 대로 채운다.
+  const startedCached = useRef(!!o && !!s);
+  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending) && (startedCached.current || !!errorRows || errors.isError || !errors.isPending);
   const [info, setInfo] = useState(false);
   const [folded, setFolded] = useState(false);
   /* 구역 순서: 손볼 문제가 있는 구역이 맨 위(워커·실패 게시판·늦은 게시판·알림·처리 대기·서버·저장 공간 순), 그다음 정상 구역은 숫자 현황(서버·처리 대기·저장 공간)→한 줄 요약(워커·알림·게시판). 받는 중에는 흔들리지 않게 기본 순서로 둔다. */

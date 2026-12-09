@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 
 // 첫 목록에 필요 없는 큰 화면(설정, 첫 설정)은 따로 받는다. 서비스 워커가 미리 저장하므로 두 번째 방문부터는 디스크에서 읽는다.
 // 모듈은 한 번만 불러오고, 불러온 뒤에는 모든 화면이 같은 결과를 쓴다. 설정 요소는 불러온 뒤에 그려야 e2e와 컨트롤러가 요소에 model을 넣을 수 있다.
@@ -32,8 +32,15 @@ export function useScreenLoaded(kind: ScreenKind, wanted: boolean): boolean {
 
 /** 첫 목록이 그려진 뒤 한가할 때 미리 받아 둔다(설정·첫 설정을 열 때 기다리지 않게). 처음부터 설정 주소로 열면 바로 받는다. */
 export function warmScreens(immediate: boolean): void {
-  const run = () => { void load('settings').catch(() => {}); void import('./saved-reorder').catch(() => {}); };
+  const run = () => { void load('settings').catch(() => {}); void preloadSavedReorder().catch(() => {}); };
   if (immediate) { run(); return; }
   const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
   if (idle) idle(run, { timeout: 500 }); else window.setTimeout(run, 500);
 }
+
+/** 순서 바꾸기 화면: 조각을 미리 받아 두고, 받은 뒤에는 Suspense 없이 바로 그린다(받는 동안 빈 틀이 비치지 않게). */
+let savedReorderScreen: ComponentType<{ app: never; list: never }> | null = null;
+export function preloadSavedReorder(): Promise<void> {
+  return import('./saved-reorder').then((module) => { savedReorderScreen = module.default as unknown as typeof savedReorderScreen; });
+}
+export const loadedSavedReorder = () => savedReorderScreen;

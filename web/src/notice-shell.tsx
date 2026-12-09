@@ -2,7 +2,7 @@
 // 그림자 DOM을 쓰지 않아 전역 토큰과 글꼴을 그대로 받는다. 학교 글자는 React가 자동으로 이스케이프한다.
 import { UpdateBar } from './update-bar';
 import { aiConnectModel } from './ai-connect-model';
-import { useScreenLoaded, warmScreens } from './lazy-screens';
+import { loadedSavedReorder, useScreenLoaded, warmScreens } from './lazy-screens';
 import { visibleTracks } from './graduation-assessment';
 import { Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { applyBoardOrder } from './board-order';
@@ -105,13 +105,14 @@ export function NoticeShell({ app }: { app: AppController }) {
   });
   // 처음 열 때 첫 목록이 오기 전에는 짧은 불러오기 문구 하나만 둔다(캐시가 없을 때 목록 틀과 다른 문구가 한 번 더 비치지 않게). 한 번 목록이 보인 뒤의 재조회로는 되돌아가지 않는다.
   const listShownFor = useRef<string | null>(null);
+  const shellDrawn = useRef(false);
   // 알림·공유 링크로 연 공지(deepId)는 전체 목록을 기다리지 않고 바로 보여 준다.
   const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
   if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
   const onboardingLoaded = useScreenLoaded('onboarding', onboarding);
   const settingsLoaded = useScreenLoaded('settings', app.view === 'settings');
-  useEffect(() => { warmScreens(false); }, []);
+  useEffect(() => { warmScreens(app.view === 'settings'); }, []);
   const accountReady = app.authReady && app.accountDataLoaded && app.aiStateLoaded && app.profileStatus === 'ready' && !onboarding;
   // 계정 정보가 끝내 준비되지 않아도(프로필 조회가 멈춤 등) 업데이트 줄·알림 패널을 계속 막지 않는다(교차 리뷰 지적).
   const [accountWaitOver, setAccountWaitOver] = useState(false);
@@ -127,6 +128,9 @@ export function NoticeShell({ app }: { app: AppController }) {
   if (onboarding && !onboardingLoaded && !app.gated) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
   if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
+  // 설정 주소로 바로 열면 설정 조각이 올 때까지 빈 본문 틀이 비치지 않게 불러오기 화면 하나만 둔다(이미 화면을 그린 뒤 설정으로 옮길 때는 그대로).
+  if (app.view === 'settings' && !settingsLoaded && !shellDrawn.current) return <LoginStatus />;
+  shellDrawn.current = true;
   // 첫 목록이 준비되기 전의 개수는 계정 정보가 오면 바뀌므로(판정 대기 공지가 빠진다) 보이지 않는다.
   const ready = app.userDataReady();
   const counts = Object.fromEntries(TABS.map((t) => [t.id, ready ? app.tabCount(t.id) : null]));
@@ -446,7 +450,10 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     })();
     return <>{picker}{note}</>;
   }
-  if (app.reordering && app.view === 'saved') return <Suspense fallback={null}><SavedReorderScreen app={app} list={list} /></Suspense>;
+  if (app.reordering && app.view === 'saved') {
+    const Loaded = loadedSavedReorder() as unknown as typeof SavedReorderScreen | null;
+    return Loaded ? <Loaded app={app} list={list} /> : <Suspense fallback={null}><SavedReorderScreen app={app} list={list} /></Suspense>;
+  }
   const today = todayKst();
   const groups = new Map<string, Notice[]>();
   const savedDay = new Map(app.saved.map((item) => [item.id, kstDateOf(item.saved_at)]));
