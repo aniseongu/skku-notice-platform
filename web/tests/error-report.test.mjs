@@ -95,3 +95,8 @@ test('the same error reported as react and then as window error is sent once', (
   reporter.report('error', error);
   assert.equal(sent.length, 1);
 });
+
+test('routeName drops unknown view values from the link', () => {
+  assert.equal(routeName('?view=hello%20world123'), 'home');
+  assert.equal(routeName('?view=settings&section=a%40b.com'), 'settings');
+});

@@ -26,11 +26,17 @@ export function uaFamily(ua: string): string {
 }
 
 /** 화면 이름만(공지 번호·검색어 같은 값은 넣지 않는다). */
+const KNOWN_VIEWS = new Set(['all', 'intern', 'coop', 'saved']);
+
+// 링크로 들어온 임의 값이 그대로 실리지 않게 알려진 화면 이름만 남긴다.
 export function routeName(search: string, pathname = '/'): string {
   const params = new URLSearchParams(search);
   const view = params.get('view');
-  if (view === 'settings') return `settings${params.get('section') ? `:${sanitize(params.get('section'), 20)}` : ''}`;
-  if (view) return sanitize(view, 20);
+  if (view === 'settings') {
+    const section = params.get('section');
+    return section && /^[a-z-]{1,20}$/.test(section) ? `settings:${section}` : 'settings';
+  }
+  if (view && KNOWN_VIEWS.has(view)) return view;
   if (params.has('notice')) return 'notice';
   return pathname === '/' ? 'home' : 'page';
 }

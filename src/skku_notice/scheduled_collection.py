@@ -378,6 +378,11 @@ class NoticeStore:
         """보관 기간이 지난 공지와 딸린 데이터를 지운다(마감 30일 뒤, 마감 없으면 90일 뒤, 저장한 공지 제외).
         배치라 수집 때마다 불러도 가볍다. 지운 번호는 기록해, 다시 수집돼도 새 글로 들어오지 않는다."""
         data = self._request("POST", "rpc/purge_expired_data", json={}).json()
+        # 클라이언트 오류 기록(14일 보관)도 같이 지운다. 실패해도 공지 정리 결과는 그대로 돌려준다.
+        try:
+            self._request("POST", "rpc/purge_client_errors", json={})
+        except Exception:
+            pass
         return data if isinstance(data, dict) else {}
 
     def close(self):
