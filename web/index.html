@@ -12,6 +12,8 @@
   <meta name="theme-color" content="#f3f7f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d100f" media="(prefers-color-scheme: dark)">
   <!-- favicon.svg는 안에서 스스로 다크로 바뀐다. PNG는 다크 파일을 따로 두고 media로 고른다(scripts/build_icons.py). -->
+  <!-- 스타일이 오기 전 첫 페인트도 앱 배경색(--bg, theme-color와 같은 값)으로 칠한다. 다크 사용자가 새로고침할 때 흰 화면이 번쩍이지 않게 한다. -->
+  <style>html{background:#f3f7f5}@media(prefers-color-scheme:dark){html{background:#0d100f}}:root[data-theme="light"]{background:#f3f7f5}:root[data-theme="dark"]{background:#0d100f}</style>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="icon-48.png" type="image/png" sizes="48x48" media="(prefers-color-scheme: light)">
   <link rel="icon" href="icon-48-dark.png" type="image/png" sizes="48x48" media="(prefers-color-scheme: dark)">
