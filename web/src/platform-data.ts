@@ -46,7 +46,8 @@ export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFil
   const generatedAt = successes.reduce((a, b) => Date.parse(a) < Date.parse(b) ? a : b);
   return { version: 1, generated_at: generatedAt,
     sources: sourceRows.map(({ id, name, url, external, coop, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),
-    notices: noticeResult.data as unknown as NoticesFile['notices'] };
+    // 쪽 사이에 행이 끼어들어 경계 행이 두 번 올 수 있으니 id로 한 번만 남긴다(React key 중복 방지).
+    notices: [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()] };
 }
 
 /** 저장에만 남은 공지의 행을 받는다. 피드 범위와 구독 여부에 의존하지 않는다. */
