@@ -105,10 +105,12 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
       grid: { left: 44, right: 8, top: 8, bottom: 22 },
       tooltip: {
         trigger: 'axis', confine: true, backgroundColor: toast, borderWidth: 0, padding: [4, 8],
+        // 기본값은 툴팁이 0.4초에 걸쳐 따라오고 축 선도 미끄러져 마우스 뒤에서 늦게 뜬다. 0이면 마우스에 바로 붙는다(ECharts 문서 tooltip.transitionDuration).
+        transitionDuration: 0, hideDelay: 0,
         textStyle: { color: onToast, fontSize: 12, fontFamily },
         axisPointer: kind === 'line'
-          ? { type: 'line', lineStyle: { color: ink2, width: 1, type: 'solid' } }
-          : { type: 'shadow', shadowStyle: { color: line, opacity: 0.5 } },
+          ? { type: 'line', animation: false, lineStyle: { color: ink2, width: 1, type: 'solid' } }
+          : { type: 'shadow', animation: false, shadowStyle: { color: line, opacity: 0.5 } },
         formatter: (params: unknown) => {
           // 선 그래프는 값이 [시각, 값]이고, 막대 그래프는 시각이 가로축 칸 이름(axisValue)에 있다.
           const p = (Array.isArray(params) ? params[0] : params) as { value: number | [number, number | null] | null; axisValue?: string | number };

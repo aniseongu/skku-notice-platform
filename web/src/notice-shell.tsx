@@ -105,7 +105,8 @@ export function NoticeShell({ app }: { app: AppController }) {
   });
   // 처음 열 때 첫 목록이 오기 전에는 짧은 불러오기 문구 하나만 둔다(캐시가 없을 때 목록 틀과 다른 문구가 한 번 더 비치지 않게). 한 번 목록이 보인 뒤의 재조회로는 되돌아가지 않는다.
   const listShownFor = useRef<string | null>(null);
-  const firstListWait = !!app.authUserId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
+  // 알림·공유 링크로 연 공지(deepId)는 전체 목록을 기다리지 않고 바로 보여 준다.
+  const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
   if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
   const accountReady = app.authReady && app.accountDataLoaded && app.aiStateLoaded && app.profileStatus === 'ready' && !onboarding;

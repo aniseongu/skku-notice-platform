@@ -789,3 +789,20 @@ test('사용자 줄은 복수전공이 있을 때만 학과를 보여 준다', a
   await expect(page.getByText('복수전공 컴퓨터공학과, 경영학과')).toHaveCount(1);
   await expect(page.getByText('복수전공')).toHaveCount(1);   // 복수전공이 없는 나머지 사용자 줄에는 아무 말도 붙지 않는다
 });
+
+test('관리자 그래프 툴팁은 마우스에 바로 붙고 미끄러지는 전환이 없다', async ({ page }) => {
+  await open(page, 'admin-chart-tip', true);
+  await row(page).click();
+  const figure = page.getByRole('figure').first();
+  await expect(figure).toBeVisible();
+  await figure.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(900);   // 그래프가 처음 그려지는 움직임이 끝난 뒤
+  const box = await figure.getByRole('img').boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width * 0.4, box!.y + box!.height * 0.5);
+  await page.mouse.move(box!.x + box!.width * 0.6, box!.y + box!.height * 0.5, { steps: 6 });
+  const tip = figure.getByText(/ · \d+%/);
+  await expect(tip).toBeVisible({ timeout: 1500 });
+  const transition = await figure.evaluate((el) => [...el.querySelectorAll('div')].map((d) => getComputedStyle(d).transitionDuration).filter((v) => v && v !== '0s'));
+  expect(transition).toEqual([]);   // 툴팁에 전환(0.4초)이 남아 있으면 마우스 뒤에서 늦게 따라온다
+});
