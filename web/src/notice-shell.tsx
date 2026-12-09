@@ -103,6 +103,10 @@ export function NoticeShell({ app }: { app: AppController }) {
     if (!app.authReady || app.gated) return;
     document.title = app.view === 'settings' ? `${settingsTitle()} - ${APP_NAME}` : APP_NAME;
   });
+  // 처음 열 때 첫 목록이 오기 전에는 짧은 불러오기 문구 하나만 둔다(캐시가 없을 때 목록 틀과 다른 문구가 한 번 더 비치지 않게). 한 번 목록이 보인 뒤의 재조회로는 되돌아가지 않는다.
+  const listShownFor = useRef<string | null>(null);
+  const firstListWait = !!app.authUserId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
+  if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
   const accountReady = app.authReady && app.accountDataLoaded && app.aiStateLoaded && app.profileStatus === 'ready' && !onboarding;
   // 계정 정보가 끝내 준비되지 않아도(프로필 조회가 멈춤 등) 업데이트 줄·알림 패널을 계속 막지 않는다(교차 리뷰 지적).
@@ -117,7 +121,7 @@ export function NoticeShell({ app }: { app: AppController }) {
 
   if (!app.authReady) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
-  if ((app.awaitingProfile() || app.cachePending()) && app.view !== 'settings') return <LoginStatus />;
+  if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
   // 첫 목록이 준비되기 전의 개수는 계정 정보가 오면 바뀌므로(판정 대기 공지가 빠진다) 보이지 않는다.
   const ready = app.userDataReady();
   const counts = Object.fromEntries(TABS.map((t) => [t.id, ready ? app.tabCount(t.id) : null]));
