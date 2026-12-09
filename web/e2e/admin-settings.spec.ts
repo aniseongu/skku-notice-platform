@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -24,6 +24,8 @@ const MORE = () => ({
 });
 async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions = {}) {
   let adminCalls = 0;
+  let statusCalls = 0;
+  let moreCalls = 0;
   const resolved = new Map<string, string>();
   const FEEDBACK = [
     { id: 'f1', kind: 'bug', body: '알림이 두 번 와요', reply_email: null, created_at: ago(3600_000), user_email: 'a@example.com' },
@@ -47,7 +49,9 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     const rpc = url.pathname.match(/\/rest\/v1\/rpc\/(.+)$/)?.[1];
     if (rpc === 'is_admin') return json(options.isAdmin ? options.isAdmin(++adminCalls) : admin);
     if (options.deny && rpc?.startsWith('admin_')) return json({ code: '42501', message: 'forbidden' }, 403);
-    if (rpc === 'admin_ops_status' && options.statusFail) return json({ code: 'XX000', message: 'boom' }, 500);
+    if (rpc === 'admin_ops_status' && options.statusDelay) await new Promise((resolve) => setTimeout(resolve, options.statusDelay));
+    if (rpc === 'admin_ops_status' && options.statusFail && (options.statusFail === true || ++statusCalls <= options.statusFail)) return json({ code: 'XX000', message: 'boom' }, 500);
+    if (rpc === 'admin_ops_more' && options.moreFail && (options.moreFail === true || ++moreCalls <= options.moreFail)) return json({ code: 'XX000', message: 'boom' }, 500);
     if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
     if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
     if (rpc === 'admin_list_feedback' && options.feedback) return json(FEEDBACK.map((row) => ({ ...row, resolved_at: resolved.get(row.id) ?? null })));
@@ -715,4 +719,67 @@ test('reload on settings > admin never shows the settings home in between', asyn
   console.log('admin reload frames', frames.length, 'bad', bad.length, [...new Set(frames)].join(' || '));
   expect(bad).toEqual([]);
   expect(frames.every((f) => f.startsWith('?') ? /section=admin/.test(f) : true)).toBe(true);
+});
+
+/* 받기 전·받는 중·일시 실패 뒤 재시도 동안에는 오류·경고·'정상' 판정이 보이지 않고, 결과가 온 뒤에만 한 번 그려지는지 프레임(25ms)으로 기록한다. */
+async function recordOps(page: Page, user: string, options: MockOptions, delay = 0) {
+  await mock(page, true, delay, options);
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session(user))]);
+  await page.addInitScript(() => {
+    const frames: string[] = [];
+    (window as unknown as { __ops: string[] }).__ops = frames;
+    const kinds = (): string => {
+      const text = document.body?.innerText ?? '';
+      const strip = /확인 필요 \d+건/.test(text) ? 'warn' : /못해서 확인하지 못했어요/.test(text) ? 'gap' : /모두 정상이에요/.test(text) ? 'ok' : 'load';
+      const failed = [...document.querySelectorAll('[role="alert"]')].filter((el) => /불러오지 못/.test(el.textContent ?? '') && el.getClientRects().length > 0).length;
+      const flags = [...document.querySelectorAll('h2')].filter((el) => /확인 필요/.test(el.textContent ?? '')).length;
+      return `strip:${strip} failed:${failed} flags:${flags}`;
+    };
+    setInterval(() => { if (location.search.includes('section=admin')) frames.push(kinds()); }, 25);
+  });
+  await page.goto('/?api=sample/api/v1&view=settings&section=admin');
+  await expect(page.getByText(/모두 정상이에요|확인 필요 \d+건|불러오지 못/).first()).toBeVisible({ timeout: 25000 });
+  await page.waitForTimeout(600);
+  const frames = await page.evaluate(() => (window as unknown as { __ops: string[] }).__ops);
+  const seq: string[] = [];
+  for (const f of frames) if (seq[seq.length - 1] !== f) seq.push(f);
+  return seq;
+}
+const shown = (kind: string) => kind !== 'strip:load failed:0 flags:0';
+const isError = (kind: string) => !/failed:0/.test(kind) || /strip:gap/.test(kind);
+const settledAt = (seq: string[]) => seq.findIndex((kind) => /strip:(ok|warn)/.test(kind));
+
+test('admin console: slow status call shows nothing but one loading state until it answers', async ({ page }) => {
+  const seq = await recordOps(page, 'admin-slow', { more: 'data', statusDelay: 3000 });
+  console.log('slow', seq.join(' > '));
+  expect(settledAt(seq)).toBeGreaterThan(-1);
+  expect(seq.slice(0, settledAt(seq)).filter(shown)).toEqual([]);
+});
+
+test('admin console: one failed status call is retried quietly and no error is drawn', async ({ page }) => {
+  const seq = await recordOps(page, 'admin-retry', { more: 'data', statusFail: 1 });
+  console.log('retry-status', seq.join(' > '));
+  expect(seq.some(isError)).toBe(false);
+  expect(settledAt(seq)).toBeGreaterThan(-1);
+});
+
+test('admin console: one failed more call is retried quietly and no error is drawn', async ({ page }) => {
+  const seq = await recordOps(page, 'admin-retry-more', { more: 'data', moreFail: 1 });
+  console.log('retry-more', seq.join(' > '));
+  expect(seq.some(isError)).toBe(false);
+  expect(settledAt(seq)).toBeGreaterThan(-1);
+});
+
+test('admin console: normal load draws the strip and sections once, after the result', async ({ page }) => {
+  const seq = await recordOps(page, 'admin-fast', { more: 'data' });
+  console.log('fast', seq.join(' > '));
+  expect(seq.slice(0, settledAt(seq)).filter(shown)).toEqual([]);
+  expect(seq.some(isError)).toBe(false);
+});
+
+test('admin console: when the retry fails too, the error shows only then', async ({ page }) => {
+  const seq = await recordOps(page, 'admin-fail-twice', { more: 'data', statusFail: 2 });
+  console.log('fail-twice', seq.join(' > '));
+  expect(seq[0]).toBe('strip:load failed:0 flags:0');
+  expect(seq.some(isError)).toBe(true);
 });

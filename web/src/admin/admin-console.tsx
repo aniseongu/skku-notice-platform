@@ -141,11 +141,11 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const ops = tab === 'ops';
   // 무료 DB(버스트 CPU)가 한꺼번에 몰리면 첫 호출이 8초 제한을 넘기므로, 최초·새로고침·자동 갱신(1분)·기간 바꾸기 모두
   // 같은 순서(상태 → 개요 → 게시판·저장 공간 → 그래프·실시간)로 한 줄로 요청한다. 앞 흐름이 끝나기 전의 갱신은 시작하지 않는다.
-  // 재시도는 상태 호출에만 1회 둔다(그 밖은 다음 갱신이 대신한다).
+  // 일시 실패는 조용히 1회 다시 받고(재시도 중에는 오류를 그리지 않는다), 그래도 실패일 때만 오류로 보인다.
   const flow = useMemo(() => createFlow(), []);
-  const overview = useAdminCustom<Overview>('admin_overview', { enabled: !ops, retry: 0 });
+  const overview = useAdminCustom<Overview>('admin_overview', { enabled: !ops, retry: 1 });
   const status = useAdminCustom<Ops>('admin_ops_status', { enabled: false, retry: 1 });
-  const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 0 });
+  const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 1 });
   const charts = useRef<(() => Promise<unknown>) | null>(null);
   const latest = useRef({ overview, status, more });
   latest.current = { overview, status, more };
@@ -431,7 +431,7 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
   const [extra, setExtra] = useState<ServerPoint[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
   // 조회는 모두 위의 한 줄(flow)로만 보낸다: 갱신 한 바퀴의 마지막 단계, 기간을 바꿀 때, 10초마다의 실시간 점. 스스로 시작하지 않는다.
-  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, keepPrevious: true, enabled: false, retry: 0 });
+  const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, keepPrevious: true, enabled: false, retry: 1 });
   const data = series.query.data?.data;
   const history = data?.server;
   const server = useMemo(() => dedupe([...(history ?? []), ...extra], now - range * 3600), [history, extra, range, now]);
