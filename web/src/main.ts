@@ -4,6 +4,8 @@ import './notice-app';
 import { registerSW } from 'virtual:pwa-register';
 import { startScrollMemory } from './scroll-memory';
 import { authClient } from './auth';
+import { startErrorReporting } from './error-report';
+
 import { saveWorkerConfig } from './notice-prefetch';
 import { markUpdateReady, safeToSwapSilently, setUpdatePhase, swapServiceWorker, updateAvailable, updatePhase, type SwapResult } from './app-update';
 
@@ -12,6 +14,7 @@ if (!root) throw new Error('Application root is missing');
 // Pages may already have rendered the public notice. Its custom element upgrades into the same React app.
 if (!root.querySelector('notice-app')) root.append(document.createElement('notice-app'));
 
+startErrorReporting();
 startScrollMemory();
 // 직접 새로고침(당겨서 새로고침 포함)도 업데이트로 다시 열 때와 같이 보던 탭·공지·스크롤을 남긴다. 저장분은 같은 주소·5분 안에서만 쓴다.
 // bfcache로 보관되는 이동(persisted)은 문서가 그대로 살아 있으니 남기지 않는다.

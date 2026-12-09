@@ -3,6 +3,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { AppController } from './app-controller';
 import { NoticeShell } from './notice-shell';
+import { reportReactError } from './error-report';
 
 class NoticeAppElement extends HTMLElement {
   readonly controller = new AppController();
@@ -11,7 +12,11 @@ class NoticeAppElement extends HTMLElement {
   connectedCallback() {
     if (this.root) return;
     this.controller.start();
-    this.root = createRoot(this);
+    this.root = createRoot(this, {
+      // 보고한 뒤 React의 기본 동작(처리 안 된 오류는 window.reportError, 경계가 잡은 오류는 콘솔)을 그대로 한다.
+      onUncaughtError: (error) => { reportReactError(error); if (typeof reportError === 'function') reportError(error); else console.error(error); },
+      onCaughtError: (error) => { reportReactError(error); console.error(error); },
+    });
     this.root.render(<NoticeShell app={this.controller} />);
   }
 

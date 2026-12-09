@@ -16,7 +16,7 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 /* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
@@ -44,7 +44,7 @@ const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[7
 /* 모든 타일에 보조 글줄이 있는 묶음(서버·저장 공간)만 로딩 자리와 실제가 같은 높이로 잡는다. 값만 있는 칸은 낮게 두고, 같은 줄 타일은 격자가 같은 높이로 늘린다. */
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 
-const FOLDABLE: readonly SectionKey[] = ['workers', 'push', 'stale', 'boards'];
+const FOLDABLE: readonly SectionKey[] = ['errors', 'workers', 'push', 'stale', 'boards'];
 type Tab = 'ops' | 'users' | 'reports' | 'requests';
 const TABS: readonly (readonly [Tab, string, ReactNode])[] = [['ops', '운영', <PulseIcon />], ['users', '사용자', <UsersIcon />], ['reports', '신고', <FlagIcon />], ['requests', '요청·문의', <MessageIcon />]];
 const tabFromUrl = (): Tab => {
@@ -146,13 +146,15 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const overview = useAdminCustom<Overview>('admin_overview', { enabled: !ops, retry: 1 });
   const status = useAdminCustom<Ops>('admin_ops_status', { enabled: false, retry: 1 });
   const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 1 });
+  const errors = useAdminCustom<ClientError[]>('admin_list_client_errors', { enabled: false, retry: 1, payload: { p_hours: ERROR_HOURS, p_limit: 50 } });
   const charts = useRef<(() => Promise<unknown>) | null>(null);
-  const latest = useRef({ overview, status, more });
-  latest.current = { overview, status, more };
+  const latest = useRef({ overview, status, more, errors });
+  latest.current = { overview, status, more, errors };
   const refresh = useCallback(() => flow.cycle([
     () => latest.current.status.query.refetch(),
     () => latest.current.overview.query.refetch(),
     () => latest.current.more.query.refetch(),
+    () => latest.current.errors.query.refetch(),
     () => charts.current?.() ?? Promise.resolve(),
   ]), [flow]);
   useEffect(() => {
@@ -167,7 +169,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
   </>;
 }
@@ -245,27 +247,33 @@ function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Ite
   </div>;
 }
 
-function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
+function OpsPage({ onOpen, overview, ops, more, errors, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; errors: Query<ClientError[]>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const o = overview.data?.data;
   const s = ops.data?.data;
   const rawMore = more.data?.data;
   const m: More | undefined = rawMore && typeof rawMore === 'object' && !Array.isArray(rawMore) ? rawMore : undefined;
   // 새 함수가 아직 없거나 오류면 이 부분만 숨기고 나머지는 그대로 둔다. 받는 중에는 자리만 잡는다.
   const moreLoading = !m && !more.isError && more.isPending;
-  const busy = overview.isFetching || ops.isFetching || more.isFetching;
+  // 오류 기록 함수가 아직 없으면(DB 적용 전) 이 구역만 조용히 숨긴다. 그 밖의 실패는 구역 안에서 다시 시도하게 한다.
+  const errorRows = Array.isArray(errors.data?.data) ? errors.data.data : undefined;
+  const errorsMissing = errors.isError && !errorRows && /could not find the function|function not found|PGRST202/i.test((errors.error as Error | null)?.message ?? '');
+  const busy = overview.isFetching || ops.isFetching || more.isFetching || errors.isFetching;
   const refetch = refresh;
-  const items = attention(o, s, m);
+  const items = attention(o, s, m, Date.now(), errorRows);
   const flagged = (key: SectionKey) => items.some((item) => item.section === key);
   const go = (item: Item) => { if (item.section === 'reports') onOpen('reports'); else if (item.section === 'requests') onOpen('requests'); else scrollToSection(item.section); };
   // (admin_ops_more 함수 자체가 아직 없는 경우는 이 기능을 쓰지 않는 상태라 못 받은 것으로 세지 않는다.)
   // 받지 못한 묶음이 하나라도 있으면 "모두 정상"이라고 하지 않는다. 게시판·저장 공간(more)이 올 때까지도 띠는 자리만 둔다.
   const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
-  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending);
+  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending) && (!!errorRows || errors.isError || !errors.isPending);
   const [info, setInfo] = useState(false);
   const [folded, setFolded] = useState(false);
   /* 구역 순서: 손볼 문제가 있는 구역이 맨 위(워커·실패 게시판·늦은 게시판·알림·처리 대기·서버·저장 공간 순), 그다음 정상 구역은 숫자 현황(서버·처리 대기·저장 공간)→한 줄 요약(워커·알림·게시판). 받는 중에는 흔들리지 않게 기본 순서로 둔다. */
   const part_server = <Fragment key="server">
     {ops.isError && !s ? <Section title="서버"><Failed onRetry={refetch} /></Section> : <ServerSection server={s ? s.server : undefined} flag={flagged('server')} />}
+  </Fragment>;
+  const part_errors = <Fragment key="errors">
+    {errorsMissing ? null : <ErrorsSection rows={errorRows} failed={errors.isError && !errorRows} onRetry={refetch} flag={flagged('errors')} />}
   </Fragment>;
   const part_workers = <Fragment key="workers">
     <Workers units={s ? s.server?.snapshot.units : undefined} loading={!s && !ops.isError} failed={!s && ops.isError} onRetry={refetch} info={m?.workers} flag={flagged('workers')} />
@@ -318,15 +326,15 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
   const part_db = <Fragment key="db">
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section> : null}
   </Fragment>;
-  const parts: Record<string, ReactNode> = { server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
+  const parts: Record<string, ReactNode> = { errors: part_errors, server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
   const hot = new Set(ready ? items.map((item) => item.section) : []);
   // 숫자 현황(서버·처리 대기·저장 공간)은 늘 펼쳐 둔다. 워커·알림·수집 늦음·실패 게시판은 문제가 없으면 접힌 한 줄 카드 하나로 합친다.
   const settled: Record<string, string | null> = {
-    workers: s ? `워커 ${WORKERS.length}` : null, push: s ? `알림 ${s.push.not_sent_24h}` : null,
+    errors: errorRows && !errorRows.length ? '오류 0' : null, workers: s ? `워커 ${WORKERS.length}` : null, push: s ? `알림 ${s.push.not_sent_24h}` : null,
     stale: s ? `늦은 게시판 ${s.stale_sources.length}` : null, boards: m ? `실패 게시판 ${openBoards(m).length}` : null,
   };
   const foldKeys = ready ? FOLDABLE.filter((key) => !hot.has(key) && settled[key] !== null) : [];
-  const problemOrder: SectionKey[] = ['workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
+  const problemOrder: SectionKey[] = ['errors', 'workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
   const numberOrder: SectionKey[] = ['server', 'queue', 'db'];
   const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
   const foldText = `${foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
@@ -363,6 +371,31 @@ function OpsPage({ onOpen, overview, ops, more, refresh, flow, charts }: { onOpe
       <OpsCharts flow={flow} chartsRef={charts} />
     </div>
   </>;
+}
+
+/** 최근 3일 클라이언트 오류. 줄 = 메시지 한 줄 + 횟수·화면·브라우저·마지막 시각, 눌러 펼치면 스택·버전. rows가 undefined면 받는 중(자리만). */
+function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | undefined; failed: boolean; onRetry: () => void; flag: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const title = '오류 기록 (3일)';
+  if (failed) return <Section id="errors" title={title}><Failed onRetry={onRetry} /></Section>;
+  if (!rows) return <Section title={title}><Loading rows={1} /></Section>;
+  if (!rows.length) return <Section id="errors" title={title}><Empty>최근 3일 오류가 없어요.</Empty></Section>;
+  return <Section id="errors" flag={flag} title={title}><div className={BOX}>{rows.map((row) => {
+    const key = `${row.kind}|${row.message}|${row.stack?.split('\n')[1] ?? ''}`;
+    const expanded = open === key;
+    const meta = [`${row.count}회`, row.route, row.ua_family, `${ago(row.last_seen)} 마지막`].filter(Boolean).join(' · ');
+    return <div key={key} className={ROW}>
+      <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : key)}
+        className="m-0 min-h-[44px] w-full min-w-0 cursor-pointer border-0 bg-transparent p-0 text-left">
+        <span className={`${ROW_TITLE} block ${expanded ? '' : 'truncate'}`}>{row.message}</span>
+        <span className={`${ROW_META} block`}>{meta}</span>
+      </button>
+      {expanded ? <div className={`${ROW_META} min-[1280px]:col-span-full`}>
+        <p className="m-0">{ERROR_KIND_LABEL[row.kind] ?? row.kind} · 버전 {row.version ?? '–'} · 처음 {ago(row.first_seen)}</p>
+        {row.stack ? <pre className="m-0 mt-[8px] max-w-full overflow-x-auto text-[12px] leading-[18px] whitespace-pre-wrap [overflow-wrap:anywhere] text-ink-2">{row.stack}</pre> : null}
+      </div> : null}
+    </div>;
+  })}</div></Section>;
 }
 
 /** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. "켜진 지"는 제목 오른쪽 보조 정보로 둔다(타일 수를 짝수로). */

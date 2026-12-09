@@ -6,12 +6,12 @@ import type { AdminStore } from './admin-cache';
 /** 캐시 저장소. 계정마다 따로이고, 없으면(null) 캐시 없이 동작한다. */
 export const StoreContext = createContext<AdminStore | null>(null);
 
-const RECENT = 'admin_server_recent';
+const RECENT = 'admin_server_recent'; // 이 둘은 기기 캐시에 저장하지 않는다(실시간 값, 오류 메시지·스택).
 
 /** 단건 함수 호출. 같은 요청의 마지막 값이 있으면 먼저 보여 주고(오래된 값으로 표시) 바로 새로 받는다. */
 export function useAdminCustom<T extends BaseRecord>(url: string, options: { payload?: Record<string, unknown>; refetchInterval?: number; enabled?: boolean; keepPrevious?: boolean; retry?: number } = {}) {
   const store = useContext(StoreContext);
-  const name = url === RECENT ? null : `${url}|${JSON.stringify(options.payload ?? {})}`;
+  const name = url === RECENT || url === 'admin_list_client_errors' ? null : `${url}|${JSON.stringify(options.payload ?? {})}`;
   const cached = name && store ? store.read<T>(name) : undefined;
   const result = useCustom<T, HttpError>({
     url, method: 'post', config: options.payload ? { payload: options.payload } : undefined,

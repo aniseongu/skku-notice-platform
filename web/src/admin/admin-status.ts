@@ -105,7 +105,7 @@ export function loadGaps(failed: { overview?: boolean; status?: boolean; more?: 
 /** 띠가 "모두 정상"을 말해도 되는지: 확인할 항목이 없고 못 받은 데이터도 없을 때만. */
 export const allClear = (items: readonly unknown[], gaps: readonly string[]) => items.length === 0 && gaps.length === 0;
 
-export type SectionKey = 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
+export type SectionKey = 'errors' | 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
 export interface Item { section: SectionKey; label: string; tone: 'bad' | 'warn'; worker?: boolean }
 
 export function serverReadings(snap: NonNullable<Ops['server']>['snapshot'] | undefined) {
@@ -123,8 +123,14 @@ export const dbRatio = (more: More | undefined) => {
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 /** 이상한 것만 모은다. 구역 배지와 타일 테두리는 같은 기준(LIMITS)을 따로 쓰므로 둘이 어긋나지 않는다. */
-export function attention(o: Overview | undefined, s: Ops | undefined, more: More | undefined, now = Date.now()): Item[] {
+/** 오류 기록 한 줄(같은 오류를 합친 값). 메시지·스택은 보내기 전에 개인정보를 가린 값이다. */
+export interface ClientError { kind: string; message: string; stack: string | null; route: string | null; version: string | null; ua_family: string | null; count: number; first_seen: string; last_seen: string }
+export const ERROR_HOURS = 72;
+export const ERROR_KIND_LABEL: Record<string, string> = { error: '오류', rejection: '처리 안 된 실패', react: '화면 오류', handled: '처리한 실패' };
+
+export function attention(o: Overview | undefined, s: Ops | undefined, more: More | undefined, now = Date.now(), errors?: readonly ClientError[]): Item[] {
   const items: Item[] = [];
+  if (errors?.length) items.push({ section: 'errors', label: `오류 ${errors.length}종`, tone: 'warn' });
   if (s) {
     const server = s.server;
     const { memPct, swapPct, diskFree } = serverReadings(server?.snapshot);

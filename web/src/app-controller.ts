@@ -52,6 +52,7 @@ import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields }
 import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
+import { reportHandled } from './error-report';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
@@ -920,6 +921,7 @@ export class AppController extends Reactive {
       fullDone = true;
       if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
       console.error(error);
+      reportHandled('refresh', error);
       this.failed = true;
       if (this.notices.length) this.showToast('새 목록을 받지 못했어요. 잠시 뒤 새로고침해 주세요');
     } finally {
@@ -2774,6 +2776,7 @@ export class AppController extends Reactive {
         return;
       }
       if (isCurrent()) {
+        reportHandled('refreshPush', error);
         this.pushStatus = Notification.permission === 'denied' ? 'denied' : 'off';
         this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
       }

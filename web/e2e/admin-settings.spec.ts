@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -26,6 +26,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
   let adminCalls = 0;
   let statusCalls = 0;
   let moreCalls = 0;
+  let errorCalls = 0;
   const resolved = new Map<string, string>();
   const FEEDBACK = [
     { id: 'f1', kind: 'bug', body: '알림이 두 번 와요', reply_email: null, created_at: ago(3600_000), user_email: 'a@example.com' },
@@ -53,6 +54,16 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_ops_status' && options.statusFail && (options.statusFail === true || ++statusCalls <= options.statusFail)) return json({ code: 'XX000', message: 'boom' }, 500);
     if (rpc === 'admin_ops_more' && options.moreFail && (options.moreFail === true || ++moreCalls <= options.moreFail)) return json({ code: 'XX000', message: 'boom' }, 500);
     if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
+    if (rpc === 'admin_list_client_errors' && options.errors) {
+      if (options.errorCalls) options.errorCalls.n += 1;
+      if (options.errors === 'slow') await new Promise((resolve) => setTimeout(resolve, 600));
+      if (options.errors === 'fail' || (options.errors === 'failOnce' && ++errorCalls === 1)) return json({ code: 'XX000', message: 'boom' }, 500);
+      if (options.errors === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
+      return json([
+        { kind: 'error', message: "TypeError: Cannot read properties of undefined (reading 'x')", stack: "TypeError: boom\n    at render (app.js:1:1)\n    at run (app.js:2:2)", route: 'settings:notifications', version: 'abc1234', ua_family: 'Samsung 모바일', count: 12, first_seen: ago(5 * 3600_000), last_seen: ago(600_000) },
+        { kind: 'handled', message: 'refreshPush: Error: timeout ' + '아주 긴 메시지가 한 줄을 넘어가도 잘려서 한 줄만 보여야 해요 '.repeat(4), stack: null, route: 'home', version: 'abc1234', ua_family: 'Chrome', count: 3, first_seen: ago(2 * 86400_000), last_seen: ago(3600_000) },
+      ]);
+    }
     if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
     if (rpc === 'admin_list_feedback' && options.feedback) return json(FEEDBACK.map((row) => ({ ...row, resolved_at: resolved.get(row.id) ?? null })));
     if (rpc === 'admin_set_feedback_resolved') {
@@ -341,7 +352,7 @@ test('admin console: status strip says everything is fine, and the old "확인�
   expect(order.indexOf('서버')).toBeLessThan(order.indexOf('처리 대기'));
   // 정상 구역(워커·알림·늦은 게시판·실패 게시판)은 접힌 한 줄 카드 하나로 합쳐져 있고, 펼치면 구역들이 나온다.
   expect(order).not.toContain('워커');
-  const fold = page.getByRole('button', { name: /이상 없어요 · 워커 \d+, 알림 0/ });
+  const fold = page.getByRole('button', { name: /이상 없어요 · 오류 0, 워커 \d+, 알림 0/ });
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(page.getByRole('region', { name: '워커', exact: true })).toBeVisible();
@@ -569,13 +580,13 @@ test('admin console: first load, manual refresh and the 1-minute refresh all go 
   await row(page).click();
   await openCharts(page);
   await expect(page.getByRole('figure').first()).toBeVisible({ timeout: 20000 });
-  expect(track.order.slice(0, 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
+  expect(track.order.slice(0, 5)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_list_client_errors', 'admin_ops_timeseries']);
   const before = track.order.length;
   const refresh = page.getByRole('button', { name: '화면 전체 새로고침' });
   await refresh.click();
   await refresh.click({ force: true }).catch(() => undefined);
-  await expect.poll(() => track.order.length, { timeout: 15000 }).toBeGreaterThanOrEqual(before + 4);
-  expect(track.order.slice(before, before + 4)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_ops_timeseries']);
+  await expect.poll(() => track.order.length, { timeout: 15000 }).toBeGreaterThanOrEqual(before + 5);
+  expect(track.order.slice(before, before + 5)).toEqual(['admin_ops_status', 'admin_overview', 'admin_ops_more', 'admin_list_client_errors', 'admin_ops_timeseries']);
   expect(track.peak).toBe(1);
 });
 
@@ -805,4 +816,96 @@ test('관리자 그래프 툴팁은 마우스에 바로 붙고 미끄러지는 �
   await expect(tip).toBeVisible({ timeout: 1500 });
   const transition = await figure.evaluate((el) => [...el.querySelectorAll('div')].map((d) => getComputedStyle(d).transitionDuration).filter((v) => v && v !== '0s'));
   expect(transition).toEqual([]);   // 툴팁에 전환(0.4초)이 남아 있으면 마우스 뒤에서 늦게 따라온다
+});
+
+
+/* 오류 기록 구역 */
+const errorsRegion = (page: Page) => page.getByRole('region', { name: '오류 기록 (3일)' });
+
+test('admin errors: with recent errors the section comes first, strip counts it, rows expand to stack', async ({ page }) => {
+  await open(page, 'admin-err-rows', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'rows' });
+  await row(page).click();
+  const region = errorsRegion(page);
+  await expect(region).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('button', { name: /확인 필요 1건 · 오류 2종/ })).toBeVisible();
+  // 문제가 있는 구역은 사용자·서버 구역보다 앞에 온다.
+  const order = await page.evaluate(() => Array.from(document.querySelectorAll('section[aria-label]')).map((el) => el.getAttribute('aria-label')));
+  expect(order.indexOf('오류 기록 (3일)')).toBe(0);
+  await expect(region).toContainText('12회');
+  await expect(region).toContainText('settings:notifications');
+  await expect(region).toContainText('Samsung 모바일');
+  await expect(region.getByText('at render')).toHaveCount(0);
+  const first = region.getByRole('button').first();
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await first.click();
+  await expect(first).toHaveAttribute('aria-expanded', 'true');
+  await expect(region.getByText(/at render/)).toBeVisible();
+  await expect(region.getByText(/버전 abc1234/)).toBeVisible();
+  // 메시지는 접힌 동안 한 줄이다.
+  const long = region.getByRole('button').nth(1).locator('span').first();
+  expect(await long.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(30);
+  await noOverflow(page);
+});
+
+test('admin errors: no errors folds into the normal group with the empty message', async ({ page }) => {
+  await open(page, 'admin-err-none', true, '/?api=sample/api/v1&view=settings', 0, { errors: undefined });
+  await row(page).click();
+  await expect(page.getByText('모두 정상이에요')).toBeVisible({ timeout: 15000 });
+  await expect(errorsRegion(page)).toHaveCount(0);
+  await unfold(page);
+  await expect(errorsRegion(page)).toContainText('최근 3일 오류가 없어요');
+});
+
+test('admin errors: a failure retries once silently and never flashes the failure message', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __bad: number };
+    w.__bad = 0;
+    new MutationObserver(() => { if (document.body?.textContent?.includes('불러오지 못했어요')) w.__bad += 1; }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const errorCalls = { n: 0 };
+  await open(page, 'admin-err-once', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'failOnce', errorCalls });
+  await row(page).click();
+  await expect(errorsRegion(page)).toBeVisible({ timeout: 20000 });
+  expect(errorCalls.n).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => (window as unknown as { __bad: number }).__bad)).toBe(0);
+});
+
+test('admin errors: a persistent failure shows retry inside the section only', async ({ page }) => {
+  await open(page, 'admin-err-fail', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'fail' });
+  await row(page).click();
+  const region = errorsRegion(page);
+  await expect(region.getByRole('button', { name: '다시 시도' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('전체 가입')).toBeVisible();
+});
+
+test('admin errors: a missing function hides the section and the rest stays normal', async ({ page }) => {
+  await open(page, 'admin-err-missing', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'missing' });
+  await row(page).click();
+  await expect(page.getByText('모두 정상이에요')).toBeVisible({ timeout: 20000 });
+  await expect(errorsRegion(page)).toHaveCount(0);
+});
+
+test('admin errors: the placeholder holds the page still while errors load (no layout jump)', async ({ page }) => {
+  await open(page, 'admin-err-slow', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'slow' });
+  await row(page).click();
+  await expect(errorsRegion(page)).toBeVisible({ timeout: 20000 });
+  await noOverflow(page);
+});
+
+// 캡처 전용(ERR_CAPS=저장 폴더일 때만 돈다): 휴대폰 412·태블릿 768·PC 1440, 라이트·다크.
+test('admin errors: captures', async ({ page }, info) => {
+  test.skip(!process.env.ERR_CAPS || info.project.name !== 'admin-mobile', 'capture only');
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [name, width, height] of [['phone', 412, 900], ['tablet', 768, 1024], ['pc', 1440, 900]] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height });
+      await open(page, `admin-cap-${scheme}-${name}`, true, '/?api=sample/api/v1&view=settings', 0, { errors: 'rows' });
+      await row(page).click();
+      const region = errorsRegion(page);
+      await expect(region).toBeVisible({ timeout: 20000 });
+      await region.getByRole('button').first().click();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${process.env.ERR_CAPS}/errors-${name}-${scheme}.png`, fullPage: false });
+    }
+  }
 });
