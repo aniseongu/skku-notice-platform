@@ -11,14 +11,12 @@
   <!-- 설치 앱의 상태 표시줄과 제목 표시줄 색. --bg 토큰과 같은 값(docs/design/platforms.md). -->
   <meta name="theme-color" content="#f3f7f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d100f" media="(prefers-color-scheme: dark)">
-  <!-- favicon.svg는 안에서 스스로 다크로 바뀐다. PNG는 다크 파일을 따로 두고 media로 고른다(scripts/build_icons.py). -->
+  <!-- 아이콘은 라이트·다크 모두 초록 바탕에 흰 그림 하나다(사용자 결정 2026-12-09: 다크에서 형광 초록으로 바뀌지 않게). 주소 끝 ?v는 브라우저 캐시를 새로 받게 한다. -->
   <!-- 스타일이 오기 전 첫 페인트와 불러오기 화면은 도착할 화면의 본문 색(--surface)으로 칠한다. 다크 사용자가 새로고침할 때 흰 화면이 번쩍이거나 로딩 화면 색이 바뀌지 않게 한다. -->
   <style>:root{color-scheme:light dark;background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163))}body:has(#app:empty){background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163))}:root[data-theme="light"]{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}</style>
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="icon-48.png" type="image/png" sizes="48x48" media="(prefers-color-scheme: light)">
-  <link rel="icon" href="icon-48-dark.png" type="image/png" sizes="48x48" media="(prefers-color-scheme: dark)">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png" media="(prefers-color-scheme: light)">
-  <link rel="apple-touch-icon" href="apple-touch-icon-dark.png" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
+  <link rel="icon" href="icon-48.png?v=2" type="image/png" sizes="48x48">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
   <script>
     // 앱 코드가 준비되기 전에 도착한 설치 신호도 놓치지 않는다.
     window.__skkuInstallPrompt = null;
