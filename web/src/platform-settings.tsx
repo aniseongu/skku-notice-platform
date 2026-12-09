@@ -587,7 +587,7 @@ function Notifications({ model }: { model: SettingsModel }) {
     </Section>
     {/* 기기 목록을 받기 전에는 받을 게시판과 알림 기기 구역을 그리지 않는다. 이 기기 구역의 줄이 나중에 늘어 아래가 밀리지 않게. 보통은 로그인 때 미리 받아 둔다. */}
     {waitDevices ? null : <>
-    {model.userId && info && info.notifyKinds && info.setNotifyKind ? <NotifyKindsSection kinds={info.notifyKinds} showCoop={!!info.showCoopKind} busy={info.busy} onChange={info.setNotifyKind} /> : null}
+    {model.userId && info && info.notifyKinds && info.setNotifyKind ? <NotifyKindsSection kinds={info.notifyKinds} showCoop={!!info.showCoopKind} busy={info.busy} onChange={info.setNotifyKind} noDeviceOn={info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
         {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
@@ -618,12 +618,15 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }
 ];
 
 /** 받을 공지 종류별 알림. 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요. 현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). */
-function NotifyKindsSection({ kinds, showCoop, busy, onChange }: { kinds: NotifyKinds; showCoop: boolean; busy: boolean; onChange: (kind: NotifyKind, enabled: boolean) => void }) {
+function NotifyKindsSection({ kinds, showCoop, busy, onChange, noDeviceOn }: { kinds: NotifyKinds; showCoop: boolean; busy: boolean; noDeviceOn: boolean; onChange: (kind: NotifyKind, enabled: boolean) => void }) {
   const rows = NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || showCoop);   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
   const allOff = rows.every((row) => !kinds[row.kind]);
   return <Section id="s-notify-kinds" title="받을 공지 종류">
-    <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
-    {rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={busy} onChange={(next) => onChange(row.kind, next)} />)}
+    {/* 계정 단위 설정이라 숨기지 않는다. 이 계정의 어느 기기에도 알림이 없으면 줄만 흐리게 하고 이유를 말한다(스위치는 계속 눌린다). 안내는 한 줄만: 모두 끔이 우선. */}
+    <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : noDeviceOn ? '알림을 켜면 받을 수 있어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
+    <div className={noDeviceOn ? 'opacity-50' : undefined} data-dimmed={noDeviceOn ? 'true' : undefined}>
+      {rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={busy} onChange={(next) => onChange(row.kind, next)} />)}
+    </div>
   </Section>;
 }
 

@@ -1681,6 +1681,39 @@ test('notifications page: 받을 공지 종류 switches are one tap each and the
   await expect(screen.locator('h2.settings-head', { hasText: '받을 공지 종류' })).toHaveCount(0);
 });
 
+test('notifications page: 받을 공지 종류 dims only when no device of the account has notifications on, and stays usable', async ({ page }) => {
+  await settingsAt(page, '&section=notifications');
+  const screen = page.locator('platform-settings-screen');
+  const device = { id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false };
+  const kinds = { school: true, coop: true, intern: true };
+  const section = screen.getByRole('region', { name: '받을 공지 종류' });
+  const opacity = () => section.getByRole('switch').first().evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity));
+  const note = '알림을 켜면 받을 수 있어요';
+  // 이 기기 알림이 켜져 있다: 기본 모양
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices: [device], devicesLoaded: true, thisDeviceId: 'd1', notifyKinds: kinds, refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind' });
+  expect(await opacity()).toBe(1);
+  await expect(section).not.toContainText(note);
+  // 어느 기기도 꺼져 있다: 흐림 + 안내 한 줄, 스위치는 눌려 저장 호출이 간다
+  await withApp(page, { pushStatus: 'off', devices: [], thisDeviceId: null });
+  await expect(section).toContainText(note);
+  expect(await opacity()).toBe(0.5);
+  await section.getByRole('switch', { name: /성균관대 공지/ }).click();
+  expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'school', false]]);
+  // 모두 끔과 겹치면 안내는 한 줄만(모두 끔이 우선)
+  await withApp(page, { notifyKinds: { school: false, coop: true, intern: false } });
+  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었어요');
+  await expect(section).not.toContainText(note);
+  await withApp(page, { notifyKinds: kinds });
+  // 이 기기만 꺼지고 다른 기기가 켜져 있다: 기본 모양
+  await withApp(page, { pushStatus: 'off', devices: [{ ...device, id: 'd2', endpoint: 'https://fcm.googleapis.com/b', name: 'Android · Chrome' }], thisDeviceId: null });
+  expect(await opacity()).toBe(1);
+  await expect(section).not.toContainText(note);
+  // 이 기기 상태를 확인하는 중: 흐리게 하지 않는다
+  await withApp(page, { pushStatus: 'checking', devices: [], thisDeviceId: null });
+  expect(await opacity()).toBe(1);
+  await expect(section).not.toContainText(note);
+});
+
 test('notifications page: a failed device list shows one retry line, and a device save error shows once under 이 기기', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
