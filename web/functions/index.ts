@@ -41,12 +41,12 @@ export async function onRequestGet(context: Context): Promise<Response> {
       if (!isNoticeId(id)) { headers.set('x-robots-tag', 'noindex'); headers.set('cache-control', 'no-store'); return new Response(original.body, { status: 404, headers }); }
       // Development without a configured public backend keeps the existing app flow.
       if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) return original;
-      // 다른 최근 공지 링크는 덤이다. 공지 조회와 병렬로 받고 0.8초만 기다린다. 못 받으면 링크만 빼고 캐시에 남기지 않는다.
+      // 다른 최근 공지 링크는 덤이다. 공지 조회와 병렬로 받고 0.5초만 기다린다. 못 받으면 링크만 빼고 짧게(30초)만 캐시해 장애 때 DB 호출이 두 배가 되지 않게 한다.
       let feedFailed = false;
-      const feed = withTimeout(rpc(env, 'get_public_notice_feed', {}, 800).then(parseFeed), 800).catch((): FeedEntry[] => { feedFailed = true; return []; });
+      const feed = withTimeout(rpc(env, 'get_public_notice_feed', {}, 500).then(parseFeed), 500).catch((): FeedEntry[] => { feedFailed = true; return []; });
       const [notice, recent] = await Promise.all([fetchNotice(id, env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY), feed]);
       if (!notice) { headers.set('x-robots-tag', 'noindex'); headers.set('cache-control', 'no-store'); return new Response(original.body, { status: 404, headers }); }
-      if (feedFailed) headers.set('cache-control', 'no-store');
+      if (feedFailed) headers.set('cache-control', 'public, max-age=30');
       return new Response(renderPublicContent(await original.clone().text(), notice, id, recent), { headers });
     } catch {
       headers.set('cache-control', 'no-store'); headers.set('retry-after', '60'); headers.set('x-robots-tag', 'noindex');

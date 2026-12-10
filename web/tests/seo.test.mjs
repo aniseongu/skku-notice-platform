@@ -198,7 +198,7 @@ test('server body shows deadline and category only when present, escaped, plus u
   const plain=renderPublicContent(HTML,{...notice,category:undefined},'school/1',[]);
   assert.ok(!plain.includes('마감 ')); assert.ok(!plain.includes('<nav'));
 });
-test('notice page fetches the feed in parallel, skips it on failure without caching, and is not blocked by a slow feed',async()=>{
+test('notice page fetches the feed in parallel, skips it on failure with only a short cache, and is not blocked by a slow feed',async()=>{
   const saved={fetch:globalThis.fetch,caches:globalThis.caches};
   const map=new Map();
   globalThis.caches={default:{match:async r=>map.get(r.url)?.clone(),put:async(r,res)=>map.set(r.url,res)}};
@@ -214,12 +214,13 @@ test('notice page fetches the feed in parallel, skips it on failure without cach
     map.clear();
     globalThis.fetch=async u=>String(u).endsWith('get_public_notice_feed')?new Response('x',{status:500}):Response.json([row]);
     const down=await home(context('/?notice=school%2F1'));
-    assert.equal(down.status,200); assert.equal(down.headers.get('cache-control'),'no-store');
-    const downHtml=await down.text(); assert.ok(downHtml.includes('본문')); assert.ok(!downHtml.includes('<nav')); assert.equal(map.size,0);
+    assert.equal(down.status,200); assert.equal(down.headers.get('cache-control'),'public, max-age=30');
+    const downHtml=await down.text(); assert.ok(downHtml.includes('본문')); assert.ok(!downHtml.includes('<nav')); assert.equal(map.size,1);
+    map.clear();
     globalThis.fetch=async u=>String(u).endsWith('get_public_notice_feed')?new Promise(()=>{}):Response.json([row]);
     const started=Date.now();
     const slow=await home(context('/?notice=school%2F1'));
-    assert.ok(Date.now()-started<2500); assert.equal(slow.status,200); assert.equal(slow.headers.get('cache-control'),'no-store');
-    assert.ok((await slow.text()).includes('본문')); assert.equal(map.size,0);
+    assert.ok(Date.now()-started<1000); assert.equal(slow.status,200); assert.equal(slow.headers.get('cache-control'),'public, max-age=30');
+    assert.ok((await slow.text()).includes('본문')); assert.equal(map.size,1);
   } finally { globalThis.fetch=saved.fetch; globalThis.caches=saved.caches; }
 });
