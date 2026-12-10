@@ -443,7 +443,8 @@ export class AppController extends Reactive {
   sharedDetail: string | null = null;
   private subscribedShareId: string | null = null;
   shareWide = shareWide.matches;
-  get usesDetailPane(): boolean { return this.isWide || (this.shareWide && this.sharedDetail !== null); }
+  // 공유·알림으로 연 공지도 1080px 미만(휴대폰·세로 태블릿)에서는 상세만 보여 준다. 3칸으로 나누면 칸이 너무 좁다.
+  get usesDetailPane(): boolean { return this.isWide; }
   get sharedFailure(): boolean { return this.sharedDetail === 'missing' || this.sharedDetail === 'error'; }
   private deepLookup: { id: string; result?: PublicNotice | null; failed?: boolean; feedWaitEnded?: boolean } | null = null;
   private previewRequest = 0;

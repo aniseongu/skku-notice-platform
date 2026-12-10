@@ -80,3 +80,15 @@ test('re-entering an open notice waits for the questions to be read again before
   await expect(head).toHaveAttribute('aria-expanded', 'true');
   await expect(head).toBeInViewport();
 });
+
+// 세로 태블릿(768px)에서 알림으로 들어오면 휴대폰처럼 공지 하나만 보인다(3칸으로 쪼개지 않는다).
+test('a notification link on a portrait tablet shows the notice alone, like on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await fastEntryFixture(page, { judgmentOnly: true, hasKey: true });
+  await page.goto(link(`${school}/100`));
+  await expect(page.getByRole('button', { name: /^질문·후기/ })).toBeVisible();
+  await expect(page.locator('.app.is-reading')).toHaveCount(1);
+  await expect(page.locator('.detail-pane')).toBeHidden();
+  const box = (await page.locator('.reading').boundingBox())!;
+  expect(box.width).toBeGreaterThan(700);   // 본문이 화면 폭을 쓴다
+});
