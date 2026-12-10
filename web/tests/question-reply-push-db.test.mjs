@@ -33,8 +33,8 @@ test('question reply push database contract', async (t) => {
     await db.exec('rollback to denied');
   };
   const device = (user, suffix) => value(`insert into user_push_subscriptions(user_id,endpoint,p256dh,auth_secret,created_at)
-    values ($1,$2,$3,$4,now() - interval '3 days') returning id as value`,
-  [user, `https://fcm.googleapis.com/fcm/send/${suffix}`, 'A'.repeat(87), 'A'.repeat(22)]);
+    values ($1,$2,$3,$4,$5::timestamptz - interval '3 days') returning id as value`,
+  [user, `https://fcm.googleapis.com/fcm/send/${suffix}`, 'A'.repeat(87), 'A'.repeat(22), NOW]);
   const question = (user = A) => value(`insert into qe_posts(kind,user_id,question_notice_id,body,created_at)
     values ('question',$1,'school/1','질문',$2) returning id as value`, [user, NOW]);
   const answer = (parent, user = B, age = '1 hour') => value(`
