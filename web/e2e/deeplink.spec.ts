@@ -248,3 +248,14 @@ test('a push link opens a notice the worker already prefetched, without waiting 
   await open(page, '&notice=skku-notice01%2F777&push=1');
   await expect(page.getByRole('heading', { name: '미리 받아 둔 공지' }).first()).toBeVisible();
 });
+
+// 로그인하지 않아도 세로 태블릿(768px)에서는 휴대폰처럼 공지만 보이고 로그인 시트가 아래에 뜬다.
+test('a logged-out share link on a portrait tablet shows the notice alone with the login sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await mockAuth(page, null, true);
+  await open(page, '&notice=skku-notice01%2F777');
+  await expect(page.locator('.login-sheet')).toBeVisible();
+  await expect(page.locator('.notice-preview .reading')).toBeVisible();
+  await expect(page.locator('.detail-pane')).toHaveCount(0);
+  expect((await page.locator('.notice-preview .reading').boundingBox())!.width).toBeGreaterThan(700);
+});

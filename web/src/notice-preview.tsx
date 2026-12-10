@@ -48,7 +48,7 @@ export function NoticePreview({ app }: { app: AppController }) {
   const primary = useRef<HTMLElement>(null);
   const reopen = useRef<HTMLButtonElement>(null);
   const moveFocus = useRef(false);
-  const desktop = app.shareWide;
+  const desktop = app.isWide;   // 1080px 미만(휴대폰·세로 태블릿)은 공지만 보이는 휴대폰 화면
   const close = () => {
     moveFocus.current = true;
     try { sessionStorage.setItem(dismissKey, '1'); } catch { /* 저장할 수 없어도 이번 화면은 닫는다. */ }
