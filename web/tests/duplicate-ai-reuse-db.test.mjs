@@ -40,10 +40,10 @@ test('duplicate AI: copies skip queues, results are reused for the new represent
     const long = '장학금 신청 안내입니다. 신청 기간과 제출 서류를 확인하세요. '.repeat(4);
     const eng = 'Internship program announcement for software engineers. Please apply before the deadline. '.repeat(3);
     await db.exec(`insert into platform_notices (id, source_id, title, posted_on, first_seen, body) values
-      ('skku/1','skku','[장학] 동계 장학금 신청 안내','2026-11-10','2026-11-10 01:00+00','${long}'),
-      ('biz/9','biz','[장학] 동계 장학금 신청 안내','2026-11-11','2026-11-11 01:00+00','${long}'),
-      ('skku/2','skku','Internship program for software engineers','2026-11-10','2026-11-10 01:00+00','${eng}'),
-      ('biz/10','biz','Internship program for software engineers','2026-11-11','2026-11-11 01:00+00','${eng}');
+      ('skku/1','skku','[장학] 동계 장학금 신청 안내',current_date - 2, now() - interval '2 days','${long}'),
+      ('biz/9','biz','[장학] 동계 장학금 신청 안내',current_date - 1, now() - interval '1 day','${long}'),
+      ('skku/2','skku','Internship program for software engineers',current_date - 2, now() - interval '2 days','${eng}'),
+      ('biz/10','biz','Internship program for software engineers',current_date - 1, now() - interval '1 day','${eng}');
       update platform_notices set dup_key = 'k1' where id in ('skku/1','biz/9');
       update platform_notices set dup_key = 'k2' where id in ('skku/2','biz/10');
       insert into user_byok_keys values ('${u}', null, null, 0);
