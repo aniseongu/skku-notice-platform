@@ -305,6 +305,8 @@ export class AppController extends Reactive {
   pushRegistration: ServiceWorkerRegistration | null = null;
   pushVapidKey: string | null = null;
   stateSyncedEpoch = -1;
+  private readPulling = false;
+  private readPulledAt = 0;
   stateChain: { run: () => Promise<boolean>; epoch: number } | null = null;
   // 실패한 켜기 작업을 이어서 실행하기 위해 사용자와 epoch마다 하나만 보관한다.
   pushChain: { chain: ReturnType<typeof createEnableChain>; userId: string; epoch: number } | null = null;
@@ -801,7 +803,7 @@ export class AppController extends Reactive {
     }
     wide.addEventListener('change', () => { this.isWide = wide.matches; });
     shareWide.addEventListener('change', () => { this.shareWide = shareWide.matches; });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); void this.pullReads(); } });
     listenInboxChanged(() => { void this.refreshInbox(); });   // 다른 탭에서 읽음·삭제한 것
     try { navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage); } catch { /* 서비스 워커가 없으면 창이 다시 보일 때만 읽는다 */ }
     window.setInterval(() => { if (document.visibilityState === 'visible') this.refresh(); }, REFRESH_MS);
@@ -1195,7 +1197,7 @@ export class AppController extends Reactive {
     this.readState = setReadState(this.readState ?? parseReadState(null), ids, read, Math.max(Date.now(), latestChange));
     this.read = readIds(this.readState);
     storeReadState(this.readState);
-    const syncable = ids.filter((id) => this.isSyncable(id));
+    const syncable = ids.filter((id) => this.isSyncable(id, 'read'));
     if (syncable.length) this.uploadStates((guard) => pushRead(authClient!, syncable.map((id) => ({ id, read })), guard));
   }
 
@@ -1937,9 +1939,29 @@ export class AppController extends Reactive {
   }
 
   // 외부 인턴 공고는 서버 공지 테이블에 없어 계정에 올리지 않는다.
-  isSyncable(id: string): boolean {
+  /** 읽음은 외부 공고도 계정에 맞춘다(같은 계정의 다른 기기에서도 읽은 공고로 보이게). 저장은 기존대로 학교 공지만. */
+  isSyncable(id: string, kind: 'read' | 'saved' = 'saved'): boolean {
     const notice = this.notices.find((item) => item.id === id);
-    return !!notice && !this.sources.find((source) => source.id === notice.source_id)?.external;
+    if (!notice) return false;
+    return kind === 'read' || !this.sources.find((source) => source.id === notice.source_id)?.external;
+  }
+
+  /**
+   * 앱을 다시 열었을 때 다른 기기에서 읽은 공지를 가져와 합친다. 올리는 일은 없고(읽을 때 이미 올렸다)
+   * 소리 없이 목록의 읽음 표시만 바뀐다. 첫 동기화가 끝난 뒤에만, 30초에 한 번까지.
+   */
+  async pullReads(): Promise<void> {
+    const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!client || !userId || this.stateSyncedEpoch !== epoch || this.readPulling || Date.now() - this.readPulledAt < 30_000) return;
+    this.readPulling = true;
+    this.readPulledAt = Date.now();
+    try {
+      const remote = await loadNoticeStates(client, userId);
+      if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId)) return;
+      const merged = mergeReadStates(remote.read, this.readState ?? parseReadState(null));
+      this.readState = merged; this.read = readIds(merged); storeReadState(merged);
+    } catch { /* 행동할 수 없는 오류는 알리지 않는다. 다음에 앱을 열 때 다시 맞춘다 */ }
+    finally { this.readPulling = false; }
   }
 
   uploadStates(run: (guard: () => Promise<boolean>) => Promise<boolean>): void {
@@ -1984,7 +2006,7 @@ export class AppController extends Reactive {
           this.exploreSavedStatus = 'ready';
         },
         async () => { if (!await pushSaved(client, plan!.uploadSaved.filter((item) => syncable(item.id)), same)) throw new Error('저장을 올리지 못했어요'); },
-        async () => { if (!await pushRead(client, plan!.uploadRead.filter((item) => syncable(item.id)), same)) throw new Error('읽음을 올리지 못했어요'); },
+        async () => { if (!await pushRead(client, plan!.uploadRead.filter((item) => this.isSyncable(item.id, 'read')), same)) throw new Error('읽음을 올리지 못했어요'); },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };
     }
