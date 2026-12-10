@@ -235,14 +235,14 @@ for (const guest of [false, true]) {
   });
 }
 
-test('at exactly 720px authenticated sharing keeps the right detail pane and navigation', async ({ page }, info) => {
+test('at exactly 720px authenticated sharing shows the notice alone like a phone, with a way back to the list', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop');
   await page.setViewportSize({ width: 720, height: 900 });
   await fastEntryFixture(page);
   await page.goto(deepLink());
-  await expect(page.locator('.detail-pane').getByRole('heading', { name: sharedTitle })).toBeVisible();
-  await expect(tab(page)).toContainText('성대 공지');
+  await expect(page.locator('.reading').getByRole('heading', { name: sharedTitle })).toBeVisible();
+  await expect(page.locator('.detail-pane')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(720);
-  await closeDetail(page);
+  await page.getByRole('button', { name: '목록으로', exact: true }).click();
   await expect(row(page, `${school}/100`)).toBeVisible();
 });
