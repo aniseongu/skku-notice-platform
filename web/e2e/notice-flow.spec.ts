@@ -3299,6 +3299,7 @@ test('AI key sheet: opens on an empty-summary notice, leads to the key page and 
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요');
   await expect(sheet).toContainText('요약, 번역, 인턴십 판정도 내 AI 키로 처리돼요.');
+  await expect(sheet).toContainText('무료로 만들 수 있어요');
   expect((await sheet.getByRole('button', { name: '설정에서 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
   await expect(page).toHaveURL(/keys=1/);

@@ -30,7 +30,7 @@ export function aiKeySheetExhausted(raw: string | null): boolean {
 /** 시트 문구. 첫 설정 직후(welcome)에는 첫 줄만 바뀐다. */
 export const AI_KEY_SHEET_TITLE = 'AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요';
 export const AI_KEY_SHEET_TITLE_WELCOME = '첫 설정을 마쳤어요. 맞춤 알림은 AI 키를 연결하면 받을 수 있어요';
-export const AI_KEY_SHEET_BODY = '요약, 번역, 인턴십 판정도 내 AI 키로 처리돼요.';
+export const AI_KEY_SHEET_BODY = '무료로 만들 수 있어요. 요약, 번역, 인턴십 판정도 내 AI 키로 처리돼요.';
 export const aiKeySheetTitle = (welcome: boolean): string => (welcome ? AI_KEY_SHEET_TITLE_WELCOME : AI_KEY_SHEET_TITLE);
 
 /** 시트를 띄울지: 키가 없다고 확인됐고, AI가 필요한 순간(요약 자리가 빔) 또는 앱을 연 뒤 지연이 지났으며(openReady), 2일 규칙을 지났고, 다른 아래 시트·토스트가 없을 때만. */
