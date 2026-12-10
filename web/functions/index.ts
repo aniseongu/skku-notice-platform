@@ -4,6 +4,12 @@ import { cacheFor, parseFeed, publicCache, renderPublicContent, rpc, type FeedEn
 interface Env extends PublicEnv { ASSETS: { fetch(req: Request): Promise<Response> } }
 type Context = CacheContext & { env: Env };
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 export async function onRequestGet(context: Context): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -35,9 +41,13 @@ export async function onRequestGet(context: Context): Promise<Response> {
       if (!isNoticeId(id)) { headers.set('x-robots-tag', 'noindex'); headers.set('cache-control', 'no-store'); return new Response(original.body, { status: 404, headers }); }
       // Development without a configured public backend keeps the existing app flow.
       if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) return original;
-      const notice = await fetchNotice(id, env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY);
+      // 다른 최근 공지 링크는 덤이다. 공지 조회와 병렬로 받고 0.8초만 기다린다. 못 받으면 링크만 빼고 캐시에 남기지 않는다.
+      let feedFailed = false;
+      const feed = withTimeout(rpc(env, 'get_public_notice_feed', {}, 800).then(parseFeed), 800).catch((): FeedEntry[] => { feedFailed = true; return []; });
+      const [notice, recent] = await Promise.all([fetchNotice(id, env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY), feed]);
       if (!notice) { headers.set('x-robots-tag', 'noindex'); headers.set('cache-control', 'no-store'); return new Response(original.body, { status: 404, headers }); }
-      return new Response(renderPublicContent(await original.clone().text(), notice, id), { headers });
+      if (feedFailed) headers.set('cache-control', 'no-store');
+      return new Response(renderPublicContent(await original.clone().text(), notice, id, recent), { headers });
     } catch {
       headers.set('cache-control', 'no-store'); headers.set('retry-after', '60'); headers.set('x-robots-tag', 'noindex');
       return new Response(original.body, { status: 503, headers });

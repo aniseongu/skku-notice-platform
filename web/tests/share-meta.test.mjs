@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, injectMeta, isNoticeId, fetchNotice, describe } from '../functions/share-meta.ts';
+import { escapeHtml, injectMeta, isNoticeId, fetchNotice, describe, searchDescription } from '../functions/share-meta.ts';
 import { onRequestGet } from '../functions/index.ts';
 
 const HTML = '<html><head><title>성공</title><meta name="description" content="기본"></head><body></body></html>';
@@ -34,7 +34,10 @@ test('핸들러: id 잘못되면 RPC 호출 없이 원본', async () => {
 });
 test('핸들러: 성공하면 메타 삽입, RPC 본문 id만', async () => {
   let body;
-  globalThis.fetch = async (u, init) => { body = init.body; assert.ok(String(u).endsWith('/rest/v1/rpc/get_public_notice')); return new Response(JSON.stringify([N]), { status: 200 }); };
+  globalThis.fetch = async (u, init) => {
+    if (String(u).endsWith('/get_public_notice_feed')) return new Response('[]', { status: 200 });
+    body = init.body; assert.ok(String(u).endsWith('/rest/v1/rpc/get_public_notice')); return new Response(JSON.stringify([N]), { status: 200 });
+  };
   const res = await call('?notice=skku-main%2F1', { ASSETS: assets(), SUPABASE_URL: 'https://s.co', SUPABASE_PUBLISHABLE_KEY: 'k' });
   assert.ok((await res.text()).includes('og:title')); assert.equal(body, '{"p_id":"skku-main/1"}');
   assert.equal(res.headers.get('cache-control'), 'public, max-age=300');
@@ -58,4 +61,13 @@ test('핸들러: RPC 실패·예외·빈 결과·환경변수 없음이면 원�
   const res = await call('?notice=a%2F1', { ASSETS: assets() });
   assert.equal(await res.text(), HTML);
   globalThis.fetch = realFetch;
+});
+
+test('검색용 description은 본문 앞부분, og/twitter는 기존 그대로', () => {
+  const n = { ...N, source_name: '학부', posted_on: '2026-12-01', body: '안녕\n  하세요 '.repeat(60) };
+  const out = injectMeta(HTML, n, 'u');
+  assert.ok(out.includes('<meta name="description" content="학부 · 2026-12-01 · 안녕 하세요'));
+  assert.ok([...searchDescription(n)].length <= 150);
+  assert.ok(out.includes('og:description" content="학부 · 마감 12월 5일"'));
+  assert.equal(searchDescription({ ...N, source_name: '학부' }), '학부 · 마감 12월 5일');
 });

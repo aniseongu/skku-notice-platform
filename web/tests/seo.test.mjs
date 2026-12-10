@@ -143,7 +143,6 @@ test('homepage links recent public notices below the app shell and stays up with
     assert.ok(html.includes(`href="${SITE_URL}/?notice=school%2F1"`));
     assert.ok(html.includes('&lt;장학&gt; &amp; &quot;안내&quot;')); assert.ok(!html.includes('<장학>'));
     await home(context('/')); assert.equal(calls,1);
-    assert.ok(!renderPublicContent(HTML,notice,'school/1',[entry]).includes('<nav'));
     globalThis.fetch=async()=>Response.json([{...entry,id:'../bad'}]); map.clear();
     assert.ok(!(await (await home(context('/'))).text()).includes('<nav'));
   } finally { globalThis.fetch=saved.fetch; globalThis.caches=saved.caches; }
@@ -163,4 +162,64 @@ test('home page hides the server body for every browser with JS (no flash before
   const notice1=renderPublicContent(HTML,notice,'school/1');
   assert.ok(notice1.includes('if(li||false)'));
   assert.ok(home.includes('<div data-ssr ')); assert.ok(home.includes('성균관대 공지와 인턴 알림'));   // 검색 로봇이 받는 HTML에는 그대로 있다
+});
+
+const feedEntry=(i,title='제목'+i)=>({id:'school/'+i,title,source_name:'학과',posted_on:'2026-11-2'+(i%10),changed_at:null});
+const noticeRow={...notice,category:'장학 <b>',deadline:'2026-12-05'};
+
+test('notice search description uses the body start while og/twitter descriptions stay as before',()=>{
+  const long={...noticeRow,title:'제목',source_name:'학과',body:'가나다 '.repeat(100)};
+  const html=renderPublicContent(HTML,long,'school/1');
+  const meta=html.match(/<meta name="description" content="([^"]*)">/)[1];
+  assert.ok(meta.startsWith('학과 · 2026-11-27 · 가나다 가나다')); assert.ok([...meta].length<=150);
+  assert.equal(html.match(/og:description" content="([^"]*)"/)[1],'학과 · 마감 12월 5일');
+  assert.equal(html.match(/twitter:description" content="([^"]*)"/)[1],'학과 · 마감 12월 5일');
+  const nobody=renderPublicContent(HTML,{...long,body:undefined},'school/1');
+  assert.equal(nobody.match(/<meta name="description" content="([^"]*)">/)[1],'학과 · 마감 12월 5일');
+});
+test('Article JSON-LD gains description, publisher, isPartOf and a breadcrumb without invented dates',()=>{
+  const html=renderPublicContent(HTML,{...noticeRow,posted_on:undefined},'school/1');
+  const blocks=[...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m=>JSON.parse(m[1]));
+  const [article,crumbs]=blocks;
+  assert.equal(blocks.length,2);
+  assert.ok(article.description.startsWith('학과 & 소식 · 본문')); assert.equal(article.isPartOf['@type'],'WebSite'); assert.equal(article.publisher.name,'성공');
+  assert.ok(!('datePublished' in article)); assert.ok(!('dateModified' in article));
+  assert.equal(crumbs['@type'],'BreadcrumbList'); assert.deepEqual(crumbs.itemListElement.map(e=>e.name),['성공','학과 & 소식']);
+  assert.ok(!html.includes('<script>bad'));
+});
+test('server body shows deadline and category only when present, escaped, plus up to five other recent links',()=>{
+  const recent=[feedEntry(1),...[2,3,4,5,6,7].map(i=>feedEntry(i,'다른 <i>'+i))];
+  const html=renderPublicContent(HTML,noticeRow,'school/1',recent);
+  assert.ok(html.includes('마감 12월 5일 · 장학 &lt;b&gt;')); assert.ok(!html.includes('장학 <b>'));
+  const nav=html.match(/<nav [\s\S]*<\/nav>/)[0];
+  assert.ok(nav.includes('다른 최근 공지')); assert.equal((nav.match(/<li>/g)||[]).length,5);
+  assert.ok(!nav.includes('school%2F1"')); assert.ok(nav.includes('다른 &lt;i&gt;2')); assert.ok(!nav.includes('<i>'));
+  assert.ok(html.indexOf('</main><nav ')>0);
+  const plain=renderPublicContent(HTML,{...notice,category:undefined},'school/1',[]);
+  assert.ok(!plain.includes('마감 ')); assert.ok(!plain.includes('<nav'));
+});
+test('notice page fetches the feed in parallel, skips it on failure without caching, and is not blocked by a slow feed',async()=>{
+  const saved={fetch:globalThis.fetch,caches:globalThis.caches};
+  const map=new Map();
+  globalThis.caches={default:{match:async r=>map.get(r.url)?.clone(),put:async(r,res)=>map.set(r.url,res)}};
+  const row={...noticeRow,title:'본 공지'};
+  try {
+    const order=[];
+    globalThis.fetch=async u=>{order.push(String(u).split('/').pop()); return String(u).endsWith('get_public_notice_feed')?Response.json([feedEntry(1),feedEntry(2)]):Response.json([row]);};
+    const ok=await home(context('/?notice=school%2F1'));
+    const html=await ok.text();
+    assert.deepEqual([...order].sort(),['get_public_notice','get_public_notice_feed']);
+    assert.equal(ok.headers.get('cache-control'),'public, max-age=300');
+    assert.ok(html.includes('제목2')); assert.ok(!html.includes('"/?notice=school%2F1"><span')); assert.equal(map.size,1);
+    map.clear();
+    globalThis.fetch=async u=>String(u).endsWith('get_public_notice_feed')?new Response('x',{status:500}):Response.json([row]);
+    const down=await home(context('/?notice=school%2F1'));
+    assert.equal(down.status,200); assert.equal(down.headers.get('cache-control'),'no-store');
+    const downHtml=await down.text(); assert.ok(downHtml.includes('본문')); assert.ok(!downHtml.includes('<nav')); assert.equal(map.size,0);
+    globalThis.fetch=async u=>String(u).endsWith('get_public_notice_feed')?new Promise(()=>{}):Response.json([row]);
+    const started=Date.now();
+    const slow=await home(context('/?notice=school%2F1'));
+    assert.ok(Date.now()-started<2500); assert.equal(slow.status,200); assert.equal(slow.headers.get('cache-control'),'no-store');
+    assert.ok((await slow.text()).includes('본문')); assert.equal(map.size,0);
+  } finally { globalThis.fetch=saved.fetch; globalThis.caches=saved.caches; }
 });

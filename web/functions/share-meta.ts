@@ -3,7 +3,7 @@
 
 export interface ShareNotice {
   title: string; source_name: string; deadline: string | null;
-  body?: string; url?: string; posted_on?: string;
+  body?: string; url?: string; posted_on?: string; category?: string;
 }
 
 export function isNoticeId(value: unknown): value is string {
@@ -24,6 +24,14 @@ export function describe(n: ShareNotice): string {
   const m = n.deadline && /^(\d{4})-(\d{2})-(\d{2})/.exec(n.deadline);
   const due = m ? ` · 마감 ${Number(m[2])}월 ${Number(m[3])}일` : '';
   return clip(`${n.source_name}${due}`, 100);
+}
+
+/** 검색 결과용 설명: 게시판 · 게시일 · 본문 앞부분(약 150자). 본문이 없으면 기존 문구. og/twitter는 describe()를 그대로 쓴다. */
+export function searchDescription(n: ShareNotice): string {
+  const body = (n.body ?? '').replace(/\s+/g, ' ').trim();
+  if (!body) return describe(n);
+  const head = `${n.source_name}${n.posted_on ? ` · ${n.posted_on}` : ''}`;
+  return clip(`${head} · ${body}`, 150);
 }
 
 export function buildMetaTags(n: ShareNotice, pageUrl: string): string {
@@ -47,9 +55,10 @@ export function injectMeta(html: string, n: ShareNotice, pageUrl: string): strin
   if (!html.includes('</head>')) return html;
   const title = escapeHtml(clip(n.title, 100));
   const desc = escapeHtml(describe(n));
+  const searchDesc = escapeHtml(searchDescription(n));
   const out = html
     .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
-    .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${desc}">`);
+    .replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${searchDesc}">`);
   return out.replace('</head>', () => `  ${buildMetaTags(n, pageUrl)}\n</head>`);
 }
 
@@ -69,5 +78,6 @@ export async function fetchNotice(id: string, supabaseUrl: string, key: string, 
     body: typeof row.body === 'string' ? row.body : undefined,
     url: typeof row.url === 'string' && /^https?:\/\//i.test(row.url) ? row.url : undefined,
     posted_on: typeof row.posted_on === 'string' ? row.posted_on : undefined,
+    category: typeof row.category === 'string' && row.category.trim() ? row.category.trim() : undefined,
   };
 }
