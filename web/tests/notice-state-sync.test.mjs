@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
+import { loadSavedTombstones, loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
 
 const notice = (id) => ({ id, source_id: 's', article_no: id, title: id, url: 'https://www.skku.edu/x', posted_on: '2026-11-01', first_seen: null });
 const saved = (id) => ({ ...notice(id), first_seen: undefined, saved_at: '2026-11-02T00:00:00Z' });
@@ -192,4 +192,25 @@ test('a complete server read that matches the queued intent retires only unchang
   assert.deepEqual([...retired], ['s/1']);   // s/2는 조회 중 바뀌었고, s/3은 서버 값이 의도와 다르다
   assert.equal(retireConfirmedQueue('a', snap, { savedIds: new Set(), read: { v: 2, entries: {} }, savedComplete: false }).size, 0);
   delete globalThis.localStorage;
+});
+
+test('tombstones: a local-only save with an is_saved=false server row is dropped even without a baseline; rows that never existed are uploaded', () => {
+  const remote = { savedIds: new Set(), read: noRead };
+  const plan = planStateSync(remote, [saved('s/old'), saved('s/new'), saved('s/mine'), saved('s/queued')], noRead,
+    [notice('s/old'), notice('s/new'), notice('s/mine'), notice('s/queued')],
+    { baseline: null, tombstones: new Set(['s/old', 's/mine', 's/queued']), touched: new Set(['s/mine']), pending: new Map([['s/queued', true]]) });
+  assert.deepEqual(plan.saved.map((x) => x.id).sort(), ['s/mine', 's/new', 's/queued']);
+  assert.deepEqual(plan.uploadSaved.map((x) => x.id).sort(), ['s/mine', 's/new', 's/queued']);
+  const failed = planStateSync(remote, [saved('s/old')], noRead, [notice('s/old')], { baseline: null, tombstones: null });
+  assert.deepEqual(failed.uploadSaved, [{ id: 's/old', saved: true }]);   // 조회 실패면 예전 규칙 그대로(지우지 않음)
+});
+
+test('loadSavedTombstones asks only for the given ids in chunks and returns null on any error', async () => {
+  const asked = [];
+  const client = (error) => ({ from: () => { const q = { select: () => q, eq: (c, v) => { q[c] = v; return q; }, in: async (_c, ids) => { asked.push([q.is_saved, ids.length]); return { data: ids.slice(0, 1).map((id) => ({ notice_id: id })), error }; } }; return q; } });
+  const ids = Array.from({ length: 150 }, (_, i) => `s/${i}`);
+  const found = await loadSavedTombstones(client(null), 'u', ids);
+  assert.deepEqual(asked, [[false, 100], [false, 50]]);
+  assert.deepEqual([...found].sort(), ['s/0', 's/100']);
+  assert.equal(await loadSavedTombstones(client(new Error('x')), 'u', ids), null);
 });

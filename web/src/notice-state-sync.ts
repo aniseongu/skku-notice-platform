@@ -34,6 +34,22 @@ export async function loadNoticeStates(client: SupabaseClient, userId: string): 
   return { savedIds, read, savedComplete: savedRes.data.length < MAX_SAVED_ROWS };
 }
 
+/**
+ * 이 기기에만 있는 저장 id 중 서버에 is_saved=false 행이 있는 것(다른 기기에서 해제한 것)을 찾는다.
+ * 해제해도 서버는 행을 지우지 않고 is_saved=false로 남긴다(set_notice_saved). 조회가 실패하면 null이라 아무것도 빼지 않는다.
+ */
+export async function loadSavedTombstones(client: SupabaseClient, userId: string, ids: readonly string[]): Promise<Set<string> | null> {
+  const found = new Set<string>();
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await client.from('user_notice_states').select('notice_id').eq('user_id', userId).eq('is_saved', false).in('notice_id', ids.slice(i, i + 100));
+      if (error) return null;
+      for (const row of data ?? []) if (typeof row.notice_id === 'string') found.add(row.notice_id);
+    }
+  } catch { return null; }
+  return found;
+}
+
 export interface StatePlan {
   saved: SavedNotice[];
   read: ReadState;
@@ -50,6 +66,8 @@ export interface SyncOptions {
   baseline?: Set<string> | null;
   /** 이 기기에서 방금 직접 바꾼 id. 기준선 판단에서 제외한다. */
   touched?: ReadonlySet<string>;
+  /** 서버에 is_saved=false 행이 있는 id: 다른 기기에서 해제한 표지(tombstone). 기준선이 없어도 이 기기에서 뺀다. 조회가 실패했으면 넘기지 않는다. */
+  tombstones?: ReadonlySet<string> | null;
 }
 
 const BASELINE_KEY = 'saved-baseline';
@@ -138,12 +156,14 @@ export function retireConfirmedQueue(userId: string, snapshot: ReadonlyMap<strin
  */
 export function planStateSync(remote: RemoteNoticeStates, localSaved: SavedNotice[], localRead: ReadState, notices: readonly Notice[], options: SyncOptions = {}): StatePlan {
   const byId = new Map(notices.map((notice) => [notice.id, notice]));
-  const { baseline = null, touched, pending } = options;
+  const { baseline = null, touched, pending, tombstones } = options;
   const complete = remote.savedComplete !== false;
   // 서버에 없는데 마지막 동기화 때 서버에 있던 저장은 다른 기기에서 지운 것이다. 되살리지 않고 이 기기에서도 뺀다.
   // 조회가 끝까지 읽히지 않았으면 "없음"을 믿을 수 없으므로 지우지 않는다. 보내지 못한 이 기기의 변경은 항상 우선한다.
   const gone = (id: string) => complete && !pending?.has(id) && !!baseline && baseline.has(id) && !remote.savedIds.has(id) && !touched?.has(id);
-  const kept = localSaved.filter((item) => pending?.get(item.id) !== false && !gone(item.id));
+  // 서버에 해제 표지가 있는 저장은 기준선이 없어도(첫 동기화) 다시 올리지 않고 뺀다. 이 기기에서 만졌거나 못 올린 변경이 있으면 그쪽이 우선이다.
+  const tombstoned = (id: string) => !!tombstones?.has(id) && !remote.savedIds.has(id) && !pending?.has(id) && !touched?.has(id);
+  const kept = localSaved.filter((item) => pending?.get(item.id) !== false && !gone(item.id) && !tombstoned(item.id));
   const saved = [...kept];
   const have = new Set(kept.map((item) => item.id));
   for (const id of remote.savedIds) {

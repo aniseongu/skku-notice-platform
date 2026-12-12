@@ -10,17 +10,18 @@ import { setLocalOwner } from '../src/local-scope.ts';
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones('].map(method).join('\n')} })`);
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
 setLocalOwner('u');
 
-function make({ rows, session = 'u', sessionIsFn, load, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
+function make({ rows, session = 'u', sessionIsFn, load, tombstonesFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
   const run = { stored: [], savedWrites: [] };
   const Controller = new vm.Script(code).runInNewContext({
     Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds,
     loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows } })),
+    loadSavedTombstones: tombstonesFn ?? (async () => new Set()),
     loadSavedBaseline, loadSavedQueue, planStateSync, pushSaved, settleSavedUpload, storeSavedBaseline, storeSavedQueue, queueIntent, retireConfirmedQueue, nextQueueRev,
     storeSaved: (items) => run.savedWrites.push(items),
     sessionIs: sessionIsFn ?? (async (_c, id) => id === session),
@@ -172,4 +173,41 @@ test('external postings never enter the persistent queue', async () => {
   assert.equal(await app.flushSavedQueue({ rpc: async (...a) => { sent.push(a); return { error: null }; } }, 'u', 1), true);
   assert.equal(sent.length, 0);
   assert.equal(loadSavedQueue('u').size, 0);
+});
+
+test('first sync without a baseline drops a local save the server marks as unsaved (tombstone) and never re-uploads it', async () => {
+  mem.clear();   // 기준선 없음
+  const calls = [];
+  const { app } = make({ rows: {}, savedIds: new Set(), tombstonesFn: async (_c, _u, ids) => new Set(ids.filter((id) => id === 'school/1')), rpc: async (...a) => { calls.push(a); return { error: null }; } });
+  app.saved = [savedItem('school/1'), savedItem('school/2')];
+  await app.pullReads();
+  assert.deepEqual(app.saved.map((x) => x.id), ['school/2'], 'only the unsaved-elsewhere one is removed; a save the server never saw stays');
+  assert.deepEqual(calls, []);
+});
+
+test('tombstones do not remove a save touched on this device or waiting in the queue, and failures delete nothing', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/2', { saved: true, rev: 3 }]]));
+  const asked = [];
+  const { app } = make({ rows: {}, savedIds: new Set(), tombstonesFn: async (_c, _u, ids) => { asked.push(ids); return new Set(['school/1', 'school/2', 'school/3']); } });
+  app.saved = [savedItem('school/1'), savedItem('school/2'), savedItem('school/3')]; app.savedTouched = new Set(['school/1']);
+  await app.pullReads();
+  assert.deepEqual(asked, [['school/3']], 'touched and queued ids are not even asked about');
+  assert.deepEqual(app.saved.map((x) => x.id).sort(), ['school/1', 'school/2']);
+  mem.clear();
+  const failing = make({ rows: {}, savedIds: new Set(), tombstonesFn: async () => null });
+  failing.app.saved = [savedItem('school/1')];
+  await failing.app.pullReads();
+  assert.deepEqual(failing.app.saved.map((x) => x.id), ['school/1']);
+});
+
+test('an account switch while the tombstone lookup is in flight changes nothing', async () => {
+  mem.clear();
+  const g = gate();
+  const { app, run } = make({ rows: {}, savedIds: new Set(), tombstonesFn: async () => { await g.promise; return new Set(['school/1']); } });
+  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === 1;
+  app.saved = [savedItem('school/1')];
+  const pulling = app.pullReads();
+  await tick(); app.authUserId = 'b'; g.open(); await pulling;
+  assert.deepEqual(app.saved.map((x) => x.id), ['school/1']);
+  assert.equal(run.savedWrites.length, 0);
 });

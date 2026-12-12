@@ -22,7 +22,7 @@ import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
-import { loadNoticeStates, loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { loadNoticeStates, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
 import { decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, type OrderKind } from './order-sync';
 import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
@@ -1305,6 +1305,15 @@ export class AppController extends Reactive {
     return new Set([...this.savedChangedAt].filter(([, at]) => at > count).map(([id]) => id));
   }
 
+  /** 이 기기에만 있는 저장 중 서버에 해제 표지(is_saved=false 행)가 있는 것. 이 기기에서 만졌거나 못 올린 변경이 있는 것은 묻지 않는다. 실패하면 null. */
+  private async savedTombstones(client: NonNullable<typeof authClient>, userId: string, epoch: number, remoteSaved: ReadonlySet<string>): Promise<Set<string> | null> {
+    const pending = loadSavedQueue(userId);
+    const ids = this.saved.map((item) => item.id).filter((id) => !remoteSaved.has(id) && !this.savedTouched.has(id) && !pending.has(id));
+    if (!ids.length) return new Set();
+    const found = await loadSavedTombstones(client, userId, ids);
+    return this.isCurrentAccount(userId, epoch) ? found : null;
+  }
+
   /**
    * 못 보낸 저장 변경(큐)을 서버에 올린다. id마다 차례로 보내 완료 순서가 뒤바뀌지 않게 하고,
    * 보내는 시점의 큐 값(가장 최근 의도)을 다시 읽어 보낸다. 같은 rev일 때만 큐에서 지운다.
@@ -2101,6 +2110,8 @@ export class AppController extends Reactive {
     try {
       const remote = await loadNoticeStates(client, userId);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
+      const tombstones = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+      if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       const merged = mergeReadStates(remote.read, this.readState ?? parseReadState(null));
       this.readState = merged; this.read = readIds(merged); storeReadState(merged);
       // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
@@ -2110,7 +2121,7 @@ export class AppController extends Reactive {
       const touched = new Set([...this.savedTouched, ...changed]);
       const currentSaved = new Set(this.saved.map((item) => item.id));
       const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending });
+      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones });
       if (plan.saved.length !== this.saved.length || plan.saved.some((item, i) => item !== this.saved[i])) { this.saved = plan.saved; storeSaved(plan.saved); }
       storeSavedBaseline(userId, plan.nextBaseline);
       // 못 보낸 변경이 남아 있으면 이번에 다시 보낸다(보내는 시점의 큐 값으로). 실패해도 큐에 남아 다음에 다시 시도한다.
@@ -2208,6 +2219,8 @@ export class AppController extends Reactive {
           const missing = [...remote.savedIds].filter((id) => !known.has(id) && !this.savedTouched.has(id));
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          const tombstones = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
           mergedWithNotices = this.notices.length > 0 && outsideFeed !== null;
           const changed = this.savedChangedSince(startCount);
           for (const id of retireConfirmedQueue(userId, queueSnapshot, remote)) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2215,7 +2228,7 @@ export class AppController extends Reactive {
           const touched = new Set([...this.savedTouched, ...changed]);
           const currentSaved = new Set(this.saved.map((notice) => notice.id));
           const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending });
+          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending, tombstones });
           this.saved = plan.saved; storeSaved(plan.saved);
           this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);
           this.exploreSavedStatus = 'ready';
