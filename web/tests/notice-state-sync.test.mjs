@@ -369,3 +369,16 @@ test('an id the tombstone lookup could not check is not removed by the baseline 
   assert.deepEqual(plan.saved.map((x) => x.id), ['s/a']);
   assert.deepEqual(plan.uploadSaved, []);
 });
+
+
+test('complete version pulls discard expired observations but preserve pending, protected and local reads', () => {
+  const observed = new Map([['expired', 4], ['pending', 5], ['protected', 6], ['local', 7], ['server', 8]]);
+  const remote = { savedIds: new Set(), read: noRead, readVersions: new Map([['server', 9]]) };
+  const options = { readVersions: observed, pendingRead: new Map([['pending', false]]), protectedRead: new Set(['protected']) };
+  const plan = planStateSync(remote, [], read({ local: 100 }), [], options);
+  assert.equal(plan.nextReadVersions.has('expired'), false);
+  for (const id of ['pending', 'protected', 'local', 'server']) assert.equal(plan.nextReadVersions.has(id), true);
+  assert.deepEqual(plan.uploadRead, [{ id: 'pending', read: false }]);
+  const incomplete = planStateSync({ ...remote, readComplete: false }, [], read({ local: 100 }), [], options);
+  assert.deepEqual(incomplete.nextReadVersions, observed, 'partial responses cannot prune observations');
+});

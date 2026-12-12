@@ -2274,6 +2274,7 @@ export class AppController extends Reactive {
       const client = authClient;
       let plan: StatePlan | null = null;
       let mergedWithNotices = false;
+      let readComplete = false;
       const syncable = (id: string) => this.isSyncable(id);
       // 단계 사이와 청크 사이마다 앱의 계정 상태와 실제 세션이 모두 같은 사용자인지 확인한다.
       const same = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId) && epoch === this.subscriptionsEpoch && this.authUserId === userId;
@@ -2288,7 +2289,7 @@ export class AppController extends Reactive {
             throw error;
           });
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
-          if (remote.readComplete === false) throw new Error('읽음을 끝까지 불러오지 못했어요');
+          readComplete = remote.readComplete !== false;
           const known = new Set([...this.notices.map((notice) => notice.id), ...this.saved.map((notice) => notice.id)]);
           const missing = [...remote.savedIds].filter((id) => !known.has(id) && !this.savedTouched.has(id));
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
@@ -2319,7 +2320,7 @@ export class AppController extends Reactive {
           if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
           if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');
         },
-        async () => { if (!await this.flushReadQueue(client, userId, epoch)) throw new Error('읽음을 올리지 못했어요'); },
+        async () => { if (readComplete && !await this.flushReadQueue(client, userId, epoch)) throw new Error('읽음을 올리지 못했어요'); },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };
     }

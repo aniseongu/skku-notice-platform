@@ -123,23 +123,27 @@ test('initial sync follows the server unread before the upload stage instead of 
   assert.deepEqual(sent, []);
 });
 
-test('incomplete initial read is retried from the fetch step and never settles or uploads pending changes', async () => {
+test('incomplete initial reads leave reads pending but finish saved sync; a later pull retries reads', async () => {
   storeReadQueue('u', new Map([['school/1', { read: true, rev: 3 }]]));
+  storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 4 }]]));
   let complete = false; let loads = 0; const sent = [];
   const { app, run } = make({ rows: {}, load: async () => {
-    loads++; return { savedIds: new Set(), read: { v: 2, entries: {} }, readVersions: new Map([['school/1', 2]]), readComplete: complete };
-  }, rpc: async (_name, args) => { sent.push(args.p_read); return { error: null }; } });
+    loads++; return { savedIds: new Set(complete ? [] : ['school/1']), savedComplete: true,
+      read: { v: 2, entries: {} }, readVersions: new Map([['school/1', 2]]), readComplete: complete };
+  }, rpc: async (name, args) => { sent.push([name, args]); return { error: null }; } });
   app.stateSyncedEpoch = -1; app.readState = { v: 2, entries: { 'school/1': 100 } }; app.read = ['school/1'];
   await app.syncStates();
-  assert.equal(app.stateSyncedEpoch, -1);
+  assert.equal(app.stateSyncedEpoch, 1, 'saved sync must not remain blocked by the read page cap');
+  assert.equal(app.exploreSavedStatus, 'ready');
   assert.equal(run.stored.length, 0);
   assert.equal(loadReadQueue('u').size, 1);
-  assert.deepEqual(sent, []);
+  assert.equal(loadSavedQueue('u').size, 0);
+  assert.deepEqual(sent, [['set_notice_saved', { p_notice_id: 'school/1', p_saved: false }]]);
   complete = true;
-  await app.syncStates();
+  await app.pullReads();
   assert.equal(loads, 2);
   assert.equal(app.stateSyncedEpoch, 1);
-  assert.deepEqual(sent, [true]);
+  assert.deepEqual(sent.at(-1), ['set_notice_read', { p_notice_id: 'school/1', p_read: true }]);
   assert.equal(loadReadQueue('u').size, 0);
 });
 

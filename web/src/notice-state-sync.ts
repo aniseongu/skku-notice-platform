@@ -282,6 +282,10 @@ export function planStateSync(remote: RemoteNoticeStates, localSaved: SavedNotic
     if (stamp > 0 && remoteStamp === undefined) uploadRead.push({ id, read: true });
     else if (stamp < 0 && remoteStamp !== undefined) uploadRead.push({ id, read: false });
   }
+  // A complete response can retire expired observations, but keep guards for local and unfinished actions.
+  if (readComplete) for (const id of nextReadVersions.keys()) {
+    if (!remote.readVersions?.has(id) && !pendingRead?.has(id) && !protectedRead?.has(id) && localRead.entries[id] === undefined) nextReadVersions.delete(id);
+  }
   return { saved, read, uploadSaved, uploadRead, nextReadVersions, nextBaseline: new Set(complete ? remote.savedIds : [...(baseline ?? []), ...remote.savedIds]) };
 }
 
