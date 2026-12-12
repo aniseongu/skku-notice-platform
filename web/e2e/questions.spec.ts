@@ -89,7 +89,12 @@ test('blocked authors can be listed and unblocked from settings', async ({ page 
   const nameBox = (await pageBody.getByText('차단한 작성자 1', { exact: true }).boundingBox())!;
   const buttonBox = (await unblock.boundingBox())!;
   expect(buttonBox.x).toBeGreaterThan(nameBox.x + nameBox.width);
-  expect(buttonBox.y).toBeLessThan(nameBox.y + nameBox.height + 24);
+  expect(buttonBox.y).toBeLessThan(nameBox.y + nameBox.height);   // 이름보다 아래로 내려가지 않는다
+  expect(buttonBox.y + buttonBox.height).toBeGreaterThan(nameBox.y);
+  const rowBox = (await unblock.locator('xpath=ancestor::*[contains(@class,"setting")][1]').boundingBox())!;
+  const rightGap = rowBox.x + rowBox.width - (buttonBox.x + buttonBox.width);
+  expect(rightGap).toBeGreaterThanOrEqual(-0.5);
+  expect(rightGap).toBeLessThan(2);
   expect(buttonBox.height).toBeGreaterThanOrEqual(44);
   await unblock.click();
   await expect(pageBody.getByText('차단한 작성자가 없어요')).toBeVisible();
@@ -432,4 +437,20 @@ test('a detached reply appears below the unavailable-question message and has no
   await expect(replies).toContainText('남아 있는 답변');
   await expect(replies.locator('xpath=preceding-sibling::p')).toHaveText('원래 질문을 볼 수 없어요');
   await expect(section.getByRole('button', { name: '답하기' })).toHaveCount(0);
+});
+
+test('blocked authors load failure shows message left and retry right on one row', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.listBlocks = async () => { throw new Error('boom'); };
+    app.openSettings('blocks');
+  });
+  const body = page.locator('platform-settings-screen');
+  const msg = (await body.getByText('차단 목록을 불러오지 못했어요').boundingBox())!;
+  const retry = (await body.getByRole('button', { name: '다시 불러오기' }).boundingBox())!;
+  expect(retry.x).toBeGreaterThan(msg.x + msg.width - 1);
+  expect(Math.abs((retry.y + retry.height / 2) - (msg.y + msg.height / 2))).toBeLessThan(8);
+  expect(retry.height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
