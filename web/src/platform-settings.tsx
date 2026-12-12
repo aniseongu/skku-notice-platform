@@ -17,7 +17,7 @@ import { BOARD_CATALOG, OTHER_BOARDS, boardCollege } from './skku-boards';
 import { useSortable } from '@dnd-kit/sortable';
 import { ReorderHandle, useReorder, type ReorderState } from './reorder-handle';
 import { CSS } from '@dnd-kit/utilities';
-import { Avatar, BackToGroups, GroupGrid, SettingItem, SwitchRow } from './ui';
+import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
 import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
@@ -182,7 +182,7 @@ const CANVAS_SWITCH_LABEL = '아이캠퍼스 알림';
 const CANVAS_SWITCH_HELP = '과제 마감과 하루 요약을 이 기기로 받아요';
 function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode { return next ? (current === 'off' ? 'reminders' : current) : 'off'; }
 
-export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.segmented]:gap-[10px]';
+export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
 
 /** 구역 제목 바로 아래 한 줄 설명. 어느 설정 쪽이든 14px 한 가지이고 아래에 구분선을 두지 않는다. */
 const SECTION_NOTE = 'settings-lead m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]';
@@ -202,28 +202,10 @@ function Section({ id, title, label, action, children }: { id: string; title?: s
     <div className={`${BOX} min-[720px]:border-t min-[720px]:border-line`}>{children}</div></section>;
 }
 
-/** 가로 줄(inline)의 틀: 이름·설명은 왼쪽, 짧은 조작 하나는 오른쪽 같은 줄(TDS ListRow의 right 자리). 모든 폭에서 같다. below는 줄 아래 전체 폭 자리(결과·오류·보조 목록). */
-export const SETTING_INLINE_CLASS = 'setting setting-inline flex flex-wrap items-start justify-between gap-x-[12px] gap-y-[12px] py-[12px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line';
-
-/**
- * 설정의 한 줄. 기본은 이름·설명 아래에 조작을 전체 폭으로 둔다(입력칸·세그먼트·칩·시간처럼 폭이 필요한 조작).
- * inline이면 단추·값 하나처럼 짧은 조작을 이름 줄 오른쪽에 둔다(폭에 상관없이 같은 배치). 조작은 이름과 같은 높이에서 시작하고 줄 안쪽 여백을 지킨다.
- * status는 이름 자체가 상태 안내일 때(불러오는 중·실패) 낭독용 role을 단다.
- * wide는 조작이 둘 이상일 때: 휴대폰은 조작을 아래 전체 폭 한 줄로 내린다.
- */
-export function Setting({ name, help, children, className = '', inline = false, below, wide = false, status = false }: { name: string; help?: ReactNode; children?: ReactNode; className?: string; inline?: boolean; below?: ReactNode; wide?: boolean; status?: boolean }) {
-  const text = <div className={`setting-text min-w-0 ${inline ? 'flex-1 basis-0' : 'w-full'}`}><p className="setting-name text-[15px] leading-[22px] font-medium" role={status ? 'status' : undefined}>{name}</p>{help ? <div className="setting-help mt-[2px] grid gap-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</div> : null}</div>;
-  if (inline) {
-    return <div className={`${SETTING_INLINE_CLASS} ${help ? '' : 'items-center!'} ${className}`}>
-      {text}
-      {children ? <div className={`setting-control flex shrink-0 items-center justify-end gap-[8px] ${wide ? 'max-[719px]:my-0 max-[719px]:w-full max-[719px]:basis-full' : ''}`}>{children}</div> : null}
-      {below ? <div className="setting-below flex w-full basis-full min-w-0 flex-col gap-[8px]">{below}</div> : null}
-    </div>;
-  }
+export function Setting({ name, help, children, className = '' }: { name: string; help?: ReactNode; children?: ReactNode; className?: string }) {
   return <div className={`${SETTING_ROW_CLASS} ${className}`}>
-    {text}
-    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start [&>[role=radiogroup]:not(.grid)]:grid [&>[role=radiogroup]]:w-full [&>[role=radiogroup]:not(.grid)]:grid-flow-col [&>[role=radiogroup]:not(.grid)]:auto-cols-[minmax(0,1fr)] [&>[role=radiogroup]>button]:min-h-[44px] [&>[role=radiogroup]:not(.grid)>button]:px-1 min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
-    {below ? <div className="setting-below flex w-full min-w-0 flex-col gap-[8px] min-[1280px]:col-span-full">{below}</div> : null}
+    <div className="setting-text w-full min-w-0"><p className="setting-name text-[15px] leading-[22px] font-medium">{name}</p>{help ? <div className="setting-help mt-[2px] grid gap-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</div> : null}</div>
+    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&_.segmented]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
   </div>;
 }
 
@@ -286,9 +268,9 @@ function Overview({ model }: { model: SettingsModel }) {
         </div>
         <SettingsLink model={model} label="프로필 설정" help={profileSummary(model.profile)} section="profile" />
         <SettingsLink model={model} label="차단 관리" help="질문과 후기에서 차단한 작성자" section="blocks" />
-        <Setting inline name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요"
-          below={model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : undefined}>
+        <Setting name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요">
           <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
+          {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
         </Setting>
       </> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
         {!model.configured ? <p className="field-note text-[14px] leading-[20px] text-ink-2">지금은 로그인할 수 없어요. 잠시 뒤 다시 열어 주세요</p>
@@ -307,12 +289,12 @@ function Overview({ model }: { model: SettingsModel }) {
         <SegmentedChoice label="화면 모드" options={THEMES} value={model.theme} onPick={model.setTheme} />
       </Setting>
       {/* 컴퓨터(넓은 화면)는 주소창에 브라우저가 설치 단추를 이미 보여 주고, 설치 없이도 알림이 와서 설정에는 두지 않는다. 휴대폰에서만 보인다. */}
-      {model.canInstall ? <Setting inline name="앱 설치" help="홈 화면에서 바로 열어요" className="min-[720px]:hidden">
+      {model.canInstall ? <Setting name="앱 설치" help="홈 화면에서 바로 열어요" className="min-[720px]:hidden">
         <button type="button" className={GHOST_BUTTON} onClick={model.install}>앱으로 설치하기</button>
       </Setting> : null}
       {/* 로그인 뒤에도 설치는 팝업이나 배너로 다시 묻지 않고, 설정의 "화면"에서 원할 때 찾게 한다. 설치한 앱으로 열면 두 줄 모두 보이지 않는다. */}
       {model.manualInstall && !model.canInstall ? <Setting name="앱 설치" help={`${MANUAL_INSTALL_HINT[model.manualInstall].lead}${MANUAL_INSTALL_HINT[model.manualInstall].action}${MANUAL_INSTALL_HINT[model.manualInstall].tail}`} className="min-[720px]:hidden" /> : null}
-      <Setting inline name="단축키" help="키보드로 빠르게 이동해요" className="kbd-only">
+      <Setting name="단축키" help="키보드로 빠르게 이동해요" className="kbd-only">
         <button type="button" className={GHOST_BUTTON} aria-keyshortcuts="?" onClick={model.showShortcuts}>단축키 보기</button>
       </Setting>
     </Section>
@@ -351,10 +333,10 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Section id="blocked-authors" label="차단한 작성자">
       {items?.length ? <p className={SECTION_NOTE}>차단을 해제하면 이 작성자의 글이 다시 보여요</p> : null}
-      {failed ? <Setting inline status name="차단 목록을 불러오지 못했어요"><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></Setting> : null}
-      {!failed && !items ? <Setting inline status name="불러오고 있어요" /> : null}
+      {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
+      {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
-      {items?.map((item, index) => <Setting inline key={item.id} name={`차단한 작성자 ${index + 1}`} help={Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`}>
+      {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`}>
         <button type="button" className={GHOST_BUTTON} disabled={busy !== null} aria-label={`차단 해제: 차단한 작성자 ${index + 1}`} onClick={() => { setBusy(item.id); void model.unblock(item.id).then((ok) => { if (alive.current && ok) setItems((old) => old?.filter((row) => row.id !== item.id) ?? null); }, () => { /* 실패는 토스트로 알리고 목록은 그대로 둔다 */ }).finally(() => { if (alive.current) setBusy(null); }); }}>차단 해제</button>
       </Setting>)}
     </Section>
@@ -440,8 +422,8 @@ function SummaryTime({ info }: { info: NonNullable<SettingsModel['devicesInfo']>
     if (composeSummaryTime(period, Number(h), Number(m)) === (info.summaryTime ?? '')) return;
     info.setSummaryTime(period, Number(h), Number(m));
   };
-  return <div className="time-control flex flex-wrap items-center gap-x-[12px] gap-y-[8px] max-[1279px]:w-full max-[1279px]:flex-nowrap max-[1279px]:[&>[role=radiogroup]]:flex-1" role="group" aria-labelledby="summary-time-label">
-    <SegmentedChoice label="오전 또는 오후" touchHeight value={period} disabled={disabled} options={[['am', '오전'], ['pm', '오후']] as const}
+  return <div className="time-control flex flex-wrap items-center gap-x-[12px] gap-y-[8px]" role="group" aria-labelledby="summary-time-label">
+    <SegmentedChoice label="오전 또는 오후" value={period} disabled={disabled} options={[['am', '오전'], ['pm', '오후']] as const}
       onPick={(next) => { setPeriod(next); commit(next, hour, minute); }} />
     <div className="time-numbers flex items-center gap-[6px] [&_span]:text-[14px] [&_span]:text-ink-2">
       <input className="input min-h-[44px] border border-line rounded-md bg-surface text-ink text-[15px] placeholder:text-ink-3 focus:outline-2 focus:outline-accent focus:outline-offset-[-1px] time-number w-[56px] min-w-0 px-[6px] py-[10px] text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none" type="number" min={1} max={12} inputMode="numeric" aria-label="시" value={hour} disabled={disabled}
@@ -473,7 +455,7 @@ function DeleteAccount({ model }: { model: SettingsModel }) {
         <button type="button" className={GHOST_BUTTON} ref={closeRef} disabled={account.busy} onClick={() => setConfirming(false)}>닫기</button>
         <button type="button" className="solid-button danger [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-danger-fill text-[oklch(0.99_0.005_25)] text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:opacity-60" disabled={account.busy} onClick={account.remove}>{account.busy ? '삭제하고 있어요' : '삭제하기'}</button>
       </div>
-    </div> : /* 계정 삭제는 공통 위험 단추의 예외다(사용자 지시 2026-11-17): 눈에 덜 띄는 회색 밑줄 글자로 둔다. */ <button type="button" className="min-h-[44px] text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" ref={triggerRef} onClick={() => setConfirming(true)}>계정 삭제</button>}
+    </div> : /* 계정 삭제는 공통 위험 단추의 예외다(사용자 지시 2026-11-17): 눈에 덜 띄는 회색 밑줄 글자로 둔다. */ <button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" ref={triggerRef} onClick={() => setConfirming(true)}>계정 삭제</button>}
     {account.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{account.error}</p> : null}
   </div>;
 }
@@ -556,16 +538,16 @@ function Canvas({ model }: { model: SettingsModel }) {
     <Section id="s-canvas" title="알림">
       <SwitchRow label={CANVAS_SWITCH_LABEL} description={hasToken ? CANVAS_SWITCH_HELP : '토큰을 연결하면 켤 수 있어요'} checked={shown} disabled={info.busy || !hasToken} onChange={toggle} />
       {/* 이 기기 알림이 꺼져 있어도 스위치와 설정은 열린다. 실제로 알림이 가려면 이 기기 알림이 필요해서 같은 자리에서 켜게 한다. */}
-      {shown && !pushOn ? <Setting inline name="이 기기 알림도 켜 주세요" help={pushHelp[model.pushStatus] ?? '알림을 켜면 이 기기로 받아요'}>
+      {shown && !pushOn ? <Setting name="이 기기 알림도 켜 주세요" help={pushHelp[model.pushStatus] ?? '알림을 켜면 이 기기로 받아요'}>
         {model.pushStatus === 'off' ? <button type="button" className={GHOST_BUTTON} disabled={model.pushPending} onClick={model.enablePush}>{model.pushRetry ? '다시 시도하기' : '알림 켜기'}</button> : null}
       </Setting> : null}
     </Section>
     {shown ? <>
       <Section id="s-canvas-time" title="하루 요약">
-        <Setting name="요약 시간" help="모든 기기에 같은 시간을 적용해요. 할 일이 없어도 알려요"
-          below={<p className="field-note text-[14px] leading-[20px] text-ink-2">확인이 늦어지면 알림도 늦어져요</p>}>
+        <Setting name="요약 시간" help="모든 기기에 같은 시간을 적용해요. 할 일이 없어도 알려요">
           <p className="setting-name text-[15px] leading-[22px] font-medium visually-hidden" id="summary-time-label">하루 요약 시간</p>
           <div className="min-[720px]:self-end"><SummaryTime info={info} /></div>
+          <p className="field-note text-[14px] leading-[20px] text-ink-2">확인이 늦어지면 알림도 늦어져요</p>
           {info.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
         </Setting>
         <Setting name="받을 알림" help="요약과 마감을 고르면 하루 전과 3시간 전에도 알려요">
@@ -598,7 +580,7 @@ function Notifications({ model }: { model: SettingsModel }) {
         {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="모든 새 공지를 소리와 함께 알리기" description="끄면 관심 키워드나 AI가 고른 공지만 소리가 나요" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
         {info && on && info.hasCanvasToken && thisDevice ? <SwitchRow label={CANVAS_SWITCH_LABEL} description={CANVAS_SWITCH_HELP} checked={thisDevice.canvasMode !== 'off'} disabled={info.busy} onChange={(next) => info.setMode(canvasModeAfterToggle(next, thisDevice.canvasMode))} /> : null}
         {/* 테스트 알림은 이 기기 스위치들 맨 아래(사용자 지시). 단추는 '추가 요청'과 같은 보조 단추다. */}
-        {on ? <Setting inline name="테스트 알림" help="이 기기에 알림이 뜨는지 확인해요" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
+        {on ? <Setting name="테스트 알림" help="이 기기에 알림이 뜨는지 확인해요" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
         {/* 기기 설정을 저장하지 못했을 때의 안내는 이 구역에서 한 번만 보인다. */}
         {info?.error ? <p className="field-note error pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
       </div>}
@@ -768,9 +750,10 @@ function AboutMe({ model }: { model: SettingsModel }) {
       </Setting>;
     })}
     {/* 이름과 단추가 한 줄뿐인 줄은 PC에서 세로 가운데로 맞춘다(이름이 위에 붙고 단추만 아래로 처지지 않게). */}
-    <Setting inline name="자기소개 저장" below={over ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{PROFILE_TEXT_LIMIT}자 이하로 적어 주세요</p> : undefined}>
+    <Setting name="저장" className="min-[720px]:items-center!">
       <button type="button" className={SOLID_BUTTON} disabled={!ready || !changed || over}
         onClick={() => model.saveProfile({ ...profile, interests: drafts.interests.trim(), wants: drafts.wants.trim(), avoids: drafts.avoids.trim() })}>저장하기</button>
+      {over ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{PROFILE_TEXT_LIMIT}자 이하로 적어 주세요</p> : null}
     </Setting>
   </Section>;
 }
@@ -786,24 +769,22 @@ function CalendarPage({ model }: { model: SettingsModel }) {
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Back model={model} />
     <Section id="s-calendar" label="구글 캘린더">
-      <Setting inline wide={connected} name="성대 공지 캘린더" help={<>마감이 남은 저장 공지를 넣어요
+      <Setting name="성대 공지 캘린더" help={<>마감이 남은 저장 공지를 넣어요
         {connected ? <StatusText tone={auto.active ? 'ok' : 'bad'}>{auto.active ? '연결됨' : '연결이 끊겼어요'}</StatusText> : null}
         {connected && auto.active ? <span className="mt-[2px] block">30분마다 자동으로 반영해요{syncedAt ? ` · 마지막 ${syncedAt}` : ''}</span> : null}
-        {connected && !auto.active && auto.error ? <span className="mt-[2px] block">{auto.error}</span> : null}</>}
-        below={calendar.message || calendar.error ? <>
-          {calendar.message ? <p className="field-note ok text-[14px] leading-[20px] text-accent m-0" role="status">{calendar.message}</p> : null}
-          {calendar.error ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0" role="alert">{calendar.error}</p> : null}
-        </> : undefined}>
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        {connected && !auto.active && auto.error ? <span className="mt-[2px] block">{auto.error}</span> : null}</>}>
+        <div className="flex flex-wrap items-center gap-2 min-[720px]:justify-end">
           <span className="flex shrink-0 gap-1">
             {!connected
-              ? <button type="button" className={SOLID_BUTTON} aria-label="구글 캘린더에 연결하기" disabled={calendar.busy || calendar.fetching} onClick={calendar.connect}>연결하기</button>
+              ? <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-3 py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label="구글 캘린더에 연결하기" disabled={calendar.busy || calendar.fetching} onClick={calendar.connect}>연결하기</button>
               : auto.active
-                ? <button type="button" className={GHOST_BUTTON} disabled={calendar.busy || calendar.fetching} onClick={calendar.sync}>{calendar.busy ? '반영하는 중' : '지금 반영하기'}</button>
-                : <button type="button" className={SOLID_BUTTON} disabled={calendar.busy || calendar.fetching} onClick={calendar.connect}>다시 연결하기</button>}
+                ? <button type="button" className="ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover inline-flex items-center justify-center rounded-md border border-line bg-surface text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] key-action min-h-[44px] px-3 py-0 text-ink disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={calendar.busy || calendar.fetching} onClick={calendar.sync}>{calendar.busy ? '반영하는 중' : '지금 반영하기'}</button>
+                : <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-3 py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={calendar.busy || calendar.fetching} onClick={calendar.connect}>다시 연결하기</button>}
             {connected ? <button type="button" className={DANGER_BUTTON} disabled={calendar.busy || calendar.fetching} onClick={calendar.disconnect}>연결 끊기</button> : null}
           </span>
         </div>
+        {calendar.message ? <p className="field-note ok text-[14px] leading-[20px] text-accent m-0" role="status">{calendar.message}</p> : null}
+        {calendar.error ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0" role="alert">{calendar.error}</p> : null}
       </Setting>
       <div className="setting stacked flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line min-[720px]:items-stretch">
         <Guide bare label="연결하는 방법" steps={[
@@ -837,19 +818,16 @@ function ProgramEditor({ programs, ready, onChange }: { programs: Program[]; rea
     <ProgramPicker current={editing === 'main' ? main : null} onPick={pick} lead={false} listClass="max-h-[min(55vh,420px)] overflow-y-auto" />
   </div>;
   return <>
-    <Setting inline name="주전공" help={main ? name(main) : '아직 없어요'}>
-      <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
+    <Setting name="주전공" help={main ? name(main) : '아직 없어요'}>
+      <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
     </Setting>
     {editing === 'main' ? picker : null}
-    {/* 주전공처럼 제목 오른쪽에서 추가하고, 값·빼기는 아래 목록의 같은 행에 둔다. */}
-    <Setting inline name="복수전공" help={doubles.length ? undefined : '없어요'}
-      below={doubles.length ? <ul className="m-0 grid list-none gap-[4px] p-0">
-        {doubles.map((program) => <SettingItem key={programKey(program)} label={name(program)} action={
-          <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
-            onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>빼기</button>
-        } />)}
-      </ul> : undefined}>
-      {main && programs.length < MAX_PROGRAMS ? <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
+    <Setting name="복수전공" help={doubles.length ? doubles.map(name).join(', ') : '없어요'}>
+      <div className="inline-row flex flex-wrap gap-[8px] [&_.input]:min-w-0 [&_.input]:flex-[1_1_200px]">
+        {doubles.map((program) => <button key={programKey(program)} type="button" className={GHOST_BUTTON} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
+          onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>{programLabel(program)} 빼기</button>)}
+        {main && programs.length < MAX_PROGRAMS ? <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
+      </div>
     </Setting>
     {editing === 'double' ? picker : null}
   </>;
@@ -868,17 +846,16 @@ function Profile({ model }: { model: SettingsModel }) {
       <div><p className="setting-name text-[15px] leading-[22px] font-semibold">{model.name ?? model.email ?? '로그인됨'}</p>{model.name && model.email ? <p className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{model.email}</p> : null}</div>
     </div>
     <Section id="s-major" title="전공">
-      <p className={SECTION_NOTE}>전공과 학교 정보는 고르면 바로 저장돼요</p>
       <ProgramEditor programs={profile.programs} ready={ready} onChange={(programs) => save({ programs })} />
     </Section>
     <Section id="s-school" title="학교 정보">
-      <Setting name="학년" help="인턴 공고의 지원 자격을 가릴 때만 써요"><SegmentedChoice label="학년" noWrap value={profile.year} disabled={!ready}
+      <Setting name="학년" help="인턴 공고의 지원 자격을 가릴 때만 써요"><SegmentedChoice label="학년" value={profile.year} disabled={!ready}
         options={YEARS.map((year) => [year, year === 5 ? '5학년~' : `${year}학년`] as const)} onPick={(year) => save({ year })} /></Setting>
-      <Setting name="학기" help={profile.semester === null ? '아직 고르지 않았어요' : undefined}><SegmentedChoice label="학기" value={profile.semester} disabled={!ready}
+      <Setting name="학기"><SegmentedChoice label="학기" value={profile.semester} disabled={!ready}
         options={SEMESTERS.map((value) => [value, `${value}학기`] as const)} onPick={(semester) => save({ semester })} /></Setting>
       <Setting name="재학 상태"><SegmentedChoice label="재학 상태" value={profile.enrollmentStatus} disabled={!ready}
         options={ENROLLMENT.map((value) => [value, value] as const)} onPick={(enrollmentStatus) => save({ enrollmentStatus })} /></Setting>
-      <Setting name="병역" help={profile.militaryService === null ? '아직 고르지 않았어요' : undefined}><SegmentedChoice label="병역" value={profile.militaryService} disabled={!ready}
+      <Setting name="병역"><SegmentedChoice label="병역" value={profile.militaryService} disabled={!ready}
         options={MILITARY.map((value) => [value, value] as const)} onPick={(militaryService) => save({ militaryService })} /></Setting>
     </Section>
     <Section id="s-internship" title="인턴십 졸업요건">
@@ -967,16 +944,10 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
   const form = !status && !loading || editing;
   // 연결 전에는 입력칸이 처음부터 보이고, 받는 방법은 아래에 접어 둔다. 연결하면 키 끝자리를 칩 안에 보여 준다.
   const statusNode = form || confirming ? null : <StatusText tone={status ? (status.disabled ? 'bad' : 'ok') : 'muted'}>{state}</StatusText>;
-  const idle = !form && !confirming;
-  const idleNotes = idle ? <>
-    {status?.lastError && !labels.broken ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{status.lastError}</p> : null}
-    {note ? <p className="key-note m-0 text-[14px] leading-[20px] text-ink-2" role="status">{note}</p> : null}
-    {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
-  </> : undefined;
-  return <Setting inline={idle} wide={idle && !!status && removable} below={idleNotes} name={name} help={<>{help}{statusNode}</>}>
+  return <Setting name={name} help={<>{help}{statusNode}</>}>
     {form ? <>
-      <div className="flex flex-col gap-2 min-[720px]:flex-row min-[720px]:items-center">
-        <div className="relative min-w-0 w-full min-[720px]:flex-1">
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <input className={`${SETTINGS_INPUT} w-full pr-11`} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} aria-label={name}
             placeholder={placeholder} value={value} disabled={busy} onChange={(event) => setValue(event.currentTarget.value.trim())} />
           <button type="button" className="absolute right-0 top-0 grid h-full w-11 place-items-center border-0 bg-transparent p-0 text-ink-3 [@media(hover:hover)]:hover:text-ink active:text-ink" aria-label={shown ? '숨기기' : '보기'} aria-pressed={shown} disabled={busy} onClick={() => setShown(!shown)}>
@@ -985,7 +956,7 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
             </svg>
           </button>
         </div>
-        <button type="button" className={`${SOLID_BUTTON} min-w-[96px] shrink-0 max-[719px]:w-full`} aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
+        <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] min-w-[96px] shrink-0 px-4 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
       </div>
       {extra}
       {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
@@ -995,13 +966,17 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
       <p className={`m-0 text-[14px] text-ink ${alignEnd ? 'min-[720px]:text-right' : ''}`}>{name} 연결을 끊을까요?</p>
       <div className={`flex gap-2 ${alignEnd ? 'min-[720px]:justify-end' : ''}`}>
         <button type="button" className={`${DANGER_BUTTON} key-action`} aria-label={`${name} 연결 끊기 확인`} disabled={busy} onClick={onRemove}>끊기</button>
-        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => setConfirming(false)}>취소</button>
+        <button type="button" className="ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover inline-flex items-center justify-center rounded-md border border-line bg-surface text-ink text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] key-action min-h-[44px] px-4 py-0 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={busy} onClick={() => setConfirming(false)}>취소</button>
       </div>
     </> : <>
-      <div className="flex items-center gap-2">
-        <span className="flex shrink-0 gap-2 max-[719px]:grid max-[719px]:w-full max-[719px]:grid-flow-col max-[719px]:auto-cols-fr"><button type="button" className={GHOST_BUTTON} aria-label={`${name} ${retry}`} disabled={loading} onClick={() => setEditing(true)}>{retry}</button>
+      <div className={`flex items-center gap-2 ${alignEnd ? 'min-[720px]:justify-end' : ''}`}>
+        <span className="flex shrink-0 gap-2"><button type="button" className="ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover inline-flex items-center justify-center rounded-md border border-line bg-surface text-ink text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] key-action min-h-[44px] px-3 py-0 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label={`${name} ${retry}`} disabled={loading} onClick={() => setEditing(true)}>{retry}</button>
         {status && removable ? <button type="button" className={`${DANGER_BUTTON} key-action`} aria-label={`${name} ${labels.remove}`} disabled={busy} onClick={() => setConfirming(true)}>{labels.remove}</button> : null}</span>
       </div>
+      {status?.lastError && !labels.broken ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{status.lastError}</p> : null}
+      {/* 안내는 위의 단추와 같은 쪽에 붙인다(부모의 field-note 오른쪽 정렬 규칙을 받지 않게 다른 이름을 쓴다). */}
+      {note ? <p className={`key-note m-0 text-[14px] leading-[20px] text-ink-2 ${alignEnd ? 'min-[720px]:text-right' : ''}`} role="status">{note}</p> : null}
+      {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
     </>}
   </Setting>;
 }
@@ -1108,8 +1083,8 @@ function Feedback({ model }: { model: SettingsModel }) {
           {mailTouched && mailProblem ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0" role="alert">메일 주소 형식이 맞는지 확인해 주세요</p> : null}
         </Setting>
         {/* 보내기도 다른 설정 줄과 같은 모양이다: 이름과 설명은 왼쪽, 단추는 오른쪽. 안내(한도, 막힌 이유, 결과)는 단추 위아래가 아니라 이 줄의 설명 한 곳에서만 말한다. */}
-        <Setting inline name="운영자에게 보내기" help={<span className={`${state === 'ok' ? 'font-semibold text-accent' : state === 'error' ? 'text-danger' : ''}`} role={state === 'error' ? 'alert' : 'status'}>{message}</span>}>
-          <button type="button" className={SOLID_BUTTON} disabled={blocked} onClick={() => { void submit(); }}>{state === 'sending' ? '보내고 있어요' : '보내기'}</button>
+        <Setting name="운영자에게 보내기" help={<span className={`${state === 'ok' ? 'font-semibold text-accent' : state === 'error' ? 'text-danger' : ''}`} role={state === 'error' ? 'alert' : 'status'}>{message}</span>}>
+          <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] px-4 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={blocked} onClick={() => { void submit(); }}>{state === 'sending' ? '보내고 있어요' : '보내기'}</button>
         </Setting>
     </Section>
     <MyFeedbackList key={model.userId} model={model} userId={model.userId} refresh={sentCount} />
