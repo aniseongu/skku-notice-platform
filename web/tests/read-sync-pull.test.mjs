@@ -1,26 +1,30 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import vm from 'node:vm';
-import { mergeReadStates, parseReadState, readIds } from '../src/read-notices.ts';
-import { loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushSaved, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue } from '../src/notice-state-sync.ts';
+import { mergeReadStates, parseReadState, readIds, setReadState } from '../src/read-notices.ts';
+import { loadReadQueue, storeReadQueue, loadReadVersions, storeReadVersions, settleReadUpload, pushRead, loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushSaved, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue } from '../src/notice-state-sync.ts';
 import { setLocalOwner } from '../src/local-scope.ts';
+import { connectionChain } from '../src/connection-chain.ts';
 
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight(', '  private readSyncStart(', '  private applyReadSync(', '  async flushReadQueue(', '  updateRead(', '  async syncStates('].map(method).join('\n')} })`);
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
 setLocalOwner('u');
+beforeEach(() => { mem.clear(); setLocalOwner('u'); });
 
-function make({ rows, session = 'u', sessionIsFn, load, tombstonesFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
+function make({ rows, versions = new Map(), readComplete = true, session = 'u', sessionIsFn, load, tombstonesFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
   const run = { stored: [], savedWrites: [] };
   const Controller = new vm.Script(code).runInNewContext({
-    Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds,
-    loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows } })),
+    Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds, setReadState, connectionChain,
+    loadSavedNoticeDetails: async () => [],
+    loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows }, readVersions: versions, readComplete })),
+    loadReadQueue, storeReadQueue, loadReadVersions, storeReadVersions, settleReadUpload, pushRead,
     loadSavedTombstones: tombstonesFn ?? (async () => ({ found: new Set(), unchecked: new Set() })),
     loadSavedBaseline, loadSavedQueue, planStateSync, pushSaved, settleSavedUpload, storeSavedBaseline, storeSavedQueue, queueIntent, retireConfirmedQueue, nextQueueRev,
     storeSaved: (items) => run.savedWrites.push(items),
@@ -28,8 +32,9 @@ function make({ rows, session = 'u', sessionIsFn, load, tombstonesFn, savedIds =
     storeReadState: (state) => run.stored.push(state),
   });
   const app = Object.assign(new Controller(), {
-    saved: [], savedTouched: new Set(), savedChangeCount: 0, savedChangedAt: new Map(), savedChains: new Map(),
+    saved: [], savedTouched: new Set(), savedChangeCount: 0, savedChangedAt: new Map(), savedChains: new Map(), readWrites: new Map(), readChains: new Map(),
     authUserId: 'u', subscriptionsEpoch: 1, stateSyncedEpoch: 1, readPulling: false, readPulledAt: 0,
+    liveFeedReady: true, exploreSavedStatus: 'idle', stateChain: null,
     readState: { v: 2, entries: { 'a/local': 100 } }, read: ['a/local'],
     isCurrentAccount: (id, epoch) => id === 'u' && epoch === 1,
     notices: [{ id: 'school/1', source_id: 'school' }, { id: 'ext/1', source_id: 'ext' }],
@@ -45,6 +50,193 @@ test('read state of external postings is synced, their saved state is not', () =
   assert.equal(app.isSyncable('ext/1'), false);
   assert.equal(app.isSyncable('school/1', 'read'), true);
   assert.equal(app.isSyncable('missing', 'read'), false);
+});
+
+test('B follows A unread and a restarted B never uploads its stale positive read', async () => {
+  mem.clear(); storeReadVersions('u', new Map([['school/1', 1]]));
+  const sent = [];
+  const { app, run } = make({ rows: {}, versions: new Map([['school/1', 2]]), rpc: async (...args) => { sent.push(args); return { error: null }; } });
+  app.readState = { v: 2, entries: { 'school/1': 9999999999999 } }; app.read = ['school/1'];
+  await app.pullReads();
+  assert.ok(!app.read.includes('school/1'));
+  assert.equal(loadReadVersions('u').get('school/1'), 2);
+  const restarted = make({ rows: {}, versions: new Map([['school/1', 2]]), rpc: async (...args) => { sent.push(args); return { error: null }; } });
+  restarted.app.readState = run.stored.at(-1); restarted.app.read = readIds(restarted.app.readState);
+  await restarted.app.pullReads();
+  assert.ok(!restarted.app.read.includes('school/1'));
+  assert.deepEqual(sent, []);
+});
+
+test('a durable new read on B is protected against A unread and its failed upload remains queued', async () => {
+  mem.clear(); storeReadQueue('u', new Map([['school/1', { read: true, rev: 1 }]]));
+  const sent = [];
+  const { app } = make({ rows: {}, versions: new Map([['school/1', 2]]), rpc: async (_n, args) => { sent.push(args.p_read); return { error: new Error('offline') }; } });
+  app.readState = { v: 2, entries: { 'school/1': 100 } }; app.read = ['school/1'];
+  await app.pullReads();
+  assert.ok(app.read.includes('school/1'));
+  assert.deepEqual(sent, [true]);
+  assert.equal(loadReadQueue('u').get('school/1').rev, 1);
+  assert.equal(loadReadVersions('u').has('school/1'), false);
+});
+
+test('failed and incomplete reads change neither local reads nor the observed versions nor queued intent', async () => {
+  for (const failed of [false, true]) {
+    mem.clear(); storeReadVersions('u', new Map([['school/1', 1]])); storeReadQueue('u', new Map([['ext/1', { read: true, rev: 2 }]]));
+    const sent = [];
+    const { app, run } = make({ rows: {}, versions: new Map([['school/1', 2]]), readComplete: false,
+      ...(failed ? { load: async () => { throw new Error('offline'); } } : {}),
+      rpc: async (...args) => { sent.push(args); return { error: null }; } });
+    app.readState = { v: 2, entries: { 'school/1': 100 } }; app.read = ['school/1'];
+    await app.pullReads();
+    assert.deepEqual([...app.read], ['school/1']);
+    assert.equal(run.stored.length, 0);
+    assert.equal(loadReadVersions('u').get('school/1'), 1);
+    assert.equal(loadReadQueue('u').size, 1);
+    assert.deepEqual(sent, []);
+  }
+});
+
+test('an account/epoch switch while the read response or session check awaits changes no read storage', async () => {
+  for (const duringSession of [false, true]) {
+    mem.clear(); storeReadVersions('u', new Map([['school/1', 1]]));
+    const g = gate();
+    const { app, run } = make({ rows: {}, versions: new Map([['school/1', 2]]),
+      ...(duringSession ? { sessionIsFn: async () => { await g.promise; return true; } } :
+        { load: async () => { await g.promise; return { savedIds: new Set(), read: { v: 2, entries: {} }, readVersions: new Map([['school/1', 2]]) }; } }) });
+    app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === app.subscriptionsEpoch;
+    const pulling = app.pullReads(); await tick(); app.authUserId = 'b'; app.subscriptionsEpoch = 2; g.open(); await pulling;
+    assert.equal(run.stored.length, 0);
+    assert.equal(loadReadVersions('u').get('school/1'), 1);
+    assert.equal(loadReadVersions('b').size, 0);
+  }
+});
+
+test('initial sync follows the server unread before the upload stage instead of resurrecting B stale read', async () => {
+  storeReadVersions('u', new Map([['school/1', 1]]));
+  const sent = [];
+  const { app } = make({ rows: {}, versions: new Map([['school/1', 2]]), rpc: async (...a) => { sent.push(a); return { error: null }; } });
+  app.stateSyncedEpoch = -1; app.readState = { v: 2, entries: { 'school/1': 9999999999999 } }; app.read = ['school/1'];
+  await app.syncStates();
+  assert.equal(app.stateSyncedEpoch, 1);
+  assert.deepEqual([...app.read], []);
+  assert.equal(loadReadVersions('u').get('school/1'), 2);
+  assert.deepEqual(sent, []);
+});
+
+test('incomplete initial read is retried from the fetch step and never settles or uploads pending changes', async () => {
+  storeReadQueue('u', new Map([['school/1', { read: true, rev: 3 }]]));
+  let complete = false; let loads = 0; const sent = [];
+  const { app, run } = make({ rows: {}, load: async () => {
+    loads++; return { savedIds: new Set(), read: { v: 2, entries: {} }, readVersions: new Map([['school/1', 2]]), readComplete: complete };
+  }, rpc: async (_name, args) => { sent.push(args.p_read); return { error: null }; } });
+  app.stateSyncedEpoch = -1; app.readState = { v: 2, entries: { 'school/1': 100 } }; app.read = ['school/1'];
+  await app.syncStates();
+  assert.equal(app.stateSyncedEpoch, -1);
+  assert.equal(run.stored.length, 0);
+  assert.equal(loadReadQueue('u').size, 1);
+  assert.deepEqual(sent, []);
+  complete = true;
+  await app.syncStates();
+  assert.equal(loads, 2);
+  assert.equal(app.stateSyncedEpoch, 1);
+  assert.deepEqual(sent, [true]);
+  assert.equal(loadReadQueue('u').size, 0);
+});
+
+test('initial sync rechecks epoch after the live session promise before changing read storage', async () => {
+  const g = gate();
+  const { app, run } = make({ rows: {}, versions: new Map([['school/1', 2]]), sessionIsFn: async () => { await g.promise; return true; } });
+  app.stateSyncedEpoch = -1;
+  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === app.subscriptionsEpoch;
+  const syncing = app.syncStates(); await tick(); app.authUserId = 'b'; app.subscriptionsEpoch = 2; g.open(); await syncing;
+  assert.equal(run.stored.length, 0);
+  assert.equal(loadReadVersions('u').size, 0);
+  assert.equal(loadReadVersions('b').size, 0);
+});
+
+test('a direct read is queued before sending; even if completed during a fetch its older unread response cannot undo it', async () => {
+  for (const beforeFetch of [false, true]) {
+    mem.clear(); storeReadVersions('u', new Map([['school/1', 1]]));
+    const fetchGate = gate(), rpcGate = gate(); let uploaded; const sent = [];
+    const { app } = make({ rows: {}, load: async () => {
+      await fetchGate.promise;
+      return { savedIds: new Set(), read: { v: 2, entries: {} }, readVersions: new Map([['school/1', 2]]) };
+    }, rpc: async (_n, args) => {
+      assert.equal(loadReadQueue('u').get('school/1').read, true, 'durable intent exists before RPC');
+      sent.push(args.p_read); await rpcGate.promise; return { error: null };
+    } });
+    app.uploadStates = (run) => { uploaded = run(async () => true); };
+    if (beforeFetch) { app.updateRead(['school/1'], true); await tick(); }
+    const pulling = app.pullReads(); await tick();
+    if (!beforeFetch) app.updateRead(['school/1'], true);
+    rpcGate.open(); await uploaded;
+    assert.equal(loadReadQueue('u').size, 0);
+    fetchGate.open(); await pulling;
+    assert.ok(app.read.includes('school/1'));
+    assert.equal(loadReadVersions('u').get('school/1'), 1, 'stale protected version is not acknowledged');
+    assert.deepEqual(sent, [true]);
+  }
+});
+
+test('read RPCs for one id are serialized and late completion preserves a later same-value queue revision', async () => {
+  storeReadQueue('u', new Map([['school/1', { read: false, rev: 5 }]]));
+  const first = gate(); const sent = [];
+  const client = { rpc: async (_name, args) => { sent.push(args.p_read); if (sent.length === 1) await first.promise; return { error: null }; } };
+  const { app } = make({ rows: {} });
+  const a = app.flushReadQueue(client, 'u', 1);
+  await tick(); storeReadQueue('u', new Map([['school/1', { read: false, rev: 7 }]]));
+  const b = app.flushReadQueue(client, 'u', 1);
+  await tick(); assert.deepEqual(sent, [false]);
+  first.open(); await a;
+  assert.equal(loadReadQueue('u').get('school/1')?.rev, 7);
+  await b;
+  assert.deepEqual(sent, [false, false]);
+  assert.equal(loadReadQueue('u').size, 0);
+});
+
+test('read upload rechecks account and epoch after an awaited session; sends nothing and keeps the originating queue', async () => {
+  storeReadQueue('u', new Map([['school/1', { read: false, rev: 1 }]]));
+  const g = gate(); const sent = [];
+  const { app } = make({ rows: {}, sessionIsFn: async () => { await g.promise; return true; } });
+  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === app.subscriptionsEpoch;
+  const uploading = app.flushReadQueue({ rpc: async (...a) => { sent.push(a); return { error: null }; } }, 'u', 1);
+  await tick(); app.authUserId = 'b'; app.subscriptionsEpoch = 2;
+  storeReadQueue('b', new Map([['school/1', { read: true, rev: 2 }]]));
+  g.open(); assert.equal(await uploading, false);
+  assert.deepEqual(sent, []);
+  assert.equal(loadReadQueue('u').get('school/1').read, false);
+  assert.equal(loadReadQueue('b').get('school/1').read, true);
+});
+
+test('a late read RPC completion settles only its originating account', async () => {
+  storeReadQueue('u', new Map([['school/1', { read: false, rev: 1 }]]));
+  const g = gate();
+  const { app } = make({ rows: {} });
+  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === app.subscriptionsEpoch;
+  const uploading = app.flushReadQueue({ rpc: async () => { await g.promise; return { error: null }; } }, 'u', 1);
+  await tick(); app.authUserId = 'b'; app.subscriptionsEpoch = 2; setLocalOwner('b');
+  storeReadQueue('b', new Map([['school/1', { read: true, rev: 1 }]]));
+  g.open(); assert.equal(await uploading, true);
+  assert.equal(loadReadQueue('u').size, 0);
+  assert.equal(loadReadQueue('b').get('school/1').read, true);
+});
+
+test('disabled localStorage still protects and uploads a direct read within this tab', async () => {
+  const storage = globalThis.localStorage;
+  const sent = []; let uploading;
+  try {
+    globalThis.localStorage = { getItem: () => { throw new Error('disabled'); }, setItem: () => { throw new Error('quota'); }, removeItem: () => { throw new Error('disabled'); } };
+    const { app } = make({ rows: {}, rpc: async (_name, args) => { sent.push(args.p_read); return { error: null }; } });
+    app.uploadStates = (run) => { uploading = run(async () => true); };
+    app.updateRead(['school/1'], false);
+    assert.equal(loadReadQueue('u').get('school/1').read, false);
+    await uploading;
+    assert.deepEqual(sent, [false]);
+    assert.equal(loadReadQueue('u').size, 0);
+  } finally {
+    globalThis.localStorage = storage;
+    storeReadQueue('u', new Map());
+  }
 });
 
 test('reopening the app merges reads made on another device, keeping local ones', async () => {

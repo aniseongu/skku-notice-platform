@@ -5,19 +5,22 @@ import { snapshot, type SavedNotice } from './saved-notices.ts';
 import { localKeyFor } from './local-scope.ts';
 import { PAGE_ROWS, readAllRows } from './paged-rows.ts';
 
-const LOAD_LIMIT = 1000;
 const CHUNK = 10;
 
 /** savedComplete가 false이면 저장 조회가 끝까지 읽히지 않은 것이라 "서버에 없음"을 근거로 지우지 않는다. */
-export interface RemoteNoticeStates { savedIds: Set<string>; read: ReadState; savedComplete?: boolean }
+export interface RemoteNoticeStates {
+  savedIds: Set<string>; read: ReadState; savedComplete?: boolean;
+  /** Versioned rows include explicit unread (read_at NULL), represented by absence from read.entries. */
+  readVersions?: ReadonlyMap<string, number>;
+  readComplete?: boolean;
+}
 
 const MAX_SAVED_ROWS = PAGE_ROWS * 20;
 
 export async function loadNoticeStates(client: SupabaseClient, userId: string): Promise<RemoteNoticeStates> {
-  // 저장은 1000행을 넘을 수 있으므로 읽음과 따로 끝까지 읽는다. 읽음은 최근 1000개만 쓴다.
+  // Read tombstones must not fall off a recent-read limit. Read all pages, with a unique stable order.
   const [readRes, savedRes] = await Promise.all([
-    client.from('user_notice_states').select('notice_id,read_at').eq('user_id', userId).not('read_at', 'is', null)
-      .order('updated_at', { ascending: false }).limit(LOAD_LIMIT),
+    loadReadRows(client, userId),
     readAllRows<{ notice_id: unknown }>((from, to) => client.from('user_notice_states').select('notice_id').eq('user_id', userId).eq('is_saved', true)
       .order('notice_id', { ascending: true }).range(from, to)),
   ]);
@@ -26,12 +29,29 @@ export async function loadNoticeStates(client: SupabaseClient, userId: string): 
   const savedIds = new Set<string>();
   for (const row of savedRes.data) if (typeof row.notice_id === 'string') savedIds.add(row.notice_id);
   const read: ReadState = { v: 2, entries: Object.create(null) as Record<string, number> };
+  const readVersions = new Map<string, number>();
   for (const row of readRes.data ?? []) {
     if (typeof row.notice_id !== 'string') continue;
     const stamp = typeof row.read_at === 'string' ? Date.parse(row.read_at) : NaN;
     if (Number.isFinite(stamp) && stamp > 0) read.entries[row.notice_id] = stamp;
+    const version = Number(row.read_rev);
+    if (Number.isSafeInteger(version) && version > 0) readVersions.set(row.notice_id, version);
   }
-  return { savedIds, read, savedComplete: savedRes.data.length < MAX_SAVED_ROWS };
+  return { savedIds, read, readVersions, readComplete: readRes.data.length < MAX_SAVED_ROWS, savedComplete: savedRes.data.length < MAX_SAVED_ROWS };
+}
+
+interface ReadRow { notice_id: unknown; read_at: unknown; read_rev?: unknown }
+async function loadReadRows(client: SupabaseClient, userId: string) {
+  const result = await readAllRows<ReadRow>((from, to) => client.from('user_notice_states')
+    .select('notice_id,read_at,read_rev').eq('user_id', userId).or('read_at.not.is.null,read_rev.not.is.null')
+    .order('notice_id', { ascending: true }).range(from, to));
+  // Rolling deployment: only a missing version column permits legacy fallback; network/RLS errors do not.
+  const error = result.error as { code?: string; message?: string } | null;
+  if (error?.code === '42703' && error.message?.includes('read_rev')) {
+    return readAllRows<ReadRow>((from, to) => client.from('user_notice_states').select('notice_id,read_at')
+      .eq('user_id', userId).not('read_at', 'is', null).order('notice_id', { ascending: true }).range(from, to));
+  }
+  return result;
 }
 
 /**
@@ -58,6 +78,7 @@ export interface StatePlan {
   uploadRead: { id: string; read: boolean }[];
   /** 서버와 맞춘 뒤의 저장 id 기준선 후보(서버에 있던 것). 업로드가 성공한 새 저장은 호출하는 쪽이 더한다. */
   nextBaseline: Set<string>;
+  nextReadVersions: Map<string, number>;
 }
 
 export interface SyncOptions {
@@ -71,6 +92,57 @@ export interface SyncOptions {
   tombstones?: ReadonlySet<string> | null;
   /** 해제 표지 조회가 확인하지 못한 id(실패한 묶음 포함). 이번에는 올리지도 빼지도 않고 보류한다. */
   unchecked?: ReadonlySet<string> | null;
+  readVersions?: ReadonlyMap<string, number>;
+  pendingRead?: ReadonlyMap<string, boolean>;
+  /** Writes pending/in flight at fetch start, or changed since: never trust that fetch for those ids. */
+  protectedRead?: ReadonlySet<string>;
+}
+
+const READ_VERSIONS_KEY = 'read-versions';
+const READ_QUEUE_KEY = 'read-queue';
+export interface ReadQueueEntry { read: boolean; rev: number }
+// A full/disabled localStorage must not prevent this tab from uploading a direct read action.
+const readQueueFallback = new Map<string, Map<string, ReadQueueEntry>>();
+
+export function loadReadVersions(userId: string): Map<string, number> {
+  const versions = new Map<string, number>();
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(localKeyFor(userId, READ_VERSIONS_KEY)) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [id, rev] of Object.entries(parsed)) if (Number.isSafeInteger(rev) && Number(rev) > 0) versions.set(id, Number(rev));
+    }
+  } catch { /* unknown baseline */ }
+  return versions;
+}
+export function storeReadVersions(userId: string, versions: ReadonlyMap<string, number>): void {
+  try { localStorage.setItem(localKeyFor(userId, READ_VERSIONS_KEY), JSON.stringify(Object.fromEntries(versions))); } catch { /* retry observation next time */ }
+}
+export function loadReadQueue(userId: string): Map<string, ReadQueueEntry> {
+  const fallback = readQueueFallback.get(userId);
+  if (fallback) return new Map(fallback);
+  const queue = new Map<string, ReadQueueEntry>();
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(localKeyFor(userId, READ_QUEUE_KEY)) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [id, value] of Object.entries(parsed)) {
+        const entry = value as ReadQueueEntry | null;
+        if (entry && typeof entry.read === 'boolean' && Number.isSafeInteger(entry.rev) && entry.rev >= 0) queue.set(id, { read: entry.read, rev: entry.rev });
+      }
+    }
+  } catch { /* corrupt queue */ }
+  return queue;
+}
+export function storeReadQueue(userId: string, queue: ReadonlyMap<string, ReadQueueEntry>): void {
+  try {
+    if (queue.size) localStorage.setItem(localKeyFor(userId, READ_QUEUE_KEY), JSON.stringify(Object.fromEntries(queue)));
+    else localStorage.removeItem?.(localKeyFor(userId, READ_QUEUE_KEY));
+    readQueueFallback.delete(userId);
+  } catch { readQueueFallback.set(userId, new Map(queue)); }
+}
+/** An older RPC completion may settle only its own revision, in its originating account. */
+export function settleReadUpload(userId: string, id: string, rev: number): void {
+  const queue = loadReadQueue(userId);
+  if (queue.get(id)?.rev === rev) { queue.delete(id); storeReadQueue(userId, queue); }
 }
 
 const BASELINE_KEY = 'saved-baseline';
@@ -177,15 +249,40 @@ export function planStateSync(remote: RemoteNoticeStates, localSaved: SavedNotic
   const held = (id: string) => !!unchecked?.has(id) && !pending?.has(id) && !touched?.has(id);
   const uploadSaved = kept.filter((item) => !remote.savedIds.has(item.id) && !held(item.id)).map((item) => ({ id: item.id, saved: true }));
   for (const [id, wanted] of pending ?? []) if (!wanted && remote.savedIds.has(id)) uploadSaved.push({ id, saved: false });
-  const read = mergeReadStates(remote.read, localRead);
+  const nextReadVersions = new Map(options.readVersions);
+  const overrides = new Map<string, number | null>();
+  const pendingRead = options.pendingRead;
+  const protectedRead = options.protectedRead;
+  const readComplete = remote.readComplete !== false;
+  const versioned = new Set([...nextReadVersions.keys(), ...(remote.readVersions?.keys() ?? [])]);
+  if (readComplete) {
+    for (const id of new Set([...versioned, ...(protectedRead ?? []), ...(pendingRead?.keys() ?? [])])) {
+      const localStamp = localRead.entries[id];
+      const version = remote.readVersions?.get(id);
+      const pending = pendingRead?.get(id);
+      if (pending !== undefined) {
+        const stamp = Math.max(1, Math.abs(localStamp ?? remote.read.entries[id] ?? 1));
+        overrides.set(id, pending ? stamp : -stamp);
+      } else if (protectedRead?.has(id) || version === undefined || version <= (nextReadVersions.get(id) ?? 0)) {
+        overrides.set(id, localStamp ?? null);
+      } else {
+        // An intentional server unread removes even a future-dated local read. No device clock comparison.
+        overrides.set(id, remote.read.entries[id] ?? null);
+        nextReadVersions.set(id, version);
+      }
+    }
+  }
+  const read = readComplete ? mergeReadStates(remote.read, localRead, overrides) : localRead;
   const uploadRead: StatePlan['uploadRead'] = [];
-  for (const [id, stamp] of Object.entries(read.entries)) {
+  for (const [id, wanted] of readComplete ? pendingRead ?? [] : []) uploadRead.push({ id, read: wanted });
+  for (const [id, stamp] of readComplete ? Object.entries(read.entries) : []) {
+    if (versioned.has(id) || pendingRead?.has(id) || protectedRead?.has(id)) continue;
     if (stamp === 0 || localRead.entries[id] !== stamp) continue;
     const remoteStamp = remote.read.entries[id];
     if (stamp > 0 && remoteStamp === undefined) uploadRead.push({ id, read: true });
     else if (stamp < 0 && remoteStamp !== undefined) uploadRead.push({ id, read: false });
   }
-  return { saved, read, uploadSaved, uploadRead, nextBaseline: new Set(complete ? remote.savedIds : [...(baseline ?? []), ...remote.savedIds]) };
+  return { saved, read, uploadSaved, uploadRead, nextReadVersions, nextBaseline: new Set(complete ? remote.savedIds : [...(baseline ?? []), ...remote.savedIds]) };
 }
 
 // 업로드 RPC는 사용자 ID 없이 현재 세션으로 쓴다. 청크를 보내기 직전마다 계정이 그대로인지 확인하고, 바뀌었으면 중단한다.

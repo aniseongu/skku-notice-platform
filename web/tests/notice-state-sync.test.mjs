@@ -10,14 +10,15 @@ const noRead = read({});
 function fakeStates({ reads = [], saved = [] }) {
   const calls = [];
   const rangeCalls = [];
-  const builder = (kind) => {
-    const q = { select: () => q, eq: (...a) => { calls.push([kind, ...a]); return q; }, not: () => q, order: () => q,
+  const readRangeCalls = [];
+  const builder = () => {
+    let kind;
+    const q = { select: (columns) => { kind = columns.includes('read_at') ? 'read' : 'saved'; return q; }, eq: (...a) => { calls.push([kind, ...a]); return q; }, not: () => q, or: (value) => { calls.push([kind, 'or', value]); return q; }, order: (...a) => { calls.push([kind, 'order', ...a]); return q; },
       limit: async () => ({ error: null, data: reads }),
-      range: async (from, to) => { rangeCalls.push([from, to]); return { error: null, data: saved.slice(from, to + 1) }; } };
+      range: async (from, to) => { (kind === 'saved' ? rangeCalls : readRangeCalls).push([from, to]); return { error: null, data: (kind === 'read' ? reads : saved).slice(from, to + 1) }; } };
     return q;
   };
-  let n = 0;
-  return { client: { from: () => builder(n++ === 0 ? 'read' : 'saved') }, calls, rangeCalls };
+  return { client: { from: builder }, calls, rangeCalls, readRangeCalls };
 }
 
 test('loads only own saved and read rows into state', async () => {
@@ -40,7 +41,7 @@ test('saved rows are read in pages so saves beyond 1000 rows are not lost', asyn
 });
 
 test('a failed saved query rejects instead of looking like an empty server', async () => {
-  const q = { select: () => q, eq: () => q, not: () => q, order: () => q, limit: async () => ({ error: null, data: [] }),
+  const q = { select: () => q, eq: () => q, not: () => q, or: () => q, order: () => q, limit: async () => ({ error: null, data: [] }),
     range: async () => ({ error: new Error('boom'), data: null }) };
   await assert.rejects(loadNoticeStates({ from: () => q }, 'u'), /boom/);
 });
@@ -222,7 +223,145 @@ test('loadSavedTombstones asks in chunks, keeps what succeeded chunks found and 
   assert.ok(partial.unchecked.has('s/149') && !partial.unchecked.has('s/0'));
 });
 
-// 알려진 한계: 다른 기기에서 '읽지 않음'으로 되돌린 공지는 서버에 read_at=null만 남아 이 기기의 읽음이 다시 올라간다(읽음 변경 전용 서버 버전이 필요, HANDOFF).
+test('a newer server unread version beats a stale positive local read without uploading it, including after restart', () => {
+  const remote = { savedIds: new Set(), read: noRead, readVersions: new Map([['s/a', 2]]), readComplete: true };
+  const first = planStateSync(remote, [], read({ 's/a': 9999999999999 }), [], { readVersions: new Map([['s/a', 1]]) });
+  assert.ok(first.read.entries['s/a'] === undefined || first.read.entries['s/a'] < 0);
+  assert.deepEqual(first.uploadRead, []);
+  assert.equal(first.nextReadVersions.get('s/a'), 2);
+  const again = planStateSync(remote, [], first.read, [], { readVersions: first.nextReadVersions });
+  assert.deepEqual(again.uploadRead, []);
+  assert.ok(again.read.entries['s/a'] === undefined || again.read.entries['s/a'] < 0);
+});
+
+test('queued local changes beat server versions and clocks in both directions', () => {
+  for (const wanted of [true, false]) {
+    const remote = { savedIds: new Set(), read: read(wanted ? {} : { 's/a': 9999999999999 }), readVersions: new Map([['s/a', 8]]) };
+    const plan = planStateSync(remote, [], read({ 's/a': wanted ? 100 : -100 }), [], { pendingRead: new Map([['s/a', wanted]]) });
+    assert.equal(plan.read.entries['s/a'] > 0, wanted);
+    assert.deepEqual(plan.uploadRead, [{ id: 's/a', read: wanted }]);
+    assert.equal(plan.nextReadVersions.has('s/a'), false, 'a protected stale response is not acknowledged');
+  }
+});
+
+test('unknown versions keep legacy merging, while an incomplete read never changes state or baseline or uploads', () => {
+  const remote = { savedIds: new Set(), read: read({ a: 300 }), readVersions: new Map() };
+  assert.equal(planStateSync(remote, [], read({ a: -200 }), []).read.entries.a, 300);
+  const local = read({ a: 50, b: -60 });
+  const plan = planStateSync({ ...remote, readVersions: new Map([['a', 2]]), readComplete: false }, [], local, [],
+    { readVersions: new Map([['a', 1]]), pendingRead: new Map([['b', false]]) });
+  assert.deepEqual(plan.read, local);
+  assert.deepEqual(plan.uploadRead, []);
+  assert.deepEqual([...plan.nextReadVersions], [['a', 1]]);
+});
+
+test('version decisions happen before the 800 entry bound and evicted unread markers never resurrect', () => {
+  const local = read(Object.fromEntries(Array.from({ length: 800 }, (_, i) => [`local/${i}`, 1000 + i])));
+  const versions = new Map(Array.from({ length: 1100 }, (_, i) => [`remote/${i}`, 2]));
+  // These are tombstones, not 1100 reads competing for the 800 local slots.
+  const remote = { savedIds: new Set(), read: noRead, readVersions: versions };
+  const plan = planStateSync(remote, [], local, []);
+  assert.equal(Object.keys(plan.read.entries).length, 800);
+  assert.equal(Object.keys(plan.read.entries).filter((id) => id.startsWith('local/')).length, 800);
+  assert.equal(plan.nextReadVersions.size, 1100);
+  assert.equal(plan.uploadRead.length, 800);
+  const stale = planStateSync(remote, [], read({ 'remote/0': 9000 }), [], { readVersions: plan.nextReadVersions });
+  assert.deepEqual(stale.uploadRead, [], 'the same acknowledged server version cannot cause an implicit upload');
+});
+
+test('read versions and unread tombstones beyond row 1000 are paged with own-user filters and unique order', async () => {
+  const reads = Array.from({ length: 1500 }, (_, i) => ({ notice_id: `s/${i}`, read_at: i === 1200 ? null : '2026-11-03T00:00:00Z', read_rev: i === 1200 ? 2 : null }));
+  const { client, calls, readRangeCalls } = fakeStates({ reads });
+  const remote = await loadNoticeStates(client, 'u');
+  assert.deepEqual(readRangeCalls.slice(0, 2), [[0, 999], [1000, 1999]]);
+  assert.equal(remote.readComplete, true);
+  assert.equal(remote.readVersions.get('s/1200'), 2);
+  assert.equal(remote.read.entries['s/1200'], undefined);
+  assert.ok(calls.filter((c) => c[0] === 'read' && c[1] === 'user_id').every((c) => c[2] === 'u'));
+  assert.ok(calls.some((c) => c[1] === 'or' && c[2] === 'read_at.not.is.null,read_rev.not.is.null'));
+  assert.ok(calls.filter((c) => c[0] === 'read' && c[1] === 'order').every((c) => c[2] === 'notice_id' && c[3].ascending));
+  const plan = planStateSync(remote, [], read({ 's/1200': 9999999999999 }), []);
+  assert.ok(!plan.uploadRead.some((item) => item.id === 's/1200'));
+  assert.equal(plan.read.entries['s/1200'], undefined);
+  assert.equal(Object.keys(plan.read.entries).length, 800);
+});
+
+test('server removals free slots before bounding; pending operations outside the 800 slots are still uploaded', () => {
+  const local = read(Object.fromEntries(Array.from({ length: 800 }, (_, i) => [`local/${i}`, 1000 + i])));
+  const remote = { savedIds: new Set(), read: read({ 'remote/keep': 500 }), readVersions: new Map([['local/0', 2]]) };
+  const plan = planStateSync(remote, [], local, []);
+  assert.equal(Object.keys(plan.read.entries).length, 800);
+  assert.equal(plan.read.entries['local/0'], undefined);
+  assert.equal(plan.read.entries['remote/keep'], 500);
+  const pending = planStateSync(remote, [], local, [], { pendingRead: new Map([['pending/outside', true]]) });
+  assert.equal(Object.keys(pending.read.entries).length, 800);
+  assert.equal(pending.read.entries['pending/outside'], undefined);
+  assert.ok(pending.uploadRead.some((item) => item.id === 'pending/outside' && item.read));
+});
+
+test('the page safety cap is explicitly incomplete and never acknowledged as a complete read', async () => {
+  const reads = Array.from({ length: 20000 }, (_, i) => ({ notice_id: `s/${i}`, read_at: null, read_rev: 1 }));
+  const { client, readRangeCalls } = fakeStates({ reads });
+  const remote = await loadNoticeStates(client, 'u');
+  assert.equal(readRangeCalls.length, 20);
+  assert.equal(remote.readComplete, false);
+  const local = read({ 's/0': 100 });
+  const plan = planStateSync(remote, [], local, []);
+  assert.deepEqual(plan.read, local);
+  assert.deepEqual(plan.uploadRead, []);
+  assert.equal(plan.nextReadVersions.size, 0);
+});
+
+test('only the missing read_rev column falls back to legacy querying; failed later read pages reject', async () => {
+  for (const missing of [true, false]) {
+    const selected = [];
+    const client = { from: () => {
+      let columns;
+      const q = { select: (value) => { columns = value; selected.push(value); return q; }, eq: () => q, not: () => q, or: () => q, order: () => q,
+        range: async (from) => {
+          if (columns === 'notice_id') return { data: [], error: null };
+          if (columns === 'notice_id,read_at') return { data: [{ notice_id: 's/old', read_at: '2026-11-03T00:00:00Z' }], error: null };
+          if (missing) return { data: null, error: { code: '42703', message: 'column user_notice_states.read_rev does not exist' } };
+          return from === 0 ? { data: Array.from({ length: 1000 }, (_, i) => ({ notice_id: `s/${i}`, read_at: null, read_rev: 1 })), error: null } : { data: null, error: new Error('read page offline') };
+        } };
+      return q;
+    } };
+    if (missing) {
+      const remote = await loadNoticeStates(client, 'u');
+      assert.equal(remote.read.entries['s/old'], Date.parse('2026-11-03T00:00:00Z'));
+      assert.equal(remote.readVersions.size, 0);
+      assert.equal(remote.readComplete, true);
+      assert.ok(selected.includes('notice_id,read_at'));
+    } else {
+      await assert.rejects(loadNoticeStates(client, 'u'), /read page offline/);
+      assert.ok(!selected.includes('notice_id,read_at'));
+    }
+  }
+});
+
+test('read queue and versions stay in the requested account; settling cannot erase a later same-value revision', async () => {
+  const { loadReadVersions, storeReadVersions, loadReadQueue, storeReadQueue, settleReadUpload } = await import('../src/notice-state-sync.ts');
+  const { localKeyFor, setLocalOwner } = await import('../src/local-scope.ts');
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  try {
+    setLocalOwner('b');
+    storeReadVersions('a', new Map([['s/1', 2]])); storeReadVersions('b', new Map([['s/1', 9]]));
+    storeReadQueue('a', new Map([['s/1', { read: false, rev: 7 }]]));
+    settleReadUpload('a', 's/1', 6);
+    assert.equal(loadReadQueue('a').get('s/1').rev, 7);
+    settleReadUpload('a', 's/1', 7);
+    assert.equal(loadReadQueue('a').size, 0);
+    assert.equal(loadReadQueue('b').size, 0);
+    assert.deepEqual([...loadReadVersions('a')], [['s/1', 2]]);
+    assert.deepEqual([...loadReadVersions('b')], [['s/1', 9]]);
+    mem.set(localKeyFor('a', 'read-versions'), '{"ok":2,"zero":0,"bad":"3","negative":-1,"large":1e30}');
+    assert.deepEqual([...loadReadVersions('a')], [['ok', 2]]);
+    mem.set(localKeyFor('a', 'read-queue'), '{"ok":{"read":false,"rev":3},"bad":{"read":true,"rev":"4"},"null":null}');
+    assert.deepEqual([...loadReadQueue('a')], [['ok', { read: false, rev: 3 }]]);
+    mem.set(localKeyFor('a', 'read-queue'), '{broken'); assert.equal(loadReadQueue('a').size, 0);
+  } finally { setLocalOwner(null); delete globalThis.localStorage; }
+});
 
 test('an id the tombstone lookup could not check is not removed by the baseline rule either', () => {
   const remote = { savedIds: new Set(), read: noRead };

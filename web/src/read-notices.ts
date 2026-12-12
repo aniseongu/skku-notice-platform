@@ -41,7 +41,8 @@ export function isNoticeRead(state: ReadState, id: string, changedAt?: string | 
   return !Number.isFinite(changed) || stamp >= changed;
 }
 
-export function mergeReadStates(remote: ReadState, local: ReadState): ReadState {
+/** Server decisions are applied before bounding, so rejected stale reads cannot evict local entries. */
+export function mergeReadStates(remote: ReadState, local: ReadState, overrides?: ReadonlyMap<string, number | null>): ReadState {
   const merged = emptyState();
   for (const state of [remote, local]) {
     for (const [id, stamp] of Object.entries(state.entries)) {
@@ -49,6 +50,10 @@ export function mergeReadStates(remote: ReadState, local: ReadState): ReadState 
       if (previous === undefined || Math.abs(stamp) > Math.abs(previous)
         || (Math.abs(stamp) === Math.abs(previous) && stamp < previous)) merged.entries[id] = stamp;
     }
+  }
+  for (const [id, stamp] of overrides ?? []) {
+    if (stamp === null) delete merged.entries[id];
+    else merged.entries[id] = stamp;
   }
   return boundedReadState(merged);
 }

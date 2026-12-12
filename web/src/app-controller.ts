@@ -22,7 +22,7 @@ import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
-import { loadNoticeStates, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { loadNoticeStates, loadReadQueue, storeReadQueue, loadReadVersions, storeReadVersions, settleReadUpload, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type RemoteNoticeStates, type StatePlan } from './notice-state-sync';
 import { decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, type OrderKind } from './order-sync';
 import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
@@ -309,6 +309,8 @@ export class AppController extends Reactive {
   stateSyncedEpoch = -1;
   private readPulling = false;
   private readPulledAt = 0;
+  private readWrites = new Map<string, number>();
+  private readChains = new Map<string, Promise<unknown>>();
   stateChain: { run: () => Promise<boolean>; epoch: number } | null = null;
   // 실패한 켜기 작업을 이어서 실행하기 위해 사용자와 epoch마다 하나만 보관한다.
   pushChain: { chain: ReturnType<typeof createEnableChain>; userId: string; epoch: number } | null = null;
@@ -1202,7 +1204,67 @@ export class AppController extends Reactive {
     this.read = readIds(this.readState);
     storeReadState(this.readState);
     const syncable = ids.filter((id) => this.isSyncable(id, 'read'));
-    if (syncable.length) this.uploadStates((guard) => pushRead(authClient!, syncable.map((id) => ({ id, read })), guard));
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (userId && syncable.length) {
+      const queue = loadReadQueue(userId);
+      for (const id of syncable) {
+        const rev = nextQueueRev();
+        queue.set(id, { read, rev }); this.readWrites.set(`${userId}|${id}`, rev);
+      }
+      storeReadQueue(userId, queue);   // Durable before the first async upload, also when offline.
+      this.uploadStates(() => this.flushReadQueue(authClient!, userId, epoch, syncable));
+    }
+  }
+
+  /** Capture both outstanding writes and revisions: completed writes also invalidate an older fetch. */
+  private readSyncStart(userId: string): { writes: Map<string, number>; protect: Set<string> } {
+    const prefix = `${userId}|`;
+    return { writes: new Map(this.readWrites), protect: new Set([
+      ...loadReadQueue(userId).keys(),
+      ...[...this.readChains.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)),
+    ]) };
+  }
+
+  private applyReadSync(remote: RemoteNoticeStates, userId: string, start: { writes: Map<string, number>; protect: Set<string> }): void {
+    if (remote.readComplete === false) return;
+    const prefix = `${userId}|`, protectedRead = new Set(start.protect);
+    for (const [key, rev] of this.readWrites) if (key.startsWith(prefix) && start.writes.get(key) !== rev) protectedRead.add(key.slice(prefix.length));
+    const queue = loadReadQueue(userId);
+    const plan = planStateSync(remote, [], this.readState ?? parseReadState(null), [], {
+      readVersions: loadReadVersions(userId), protectedRead,
+      pendingRead: new Map([...queue].map(([id, entry]) => [id, entry.read])),
+    });
+    // Enqueue legacy local-only changes now; later stages always send the latest queued revision.
+    for (const { id, read } of plan.uploadRead) if (!queue.has(id) && this.isSyncable(id, 'read')) {
+      const rev = nextQueueRev(); queue.set(id, { read, rev }); this.readWrites.set(`${userId}|${id}`, rev);
+    }
+    storeReadQueue(userId, queue);
+    this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);
+    storeReadVersions(userId, plan.nextReadVersions);
+  }
+
+  /** Serialize each id, re-read the durable intent at send time, and settle only the matching revision. */
+  async flushReadQueue(client: NonNullable<typeof authClient>, userId: string, epoch: number, only?: string[]): Promise<boolean> {
+    const guard = async () => this.isCurrentAccount(userId, epoch) && await sessionIs(client, userId) && this.isCurrentAccount(userId, epoch);
+    const ids = [...new Set(only ?? loadReadQueue(userId).keys())].filter((id) => this.isSyncable(id, 'read'));
+    let ok = true;
+    for (let i = 0; i < ids.length; i += 10) {
+      const results = await Promise.all(ids.slice(i, i + 10).map((id) => {
+        const key = `${userId}|${id}`;
+        const task = (this.readChains.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+          const entry = loadReadQueue(userId).get(id);
+          if (!entry) return true;
+          if (!await pushRead(client, [{ id, read: entry.read }], guard).catch(() => false)) return false;
+          settleReadUpload(userId, id, entry.rev);
+          return true;
+        });
+        this.readChains.set(key, task);
+        void task.then(() => { if (this.readChains.get(key) === task) this.readChains.delete(key); });
+        return task;
+      }));
+      if (!results.every(Boolean)) ok = false;
+    }
+    return ok;
   }
 
   /** 같은 공지로 묶인 다른 글들(읽음과 저장을 묶음 전체에 맞춘다). 목록을 새로 받았을 때만 다시 만든다. */
@@ -2104,14 +2166,15 @@ export class AppController extends Reactive {
   }
 
   /**
-   * 앱을 다시 열었을 때 다른 기기에서 읽은 공지를 가져와 합친다. 올리는 일은 없고(읽을 때 이미 올렸다)
-   * 소리 없이 목록의 읽음 표시만 바뀐다. 첫 동기화가 끝난 뒤에만, 30초에 한 번까지.
+   * 앱을 다시 열었을 때 서버 읽음 버전으로 맞추고 못 보낸 이 기기의 변경을 재시도한다.
+   * 첫 동기화가 끝난 뒤에만, 30초에 한 번까지.
    */
   async pullReads(): Promise<void> {
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!client || !userId || this.stateSyncedEpoch !== epoch || this.readPulling || Date.now() - this.readPulledAt < 30_000) return;
     this.readPulling = true;
     this.readPulledAt = Date.now();
+    const readStart = this.readSyncStart(userId);
     const startCount = this.savedChangeCount, queueSnapshot = loadSavedQueue(userId);   // 조회를 시작한 때의 상태
     // 시작할 때 못 올렸거나 올리는 중이거나 만진 저장은, 응답이 오기 전에 끝나 표시가 지워져도 이 옛 응답으로 바꾸지 않는다.
     const startProtect = new Set([...queueSnapshot.keys(), ...this.savedInFlight(userId), ...this.savedTouched]);
@@ -2120,9 +2183,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
-      const merged = mergeReadStates(remote.read, this.readState ?? parseReadState(null));
-      // 읽음은 부호 있는 시각 병합뿐이다. 다른 기기에서 '읽지 않음'으로 되돌린 것은 서버에 null만 남아 전해지지 않는다(알려진 한계, HANDOFF 참고).
-      this.readState = merged; this.read = readIds(merged); storeReadState(merged);
+      this.applyReadSync(remote, userId, readStart);
       // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
       const changed = this.savedChangedSince(startCount);
       for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2130,11 +2191,12 @@ export class AppController extends Reactive {
       const touched = new Set([...this.savedTouched, ...changed, ...startProtect]);
       const currentSaved = new Set(this.saved.map((item) => item.id));
       const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked });
+      const plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked });
       if (plan.saved.length !== this.saved.length || plan.saved.some((item, i) => item !== this.saved[i])) { this.saved = plan.saved; storeSaved(plan.saved); }
       storeSavedBaseline(userId, plan.nextBaseline);
       // 못 보낸 변경이 남아 있으면 이번에 다시 보낸다(보내는 시점의 큐 값으로). 실패해도 큐에 남아 다음에 다시 시도한다.
       await this.flushSavedQueue(client, userId, epoch);
+      if (remote.readComplete !== false) await this.flushReadQueue(client, userId, epoch);
     } catch { /* 행동할 수 없는 오류는 알리지 않는다. 다음에 앱을 열 때 다시 맞춘다 */ }
     finally { this.readPulling = false; }
   }
@@ -2218,6 +2280,7 @@ export class AppController extends Reactive {
       const chain = connectionChain([
         async () => {
           this.exploreSavedStatus = 'idle';
+          const readStart = this.readSyncStart(userId);
           const startCount = this.savedChangeCount, queueSnapshot = loadSavedQueue(userId);   // 조회를 시작한 때의 상태
           const startProtect = new Set([...queueSnapshot.keys(), ...this.savedInFlight(userId), ...this.savedTouched]);   // 응답 전에 끝난 변경도 옛 응답으로 되돌리지 않는다
           const remote = await loadNoticeStates(client, userId).catch((error: unknown) => {
@@ -2225,12 +2288,13 @@ export class AppController extends Reactive {
             throw error;
           });
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          if (remote.readComplete === false) throw new Error('읽음을 끝까지 불러오지 못했어요');
           const known = new Set([...this.notices.map((notice) => notice.id), ...this.saved.map((notice) => notice.id)]);
           const missing = [...remote.savedIds].filter((id) => !known.has(id) && !this.savedTouched.has(id));
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
           const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
-          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          if (!await same()) throw new Error('계정이 바뀌었어요');
           mergedWithNotices = this.notices.length > 0 && outsideFeed !== null;
           const changed = this.savedChangedSince(startCount);
           for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2240,7 +2304,7 @@ export class AppController extends Reactive {
           const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
           plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked });
           this.saved = plan.saved; storeSaved(plan.saved);
-          this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);
+          this.applyReadSync(remote, userId, readStart);
           this.exploreSavedStatus = 'ready';
         },
         async () => {
@@ -2255,7 +2319,7 @@ export class AppController extends Reactive {
           if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
           if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');
         },
-        async () => { if (!await pushRead(client, plan!.uploadRead.filter((item) => this.isSyncable(item.id, 'read')), same)) throw new Error('읽음을 올리지 못했어요'); },
+        async () => { if (!await this.flushReadQueue(client, userId, epoch)) throw new Error('읽음을 올리지 못했어요'); },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };
     }
