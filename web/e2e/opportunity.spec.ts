@@ -348,7 +348,7 @@ test('reorder mode: keyboard pick-move-drop saves once, a mouse drag saves once,
     const w = window as unknown as { orderSaves: string[][] };
     w.orderSaves = [];
     app.savedOrderAccount = true;
-    app.persistSavedOrder = async (_u: string, order: string[]) => { w.orderSaves.push(order); };
+    app.saveOrderToAccount = async (kind: string, order: string[]) => { if (kind === 'saved') w.orderSaves.push(order); };   // 계정 업로드(실제 세션 확인 포함)는 단위 시험이 본다. 여기서는 놓을 때 한 번 호출되는지만 본다.
     app.authUserId = 'account-a';
   });
   const orderSaves = () => page.evaluate(() => (window as unknown as { orderSaves: string[][] }).orderSaves);
