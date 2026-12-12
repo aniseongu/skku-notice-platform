@@ -580,7 +580,10 @@ function Notifications({ model }: { model: SettingsModel }) {
         {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="모든 새 공지를 소리와 함께 알리기" description="끄면 관심 키워드나 AI가 고른 공지만 소리가 나요" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
         {info && on && info.hasCanvasToken && thisDevice ? <SwitchRow label={CANVAS_SWITCH_LABEL} description={CANVAS_SWITCH_HELP} checked={thisDevice.canvasMode !== 'off'} disabled={info.busy} onChange={(next) => info.setMode(canvasModeAfterToggle(next, thisDevice.canvasMode))} /> : null}
         {/* 테스트 알림은 이 기기 스위치들 맨 아래(사용자 지시). 단추는 '추가 요청'과 같은 보조 단추다. */}
-        {on ? <Setting name="테스트 알림" help="이 기기에 알림이 뜨는지 확인해요" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
+        {on ? <div className="setting flex min-h-[52px] items-center justify-between gap-[12px] border-t border-line py-[8px]">
+          <div className="setting-text min-w-0"><p className="setting-name text-[15px] leading-[22px] font-medium">테스트 알림</p><p className="setting-help mt-[2px] text-[13px] leading-[19px] text-ink-2">이 기기에 알림이 뜨는지 확인해요</p></div>
+          <button type="button" className={`${GHOST_BUTTON} shrink-0`} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button>
+        </div> : null}
         {/* 기기 설정을 저장하지 못했을 때의 안내는 이 구역에서 한 번만 보인다. */}
         {info?.error ? <p className="field-note error pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
       </div>}

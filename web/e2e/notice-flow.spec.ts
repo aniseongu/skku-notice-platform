@@ -1559,6 +1559,11 @@ test('notifications page: this device and the device list, like the original set
   expect(power!.y).toBeLessThan(test!.y);
   expect(test!.y).toBeGreaterThanOrEqual(lastSwitch!.y + lastSwitch!.height - 1);   // 이 기기 스위치들 맨 아래(아이캠퍼스 알림 아래)
   expect(test!.height).toBeGreaterThanOrEqual(44);
+  // 단추는 이름 줄 오른쪽 끝에 있다(휴대폰에서도 아래로 내려가지 않는다).
+  const testName = await screen.getByText('테스트 알림', { exact: true }).boundingBox(), region = await screen.getByRole('region', { name: '이 기기' }).boundingBox();
+  expect(test!.y).toBeLessThan(testName!.y + testName!.height);
+  expect(test!.x).toBeGreaterThan(testName!.x + testName!.width);
+  expect(region!.x + region!.width - (test!.x + test!.width)).toBeLessThan(24);
   await expect(screen.getByRole('button', { name: /^테스트 알림/ })).toHaveClass(/ghost-button/);   // 다른 줄의 보조 단추와 같은 모양
   // 아이캠퍼스를 연결했고 이 기기가 등록돼 있으면 이 기기의 아이캠퍼스 알림을 여기서도 바꾼다.
   const canvas = screen.getByRole('switch', { name: /아이캠퍼스 알림/ });
