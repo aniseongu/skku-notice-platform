@@ -19,16 +19,17 @@ const code = stripTypeScriptTypes(`(class { ${names.map(method).join('\n')} })`)
 
 const read = (order, extra = {}) => ({ available: true, order, unset: false, token: null, tokens: false, ...extra });
 
-function make({ board = [], saved = [], boardRead = read([]), savedRead = read([]), rpc, kindsLoad, saveKind, boardSave } = {}) {
-  const run = { boardSaves: [], savedSaves: [], rpcCalls: [] };
+function make({ boardLoad, board = [], saved = [], boardRead = read([]), savedRead = read([]), rpc, kindsLoad, saveKind, boardSave } = {}) {
+  const run = { boardSaves: [], savedSaves: [], rpcCalls: [], toasts: [] };
   const Controller = new vm.Script(code).runInNewContext({
     JSON, Date, BOARD_ORDER_LIMIT: 200, SAVED_ORDER_LIMIT: 200, OrderRpcMissing,
     authClient: {}, decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, pullDue, runPullSteps,
     parseBoardOrder: (x) => x, parseSavedOrder: (x) => x,
-    loadBoardOrderPreference: async () => boardRead,
+    loadBoardOrderPreference: boardLoad ?? (async () => boardRead),
     loadSavedOrderPreference: async () => savedRead,
     saveBoardOrderPreference: boardSave ?? (async (_c, _u, order) => { run.boardSaves.push(order); }),
-    syncOrderPreference: async (_c, kind, order, expected) => { run.rpcCalls.push([kind, order, expected]); return rpc ? rpc(kind, order, expected) : { applied: true, order, token: `t${run.rpcCalls.length}` }; },
+    sessionIs: async (_c, id) => id === app.authUserId,
+    syncOrderPreference: async (_c, kind, order, expected) => { run.rpcCalls.push([kind, order, expected]); return rpc ? rpc(kind, order, expected, run.rpcCalls.length) : { applied: true, order, token: `t${run.rpcCalls.length}` }; },
     remember: () => {},
     loadQuestionRepliesPreference: async () => true, loadTeamActivityPreference: async () => true,
     loadNotifyKindsPreference: kindsLoad ?? (async () => ({ a: true })),
@@ -37,7 +38,7 @@ function make({ board = [], saved = [], boardRead = read([]), savedRead = read([
   });
   const app = Object.assign(new Controller(), {
     authUserId: 'u', subscriptionsEpoch: 1, boardOrder: board, savedOrder: saved, boardOrderAccount: true, savedOrderAccount: true,
-    boardOrderChain: Promise.resolve(), savedOrderChain: Promise.resolve(), boardOrderStatus: '', savedOrderStatus: '', orderTokens: {},
+    boardOrderChain: Promise.resolve(), savedOrderChain: Promise.resolve(), boardOrderStatus: '', savedOrderStatus: '', orderTokens: {}, orderWriteSeq: {}, orderQueued: {}, orderCancelled: {}, showToast: (m) => run.toasts.push(m),
     isCurrentAccount: (id, epoch) => id === app.authUserId && epoch === 1, recordSetting() {},
     persistSavedOrder: async (_u, order) => { run.savedSaves.push(order); },
     accountDataLoaded: true, stateSyncedEpoch: 1, accountPulledAt: 0, accountPulling: false, devicesBusy: false, reordering: false, notifyPrefRev: 0,
@@ -178,4 +179,70 @@ test('an old server without token columns keeps the previous behaviour', async (
   app.setBoardOrder(['x']); await app.boardOrderChain;
   assert.deepEqual(run.boardSaves, [['x']]);
   assert.equal(run.rpcCalls.length, 0);
+});
+
+const gate2 = () => { let open; const promise = new Promise((resolve) => { open = resolve; }); return { promise, open }; };
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('an order upload waiting in the chain never goes out under another account', async () => {
+  mem.clear();
+  const first = gate2();
+  const { app, run } = make({ board: [], boardRead: tok(['a'], 'T1'), rpc: async (_k, order, _e, n) => { if (n === 1) await first.promise; return { applied: true, order, token: `t${n}` }; } });
+  await app.refreshBoardOrder('u', 1);
+  app.setBoardOrder(['one']);               // 첫 요청이 응답을 기다리는 중
+  await flush();
+  app.setBoardOrder(['two']);               // 체인에서 대기
+  app.authUserId = 'b';                     // 계정 전환
+  first.open(); await app.boardOrderChain;
+  assert.equal(run.rpcCalls.length, 1, 'the waiting request must not be sent for the new account');
+});
+
+test('a rejected write cancels the waiting request, keeps the newer edit and does not overwrite the screen', async () => {
+  mem.clear();
+  const first = gate2();
+  const { app, run } = make({ board: [], boardRead: tok(['a'], 'T1'), rpc: async (_k, _o, _e, n) => { if (n === 1) { await first.promise; return { applied: false, order: ['server'], token: 'T9' }; } return { applied: true, order: ['two'], token: 'T10' }; } });
+  await app.refreshBoardOrder('u', 1);
+  app.setBoardOrder(['one']); await flush();
+  app.setBoardOrder(['two']);
+  first.open(); await app.boardOrderChain;
+  assert.equal(run.rpcCalls.length, 1, 'the waiting payload is not re-sent with the fresh token');
+  assert.deepEqual(app.boardOrder, ['two'], 'the newer edit stays on screen');
+  const state = loadOrderSync('u', 'board');
+  assert.deepEqual(state.pending?.order, ['two']);
+  assert.equal(state.token, 'T9');
+  assert.deepEqual(run.toasts, []);
+});
+
+test('a rejected write with no newer edit adopts the server order and says so', async () => {
+  mem.clear();
+  const { app, run } = make({ board: [], boardRead: tok(['a'], 'T1'), rpc: async () => ({ applied: false, order: ['server'], token: 'T9' }) });
+  await app.refreshBoardOrder('u', 1);
+  app.setBoardOrder(['one']); await app.boardOrderChain;
+  assert.deepEqual(app.boardOrder, ['server']);
+  assert.deepEqual(run.toasts, ['다른 기기에서 바꾼 순서를 따랐어요']);
+});
+
+test('a late read that started before a successful save does not roll the order or token back', async () => {
+  mem.clear();
+  const slow = gate2();
+  const { app } = make({ board: [], boardLoad: async () => { await slow.promise; return tok(['a'], 'T1'); } });
+  app.orderTokens.board = true; storeOrderSync('u', 'board', { synced: true, token: 'T1', pending: null });
+  const refreshing = app.refreshBoardOrder('u', 1);
+  await flush();
+  app.setBoardOrder(['mine']); await app.boardOrderChain;   // 저장 성공 -> 토큰이 앞으로 간다
+  assert.equal(loadOrderSync('u', 'board').token, 't1');
+  slow.open(); await refreshing;
+  assert.deepEqual(app.boardOrder, ['mine']);
+  assert.equal(loadOrderSync('u', 'board').token, 't1');
+});
+
+test('an edit made before the first server read is recorded and uploaded once the read shows the server supports it', async () => {
+  mem.clear();
+  const { app, run } = make({ board: [], boardRead: tok(['a'], 'T1') });
+  app.boardOrderAccount = false;   // 아직 서버 지원 여부를 모른다
+  app.setBoardOrder(['early']);
+  assert.deepEqual(loadOrderSync('u', 'board').pending?.order, ['early']);
+  await app.refreshBoardOrder('u', 1); await app.boardOrderChain;
+  assert.deepEqual(app.boardOrder, ['early']);
+  assert.deepEqual(run.rpcCalls, [['board', ['early'], 'T1']]);
 });

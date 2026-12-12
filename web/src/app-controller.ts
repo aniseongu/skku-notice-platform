@@ -765,7 +765,7 @@ export class AppController extends Reactive {
           this.boardOrder = loadBoardOrder();
           this.boardOrderStatus = '';
           this.boardOrderAccount = false;
-          this.orderTokens = {}; this.savedOrder = loadSavedOrder(); this.savedOrderStatus = ''; this.savedOrderAccount = false; this.savedOrderTouched = false;
+          this.orderTokens = {}; this.orderWriteSeq = {}; this.orderQueued = {}; this.orderCancelled = {}; this.savedOrder = loadSavedOrder(); this.savedOrderStatus = ''; this.savedOrderAccount = false; this.savedOrderTouched = false;
           const startRead = initialReadState(loadReadState(), !!userId);
           this.readState = startRead.state;
           this.needsReadBaseline = startRead.needsBaseline;
@@ -1808,16 +1808,25 @@ export class AppController extends Reactive {
   async refreshBoardOrder(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
+      const writes = this.orderWriteSeq.board ?? 0;   // 읽기를 시작한 때의 쓰기 횟수
       const read = await loadBoardOrderPreference(authClient, userId);
       if (!this.isCurrentAccount(userId, epoch)) return;
       this.boardOrderAccount = read.available;
       if (!read.available) return;
+      // 읽는 사이 쓰기가 끝났거나 아직 진행 중이면 이 응답은 옛 것이다(토큰·순서를 되돌리지 않는다). 다음에 다시 맞춘다.
+      if ((this.orderWriteSeq.board ?? 0) !== writes || (this.orderQueued.board ?? 0) > 0 || this.reordering) return;
       this.applyOrderRead('board', userId, read);
       this.recordSetting(userId, epoch, 'boardOrder', this.boardOrder);
     } catch { /* 계정에 못 읽으면 이 기기의 순서를 그대로 쓴다 */ }
   }
 
   private orderTokens: Partial<Record<OrderKind, boolean>> = {};
+  /** 순서 쓰기가 끝난 횟수. 읽기를 시작한 뒤 쓰기가 끝났으면 그 읽기 결과는 옛 것이라 버린다. */
+  private orderWriteSeq: Partial<Record<OrderKind, number>> = {};
+  /** 체인에 들어 있는(전송 중이거나 대기 중인) 쓰기 수. */
+  private orderQueued: Partial<Record<OrderKind, number>> = {};
+  /** 이 rev 이하의 대기 요청은 충돌로 취소됐다(옛 토큰 기준이라 다시 보내지 않는다). */
+  private orderCancelled: Partial<Record<OrderKind, number>> = {};
 
   private setOrderLocal(kind: OrderKind, order: string[]): void {
     if (kind === 'board') { this.boardOrder = order; remember('board-order', JSON.stringify(order)); }
@@ -1851,24 +1860,33 @@ export class AppController extends Reactive {
     storeOrderSync(userId, kind, { synced: true, token: read.token, pending: decision.action === 'adopt' && decision.conflict ? null : state.pending });
   }
 
-  /** 순서 하나를 서버에 쓴다. 토큰 서버면 비교 후 쓰기(충돌이면 서버 값을 채택하고 같은 내용을 다시 올리지 않는다), 아니면 옛 직접 쓰기. */
-  private async writeOrder(kind: OrderKind, userId: string, epoch: number, client: NonNullable<typeof authClient>, order: string[], rev: number | null): Promise<'applied' | 'conflict'> {
+  /**
+   * 순서 하나를 서버에 쓴다. 토큰 서버면 비교 후 쓰기, 아니면 옛 직접 쓰기.
+   * 충돌이면 서버 값을 채택하되(이 요청 뒤에 더 새 편집이 없을 때만), 같은 내용을 다시 올리지 않고 대기 중인 요청도 취소한다.
+   * guard는 RPC 직전마다 계정과 실제 세션을 다시 확인한다(RPC는 현재 세션으로 쓰므로).
+   */
+  private async writeOrder(kind: OrderKind, userId: string, epoch: number, client: NonNullable<typeof authClient>, order: string[], rev: number | null, guard: () => Promise<boolean>): Promise<'applied' | 'conflict' | 'skipped'> {
     if (this.orderTokens[kind]) {
       try {
+        if (!await guard()) return 'skipped';
         const result = await syncOrderPreference(client, kind, order, loadOrderSync(userId, kind).token ?? null);
         const state = loadOrderSync(userId, kind);
         if (result.applied) {
           storeOrderSync(userId, kind, { ...state, synced: true, token: result.token, pending: rev !== null && state.pending?.rev === rev ? null : state.pending });
           return 'applied';
         }
-        storeOrderSync(userId, kind, { synced: true, token: result.token, pending: null });
-        if (this.isCurrentAccount(userId, epoch)) this.setOrderLocal(kind, result.order);
+        // 충돌: 이 요청 뒤에 이 기기에서 더 새로 편집했으면 그 편집과 화면을 지키고 토큰만 새로 받는다. 아니면 서버 값을 따른다.
+        const newer = !!state.pending && (rev === null || state.pending.rev > rev);
+        this.orderCancelled[kind] = Math.max(this.orderCancelled[kind] ?? 0, rev ?? 0, state.pending?.rev ?? 0);
+        storeOrderSync(userId, kind, { synced: true, token: result.token, pending: newer ? state.pending : null });
+        if (!newer && this.isCurrentAccount(userId, epoch)) { this.setOrderLocal(kind, result.order); this.showToast('다른 기기에서 바꾼 순서를 따랐어요'); }
         return 'conflict';
       } catch (error) {
         if (!(error instanceof OrderRpcMissing)) throw error;
         this.orderTokens[kind] = false;
       }
     }
+    if (!await guard()) return 'skipped';
     await (kind === 'board' ? saveBoardOrderPreference(client, userId, order) : this.persistSavedOrder(userId, order));
     this.settleOrder(userId, kind, rev);
     return 'applied';
@@ -1881,14 +1899,22 @@ export class AppController extends Reactive {
     const board = kind === 'board';
     const latest = () => (board ? this.boardOrder : this.savedOrder) === order;
     const setStatus = (status: '' | 'saved' | 'failed') => { if (board) this.boardOrderStatus = status; else this.savedOrderStatus = status === 'saved' ? '' : status as '' | 'failed'; };
+    const guard = async () => this.isCurrentAccount(userId, epoch) && await sessionIs(client, userId) && this.isCurrentAccount(userId, epoch);
+    this.orderQueued[kind] = (this.orderQueued[kind] ?? 0) + 1;
     const chain = (board ? this.boardOrderChain : this.savedOrderChain).then(async () => {
-      if (report && !latest()) return;   // 더 새 순서가 이미 있으면 이 저장은 건너뛴다
       try {
-        const outcome = await this.writeOrder(kind, userId, epoch, client, order, rev);
+        if (report && !latest()) return;   // 더 새 순서가 이미 있으면 이 저장은 건너뛴다
+        if (rev !== null && rev <= (this.orderCancelled[kind] ?? 0)) return;   // 충돌로 취소된 요청(옛 토큰 기준)은 보내지 않는다
+        if (!await guard()) return;   // 기다리는 사이 계정이 바뀌었으면 보내지 않는다(변경은 이 계정의 대기 변경으로 남는다)
+        const outcome = await this.writeOrder(kind, userId, epoch, client, order, rev, guard);
+        this.orderWriteSeq[kind] = (this.orderWriteSeq[kind] ?? 0) + 1;
+        if (outcome === 'skipped') return;
         if (board && outcome === 'applied') this.recordSetting(userId, epoch, 'boardOrder', order);
         if (report && epoch === this.subscriptionsEpoch && (outcome === 'conflict' || latest())) setStatus(outcome === 'applied' ? 'saved' : '');
       } catch {
         if (report && epoch === this.subscriptionsEpoch && latest()) setStatus('failed');
+      } finally {
+        this.orderQueued[kind] = Math.max(0, (this.orderQueued[kind] ?? 1) - 1);
       }
     });
     if (board) this.boardOrderChain = chain; else this.savedOrderChain = chain;
@@ -1900,7 +1926,10 @@ export class AppController extends Reactive {
     const order = parseBoardOrder(ids).slice(0, BOARD_ORDER_LIMIT);
     this.boardOrder = order;
     remember('board-order', JSON.stringify(order));
-    if (this.authUserId && this.boardOrderAccount) void this.saveOrderToAccount('board', order, true, markOrderPending(this.authUserId, 'board', order));
+    if (this.authUserId) {   // 서버 지원 확인 전에도 변경은 대기 변경으로 남긴다(첫 읽기가 이어서 올린다)
+      const rev = markOrderPending(this.authUserId, 'board', order);
+      if (this.boardOrderAccount) void this.saveOrderToAccount('board', order, true, rev);
+    }
   }
 
   /** 올리기에 성공했다: 같은 rev의 못 올린 변경을 지우고, 이 기기가 서버와 맞춘 것으로 기록한다. */
@@ -1912,10 +1941,13 @@ export class AppController extends Reactive {
   async refreshSavedOrder(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
+      const writes = this.orderWriteSeq.saved ?? 0;   // 읽기를 시작한 때의 쓰기 횟수
       const read = await loadSavedOrderPreference(authClient, userId);
       if (!this.isCurrentAccount(userId, epoch)) return;
       this.savedOrderAccount = read.available;
       if (!read.available) return;
+      // 읽는 사이 쓰기가 끝났거나 아직 진행 중이면 이 응답은 옛 것이다(토큰·순서를 되돌리지 않는다). 다음에 다시 맞춘다.
+      if ((this.orderWriteSeq.saved ?? 0) !== writes || (this.orderQueued.saved ?? 0) > 0 || this.reordering) return;
       this.applyOrderRead('saved', userId, read);
     } catch { /* 계정에서 못 읽으면 이 기기의 순서를 그대로 쓴다 */ }
   }
@@ -1925,7 +1957,10 @@ export class AppController extends Reactive {
     const order = parseSavedOrder(ids).slice(0, SAVED_ORDER_LIMIT);
     this.savedOrder = order; this.savedOrderTouched = true;
     remember('saved-order', JSON.stringify(order));
-    if (this.authUserId && this.savedOrderAccount) void this.saveOrderToAccount('saved', order, true, markOrderPending(this.authUserId, 'saved', order));
+    if (this.authUserId) {
+      const rev = markOrderPending(this.authUserId, 'saved', order);
+      if (this.savedOrderAccount) void this.saveOrderToAccount('saved', order, true, rev);
+    }
   }
 
   /** 계정에 저장하는 호출 하나. 시험에서 바꿔 끼운다. */
