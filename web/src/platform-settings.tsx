@@ -220,7 +220,7 @@ export function Setting({ name, help, children, className = '', inline = false, 
   }
   return <div className={`${SETTING_ROW_CLASS} ${className}`}>
     {text}
-    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&_.segmented]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
+    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start max-[1279px]:[&>[role=radiogroup]:not(.grid)]:grid max-[1279px]:[&>[role=radiogroup]:not(.grid)]:w-full max-[1279px]:[&>[role=radiogroup]:not(.grid)]:grid-flow-col max-[1279px]:[&>[role=radiogroup]:not(.grid)]:auto-cols-fr min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&_.segmented]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
     {below ? <div className="setting-below flex w-full min-w-0 flex-col gap-[8px]">{below}</div> : null}
   </div>;
 }
@@ -284,9 +284,9 @@ function Overview({ model }: { model: SettingsModel }) {
         </div>
         <SettingsLink model={model} label="프로필 설정" help={profileSummary(model.profile)} section="profile" />
         <SettingsLink model={model} label="차단 관리" help="질문과 후기에서 차단한 작성자" section="blocks" />
-        <Setting name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요">
+        <Setting inline name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요"
+          below={model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : undefined}>
           <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
-          {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
         </Setting>
       </> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
         {!model.configured ? <p className="field-note text-[14px] leading-[20px] text-ink-2">지금은 로그인할 수 없어요. 잠시 뒤 다시 열어 주세요</p>
@@ -839,11 +839,14 @@ function ProgramEditor({ programs, ready, onChange }: { programs: Program[]; rea
       <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
     </Setting>
     {editing === 'main' ? picker : null}
-    <Setting inline name="복수전공" help={doubles.length ? doubles.map(name).join(', ') : '없어요'}
-      below={doubles.length ? <div className="inline-row flex flex-wrap gap-[8px]">
-        {doubles.map((program) => <button key={programKey(program)} type="button" className={GHOST_BUTTON} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
-          onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>{programLabel(program)} 빼기</button>)}
-      </div> : undefined}>
+    <Setting inline name="복수전공" help={doubles.length ? undefined : '없어요'}
+      below={doubles.length ? <ul className="m-0 grid list-none gap-[4px] p-0">
+        {doubles.map((program) => <li key={programKey(program)} className="flex min-h-[44px] items-center justify-between gap-[12px]">
+          <span className="setting-help min-w-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{name(program)}</span>
+          <button type="button" className={`${GHOST_BUTTON} shrink-0`} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
+            onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>빼기</button>
+        </li>)}
+      </ul> : undefined}>
       {main && programs.length < MAX_PROGRAMS ? <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
     </Setting>
     {editing === 'double' ? picker : null}
@@ -969,8 +972,8 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
   </> : undefined;
   return <Setting inline={idle} below={idleNotes} name={name} help={<>{help}{statusNode}</>}>
     {form ? <>
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-col gap-2 min-[720px]:flex-row min-[720px]:items-center">
+        <div className="relative min-w-0 w-full min-[720px]:flex-1">
           <input className={`${SETTINGS_INPUT} w-full pr-11`} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} aria-label={name}
             placeholder={placeholder} value={value} disabled={busy} onChange={(event) => setValue(event.currentTarget.value.trim())} />
           <button type="button" className="absolute right-0 top-0 grid h-full w-11 place-items-center border-0 bg-transparent p-0 text-ink-3 [@media(hover:hover)]:hover:text-ink active:text-ink" aria-label={shown ? '숨기기' : '보기'} aria-pressed={shown} disabled={busy} onClick={() => setShown(!shown)}>
@@ -979,7 +982,7 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
             </svg>
           </button>
         </div>
-        <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] min-w-[96px] shrink-0 px-4 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
+        <button type="button" className={`${SOLID_BUTTON} min-w-[96px] shrink-0 max-[719px]:w-full`} aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
       </div>
       {extra}
       {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
