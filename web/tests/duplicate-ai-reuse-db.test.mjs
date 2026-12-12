@@ -120,14 +120,16 @@ test('duplicate AI: representative results are copied to loser copies only when 
       '20261112170000_duplicate_external_company_title.sql', '20261113120000_dedupe_duplicate_ai.sql',
       '20261130100000_copy_ai_to_duplicate_copies.sql']) await db.exec(await sql(f));
     const body = '장학금 신청 안내입니다. 신청 기간과 제출 서류를 확인하세요. '.repeat(4);
+    const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);   // 고정 날짜는 시간이 지나면 보관 기간 밖이 된다
+    const [d0, d1, d4] = [day(-6), day(-5), day(-2)];
     const rows = [
-      ['skku/a', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'ka'], ['biz/a', 'biz', '2026-11-11', '2026-11-11 01:00+00', 'ka'],
-      ['skku/b', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'kb'], ['biz/b', 'biz', '2026-11-11', '2026-11-11 01:00+00', 'kb'],
-      ['skku/c1', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'kc'], ['skku/c2', 'skku', '2026-11-11', '2026-11-11 01:00+00', 'kc'],
-      ['skku/d', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'kd'], ['biz/d', 'biz', '2026-11-14', '2026-11-14 01:00+00', 'kd'],
-      ['zed/e', 'zed', '2026-11-10', '2026-11-10 01:00+00', 'ke'], ['biz/e', 'biz', '2026-11-11', '2026-11-11 01:00+00', 'ke'],
-      ['skku/f', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'kf'], ['biz/f', 'biz', '2026-11-11', '2026-11-11 01:00+00', 'kf'],
-      ['skku/g', 'skku', '2026-11-10', '2026-11-10 01:00+00', 'kg'], ['biz/g', 'biz', '2026-11-11', '2026-11-11 01:00+00', 'kg'],
+      ['skku/a', 'skku', d0, `${d0} 01:00+00`, 'ka'], ['biz/a', 'biz', d1, `${d1} 01:00+00`, 'ka'],
+      ['skku/b', 'skku', d0, `${d0} 01:00+00`, 'kb'], ['biz/b', 'biz', d1, `${d1} 01:00+00`, 'kb'],
+      ['skku/c1', 'skku', d0, `${d0} 01:00+00`, 'kc'], ['skku/c2', 'skku', d1, `${d1} 01:00+00`, 'kc'],
+      ['skku/d', 'skku', d0, `${d0} 01:00+00`, 'kd'], ['biz/d', 'biz', d4, `${d4} 01:00+00`, 'kd'],
+      ['zed/e', 'zed', d0, `${d0} 01:00+00`, 'ke'], ['biz/e', 'biz', d1, `${d1} 01:00+00`, 'ke'],
+      ['skku/f', 'skku', d0, `${d0} 01:00+00`, 'kf'], ['biz/f', 'biz', d1, `${d1} 01:00+00`, 'kf'],
+      ['skku/g', 'skku', d0, `${d0} 01:00+00`, 'kg'], ['biz/g', 'biz', d1, `${d1} 01:00+00`, 'kg'],
     ];
     for (const [id, s, d, f, k] of rows) {
       await db.exec(`insert into platform_notices (id, source_id, title, posted_on, first_seen, body)
@@ -135,7 +137,7 @@ test('duplicate AI: representative results are copied to loser copies only when 
     }
     await db.exec(`insert into user_source_subscriptions values ('${u}','skku'),('${u}','biz'),('${v}','skku');
       insert into user_notice_judgments (user_id, notice_id, verdict, reason, model, summary, deadline, deadline_kind, deadline_checked) values
-        ('${u}','skku/a','relevant','관련 있어요','m','요약 a','2026-12-01 00:00+00','apply',true),
+        ('${u}','skku/a','relevant','관련 있어요','m','요약 a','${day(20)} 00:00+00','apply',true),
         ('${u}','skku/b','relevant','관련 있어요','m','요약 b',null,null,false),
         ('${u}','biz/b','not_relevant','이미 판정','m',null,null,null,false),
         ('${u}','skku/c1','relevant','같은 게시판','m',null,null,null,false),
@@ -148,7 +150,7 @@ test('duplicate AI: representative results are copied to loser copies only when 
     await db.exec('select reuse_duplicate_ai()');
     // (a) 대표가 판정한 글의 사본(다른 구독 게시판)에 같은 결과가 생긴다.
     assert.equal(await n(`select count(*)::int n from user_notice_judgments where user_id='${u}' and notice_id='biz/a'
-      and verdict='relevant' and summary='요약 a' and deadline='2026-12-01 00:00+00' and deadline_checked`), 1);
+      and verdict='relevant' and summary='요약 a' and deadline='${day(20)} 00:00+00' and deadline_checked`), 1);
     // (b) 이미 판정한 사본은 덮어쓰지 않는다.
     assert.equal(await n(`select count(*)::int n from user_notice_judgments where user_id='${u}' and notice_id='biz/b' and reason='이미 판정'`), 1);
     // (c) 같은 게시판의 글은 복사하지 않는다.
