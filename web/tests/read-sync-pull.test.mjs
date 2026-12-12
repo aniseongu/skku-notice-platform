@@ -4,25 +4,24 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
 import { mergeReadStates, parseReadState, readIds } from '../src/read-notices.ts';
-import { loadReadBaseline, loadSavedBaseline, storeReadBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushSaved, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue } from '../src/notice-state-sync.ts';
+import { loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushSaved, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue } from '../src/notice-state-sync.ts';
 import { setLocalOwner } from '../src/local-scope.ts';
 
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight(', '  private async readResets('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight('].map(method).join('\n')} })`);
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
 setLocalOwner('u');
 
-function make({ rows, session = 'u', sessionIsFn, load, tombstonesFn, unreadFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
+function make({ rows, session = 'u', sessionIsFn, load, tombstonesFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
   const run = { stored: [], savedWrites: [] };
   const Controller = new vm.Script(code).runInNewContext({
     Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds,
     loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows } })),
     loadSavedTombstones: tombstonesFn ?? (async () => ({ found: new Set(), unchecked: new Set() })),
-    loadServerUnread: unreadFn ?? (async () => ({ unread: new Map(), unchecked: new Set() })), loadReadBaseline, storeReadBaseline,
     loadSavedBaseline, loadSavedQueue, planStateSync, pushSaved, settleSavedUpload, storeSavedBaseline, storeSavedQueue, queueIntent, retireConfirmedQueue, nextQueueRev,
     storeSaved: (items) => run.savedWrites.push(items),
     sessionIs: sessionIsFn ?? (async (_c, id) => id === session),
@@ -254,54 +253,14 @@ test('save while an unsave is still in flight: a pull does not retire the new sa
   assert.deepEqual(sent, [false, true]);
 });
 
-const NOW = 1_800_000_000_000;
-const unreadRows = (map, unchecked = []) => async () => ({ unread: new Map(Object.entries(map)), unchecked: new Set(unchecked) });
-
-test('marking unread on another device is followed here and never re-uploaded (baseline: this device read state unchanged since it matched the server)', async () => {
-  mem.clear(); storeReadBaseline('u', new Map([['school/1', 500]]));
-  const { app, run } = make({ rows: {}, unreadFn: unreadRows({ 'school/1': NOW }) });
-  app.readState = { v: 2, entries: { 'school/1': 500 } }; app.read = ['school/1'];
-  await app.pullReads();
-  assert.equal(app.readState.entries['school/1'] < 0, true);
-  assert.deepEqual(app.read, []);
-  assert.equal(loadReadBaseline('u').has('school/1'), false);
-});
-
-test('a read made here after the server went unread (stamp differs from the baseline) is kept', async () => {
-  mem.clear(); storeReadBaseline('u', new Map([['school/1', 500]]));
-  const { app } = make({ rows: {}, unreadFn: unreadRows({ 'school/1': 400 }) });
-  app.readState = { v: 2, entries: { 'school/1': 900 } }; app.read = ['school/1'];
-  await app.pullReads();
-  assert.equal(app.readState.entries['school/1'], 900);
-});
-
-test('without a baseline the server updated_at must be clearly newer than the local read time', async () => {
-  mem.clear();
-  const newer = make({ rows: {}, unreadFn: unreadRows({ 'school/1': 10_000 }) });
-  newer.app.readState = { v: 2, entries: { 'school/1': 1000 } }; newer.app.read = ['school/1'];
-  await newer.app.pullReads();
-  assert.equal(newer.app.readState.entries['school/1'] < 0, true);
-  mem.clear();
-  const close = make({ rows: {}, unreadFn: unreadRows({ 'school/1': 3000 }) });   // 5초 안의 차이는 시계 오차로 본다
-  close.app.readState = { v: 2, entries: { 'school/1': 1000 } }; close.app.read = ['school/1'];
-  await close.app.pullReads();
-  assert.equal(close.app.readState.entries['school/1'], 1000);
-});
-
-test('a failed unread lookup changes nothing', async () => {
-  mem.clear(); storeReadBaseline('u', new Map([['school/1', 500]]));
-  const { app } = make({ rows: {}, unreadFn: unreadRows({}, ['school/1']) });
-  app.readState = { v: 2, entries: { 'school/1': 500 } }; app.read = ['school/1'];
-  await app.pullReads();
-  assert.equal(app.readState.entries['school/1'], 500);
-});
-
-test('an account switch while the unread lookup is in flight changes nothing', async () => {
-  mem.clear(); storeReadBaseline('u', new Map([['school/1', 500]]));
+test('an unsave that started before the pull and finished before its response is not undone by the old response', async () => {
+  mem.clear(); storeSavedBaseline('u', ['school/1']); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 4 }]]));
   const g = gate();
-  const { app } = make({ rows: {}, unreadFn: async () => { await g.promise; return { unread: new Map([['school/1', NOW]]), unchecked: new Set() }; } });
-  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === 1;
-  app.readState = { v: 2, entries: { 'school/1': 500 } }; app.read = ['school/1'];
-  const pulling = app.pullReads(); await tick(); app.authUserId = 'b'; g.open(); await pulling;
-  assert.equal(app.readState.entries['school/1'], 500);
+  const { app } = make({ rows: {}, load: async () => { await g.promise; return { savedIds: new Set(['school/1']), savedComplete: true, read: { v: 2, entries: {} } }; } });
+  app.saved = []; app.savedTouched = new Set(['school/1']);
+  const pulling = app.pullReads(); await tick();
+  // 해제가 응답보다 먼저 끝나 큐와 보호 표시가 모두 정리된다
+  storeSavedQueue('u', new Map()); app.savedTouched = new Set();
+  g.open(); await pulling;
+  assert.deepEqual(app.saved.map((x) => x.id), [], 'the stale server value must not bring the removed save back');
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadServerUnread, loadSavedTombstones, loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
+import { loadSavedTombstones, loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
 
 const notice = (id) => ({ id, source_id: 's', article_no: id, title: id, url: 'https://www.skku.edu/x', posted_on: '2026-11-01', first_seen: null });
 const saved = (id) => ({ ...notice(id), first_seen: undefined, saved_at: '2026-11-02T00:00:00Z' });
@@ -222,23 +222,11 @@ test('loadSavedTombstones asks in chunks, keeps what succeeded chunks found and 
   assert.ok(partial.unchecked.has('s/149') && !partial.unchecked.has('s/0'));
 });
 
-test('plan: an unread mark made elsewhere turns the local read negative without uploading; unchecked ids are held back from upload', () => {
-  const remote = { savedIds: new Set(), read: noRead };
-  const reset = { unread: new Map([['s/a', 99_000]]), unchecked: new Set(['s/b']), baseline: new Map([['s/a', 500]]) };
-  const plan = planStateSync(remote, [], read({ 's/a': 500, 's/b': 600 }), [], { readReset: reset });
-  assert.ok(plan.read.entries['s/a'] < 0);
-  assert.deepEqual(plan.uploadRead, []);   // s/a는 따르고, s/b는 확인하지 못해 보류
-  assert.equal(plan.nextReadBaseline.has('s/a'), false);
-});
+// 알려진 한계: 다른 기기에서 '읽지 않음'으로 되돌린 공지는 서버에 read_at=null만 남아 이 기기의 읽음이 다시 올라간다(읽음 변경 전용 서버 버전이 필요, HANDOFF).
 
-test('loadServerUnread chunks by 100, reports failed chunks as unchecked and skips the query without ids', async () => {
-  const calls = [];
-  const client = (failSecond) => ({ from: () => { const q = { select: () => q, eq: () => q, is: () => q, in: async (_c, ids) => { calls.push(ids.length); return failSecond && ids.length === 20 ? { data: null, error: new Error('x') } : { data: [{ notice_id: ids[0], updated_at: '2026-12-12T00:00:00.000Z' }], error: null }; } }; return q; } });
-  assert.equal((await loadServerUnread(client(false), 'u', [])).unread.size, 0);
-  assert.deepEqual(calls, []);
-  const ids = Array.from({ length: 120 }, (_, i) => `s/${i}`);
-  const res = await loadServerUnread(client(true), 'u', ids);
-  assert.deepEqual(calls, [100, 20]);
-  assert.deepEqual([...res.unread.keys()], ['s/0']);
-  assert.equal(res.unchecked.size, 20);
+test('an id the tombstone lookup could not check is not removed by the baseline rule either', () => {
+  const remote = { savedIds: new Set(), read: noRead };
+  const plan = planStateSync(remote, [saved('s/a')], noRead, [notice('s/a')], { baseline: new Set(['s/a']), unchecked: new Set(['s/a']) });
+  assert.deepEqual(plan.saved.map((x) => x.id), ['s/a']);
+  assert.deepEqual(plan.uploadSaved, []);
 });
