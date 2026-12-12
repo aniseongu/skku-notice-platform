@@ -207,16 +207,16 @@ export const SETTING_INLINE_CLASS = 'setting setting-inline flex flex-wrap items
 
 /**
  * 설정의 한 줄. 기본은 이름·설명 아래에 조작을 전체 폭으로 둔다(입력칸·세그먼트·칩·시간처럼 폭이 필요한 조작).
- * inline이면 단추·값 하나처럼 짧은 조작을 이름 줄 오른쪽에 둔다(폭에 상관없이 같은 배치). 조작은 첫 줄(이름) 높이에 가운데를 맞춰 설명이 길어도 이름보다 아래로 내려가지 않는다.
+ * inline이면 단추·값 하나처럼 짧은 조작을 이름 줄 오른쪽에 둔다(폭에 상관없이 같은 배치). 조작은 이름과 같은 높이에서 시작하고 줄 안쪽 여백을 지킨다.
  * status는 이름 자체가 상태 안내일 때(불러오는 중·실패) 낭독용 role을 단다.
  * wide는 조작이 둘 이상일 때: 휴대폰은 조작을 아래 전체 폭 한 줄로 내린다.
  */
 export function Setting({ name, help, children, className = '', inline = false, below, wide = false, status = false }: { name: string; help?: ReactNode; children?: ReactNode; className?: string; inline?: boolean; below?: ReactNode; wide?: boolean; status?: boolean }) {
   const text = <div className={`setting-text min-w-0 ${inline ? 'flex-1 basis-0' : 'w-full'}`}><p className="setting-name text-[15px] leading-[22px] font-medium" role={status ? 'status' : undefined}>{name}</p>{help ? <div className="setting-help mt-[2px] grid gap-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</div> : null}</div>;
   if (inline) {
-    return <div className={`${SETTING_INLINE_CLASS} ${className}`}>
+    return <div className={`${SETTING_INLINE_CLASS} ${help ? '' : 'items-center!'} ${className}`}>
       {text}
-      {children ? <div className={`setting-control flex shrink-0 items-center justify-end gap-[8px] -my-[11px] ${wide ? 'max-[719px]:my-0 max-[719px]:w-full max-[719px]:basis-full' : ''}`}>{children}</div> : null}
+      {children ? <div className={`setting-control flex shrink-0 items-center justify-end gap-[8px] ${wide ? 'max-[719px]:my-0 max-[719px]:w-full max-[719px]:basis-full' : ''}`}>{children}</div> : null}
       {below ? <div className="setting-below flex w-full basis-full min-w-0 flex-col gap-[8px]">{below}</div> : null}
     </div>;
   }
@@ -441,7 +441,7 @@ function SummaryTime({ info }: { info: NonNullable<SettingsModel['devicesInfo']>
     info.setSummaryTime(period, Number(h), Number(m));
   };
   return <div className="time-control flex flex-wrap items-center gap-x-[12px] gap-y-[8px] max-[1279px]:w-full max-[1279px]:flex-nowrap max-[1279px]:[&>[role=radiogroup]]:flex-1" role="group" aria-labelledby="summary-time-label">
-    <SegmentedChoice label="오전 또는 오후" value={period} disabled={disabled} options={[['am', '오전'], ['pm', '오후']] as const}
+    <SegmentedChoice label="오전 또는 오후" touchHeight value={period} disabled={disabled} options={[['am', '오전'], ['pm', '오후']] as const}
       onPick={(next) => { setPeriod(next); commit(next, hour, minute); }} />
     <div className="time-numbers flex items-center gap-[6px] [&_span]:text-[14px] [&_span]:text-ink-2">
       <input className="input min-h-[44px] border border-line rounded-md bg-surface text-ink text-[15px] placeholder:text-ink-3 focus:outline-2 focus:outline-accent focus:outline-offset-[-1px] time-number w-[56px] min-w-0 px-[6px] py-[10px] text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none" type="number" min={1} max={12} inputMode="numeric" aria-label="시" value={hour} disabled={disabled}
@@ -473,7 +473,7 @@ function DeleteAccount({ model }: { model: SettingsModel }) {
         <button type="button" className={GHOST_BUTTON} ref={closeRef} disabled={account.busy} onClick={() => setConfirming(false)}>닫기</button>
         <button type="button" className="solid-button danger [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-danger-fill text-[oklch(0.99_0.005_25)] text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:opacity-60" disabled={account.busy} onClick={account.remove}>{account.busy ? '삭제하고 있어요' : '삭제하기'}</button>
       </div>
-    </div> : /* 계정 삭제는 공통 위험 단추의 예외다(사용자 지시 2026-11-17): 눈에 덜 띄는 회색 밑줄 글자로 둔다. */ <button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" ref={triggerRef} onClick={() => setConfirming(true)}>계정 삭제</button>}
+    </div> : /* 계정 삭제는 공통 위험 단추의 예외다(사용자 지시 2026-11-17): 눈에 덜 띄는 회색 밑줄 글자로 둔다. */ <button type="button" className="min-h-[44px] text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" ref={triggerRef} onClick={() => setConfirming(true)}>계정 삭제</button>}
     {account.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{account.error}</p> : null}
   </div>;
 }
@@ -562,10 +562,10 @@ function Canvas({ model }: { model: SettingsModel }) {
     </Section>
     {shown ? <>
       <Section id="s-canvas-time" title="하루 요약">
-        <Setting name="요약 시간" help="모든 기기에 같은 시간을 적용해요. 할 일이 없어도 알려요">
+        <Setting name="요약 시간" help="모든 기기에 같은 시간을 적용해요. 할 일이 없어도 알려요"
+          below={<p className="field-note text-[14px] leading-[20px] text-ink-2">확인이 늦어지면 알림도 늦어져요</p>}>
           <p className="setting-name text-[15px] leading-[22px] font-medium visually-hidden" id="summary-time-label">하루 요약 시간</p>
           <div className="min-[720px]:self-end"><SummaryTime info={info} /></div>
-          <p className="field-note text-[14px] leading-[20px] text-ink-2">확인이 늦어지면 알림도 늦어져요</p>
           {info.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
         </Setting>
         <Setting name="받을 알림" help="요약과 마감을 고르면 하루 전과 3시간 전에도 알려요">
@@ -768,7 +768,7 @@ function AboutMe({ model }: { model: SettingsModel }) {
       </Setting>;
     })}
     {/* 이름과 단추가 한 줄뿐인 줄은 PC에서 세로 가운데로 맞춘다(이름이 위에 붙고 단추만 아래로 처지지 않게). */}
-    <Setting inline name="저장" below={over ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{PROFILE_TEXT_LIMIT}자 이하로 적어 주세요</p> : undefined}>
+    <Setting inline name="자기소개 저장" below={over ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{PROFILE_TEXT_LIMIT}자 이하로 적어 주세요</p> : undefined}>
       <button type="button" className={SOLID_BUTTON} disabled={!ready || !changed || over}
         onClick={() => model.saveProfile({ ...profile, interests: drafts.interests.trim(), wants: drafts.wants.trim(), avoids: drafts.avoids.trim() })}>저장하기</button>
     </Setting>
@@ -838,18 +838,18 @@ function ProgramEditor({ programs, ready, onChange }: { programs: Program[]; rea
   </div>;
   return <>
     <Setting inline name="주전공" help={main ? name(main) : '아직 없어요'}>
-      <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
+      <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
     </Setting>
     {editing === 'main' ? picker : null}
     {/* 주전공처럼 제목 오른쪽에서 추가하고, 값·빼기는 아래 목록의 같은 행에 둔다. */}
     <Setting inline name="복수전공" help={doubles.length ? undefined : '없어요'}
       below={doubles.length ? <ul className="m-0 grid list-none gap-[4px] p-0">
         {doubles.map((program) => <SettingItem key={programKey(program)} label={name(program)} action={
-          <button type="button" className={GHOST_BUTTON} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
+          <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
             onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>빼기</button>
         } />)}
       </ul> : undefined}>
-      {main && programs.length < MAX_PROGRAMS ? <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
+      {main && programs.length < MAX_PROGRAMS ? <button type="button" className={`${GHOST_BUTTON} min-w-[88px]`} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
     </Setting>
     {editing === 'double' ? picker : null}
   </>;
@@ -868,16 +868,17 @@ function Profile({ model }: { model: SettingsModel }) {
       <div><p className="setting-name text-[15px] leading-[22px] font-semibold">{model.name ?? model.email ?? '로그인됨'}</p>{model.name && model.email ? <p className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{model.email}</p> : null}</div>
     </div>
     <Section id="s-major" title="전공">
+      <p className={SECTION_NOTE}>전공과 학교 정보는 고르면 바로 저장돼요</p>
       <ProgramEditor programs={profile.programs} ready={ready} onChange={(programs) => save({ programs })} />
     </Section>
     <Section id="s-school" title="학교 정보">
       <Setting name="학년" help="인턴 공고의 지원 자격을 가릴 때만 써요"><SegmentedChoice label="학년" noWrap value={profile.year} disabled={!ready}
         options={YEARS.map((year) => [year, year === 5 ? '5학년~' : `${year}학년`] as const)} onPick={(year) => save({ year })} /></Setting>
-      <Setting name="학기"><SegmentedChoice label="학기" value={profile.semester} disabled={!ready}
+      <Setting name="학기" help={profile.semester === null ? '아직 고르지 않았어요' : undefined}><SegmentedChoice label="학기" value={profile.semester} disabled={!ready}
         options={SEMESTERS.map((value) => [value, `${value}학기`] as const)} onPick={(semester) => save({ semester })} /></Setting>
       <Setting name="재학 상태"><SegmentedChoice label="재학 상태" value={profile.enrollmentStatus} disabled={!ready}
         options={ENROLLMENT.map((value) => [value, value] as const)} onPick={(enrollmentStatus) => save({ enrollmentStatus })} /></Setting>
-      <Setting name="병역"><SegmentedChoice label="병역" value={profile.militaryService} disabled={!ready}
+      <Setting name="병역" help={profile.militaryService === null ? '아직 고르지 않았어요' : undefined}><SegmentedChoice label="병역" value={profile.militaryService} disabled={!ready}
         options={MILITARY.map((value) => [value, value] as const)} onPick={(militaryService) => save({ militaryService })} /></Setting>
     </Section>
     <Section id="s-internship" title="인턴십 졸업요건">

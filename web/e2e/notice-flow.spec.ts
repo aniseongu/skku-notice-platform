@@ -3604,11 +3604,12 @@ for (const width of [360, 412, 1000, 1440]) {
       expect(button!.height).toBeGreaterThanOrEqual(44);
     };
     await onRight('주전공', '바꾸기');
-    // 복수전공 항목은 한 줄씩: 항목명 왼쪽, 빼기 오른쪽(추가하기와 같은 오른쪽 끝).
+    // 짧은 추가·빼기 단추는 사용자 요청대로 오른쪽에 모으고 폭도 맞춘다.
     const remove = await screen.getByRole('button', { name: '경영학과 빼기' }).boundingBox();
     const addBtn = await screen.getByRole('button', { name: '추가하기' }).boundingBox();
     await onRight('복수전공', '추가하기');
-    expect(remove!.y).toBeGreaterThanOrEqual(addBtn!.y + addBtn!.height - 1);   // 추가하기는 제목 줄, 항목은 바로 아래
+    expect(remove!.y).toBeGreaterThanOrEqual(addBtn!.y + addBtn!.height - 1);
+    expect(Math.abs(remove!.width - addBtn!.width)).toBeLessThan(2);
     const value = await screen.getByText('경영학과 (경영대학)', { exact: true }).boundingBox();
     expect(remove!.x).toBeGreaterThan(value!.x + value!.width);
     expect(remove!.y).toBeLessThan(value!.y + value!.height);
@@ -3665,7 +3666,7 @@ for (const width of [360, 412, 1000, 1440]) {
     expect(button!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     // 화면 모드도 프로필과 똑같이 설명 아래 전체 폭이다.
-    const modeRow = screen.locator('.setting', { has: screen.getByRole('radiogroup', { name: '화면 모드' }) });
+    const modeRow = screen.locator('.setting', { has: page.getByRole('radiogroup', { name: '화면 모드' }) });
     const mode = (await modeRow.getByRole('radiogroup').boundingBox())!;
     const modeText = (await modeRow.locator('.setting-text').boundingBox())!;
     expect(mode.y).toBeGreaterThanOrEqual(modeText.y + modeText.height);
@@ -3735,7 +3736,7 @@ for (const width of [360, 412, 1000, 1440]) {
     await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true,
       calendarId: 'example@group.calendar.google.com', calendarAuto: { active: true, error: null, lastRunAt: null },
       syncCalendarNow: 'fn:sync', disconnectCalendar: 'fn:disconnect' });
-    const row = screen.locator('.setting', { has: screen.getByRole('button', { name: '지금 반영하기' }) });
+    const row = screen.locator('.setting', { has: page.getByRole('button', { name: '지금 반영하기' }) });
     const sync = row.getByRole('button', { name: '지금 반영하기' });
     const disconnect = row.getByRole('button', { name: '연결 끊기' });
     await expect(sync).toBeVisible();
