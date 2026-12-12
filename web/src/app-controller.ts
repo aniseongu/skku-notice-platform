@@ -53,6 +53,7 @@ import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type Settings
 import { clearAdminCache } from './admin/admin-cache-clear';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
+import { clearBodyCache, loadBodyCache, mergeBodySnapshot, saveBodyCache } from './body-cache';
 import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
@@ -692,6 +693,7 @@ export class AppController extends Reactive {
             this.inboxOpenId = null; this.inboxOpenFocus = null; this.focusQuestionsId = null; this.focusTeamId = null; this.focusQuestionsReloading = false; this.focusTeamReloading = false;
             this.selectedId = null; this.openedId = null;
             void clearDetailCache(previousUserId);
+            void clearBodyCache(previousUserId);
           }
           if (previousUserId && !userId) {
             void clearListCache(previousUserId);
@@ -2999,7 +3001,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, requestedEpoch)) return;
       const epoch = this.advanceAccountEpoch();
       const isCurrent = () => this.isCurrentAccount(userId, epoch);
-      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId), clearAdminCache(userId)]);
+      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId), clearBodyCache(userId), clearAdminCache(userId)]);
       await releaseInbox(userId, { isCurrent });
       await this.releasePush(userId, isCurrent);
       if (!isCurrent()) return;
@@ -4239,8 +4241,11 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     });
   }
 
+  private bodyReadTokens = new Map<string, AbortController>();
+
   body(notice: Notice): NoticeBody | null | 'loading' {
     const { bodies, generatedAt: generation, subscriptionsEpoch: epoch } = this;
+    const userId = this.authUserId;
     const cached = bodies.get(notice.id);
     const fallback = this.deepNotice?.notice.id === notice.id ? this.deepNotice.body : null;
     if (cached && cached !== 'loading') return cached;
@@ -4250,16 +4255,46 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     bodies.set(notice.id, 'loading');
     const controller = new AbortController();
     this.bodyAborts.set(notice.id, controller);
+    (this.bodyReadTokens ??= new Map()).set(notice.id, controller);
+    const current = () => userId === this.authUserId && epoch === this.subscriptionsEpoch
+      && generation === this.generatedAt && bodies === this.bodies && !controller.signal.aborted
+      && this.bodyReadTokens.get(notice.id) === controller;
+    const publish = (body: NoticeBody) => {
+      if (!current() || this.bodyAborts.get(notice.id) !== controller) return;
+      const previous = bodies.get(notice.id);
+      bodies.set(notice.id, mergeBodySnapshot(previous && previous !== 'loading' ? previous : null, body));
+      this.requestUpdate();
+    };
+    // Restore one account-scoped body without waiting before starting its network refresh.
+    if (userId && !reusable) void loadBodyCache(userId, notice, current).then((body) => {
+      if (!body || !current()) return;
+      const previous = bodies.get(notice.id);
+      if (previous && previous !== 'loading') {
+        const cachedAt = Date.parse(body.fetched_at ?? ''), liveAt = Date.parse(previous.fetched_at ?? '');
+        if (!Number.isFinite(cachedAt) || (Number.isFinite(liveAt) && cachedAt < liveAt)) return;
+        const merged = mergeBodySnapshot(body, previous);
+        if (merged === previous) return;
+        bodies.set(notice.id, merged);
+      } else bodies.set(notice.id, body);
+      this.requestUpdate();
+    });
     const reading = reusable && authClient
-      ? loadPublicBody(authClient, notice.source_id, notice.article_no, controller.signal, reusable)
-      : fetchBody(notice, controller.signal);
+      ? loadPublicBody(authClient, notice.source_id, notice.article_no, controller.signal, reusable, publish)
+      : fetchBody(notice, controller.signal, publish);
     withTimeout(reading, 20_000, () => controller.abort()).catch(() => null).then((body) => {
       if (this.bodyAborts.get(notice.id) !== controller) return;
       this.bodyAborts.delete(notice.id);
-      if (bodies !== this.bodies || bodies.get(notice.id) !== 'loading') return;
+      if (bodies !== this.bodies) return;
       // 계정이 바뀌었거나(epoch) 목록 세대가 바뀌었으면 결과를 버리고 'loading'을 지워 다음 그림에서 다시 요청한다.
-      if (epoch !== this.subscriptionsEpoch || generation !== this.generatedAt) bodies.delete(notice.id);
-      else bodies.set(notice.id, body);
+      if (userId !== this.authUserId || epoch !== this.subscriptionsEpoch || generation !== this.generatedAt) bodies.delete(notice.id);
+      else {
+        const previous = bodies.get(notice.id);
+        // A timeout in supplementary OCR must not erase text or a cached body already painted.
+        const before = previous && previous !== 'loading' ? previous : null;
+        const result = body ? mergeBodySnapshot(before, body) : before;
+        bodies.set(notice.id, result);
+        if (body && result && userId) void saveBodyCache(userId, notice, result, current);
+      }
       this.requestUpdate();
     });
     return reusable ?? 'loading';
@@ -4269,12 +4304,14 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
   abortBodies(): void {
     for (const controller of this.bodyAborts.values()) controller.abort();
     this.bodyAborts.clear();
+    this.bodyReadTokens?.clear();
   }
 
   /** '본문 다시 불러오기': 멈춘 옛 요청을 끊고 새로 한 번만 요청한다. */
   retryBody(notice: Notice): void {
     this.bodyAborts.get(notice.id)?.abort();
     this.bodyAborts.delete(notice.id);
+    this.bodyReadTokens?.delete(notice.id);
     this.bodies.delete(notice.id);
     this.requestUpdate();
   }

@@ -63,7 +63,8 @@ export async function loadSavedNoticeDetails(client: SupabaseClient, ids: readon
   return notices;
 }
 
-export async function loadPublicBody(client: SupabaseClient, sourceId: string, articleNo: string, signal?: AbortSignal, existing?: NoticeBody): Promise<NoticeBody | null> {
+export async function loadPublicBody(client: SupabaseClient, sourceId: string, articleNo: string, signal?: AbortSignal, existing?: NoticeBody, onReady?: (body: NoticeBody) => void): Promise<NoticeBody | null> {
+  if (signal?.aborted) return null;
   const id = `${sourceId}/${articleNo}`;
   // 신호가 있으면 쿼리 빌더에 달아 시간 초과나 계정 전환 때 요청 자체를 끊는다.
   const limited = <Q,>(query: Q): Q => (signal && typeof (query as { abortSignal?: unknown }).abortSignal === 'function'
@@ -73,15 +74,20 @@ export async function loadPublicBody(client: SupabaseClient, sourceId: string, a
   const query = existing
     ? notices.select('id,attachments,images,fetched_at')
     : notices.select('id,body,body_html,attachments,images,fetched_at');
-  const [bodyResult, ocrResult] = await Promise.all([
-    limited(query.eq('id', id)).maybeSingle(),
-    Promise.resolve(limited(client.from('platform_notice_images').select('image_url,platform_ocr_cache(extracted_text)')
-      .eq('notice_id', id).eq('status', 'ready')).limit(3)).catch(() => null),
-  ]);
+  const bodyPending = limited(query.eq('id', id)).maybeSingle();
+  const ocrPending = Promise.resolve(limited(client.from('platform_notice_images').select('image_url,platform_ocr_cache(extracted_text)')
+    .eq('notice_id', id).eq('status', 'ready')).limit(3)).catch(() => null);
+  const bodyResult = await bodyPending;
   const { error } = bodyResult;
   const data = bodyResult.data as Pick<NoticeBody, 'id' | 'attachments' | 'images' | 'fetched_at'>
     & Partial<Pick<NoticeBody, 'body' | 'body_html'>> | null;
   if (error || !data || !data.fetched_at) return existing ?? null;
+  const body: NoticeBody = { version: 1, id: data.id, summary: null, body: existing ? existing.body : data.body ?? null, body_html: existing ? existing.body_html : data.body_html,
+    body_status: 'ready', attachments: data.attachments, images: data.images,
+    body_from_image: false, ocr_text: [], fetched_at: data.fetched_at };
+  // OCR is supplementary: paint the original text/images as soon as their own query finishes.
+  if (!signal?.aborted) onReady?.(body);
+  const ocrResult = await ocrPending;
   const rows = (ocrResult?.error ? [] : ocrResult?.data ?? []) as unknown as
     { image_url: string; platform_ocr_cache: { extracted_text?: unknown } | null }[];
   const images: unknown[] = Array.isArray(data.images) ? data.images : [];
@@ -89,7 +95,5 @@ export async function loadPublicBody(client: SupabaseClient, sourceId: string, a
     .map((row) => row.platform_ocr_cache?.extracted_text)
     .filter((text): text is string => typeof text === 'string' && !!text.trim())
     .map((text) => text.slice(0, 100_000)))];
-  return { version: 1, id: data.id, summary: null, body: existing ? existing.body : data.body ?? null, body_html: existing ? existing.body_html : data.body_html,
-    body_status: 'ready', attachments: data.attachments, images: data.images,
-    body_from_image: false, ocr_text: ocrText, fetched_at: data.fetched_at };
+  return { ...body, ocr_text: ocrText };
 }

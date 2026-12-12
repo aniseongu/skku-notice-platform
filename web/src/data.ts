@@ -68,13 +68,15 @@ export interface NoticeBody {
   fetched_at: string | null;
 }
 
-export async function fetchBody(notice: Notice, signal?: AbortSignal): Promise<NoticeBody | null> {
+export async function fetchBody(notice: Notice, signal?: AbortSignal, onReady?: (body: NoticeBody) => void): Promise<NoticeBody | null> {
   // 주소에 들어가는 값은 형식을 확인한 뒤에만 쓴다.
   if (!/^[\w-]+$/.test(notice.source_id) || !/^\d+$/.test(notice.article_no)) return null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal?.aborted) return null;
     try {
-      const body = await fetchJson<NoticeBody>(`notices/${notice.source_id}/${notice.article_no}.json`, true, signal);
+      const body = authClient && !(import.meta.env.DEV && requested)
+        ? await loadPublicBody(authClient, notice.source_id, notice.article_no, signal, undefined, onReady)
+        : await fetchJson<NoticeBody>(`notices/${notice.source_id}/${notice.article_no}.json`, true, signal);
       if (body) return body;
     } catch { /* 일시적인 네트워크 오류는 한 번 더 확인한다. */ }
     if (attempt === 0) await abortableDelay(800, signal);

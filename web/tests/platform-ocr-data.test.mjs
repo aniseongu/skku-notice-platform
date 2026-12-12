@@ -25,3 +25,29 @@ test('detail includes only current image OCR and keeps body when OCR is unavaila
   assert.deepEqual(fallback.ocr_text, []);
   assert.equal(fallback.body, '본문');
 });
+
+test('text and attachments are published before a delayed OCR response, then OCR enriches the same body', async () => {
+  let finishOcr;
+  const delayed = new Promise(resolve => { finishOcr = resolve; });
+  const painted = [];
+  let settled = false;
+  const pending = loadPublicBody(clientFor(delayed), 'school', '1', undefined, undefined, body => painted.push(body))
+    .then(result => { settled = true; return result; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(painted.length, 1, 'body must not wait for OCR');
+  assert.equal(painted[0].body, '본문');
+  assert.deepEqual(painted[0].images, ['https://www.skku.edu/a.png']);
+  assert.deepEqual(painted[0].attachments, []);
+  assert.equal(settled, false);
+  finishOcr({ data: [{ image_url: 'https://www.skku.edu/a.png', platform_ocr_cache: { extracted_text: '늦게 받은 글' } }], error: null });
+  const enriched = await pending;
+  assert.deepEqual(enriched.ocr_text, ['늦게 받은 글']);
+  assert.equal(enriched.body, painted[0].body);
+});
+
+test('an aborted body read never publishes a partial response', async () => {
+  const controller = new AbortController(); controller.abort();
+  const painted = [];
+  await loadPublicBody(clientFor({ data: [], error: null }), 'school', '1', controller.signal, undefined, body => painted.push(body));
+  assert.deepEqual(painted, []);
+});

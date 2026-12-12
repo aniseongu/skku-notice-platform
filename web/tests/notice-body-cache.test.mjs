@@ -4,6 +4,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import vm from 'node:vm';
+import { mergeBodySnapshot } from '../src/body-cache.ts';
 
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const methods = ['  async refresh(', '  body(', '  abortBodies(', '  retryBody('].map((start) =>
@@ -14,10 +15,13 @@ const script = new vm.Script(stripTypeScriptTypes(`${timeout}\n(class { ${method
 const notice = { id: 'coop-1', source_id: 'coop', article_no: '1' };
 const newBody = { id: notice.id, body: '새 본문' };
 
-function setup() {
-  const requests = [];
+function setup({ owner = null, cached = null } = {}) {
+  const requests = [], writes = [];
   const Controller = script.runInNewContext({
-    fetchBody: (_notice, signal) => new Promise((resolve) => requests.push({ generation: app.generatedAt, resolve, signal })),
+    fetchBody: (_notice, signal, publish) => new Promise((resolve) => requests.push({ generation: app.generatedAt, resolve, signal, publish })),
+    authClient: null, mergeBodySnapshot,
+    loadBodyCache: () => typeof cached === 'function' ? cached() : Promise.resolve(cached),
+    saveBodyCache: (_owner, _notice, body, current) => { if (current()) writes.push(body); return Promise.resolve(); },
     fetchJson: async () => ({ generated_at: 'new', notices: [notice], sources: [] }),
     isExpired: () => false,
     PAUSED_SOURCES: new Set(),
@@ -28,10 +32,10 @@ function setup() {
     clearTimeout,
   });
   const app = Object.assign(new Controller(), {
-    bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, generatedAt: 'old', board: 'all',
+    authUserId: owner, bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, generatedAt: 'old', board: 'all',
     hasCoop: () => true, syncStates() {}, tab: () => 'saved', requestUpdate() {},
   });
-  return { app, requests };
+  return { app, requests, writes };
 }
 
 test('a stale body response clears its loading entry and triggers one request for the current generation', async () => {
@@ -116,4 +120,97 @@ test('a late response after an account switch is discarded and the request is ab
   requests[0].resolve({ body: '이전 계정 본문' });
   await setImmediate();
   assert.equal(app.bodies.has(notice.id), false);
+});
+
+
+test('the core body paints while OCR is pending and its later enrichment replaces the partial body', async () => {
+  const { app, requests, writes } = setup({ owner: 'a' });
+  app.body(notice);
+  const core = { ...newBody, ocr_text: [] };
+  requests[0].publish(core);
+  assert.equal(app.body(notice), core);
+  const enriched = { ...core, ocr_text: ['late OCR'] };
+  requests[0].resolve(enriched); await setImmediate();
+  assert.equal(app.body(notice), enriched);
+  assert.equal(writes.at(-1), enriched);
+  assert.equal(requests.length, 1);
+});
+
+test('a persisted body paints before the network response and the live result refreshes it', async () => {
+  const old = { ...newBody, body: 'cached' };
+  const { app, requests, writes } = setup({ owner: 'a', cached: old });
+  assert.equal(app.body(notice), 'loading');
+  await setImmediate();
+  assert.equal(app.body(notice), old);
+  requests[0].resolve(newBody); await setImmediate();
+  assert.equal(app.body(notice), newBody);
+  assert.equal(writes.at(-1), newBody);
+});
+
+test('a delayed IndexedDB result cannot replace a newer partial network body', async () => {
+  let release;
+  const { app, requests } = setup({ owner: 'a', cached: () => new Promise(resolve => { release = resolve; }) });
+  app.body(notice);
+  requests[0].publish(newBody);
+  release({ ...newBody, body: 'old disk cache' }); await setImmediate();
+  assert.equal(app.body(notice), newBody);
+  requests[0].resolve(newBody); await setImmediate();
+});
+
+test('an account switch discards both a delayed cache restore and a late partial body', async () => {
+  let release;
+  const { app, requests, writes } = setup({ owner: 'a', cached: () => new Promise(resolve => { release = resolve; }) });
+  app.body(notice);
+  app.abortBodies(); app.subscriptionsEpoch++; app.authUserId = 'b'; app.bodies.clear();
+  release(newBody); requests[0].publish(newBody); requests[0].resolve(newBody); await setImmediate();
+  assert.equal(app.bodies.has(notice.id), false);
+  assert.equal(writes.length, 0);
+});
+
+test('an OCR timeout preserves the original body already on screen', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { app, requests } = setup({ owner: 'a' });
+  app.body(notice); requests[0].publish(newBody);
+  t.mock.timers.tick(20_000); await setImmediate();
+  assert.equal(requests[0].signal.aborted, true);
+  assert.equal(app.body(notice), newBody);
+});
+
+
+test('an older server response cannot replace a newer persisted snapshot on screen or on disk', async () => {
+  const newest = { ...newBody, fetched_at: '2026-12-12T02:00:00Z' };
+  const stale = { ...newBody, body: 'stale server', fetched_at: '2026-12-12T01:00:00Z' };
+  const { app, requests, writes } = setup({ owner: 'a', cached: newest });
+  app.body(notice); await setImmediate();
+  requests[0].publish(stale);
+  assert.equal(app.body(notice), newest);
+  requests[0].resolve(stale); await setImmediate();
+  assert.equal(app.body(notice), newest);
+  assert.equal(writes.at(-1), newest);
+});
+
+test('partial responses never erase stored OCR for the same snapshot and are not persisted', async () => {
+  const complete = { ...newBody, fetched_at: '2026-12-12T02:00:00Z', ocr_text: ['cached OCR'] };
+  const partial = { ...complete, ocr_text: [] };
+  const { app, requests, writes } = setup({ owner: 'a', cached: complete });
+  app.body(notice); await setImmediate(); requests[0].publish(partial);
+  assert.deepEqual(app.body(notice).ocr_text, ['cached OCR']);
+  assert.equal(writes.length, 0);
+  requests[0].resolve(partial); await setImmediate();
+  assert.deepEqual(app.body(notice).ocr_text, ['cached OCR']);
+  assert.deepEqual(writes.at(-1).ocr_text, ['cached OCR']);
+});
+
+test('a newer disk snapshot may arrive after the older final response but never after retry', async () => {
+  for (const retried of [false, true]) {
+    let release;
+    const newest = { ...newBody, body: 'newest disk', fetched_at: '2026-12-12T03:00:00Z' };
+    const stale = { ...newBody, body: 'old server', fetched_at: '2026-12-12T02:00:00Z' };
+    const { app, requests } = setup({ owner: 'a', cached: () => new Promise(resolve => { release = resolve; }) });
+    app.body(notice); requests[0].resolve(stale); await setImmediate();
+    assert.equal(app.body(notice), stale);
+    if (retried) app.retryBody(notice);
+    release(newest); await setImmediate();
+    assert.equal(app.bodies.get(notice.id), retried ? undefined : newest);
+  }
 });
