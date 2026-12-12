@@ -23,31 +23,63 @@ export async function saveKeywordsPreference(client: SupabaseClient, userId: str
   if (error) throw error;
 }
 
-/** 계정에 저장된 게시판 순서. 열이 아직 없으면(마이그레이션 전) 조용히 null을 돌려준다. */
-export async function loadBoardOrderPreference(client: SupabaseClient, userId: string): Promise<{ available: boolean; order: string[] }> {
-  const { data, error } = await client.from('user_preferences').select('board_order').eq('user_id', userId).maybeSingle();
-  if (error) return { available: false, order: [] };
-  return { available: true, order: parseBoardOrder(data?.board_order) };
+/** 서버에서 읽은 순서. unset: 서버 값이 null(미설정)이다. tokens: 서버가 갱신 시각 토큰 열을 가지고 있다(없으면 옛 서버). */
+export interface OrderRead { available: boolean; order: string[]; unset: boolean; token: string | null; tokens: boolean }
+
+const ORDER_PARSE = { board: parseBoardOrder, saved: parseSavedOrder } as const;
+const undefinedColumn = (error: unknown) => (error as { code?: unknown })?.code === '42703';
+
+/** 순서와 그 토큰을 읽는다. 토큰 열이 없으면(운영 적용 전) 순서만 읽는 옛 방식으로 되돌아간다. 토큰은 정밀도를 잃지 않게 문자열 그대로 둔다. */
+async function loadOrder(client: SupabaseClient, userId: string, kind: 'board' | 'saved', strict: boolean): Promise<OrderRead> {
+  const column = `${kind}_order`;
+  const parse = ORDER_PARSE[kind];
+  const withToken = await client.from('user_preferences').select(`${column},${column}_updated_at`).eq('user_id', userId).maybeSingle();
+  if (!withToken.error) {
+    const row = withToken.data as Record<string, unknown> | null;
+    const raw = row?.[column];
+    const token = row?.[`${column}_updated_at`];
+    return { available: true, order: parse(raw ?? null), unset: !Array.isArray(raw), token: typeof token === 'string' ? token : null, tokens: true };
+  }
+  if (!undefinedColumn(withToken.error)) {
+    if (strict) throw withToken.error;
+    return { available: false, order: [], unset: true, token: null, tokens: false };
+  }
+  const { data, error } = await client.from('user_preferences').select(column).eq('user_id', userId).maybeSingle();
+  if (error) {
+    if (undefinedColumn(error) || !strict) return { available: false, order: [], unset: true, token: null, tokens: false };
+    throw error;
+  }
+  return { available: true, order: parse((data as Record<string, unknown> | null)?.[column] ?? null), unset: false, token: null, tokens: false };
 }
+
+export const loadBoardOrderPreference = (client: SupabaseClient, userId: string) => loadOrder(client, userId, 'board', false);
+export const loadSavedOrderPreference = (client: SupabaseClient, userId: string) => loadOrder(client, userId, 'saved', true);
 
 export async function saveBoardOrderPreference(client: SupabaseClient, userId: string, order: string[]): Promise<void> {
   const { error } = await client.from('user_preferences').upsert({ user_id: userId, board_order: order }, { onConflict: 'user_id' });
   if (error) throw error;
 }
 
-/** 계정에 저장된 저장 목록 순서. 열이 아직 없으면(마이그레이션 전) available이 false다. */
-export async function loadSavedOrderPreference(client: SupabaseClient, userId: string): Promise<{ available: boolean; order: string[] }> {
-  const { data, error } = await client.from('user_preferences').select('saved_order').eq('user_id', userId).maybeSingle();
-  if (error) {
-    if ((error as { code?: unknown }).code === '42703') return { available: false, order: [] };   // 열 없음(마이그레이션 전)만 '없음'이다
-    throw error;   // 그 밖은 일시 오류라 다음 갱신에서 다시 읽는다
-  }
-  return { available: true, order: parseSavedOrder(data?.saved_order) };
-}
-
 export async function saveSavedOrderPreference(client: SupabaseClient, userId: string, order: string[]): Promise<void> {
   const { error } = await client.from('user_preferences').upsert({ user_id: userId, saved_order: order }, { onConflict: 'user_id' });
   if (error) throw error;
+}
+
+/** 순서 쓰기 RPC가 서버에 없다(운영 적용 전). 이때는 옛 직접 쓰기로 되돌아간다. */
+export class OrderRpcMissing extends Error {}
+export interface OrderWriteResult { applied: boolean; order: string[]; token: string | null }
+
+/** 비교 후 쓰기. expected는 내가 읽은 토큰(문자열 그대로, 없으면 null). 충돌(applied=false)이면 서버의 현재 값과 토큰을 돌려준다. */
+export async function syncOrderPreference(client: SupabaseClient, kind: 'board' | 'saved', order: string[], expected: string | null): Promise<OrderWriteResult> {
+  const { data, error } = await client.rpc('sync_preference_order', { p_kind: kind, p_order: order, p_expected_updated_at: expected });
+  if (error) {
+    const code = (error as { code?: unknown }).code, status = (error as { status?: unknown }).status;
+    if (code === '42883' || code === 'PGRST202' || status === 404) throw new OrderRpcMissing();
+    throw error;
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as { applied?: unknown; order_value?: unknown; order_updated_at?: unknown } | null;
+  if (!row || typeof row.applied !== 'boolean') throw new Error('순서 저장 응답이 올바르지 않아요');
+  return { applied: row.applied, order: ORDER_PARSE[kind](row.order_value ?? null), token: typeof row.order_updated_at === 'string' ? row.order_updated_at : null };
 }
 
 /** 내 질문에 답이 달리면 알릴지. 열이 아직 없으면(마이그레이션 전) null이라 스위치를 숨긴다. 행이 없으면 기본값(켜짐). */

@@ -12,7 +12,9 @@ test('normalizes keywords and enforces account preference limits', () => {
 const fakeClient = (error, data = null) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error }) }) }) }) });
 
 test('saved order: only a missing column means unavailable; other errors are transient and thrown', async () => {
-  assert.deepEqual(await loadSavedOrderPreference(fakeClient({ code: '42703' }), 'u'), { available: false, order: [] });
+  const missing = await loadSavedOrderPreference(fakeClient({ code: '42703' }), 'u');
+  assert.equal(missing.available, false); assert.deepEqual([...missing.order], []);
   await assert.rejects(loadSavedOrderPreference(fakeClient({ code: '57014', message: 'timeout' }), 'u'));
-  assert.deepEqual(await loadSavedOrderPreference(fakeClient(null, { saved_order: ['a', 'a', 'b'] }), 'u'), { available: true, order: ['a', 'b'] });
+  const ok = await loadSavedOrderPreference(fakeClient(null, { saved_order: ['a', 'a', 'b'] }), 'u');
+  assert.equal(ok.available, true); assert.deepEqual([...ok.order], ['a', 'b']);
 });

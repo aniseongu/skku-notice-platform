@@ -10,7 +10,7 @@ import { setLocalOwner } from '../src/local-scope.ts';
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue('].map(method).join('\n')} })`);
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };

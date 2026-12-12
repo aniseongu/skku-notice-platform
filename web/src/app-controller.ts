@@ -20,9 +20,10 @@ import { EMPTY_EXPERIENCES, createQuestionsApi, isQeUnavailable, qeErrorMessage,
 import type { QuestionsModel, ReviewDraft } from './questions-section';
 import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
-import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
+import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
 import { loadNoticeStates, loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, type OrderKind } from './order-sync';
 import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
 import { composeSummaryTime, deleteDevice, loadDevices, loadSummaryTime, saveCanvasMode, saveDeviceAlertAll, saveDeviceName, saveSummaryTime, suggestDeviceName, type CanvasMode, type Device } from './devices';
@@ -764,7 +765,7 @@ export class AppController extends Reactive {
           this.boardOrder = loadBoardOrder();
           this.boardOrderStatus = '';
           this.boardOrderAccount = false;
-          this.savedOrder = loadSavedOrder(); this.savedOrderStatus = ''; this.savedOrderAccount = false; this.savedOrderTouched = false;
+          this.orderTokens = {}; this.savedOrder = loadSavedOrder(); this.savedOrderStatus = ''; this.savedOrderAccount = false; this.savedOrderTouched = false;
           const startRead = initialReadState(loadReadState(), !!userId);
           this.readState = startRead.state;
           this.needsReadBaseline = startRead.needsBaseline;
@@ -1284,7 +1285,7 @@ export class AppController extends Reactive {
     }
     const changes = added ? [{ id: notice.id, saved: true }] : savedMembers.map((member) => ({ id: member.id, saved: false }));
     const queueUser = this.authUserId, queueEpoch = this.subscriptionsEpoch;
-    const ids = changes.map((change) => change.id).filter((id) => this.isSyncable(id));
+    const ids = changes.map((change) => change.id).filter((id) => !this.isExternalNotice(id));
     for (const change of changes) this.savedChangedAt.set(change.id, ++this.savedChangeCount);
     if (queueUser && ids.length) {
       // 보내지 못해도 삭제 의도가 새로고침 뒤에 사라지지 않게 먼저 계정별로 적어 둔다(외부 공고는 계정에 올리지 않으니 넣지 않는다).
@@ -1312,7 +1313,7 @@ export class AppController extends Reactive {
     const guard = async () => this.isCurrentAccount(userId, epoch) && await sessionIs(client, userId) && this.isCurrentAccount(userId, epoch);
     const queue = loadSavedQueue(userId);
     const targets = (only ?? [...queue.keys()]).filter((id) => {
-      if (this.isSyncable(id)) return true;
+      if (!this.isExternalNotice(id)) return true;
       if (queue.delete(id)) storeSavedQueue(userId, queue);   // 계정에 올리지 않는 외부 공고는 큐에서 정리한다
       return false;
     });
@@ -1807,53 +1808,115 @@ export class AppController extends Reactive {
   async refreshBoardOrder(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
-      const { available, order } = await loadBoardOrderPreference(authClient, userId);
-      if (epoch !== this.subscriptionsEpoch) return;
-      this.boardOrderAccount = available;
-      if (!available) return;
-      if (order.length) { this.boardOrder = order; remember('board-order', JSON.stringify(order)); }
-      else if (this.boardOrder.length) void this.saveBoardOrderToAccount(this.boardOrder, false);
+      const read = await loadBoardOrderPreference(authClient, userId);
+      if (!this.isCurrentAccount(userId, epoch)) return;
+      this.boardOrderAccount = read.available;
+      if (!read.available) return;
+      this.applyOrderRead('board', userId, read);
       this.recordSetting(userId, epoch, 'boardOrder', this.boardOrder);
     } catch { /* 계정에 못 읽으면 이 기기의 순서를 그대로 쓴다 */ }
+  }
+
+  private orderTokens: Partial<Record<OrderKind, boolean>> = {};
+
+  private setOrderLocal(kind: OrderKind, order: string[]): void {
+    if (kind === 'board') { this.boardOrder = order; remember('board-order', JSON.stringify(order)); }
+    else { this.savedOrder = order; remember('saved-order', JSON.stringify(order)); }
+  }
+
+  /**
+   * 서버에서 읽은 순서를 이 기기와 맞춘다(규칙은 order-sync.ts). 서버가 권위이고, 이 기기에서 못 올린 변경은
+   * 서버 토큰이 마지막으로 본 것과 같을 때만 올린다. 토큰 열이 없는 서버(운영 적용 전)에서는 옛 방식을 쓴다.
+   */
+  private applyOrderRead(kind: OrderKind, userId: string, read: OrderRead): void {
+    const local = kind === 'board' ? this.boardOrder : this.savedOrder;
+    const state = loadOrderSync(userId, kind);
+    this.orderTokens[kind] = read.tokens;
+    if (!read.tokens) {
+      const decision = decideOrder(read.order, local, state);
+      if (decision.action === 'upload') void this.saveOrderToAccount(kind, decision.order, false, decision.rev);
+      else {
+        if (decision.action === 'adopt') this.setOrderLocal(kind, decision.order);
+        storeOrderSync(userId, kind, { ...state, synced: true });
+      }
+      return;
+    }
+    const decision = decideOrderToken({ order: read.unset ? null : read.order, token: read.token }, local, state);
+    if (decision.action === 'upload') {
+      storeOrderSync(userId, kind, { ...state, synced: true, token: read.token });   // 올릴 때 이 토큰을 기대값으로 보낸다
+      void this.saveOrderToAccount(kind, decision.order, false, decision.rev);
+      return;
+    }
+    if (decision.action === 'adopt') this.setOrderLocal(kind, decision.order);
+    storeOrderSync(userId, kind, { synced: true, token: read.token, pending: decision.action === 'adopt' && decision.conflict ? null : state.pending });
+  }
+
+  /** 순서 하나를 서버에 쓴다. 토큰 서버면 비교 후 쓰기(충돌이면 서버 값을 채택하고 같은 내용을 다시 올리지 않는다), 아니면 옛 직접 쓰기. */
+  private async writeOrder(kind: OrderKind, userId: string, epoch: number, client: NonNullable<typeof authClient>, order: string[], rev: number | null): Promise<'applied' | 'conflict'> {
+    if (this.orderTokens[kind]) {
+      try {
+        const result = await syncOrderPreference(client, kind, order, loadOrderSync(userId, kind).token ?? null);
+        const state = loadOrderSync(userId, kind);
+        if (result.applied) {
+          storeOrderSync(userId, kind, { ...state, synced: true, token: result.token, pending: rev !== null && state.pending?.rev === rev ? null : state.pending });
+          return 'applied';
+        }
+        storeOrderSync(userId, kind, { synced: true, token: result.token, pending: null });
+        if (this.isCurrentAccount(userId, epoch)) this.setOrderLocal(kind, result.order);
+        return 'conflict';
+      } catch (error) {
+        if (!(error instanceof OrderRpcMissing)) throw error;
+        this.orderTokens[kind] = false;
+      }
+    }
+    await (kind === 'board' ? saveBoardOrderPreference(client, userId, order) : this.persistSavedOrder(userId, order));
+    this.settleOrder(userId, kind, rev);
+    return 'applied';
+  }
+
+  private saveOrderToAccount(kind: OrderKind, order: string[], report: boolean, rev: number | null): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId) return Promise.resolve();
+    const client = authClient;
+    const board = kind === 'board';
+    const latest = () => (board ? this.boardOrder : this.savedOrder) === order;
+    const setStatus = (status: '' | 'saved' | 'failed') => { if (board) this.boardOrderStatus = status; else this.savedOrderStatus = status === 'saved' ? '' : status as '' | 'failed'; };
+    const chain = (board ? this.boardOrderChain : this.savedOrderChain).then(async () => {
+      if (report && !latest()) return;   // 더 새 순서가 이미 있으면 이 저장은 건너뛴다
+      try {
+        const outcome = await this.writeOrder(kind, userId, epoch, client, order, rev);
+        if (board && outcome === 'applied') this.recordSetting(userId, epoch, 'boardOrder', order);
+        if (report && epoch === this.subscriptionsEpoch && (outcome === 'conflict' || latest())) setStatus(outcome === 'applied' ? 'saved' : '');
+      } catch {
+        if (report && epoch === this.subscriptionsEpoch && latest()) setStatus('failed');
+      }
+    });
+    if (board) this.boardOrderChain = chain; else this.savedOrderChain = chain;
+    if (report) setStatus('');
+    return chain;
   }
 
   setBoardOrder(ids: string[]) {
     const order = parseBoardOrder(ids).slice(0, BOARD_ORDER_LIMIT);
     this.boardOrder = order;
     remember('board-order', JSON.stringify(order));
-    if (this.authUserId && this.boardOrderAccount) void this.saveBoardOrderToAccount(order, true);
+    if (this.authUserId && this.boardOrderAccount) void this.saveOrderToAccount('board', order, true, markOrderPending(this.authUserId, 'board', order));
   }
 
-  private saveBoardOrderToAccount(order: string[], report: boolean): Promise<void> {
-    const userId = this.authUserId;
-    const epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId) return Promise.resolve();
-    const client = authClient;
-    this.boardOrderChain = this.boardOrderChain.then(async () => {
-      // 더 새 순서가 이미 있으면 이 저장은 건너뛴다.
-      if (report && this.boardOrder !== order) return;
-      try {
-        await saveBoardOrderPreference(client, userId, order);
-        this.recordSetting(userId, epoch, 'boardOrder', order);
-        if (report && epoch === this.subscriptionsEpoch && this.boardOrder === order) this.boardOrderStatus = 'saved';
-      } catch {
-        if (report && epoch === this.subscriptionsEpoch && this.boardOrder === order) this.boardOrderStatus = 'failed';
-      }
-    });
-    if (report) this.boardOrderStatus = '';
-    return this.boardOrderChain;
+  /** 올리기에 성공했다: 같은 rev의 못 올린 변경을 지우고, 이 기기가 서버와 맞춘 것으로 기록한다. */
+  private settleOrder(userId: string, kind: OrderKind, rev: number | null): void {
+    if (rev !== null) settleOrderUpload(userId, kind, rev);
+    else storeOrderSync(userId, kind, { ...loadOrderSync(userId, kind), synced: true });
   }
 
   async refreshSavedOrder(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
-      const { available, order } = await loadSavedOrderPreference(authClient, userId);
-      if (epoch !== this.subscriptionsEpoch) return;
-      this.savedOrderAccount = available;
-      if (!available) return;
-      if (this.savedOrderTouched) void this.saveSavedOrderToAccount(this.savedOrder, true);   // 응답을 기다리는 사이 이 기기에서 바꾼 순서가 먼저다
-      else if (order.length) { this.savedOrder = order; remember('saved-order', JSON.stringify(order)); }
-      else if (this.savedOrder.length) void this.saveSavedOrderToAccount(this.savedOrder, false);
+      const read = await loadSavedOrderPreference(authClient, userId);
+      if (!this.isCurrentAccount(userId, epoch)) return;
+      this.savedOrderAccount = read.available;
+      if (!read.available) return;
+      this.applyOrderRead('saved', userId, read);
     } catch { /* 계정에서 못 읽으면 이 기기의 순서를 그대로 쓴다 */ }
   }
 
@@ -1862,7 +1925,7 @@ export class AppController extends Reactive {
     const order = parseSavedOrder(ids).slice(0, SAVED_ORDER_LIMIT);
     this.savedOrder = order; this.savedOrderTouched = true;
     remember('saved-order', JSON.stringify(order));
-    if (this.authUserId && this.savedOrderAccount) void this.saveSavedOrderToAccount(order, true);
+    if (this.authUserId && this.savedOrderAccount) void this.saveOrderToAccount('saved', order, true, markOrderPending(this.authUserId, 'saved', order));
   }
 
   /** 계정에 저장하는 호출 하나. 시험에서 바꿔 끼운다. */
@@ -1871,22 +1934,6 @@ export class AppController extends Reactive {
     return saveSavedOrderPreference(authClient, userId, order);
   }
 
-  private saveSavedOrderToAccount(order: string[], report: boolean): Promise<void> {
-    const userId = this.authUserId;
-    const epoch = this.subscriptionsEpoch;
-    if (!userId) return Promise.resolve();
-    this.savedOrderChain = this.savedOrderChain.then(async () => {
-      if (report && this.savedOrder !== order) return;   // 더 새 순서가 이미 있으면 이 저장은 건너뛴다
-      try {
-        await this.persistSavedOrder(userId, order);
-        if (report && epoch === this.subscriptionsEpoch && this.savedOrder === order) this.savedOrderStatus = '';
-      } catch {
-        if (report && epoch === this.subscriptionsEpoch && this.savedOrder === order) this.savedOrderStatus = 'failed';
-      }
-    });
-    if (report) this.savedOrderStatus = '';
-    return this.savedOrderChain;
-  }
 
   /** 순서 바꾸기는 저장한 공지 전체를 볼 때만 한다(일부만 보이면 전체 순서가 모호하다). */
   /** 저장 목록에 보기 조건(상태·검색·키워드·게시판)이 걸려 일부만 보이는지 */
@@ -1994,6 +2041,12 @@ export class AppController extends Reactive {
 
   // 외부 인턴 공고는 서버 공지 테이블에 없어 계정에 올리지 않는다.
   /** 읽음은 외부 공고도 계정에 맞춘다(같은 계정의 다른 기기에서도 읽은 공고로 보이게). 저장은 기존대로 학교 공지만. */
+  /** 목록에서 외부 공고임을 아는 글만 true. 피드에 없는 글(링크로 연 공지)은 모르므로 저장을 올린다. */
+  isExternalNotice(id: string): boolean {
+    const notice = this.notices.find((item) => item.id === id);
+    return !!notice && !!this.sources.find((source) => source.id === notice.source_id)?.external;
+  }
+
   isSyncable(id: string, kind: 'read' | 'saved' = 'saved'): boolean {
     const notice = this.notices.find((item) => item.id === id);
     if (!notice) return false;
@@ -2063,6 +2116,18 @@ export class AppController extends Reactive {
           this.keywords = keywords; remember('keywords', JSON.stringify(keywords)); this.recordSetting(userId, epoch, 'keywords', keywords);
           if (this.keyword && !keywords.includes(this.keyword)) this.keyword = null;
         } },
+        // 받을 알림 종류 스위치(계정 단위)만 다시 읽는다. 기기 목록·푸시 등록은 건드리지 않는다. 쓰는 중이거나 롤백 대기 중(devicesBusy)이면 덮지 않는다.
+        { name: 'notifyKinds', skip: () => this.devicesBusy || (this.questionReplies === null && this.teamActivity === null && this.notifyKinds === null), run: async () => {
+          const rev = this.notifyPrefRev;
+          const [replies, team, kinds] = await Promise.all([loadQuestionRepliesPreference(client, userId).catch(() => undefined), loadTeamActivityPreference(client, userId).catch(() => undefined), loadNotifyKindsPreference(client, userId).catch(() => undefined)]);
+          if (!current() || this.devicesBusy || this.notifyPrefRev !== rev) return;
+          if (replies !== undefined && replies !== null && this.questionReplies !== null) this.questionReplies = replies;
+          if (team !== undefined && team !== null && this.teamActivity !== null) this.teamActivity = team;
+          if (kinds !== undefined && kinds !== null && this.notifyKinds !== null) this.notifyKinds = kinds;
+        } },
+        // 순서는 서버가 권위이고, 못 올린 변경만 보호한다(order-sync.ts). 끌어서 옮기는 중에는 건너뛴다.
+        { name: 'boardOrder', skip: () => this.reordering, run: () => this.refreshBoardOrder(userId, epoch) },
+        { name: 'savedOrder', skip: () => this.reordering, run: () => this.refreshSavedOrder(userId, epoch) },
         // 프로필 쪽을 보는 중이면 쓰던 글이 지워질 수 있고, 첫 설정 중이면 입력이 바뀔 수 있어 건너뛴다(응답이 온 뒤에도 다시 확인).
         { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.byokBusy || !this.profile.onboardedAt || this.settingsSection === 'profile', run: async () => {
           const before = this.profile;
@@ -2500,16 +2565,19 @@ export class AppController extends Reactive {
   }
 
   /** 내 질문에 답이 달리면 알릴지(계정 설정). 바로 바꿔 보이고 저장에 실패하면 되돌린다. */
+  private notifyPrefRev = 0;   // 계정 알림 종류 스위치를 쓸 때마다(시작·끝) 늘어, 그 사이 시작한 재조회 결과를 버리게 한다
+
   async setQuestionReplies(enabled: boolean): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.questionReplies === null || this.devicesBusy) return;
     const before = this.questionReplies;
-    this.questionReplies = enabled; this.devicesBusy = true; this.devicesError = '';
+    this.questionReplies = enabled; ++this.notifyPrefRev; this.devicesBusy = true; this.devicesError = '';
     try {
       await saveQuestionRepliesPreference(authClient, userId, enabled);
     } catch {
       if (this.isCurrentAccount(userId, epoch)) { this.questionReplies = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
+      ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
   }
@@ -2519,12 +2587,13 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.teamActivity === null || this.devicesBusy) return;
     const before = this.teamActivity;
-    this.teamActivity = enabled; this.devicesBusy = true; this.devicesError = '';
+    this.teamActivity = enabled; ++this.notifyPrefRev; this.devicesBusy = true; this.devicesError = '';
     try {
       await saveTeamActivityPreference(authClient, userId, enabled);
     } catch {
       if (this.isCurrentAccount(userId, epoch)) { this.teamActivity = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
+      ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
   }
@@ -2534,12 +2603,13 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.notifyKinds === null || this.devicesBusy) return;
     const before = this.notifyKinds[kind];
-    this.notifyKinds = { ...this.notifyKinds, [kind]: enabled }; this.devicesBusy = true; this.devicesError = '';
+    this.notifyKinds = { ...this.notifyKinds, [kind]: enabled }; ++this.notifyPrefRev; this.devicesBusy = true; this.devicesError = '';
     try {
       await saveNotifyKindPreference(authClient, userId, kind, enabled);
     } catch {
       if (this.isCurrentAccount(userId, epoch) && this.notifyKinds) { this.notifyKinds = { ...this.notifyKinds, [kind]: before }; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
+      ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
   }
