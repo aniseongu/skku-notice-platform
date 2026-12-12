@@ -3569,3 +3569,37 @@ test('an update reload reopens the notice being read on the same tab (phone)', a
   await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
   expect(new URL(page.url()).searchParams.has('notice')).toBe(false);
 });
+
+// 짧은 조작 하나인 설정 줄은 모든 폭에서 이름 줄 오른쪽에 둔다(TDS ListRow의 right 자리). 폭이 필요한 조작(세그먼트·입력)은 아래 전체 폭.
+for (const width of [360, 412, 1000, 1440]) {
+  test(`settings rows put a single short action on the right of the name at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await settingsAt(page, '&section=profile');
+    const screen = page.locator('platform-settings-screen');
+    const profile = { programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }, { college: '경영대학', department: '경영학과' }],
+      year: 3, semester: null, enrollmentStatus: '재학', militaryService: null, onboardedAt: '2026-11-07T00:00:00Z', admissionYear: 2024, deptInternshipDone: true, university3pInternshipSelected: true, university3pInternshipDone: false };
+    await withApp(page, { authUserId: 'account-a', profile, profileStatus: 'ready', saveProfile: 'fn:save', onboardingDismissed: true });
+    await expect(screen.getByText('소프트웨어학과 (소프트웨어융합대학)')).toBeVisible();
+    const onRight = async (rowName: string, buttonName: string | RegExp) => {
+      const row = screen.locator('.setting', { has: page.locator('.setting-name', { hasText: new RegExp(`^${rowName}$`) }) }).first();
+      const name = await row.locator('.setting-name').first().boundingBox();
+      const button = await row.getByRole('button', { name: buttonName }).first().boundingBox();
+      const box = await row.boundingBox();
+      expect(button!.y, `${rowName} 단추가 이름 줄에 있다`).toBeLessThan(name!.y + name!.height + 4);
+      expect(button!.x, `${rowName} 단추가 이름 오른쪽`).toBeGreaterThan(name!.x + name!.width);
+      expect(box!.x + box!.width - (button!.x + button!.width)).toBeLessThan(2);
+      expect(button!.height).toBeGreaterThanOrEqual(44);
+    };
+    await onRight('주전공', '바꾸기');
+    await onRight('복수전공', '추가하기');
+    // 복수전공 빼기 단추는 줄 아래 전체 폭에 모인다.
+    const remove = await screen.getByRole('button', { name: '경영학과 빼기' }).boundingBox();
+    const addBtn = await screen.getByRole('button', { name: '추가하기' }).boundingBox();
+    expect(remove!.y).toBeGreaterThan(addBtn!.y);
+    // 학년 세그먼트는 아래 전체 폭에 그대로 둔다.
+    const yearName = await screen.locator('.setting-name', { hasText: /^학년$/ }).boundingBox();
+    const seg = await screen.getByRole('radio', { name: '3학년' }).boundingBox();
+    if (width < 1280) expect(seg!.y).toBeGreaterThan(yearName!.y + yearName!.height - 1);   // 1280px 이상은 기존 2열
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
