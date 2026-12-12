@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadSavedTombstones, loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
+import { loadServerUnread, loadSavedTombstones, loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs } from '../src/notice-state-sync.ts';
 
 const notice = (id) => ({ id, source_id: 's', article_no: id, title: id, url: 'https://www.skku.edu/x', posted_on: '2026-11-01', first_seen: null });
 const saved = (id) => ({ ...notice(id), first_seen: undefined, saved_at: '2026-11-02T00:00:00Z' });
@@ -201,16 +201,44 @@ test('tombstones: a local-only save with an is_saved=false server row is dropped
     { baseline: null, tombstones: new Set(['s/old', 's/mine', 's/queued']), touched: new Set(['s/mine']), pending: new Map([['s/queued', true]]) });
   assert.deepEqual(plan.saved.map((x) => x.id).sort(), ['s/mine', 's/new', 's/queued']);
   assert.deepEqual(plan.uploadSaved.map((x) => x.id).sort(), ['s/mine', 's/new', 's/queued']);
-  const failed = planStateSync(remote, [saved('s/old')], noRead, [notice('s/old')], { baseline: null, tombstones: null });
-  assert.deepEqual(failed.uploadSaved, [{ id: 's/old', saved: true }]);   // 조회 실패면 예전 규칙 그대로(지우지 않음)
+  const failed = planStateSync(remote, [saved('s/old')], noRead, [notice('s/old')], { baseline: null, unchecked: new Set(['s/old']) });
+  assert.deepEqual(failed.uploadSaved, [], 'a lookup that could not check the id holds it back');
+  assert.deepEqual(failed.saved.map((x) => x.id), ['s/old']);
+  const queued = planStateSync(remote, [saved('s/q')], noRead, [notice('s/q')], { baseline: null, unchecked: new Set(['s/q']), pending: new Map([['s/q', true]]) });
+  assert.deepEqual(queued.uploadSaved, [{ id: 's/q', saved: true }], 'queued changes are never held back');
 });
 
-test('loadSavedTombstones asks only for the given ids in chunks and returns null on any error', async () => {
+test('loadSavedTombstones asks in chunks, keeps what succeeded chunks found and marks only failed chunks unchecked', async () => {
   const asked = [];
-  const client = (error) => ({ from: () => { const q = { select: () => q, eq: (c, v) => { q[c] = v; return q; }, in: async (_c, ids) => { asked.push([q.is_saved, ids.length]); return { data: ids.slice(0, 1).map((id) => ({ notice_id: id })), error }; } }; return q; } });
+  const client = (failSecond) => ({ from: () => { const q = { select: () => q, eq: (c, v) => { q[c] = v; return q; }, in: async (_c, ids) => { asked.push([q.is_saved, ids.length]); return failSecond && ids.length === 50 ? { data: null, error: new Error('x') } : { data: ids.slice(0, 1).map((id) => ({ notice_id: id })), error: null }; } }; return q; } });
   const ids = Array.from({ length: 150 }, (_, i) => `s/${i}`);
-  const found = await loadSavedTombstones(client(null), 'u', ids);
+  const ok = await loadSavedTombstones(client(false), 'u', ids);
   assert.deepEqual(asked, [[false, 100], [false, 50]]);
-  assert.deepEqual([...found].sort(), ['s/0', 's/100']);
-  assert.equal(await loadSavedTombstones(client(new Error('x')), 'u', ids), null);
+  assert.deepEqual([...ok.found].sort(), ['s/0', 's/100']);
+  assert.equal(ok.unchecked.size, 0);
+  const partial = await loadSavedTombstones(client(true), 'u', ids);
+  assert.deepEqual([...partial.found], ['s/0']);
+  assert.equal(partial.unchecked.size, 50);
+  assert.ok(partial.unchecked.has('s/149') && !partial.unchecked.has('s/0'));
+});
+
+test('plan: an unread mark made elsewhere turns the local read negative without uploading; unchecked ids are held back from upload', () => {
+  const remote = { savedIds: new Set(), read: noRead };
+  const reset = { unread: new Map([['s/a', 99_000]]), unchecked: new Set(['s/b']), baseline: new Map([['s/a', 500]]) };
+  const plan = planStateSync(remote, [], read({ 's/a': 500, 's/b': 600 }), [], { readReset: reset });
+  assert.ok(plan.read.entries['s/a'] < 0);
+  assert.deepEqual(plan.uploadRead, []);   // s/a는 따르고, s/b는 확인하지 못해 보류
+  assert.equal(plan.nextReadBaseline.has('s/a'), false);
+});
+
+test('loadServerUnread chunks by 100, reports failed chunks as unchecked and skips the query without ids', async () => {
+  const calls = [];
+  const client = (failSecond) => ({ from: () => { const q = { select: () => q, eq: () => q, is: () => q, in: async (_c, ids) => { calls.push(ids.length); return failSecond && ids.length === 20 ? { data: null, error: new Error('x') } : { data: [{ notice_id: ids[0], updated_at: '2026-12-12T00:00:00.000Z' }], error: null }; } }; return q; } });
+  assert.equal((await loadServerUnread(client(false), 'u', [])).unread.size, 0);
+  assert.deepEqual(calls, []);
+  const ids = Array.from({ length: 120 }, (_, i) => `s/${i}`);
+  const res = await loadServerUnread(client(true), 'u', ids);
+  assert.deepEqual(calls, [100, 20]);
+  assert.deepEqual([...res.unread.keys()], ['s/0']);
+  assert.equal(res.unchecked.size, 20);
 });

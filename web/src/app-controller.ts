@@ -9,7 +9,7 @@ import {
   boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, fetchLatestNotices, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
 } from './data';
 import { type SavedNotice, type SavedSort, SAVED_ORDER_LIMIT, loadSaved, orderSaved, parseSavedOrder, savedOrderToStore, storeSaved, toggleSaved } from './saved-notices';
-import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState } from './read-notices';
+import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState, type ReadState } from './read-notices';
 import { keywordCounts } from './keyword-counts';
 import type { Theme } from './theme';
 import { authClient } from './auth';
@@ -22,7 +22,7 @@ import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
-import { loadNoticeStates, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { loadNoticeStates, loadReadBaseline, loadSavedBaseline, loadSavedTombstones, loadServerUnread, storeReadBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
 import { decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, type OrderKind } from './order-sync';
 import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
@@ -1305,13 +1305,28 @@ export class AppController extends Reactive {
     return new Set([...this.savedChangedAt].filter(([, at]) => at > count).map(([id]) => id));
   }
 
-  /** 이 기기에만 있는 저장 중 서버에 해제 표지(is_saved=false 행)가 있는 것. 이 기기에서 만졌거나 못 올린 변경이 있는 것은 묻지 않는다. 실패하면 null. */
-  private async savedTombstones(client: NonNullable<typeof authClient>, userId: string, epoch: number, remoteSaved: ReadonlySet<string>): Promise<Set<string> | null> {
+  /** 이 기기에만 있는 저장 중 서버에 해제 표지(is_saved=false 행)가 있는 것(tombstones)과 확인하지 못한 것(unchecked). 만졌거나 못 올린 변경이 있는 id는 묻지 않는다. */
+  private async savedTombstones(client: NonNullable<typeof authClient>, userId: string, epoch: number, remoteSaved: ReadonlySet<string>): Promise<{ tombstones: Set<string>; unchecked: Set<string> }> {
     const pending = loadSavedQueue(userId);
     const ids = this.saved.map((item) => item.id).filter((id) => !remoteSaved.has(id) && !this.savedTouched.has(id) && !pending.has(id));
-    if (!ids.length) return new Set();
-    const found = await loadSavedTombstones(client, userId, ids);
-    return this.isCurrentAccount(userId, epoch) ? found : null;
+    if (!ids.length) return { tombstones: new Set(), unchecked: new Set() };
+    const { found, unchecked } = await loadSavedTombstones(client, userId, ids);
+    return this.isCurrentAccount(userId, epoch) ? { tombstones: found, unchecked } : { tombstones: new Set(), unchecked: new Set(ids) };
+  }
+
+  /** 이 기기에서는 읽음인데 서버 목록에 없는 id 중 서버 행이 read_at=null인 것(다른 기기에서 읽지 않음으로 바꿨을 수 있다)과 확인하지 못한 것. */
+  private async readResets(client: NonNullable<typeof authClient>, userId: string, epoch: number, remoteRead: ReadState): Promise<{ unread: Map<string, number>; unchecked: Set<string>; baseline: Map<string, number> | null }> {
+    const baseline = loadReadBaseline(userId);
+    const ids = Object.entries(this.readState?.entries ?? {}).filter(([id, stamp]) => stamp > 0 && remoteRead.entries[id] === undefined && this.isSyncable(id, 'read')).map(([id]) => id);
+    if (!ids.length) return { unread: new Map(), unchecked: new Set(), baseline };
+    const { unread, unchecked } = await loadServerUnread(client, userId, ids);
+    return this.isCurrentAccount(userId, epoch) ? { unread, unchecked, baseline } : { unread: new Map(), unchecked: new Set(ids), baseline };
+  }
+
+  /** 같은 id로 아직 서버에 쓰는 중인 요청이 있는 id. 서버 값이 아직 옛 것일 수 있다. */
+  private savedInFlight(userId: string): Set<string> {
+    const prefix = `${userId}|`;
+    return new Set([...this.savedChains.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
   }
 
   /**
@@ -2110,18 +2125,21 @@ export class AppController extends Reactive {
     try {
       const remote = await loadNoticeStates(client, userId);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
-      const tombstones = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+      const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+      if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
+      const resets = await this.readResets(client, userId, epoch, remote.read);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       const merged = mergeReadStates(remote.read, this.readState ?? parseReadState(null));
-      this.readState = merged; this.read = readIds(merged); storeReadState(merged);
       // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
       const changed = this.savedChangedSince(startCount);
-      for (const id of retireConfirmedQueue(userId, queueSnapshot, remote)) if (!changed.has(id)) this.savedTouched.delete(id);
+      for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
       const pending = queueIntent(loadSavedQueue(userId));
       const touched = new Set([...this.savedTouched, ...changed]);
       const currentSaved = new Set(this.saved.map((item) => item.id));
       const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones });
+      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked, readReset: resets });
+      this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);   // 서버에서 읽지 않음으로 바뀐 공지도 여기서 반영된다
+      storeReadBaseline(userId, plan.nextReadBaseline);
       if (plan.saved.length !== this.saved.length || plan.saved.some((item, i) => item !== this.saved[i])) { this.saved = plan.saved; storeSaved(plan.saved); }
       storeSavedBaseline(userId, plan.nextBaseline);
       // 못 보낸 변경이 남아 있으면 이번에 다시 보낸다(보내는 시점의 큐 값으로). 실패해도 큐에 남아 다음에 다시 시도한다.
@@ -2219,16 +2237,18 @@ export class AppController extends Reactive {
           const missing = [...remote.savedIds].filter((id) => !known.has(id) && !this.savedTouched.has(id));
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
-          const tombstones = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+          const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
+          const resets = await this.readResets(client, userId, epoch, remote.read);
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
           mergedWithNotices = this.notices.length > 0 && outsideFeed !== null;
           const changed = this.savedChangedSince(startCount);
-          for (const id of retireConfirmedQueue(userId, queueSnapshot, remote)) if (!changed.has(id)) this.savedTouched.delete(id);
+          for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
           const pending = queueIntent(loadSavedQueue(userId));
           const touched = new Set([...this.savedTouched, ...changed]);
           const currentSaved = new Set(this.saved.map((notice) => notice.id));
           const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending, tombstones });
+          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked, readReset: resets });
+          storeReadBaseline(userId, plan.nextReadBaseline);
           this.saved = plan.saved; storeSaved(plan.saved);
           this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);
           this.exploreSavedStatus = 'ready';
@@ -2245,7 +2265,14 @@ export class AppController extends Reactive {
           if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
           if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');
         },
-        async () => { if (!await pushRead(client, plan!.uploadRead.filter((item) => this.isSyncable(item.id, 'read')), same)) throw new Error('읽음을 올리지 못했어요'); },
+        async () => {
+          const uploads = plan!.uploadRead.filter((item) => this.isSyncable(item.id, 'read'));
+          if (!await pushRead(client, uploads, same)) throw new Error('읽음을 올리지 못했어요');
+          // 올린 읽음은 서버가 읽음으로 알게 되었으니 기준선에 넣는다(다른 기기에서 읽지 않음으로 바꾸면 따라가기 위해).
+          const baseline = loadReadBaseline(userId) ?? new Map<string, number>();
+          for (const item of uploads) { const stamp = this.readState?.entries[item.id]; if (item.read && stamp !== undefined && stamp > 0) baseline.set(item.id, stamp); else baseline.delete(item.id); }
+          if (this.isCurrentAccount(userId, epoch)) storeReadBaseline(userId, baseline);
+        },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };
     }
