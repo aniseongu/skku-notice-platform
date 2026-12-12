@@ -3500,6 +3500,13 @@ test('theme segments use one tab stop and keep the selected border in dark mode'
   await expect(dark).toHaveCSS('font-weight', '600');
   expect(await dark.evaluate((el) => getComputedStyle(el).boxShadow)).not.toMatch(/inset/);
   await expect(auto).toHaveCSS('font-weight', '500');
+  // 공용 선택 체크는 색 이외의 모양으로도 선택을 알린다. 빈 content라 접근성 이름을 바꾸지 않는다.
+  const check = await dark.evaluate((el) => { const css = getComputedStyle(el, '::after'); return { content: css.content, width: css.width, height: css.height, border: css.borderRightWidth }; });
+  expect(check.content).toBe('""');
+  expect(parseFloat(check.width)).toBeGreaterThan(0);
+  expect(parseFloat(check.height)).toBeGreaterThan(0);
+  expect(parseFloat(check.border)).toBeGreaterThan(0);
+  expect(await auto.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none');
   await page.keyboard.press('Tab');
   expect(await group.evaluate((element) => element.contains(document.activeElement))).toBe(false);
   await page.keyboard.press('Shift+Tab');
@@ -3600,12 +3607,17 @@ for (const width of [360, 412, 1000, 1440]) {
     // 복수전공 항목은 한 줄씩: 항목명 왼쪽, 빼기 오른쪽(추가하기와 같은 오른쪽 끝).
     const remove = await screen.getByRole('button', { name: '경영학과 빼기' }).boundingBox();
     const addBtn = await screen.getByRole('button', { name: '추가하기' }).boundingBox();
-    expect(addBtn!.y).toBeGreaterThan(remove!.y + remove!.height - 1);   // 추가하기는 목록 맨 끝 줄
+    await onRight('복수전공', '추가하기');
+    expect(remove!.y).toBeGreaterThanOrEqual(addBtn!.y + addBtn!.height - 1);   // 추가하기는 제목 줄, 항목은 바로 아래
+    const value = await screen.getByText('경영학과 (경영대학)', { exact: true }).boundingBox();
+    expect(remove!.x).toBeGreaterThan(value!.x + value!.width);
+    expect(remove!.y).toBeLessThan(value!.y + value!.height);
+    expect(remove!.y + remove!.height).toBeGreaterThan(value!.y);
     expect(Math.abs(remove!.x + remove!.width - (addBtn!.x + addBtn!.width))).toBeLessThan(2);   // 같은 오른쪽 끝 열
     expect(remove!.height).toBeGreaterThanOrEqual(44);
     expect(addBtn!.height).toBeGreaterThanOrEqual(44);
-    // 휴대폰·태블릿(1280px 미만)의 세그먼트는 전체 폭을 균등하게 나눈다.
-    if (width < 1280) {
+    // 휴대폰·태블릿·PC 모두 같은 규칙: 이름 아래 전체 폭을 균등하게 나눈다.
+    {
       const group = await screen.getByRole('radiogroup', { name: '재학 상태' }).boundingBox();
       const holder = await screen.getByRole('radiogroup', { name: '재학 상태' }).locator('xpath=..').boundingBox();
       expect(Math.abs(group!.width - holder!.width)).toBeLessThan(2);
@@ -3619,7 +3631,22 @@ for (const width of [360, 412, 1000, 1440]) {
     // 학년 세그먼트는 아래 전체 폭에 그대로 둔다.
     const yearName = await screen.locator('.setting-name', { hasText: /^학년$/ }).boundingBox();
     const seg = await screen.getByRole('radio', { name: '3학년' }).boundingBox();
-    if (width < 1280) expect(seg!.y).toBeGreaterThan(yearName!.y + yearName!.height - 1);   // 1280px 이상은 기존 2열
+    expect(seg!.y).toBeGreaterThanOrEqual(yearName!.y + yearName!.height);
+    for (const label of ['학년', '학기', '재학 상태', '병역', '입학 연도', '3품 인턴십', '솦 인턴십']) {
+      const group = screen.getByRole('radiogroup', { name: label, exact: true });
+      const row = group.locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
+      const box = (await group.boundingBox())!, holder = (await row.boundingBox())!;
+      const text = (await row.locator('.setting-text').boundingBox())!;
+      expect(box.y, label).toBeGreaterThanOrEqual(text.y + text.height);
+      expect(Math.abs(box.width - holder.width), label).toBeLessThan(2);
+      const heights = await group.getByRole('radio').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+      expect(Math.min(...heights), label).toBeGreaterThanOrEqual(44);
+    }
+    // null은 미입력이다. 가짜 선택을 만들지 않고 값이 들어오면 그 값 하나만 표시한다.
+    for (const label of ['학기', '병역']) await expect(screen.getByRole('radiogroup', { name: label, exact: true }).getByRole('radio', { checked: true })).toHaveCount(0);
+    await withApp(page, { profile: { ...profile, semester: 2, militaryService: '복무 완료' } });
+    await expect(screen.getByRole('radiogroup', { name: '학기', exact: true }).getByRole('radio', { name: '2학기' })).toBeChecked();
+    await expect(screen.getByRole('radiogroup', { name: '병역', exact: true }).getByRole('radio', { name: '복무 완료' })).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
@@ -3637,6 +3664,14 @@ for (const width of [360, 412, 1000, 1440]) {
     expect(button!.x).toBeGreaterThan(name!.x + name!.width);
     expect(button!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // 화면 모드도 프로필과 똑같이 설명 아래 전체 폭이다.
+    const modeRow = screen.locator('.setting', { has: screen.getByRole('radiogroup', { name: '화면 모드' }) });
+    const mode = (await modeRow.getByRole('radiogroup').boundingBox())!;
+    const modeText = (await modeRow.locator('.setting-text').boundingBox())!;
+    expect(mode.y).toBeGreaterThanOrEqual(modeText.y + modeText.height);
+    expect(Math.abs(mode.width - (await modeRow.boundingBox())!.width)).toBeLessThan(2);
+    const modeWidths = await modeRow.getByRole('radio').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    expect(Math.max(...modeWidths) - Math.min(...modeWidths)).toBeLessThan(2);
     // 큰 글자(설명이 길게 접히는 경우)에도 단추는 이름 줄에 머물고 줄 밖으로 나가지 않는다.
     await page.addStyleTag({ content: 'platform-settings-screen .setting-help { font-size: 24px !important; line-height: 32px !important; } platform-settings-screen .setting-name { font-size: 22px !important; }' });
     const bigRow = await row.boundingBox(), bigName = await row.locator('.setting-name').first().boundingBox(), bigBtn = await row.getByRole('button', { name: '이 기기에서 로그아웃' }).boundingBox();
@@ -3689,5 +3724,54 @@ for (const width of [360, 412, 1000, 1440]) {
     const kids = await time.locator('> *').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
     if (width < 1280) expect(Math.max(...kids) - Math.min(...kids)).toBeLessThan(3);   // 오전·오후와 시·분이 한 줄
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+for (const width of [360, 412, 1000, 1440]) {
+  test(`calendar secondary actions share the right edge at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await settingsAt(page, '&section=calendar');
+    const screen = page.locator('platform-settings-screen');
+    await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true,
+      calendarId: 'example@group.calendar.google.com', calendarAuto: { active: true, error: null, lastRunAt: null },
+      syncCalendarNow: 'fn:sync', disconnectCalendar: 'fn:disconnect' });
+    const row = screen.locator('.setting', { has: screen.getByRole('button', { name: '지금 반영하기' }) });
+    const sync = row.getByRole('button', { name: '지금 반영하기' });
+    const disconnect = row.getByRole('button', { name: '연결 끊기' });
+    await expect(sync).toBeVisible();
+    const box = (await row.boundingBox())!, text = (await row.locator('.setting-text').boundingBox())!;
+    const first = (await sync.boundingBox())!, last = (await disconnect.boundingBox())!;
+    expect(Math.abs(first.y - last.y)).toBeLessThan(2);
+    expect(Math.abs(box.x + box.width - (last.x + last.width))).toBeLessThan(2);
+    expect(first.height).toBeGreaterThanOrEqual(44);
+    expect(last.height).toBeGreaterThanOrEqual(44);
+    if (width < 720) expect(first.y).toBeGreaterThanOrEqual(text.y + text.height);
+    else expect(first.x).toBeGreaterThanOrEqual(text.x + text.width);
+    await sync.click();
+    await disconnect.click();
+    expect(await calls(page)).toEqual([['sync'], ['disconnect']]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test(`notification account switches have a single DOM copy at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await settingsAt(page, '&section=notifications');
+    await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true,
+      pushStatus: 'on', devices: [], devicesLoaded: true, questionReplies: true, setQuestionReplies: 'fn:replies',
+      notifyKinds: { school: true, coop: true, intern: true }, setNotifyKind: 'fn:kind', refreshDevices: 'fn:refresh' });
+    const singleCopy = async () => {
+      await expect(page.locator('platform-settings-screen')).toHaveCount(1);
+      for (const label of ['성균관대 공지', '내 질문에 답이 달리면 알려줘요']) {
+        // CSS로 숨긴 복사본까지 센다. 접근성 트리의 visible 필터에 의존하지 않는다.
+        const toggle = page.locator('[role="switch"]').filter({ has: page.locator('.switch-label', { hasText: new RegExp(`^${label}$`) }) });
+        await expect(toggle).toHaveCount(1);
+        await expect(toggle).toBeVisible();
+      }
+    };
+    await singleCopy();
+    await withApp(page, { pushStatus: 'off', questionReplies: false, notifyKinds: { school: false, coop: true, intern: true } });
+    await singleCopy();
+    await page.setViewportSize({ width: width < 720 ? 1440 : 412, height: 900 });
+    await singleCopy();
   });
 }

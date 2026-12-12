@@ -10,6 +10,14 @@ export function Card({ id, title, children }: { id: string; title: string; child
   </section>;
 }
 
+/** 설정 아래의 값 목록. 값은 왼쪽, 짧은 보조 조작은 같은 오른쪽 끝에 둔다. */
+export function SettingItem({ label, action }: { label: string; action: ReactNode }) {
+  return <li className="flex min-h-[44px] items-center justify-between gap-[12px]">
+    <span className="setting-help min-w-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{label}</span>
+    <span className="shrink-0">{action}</span>
+  </li>;
+}
+
 /** 켜고 끄는 한 줄. 줄 전체가 눌리는 영역이다. */
 export function SwitchRow({ checked, onChange, label, description, badge, disabled }: {
   checked: boolean; onChange: (next: boolean) => void; label: string; description?: string; badge?: string; disabled?: boolean;

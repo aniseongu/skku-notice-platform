@@ -17,7 +17,7 @@ import { BOARD_CATALOG, OTHER_BOARDS, boardCollege } from './skku-boards';
 import { useSortable } from '@dnd-kit/sortable';
 import { ReorderHandle, useReorder, type ReorderState } from './reorder-handle';
 import { CSS } from '@dnd-kit/utilities';
-import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
+import { Avatar, BackToGroups, GroupGrid, SettingItem, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
 import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
@@ -182,7 +182,7 @@ const CANVAS_SWITCH_LABEL = '아이캠퍼스 알림';
 const CANVAS_SWITCH_HELP = '과제 마감과 하루 요약을 이 기기로 받아요';
 function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode { return next ? (current === 'off' ? 'reminders' : current) : 'off'; }
 
-export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
+export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.segmented]:gap-[10px]';
 
 /** 구역 제목 바로 아래 한 줄 설명. 어느 설정 쪽이든 14px 한 가지이고 아래에 구분선을 두지 않는다. */
 const SECTION_NOTE = 'settings-lead m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]';
@@ -203,7 +203,7 @@ function Section({ id, title, label, action, children }: { id: string; title?: s
 }
 
 /** 가로 줄(inline)의 틀: 이름·설명은 왼쪽, 짧은 조작 하나는 오른쪽 같은 줄(TDS ListRow의 right 자리). 모든 폭에서 같다. below는 줄 아래 전체 폭 자리(결과·오류·보조 목록). */
-export const SETTING_INLINE_CLASS = 'setting setting-inline flex flex-wrap items-start justify-between gap-x-[12px] gap-y-[8px] py-[12px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line';
+export const SETTING_INLINE_CLASS = 'setting setting-inline flex flex-wrap items-start justify-between gap-x-[12px] gap-y-[12px] py-[12px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line';
 
 /**
  * 설정의 한 줄. 기본은 이름·설명 아래에 조작을 전체 폭으로 둔다(입력칸·세그먼트·칩·시간처럼 폭이 필요한 조작).
@@ -222,7 +222,7 @@ export function Setting({ name, help, children, className = '', inline = false, 
   }
   return <div className={`${SETTING_ROW_CLASS} ${className}`}>
     {text}
-    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start max-[1279px]:[&>[role=radiogroup]:not(.grid)]:grid max-[1279px]:[&>[role=radiogroup]:not(.grid)]:w-full max-[1279px]:[&>[role=radiogroup]:not(.grid)]:grid-flow-col max-[1279px]:[&>[role=radiogroup]:not(.grid)]:auto-cols-fr min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&_.segmented]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
+    {children ? <div className="setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start [&>[role=radiogroup]:not(.grid)]:grid [&>[role=radiogroup]]:w-full [&>[role=radiogroup]:not(.grid)]:grid-flow-col [&>[role=radiogroup]:not(.grid)]:auto-cols-[minmax(0,1fr)] [&>[role=radiogroup]>button]:min-h-[44px] [&>[role=radiogroup]:not(.grid)>button]:px-1 min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60">{children}</div> : null}
     {below ? <div className="setting-below flex w-full min-w-0 flex-col gap-[8px] min-[1280px]:col-span-full">{below}</div> : null}
   </div>;
 }
@@ -786,7 +786,7 @@ function CalendarPage({ model }: { model: SettingsModel }) {
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Back model={model} />
     <Section id="s-calendar" label="구글 캘린더">
-      <Setting inline={!connected} name="성대 공지 캘린더" help={<>마감이 남은 저장 공지를 넣어요
+      <Setting inline wide={connected} name="성대 공지 캘린더" help={<>마감이 남은 저장 공지를 넣어요
         {connected ? <StatusText tone={auto.active ? 'ok' : 'bad'}>{auto.active ? '연결됨' : '연결이 끊겼어요'}</StatusText> : null}
         {connected && auto.active ? <span className="mt-[2px] block">30분마다 자동으로 반영해요{syncedAt ? ` · 마지막 ${syncedAt}` : ''}</span> : null}
         {connected && !auto.active && auto.error ? <span className="mt-[2px] block">{auto.error}</span> : null}</>}
@@ -794,7 +794,7 @@ function CalendarPage({ model }: { model: SettingsModel }) {
           {calendar.message ? <p className="field-note ok text-[14px] leading-[20px] text-accent m-0" role="status">{calendar.message}</p> : null}
           {calendar.error ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0" role="alert">{calendar.error}</p> : null}
         </> : undefined}>
-        <div className="flex flex-wrap items-center gap-2 min-[720px]:justify-end">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="flex shrink-0 gap-1">
             {!connected
               ? <button type="button" className={SOLID_BUTTON} aria-label="구글 캘린더에 연결하기" disabled={calendar.busy || calendar.fetching} onClick={calendar.connect}>연결하기</button>
@@ -841,17 +841,15 @@ function ProgramEditor({ programs, ready, onChange }: { programs: Program[]; rea
       <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'main' ? null : 'main')}>{main ? '바꾸기' : '고르기'}</button>
     </Setting>
     {editing === 'main' ? picker : null}
-    {/* 복수전공이 없으면 한 줄(없어요 · 추가하기). 있으면 이름 줄 아래에 항목마다 한 줄(항목 · 빼기)과 맨 끝 추가하기 줄이 같은 오른쪽 끝 열에 모인다. */}
+    {/* 주전공처럼 제목 오른쪽에서 추가하고, 값·빼기는 아래 목록의 같은 행에 둔다. */}
     <Setting inline name="복수전공" help={doubles.length ? undefined : '없어요'}
       below={doubles.length ? <ul className="m-0 grid list-none gap-[4px] p-0">
-        {doubles.map((program) => <li key={programKey(program)} className="flex min-h-[44px] items-center justify-between gap-[12px]">
-          <span className="setting-help min-w-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{name(program)}</span>
-          <button type="button" className={`${GHOST_BUTTON} shrink-0`} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
+        {doubles.map((program) => <SettingItem key={programKey(program)} label={name(program)} action={
+          <button type="button" className={GHOST_BUTTON} disabled={!ready} aria-label={`${programLabel(program)} 빼기`}
             onClick={() => onChange(programs.filter((p) => programKey(p) !== programKey(program)))}>빼기</button>
-        </li>)}
-        {main && programs.length < MAX_PROGRAMS ? <li className="flex justify-end"><button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button></li> : null}
+        } />)}
       </ul> : undefined}>
-      {doubles.length ? null : main && programs.length < MAX_PROGRAMS ? <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
+      {main && programs.length < MAX_PROGRAMS ? <button type="button" className={GHOST_BUTTON} disabled={!ready} onClick={() => setEditing(editing === 'double' ? null : 'double')}>추가하기</button> : null}
     </Setting>
     {editing === 'double' ? picker : null}
   </>;
