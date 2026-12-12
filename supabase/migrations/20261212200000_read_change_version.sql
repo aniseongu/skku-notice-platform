@@ -1,3 +1,14 @@
+-- Rollback: keep read_rev and its data; restore only set_notice_read(text, boolean)
+-- from 20261107051000_notice_state_operations.sql using CREATE OR REPLACE FUNCTION,
+-- retaining SECURITY INVOKER, search_path and its authenticated-only grants.
+-- Do not rerun that entire migration (it also creates set_notice_saved).
+-- Legacy writes stop advancing read_rev, so version propagation resumes only after
+-- this function is reapplied. Prefer a forward fix; old web bundles can revive unread.
+-- If read_rev must be dropped, first stop versioned clients and clear every account's
+-- localKeyFor(userId, 'read-versions') in every browser, then reload into legacy mode.
+-- Otherwise leftover observations can mask remote reads in the fallback merge.
+-- Retain read-notices, read-queue and saved-queue; they contain local state/unsent intent.
+
 -- Per-notice server revision, independent of saved state and device clocks.
 -- NULL means unknown (legacy row); do not backfill or change existing read_at.
 alter table public.user_notice_states add column if not exists read_rev bigint;

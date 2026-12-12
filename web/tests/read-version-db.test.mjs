@@ -79,5 +79,26 @@ test('server read versions preserve legacy calls, field isolation and RLS', asyn
       await assert.rejects(db.exec('select * from user_notice_states'), /permission denied/);
       await assert.rejects(db.exec("select public.set_notice_read('school/1', true)"), /permission denied/);
     });
+    await t.test('documented function-only rollback preserves the column, rows and grants, and can be reapplied', async () => {
+      const previous = await readFile(new URL('../../supabase/migrations/20261107051000_notice_state_operations.sql', import.meta.url), 'utf8');
+      const start = previous.indexOf('create function public.set_notice_read(');
+      const rollback = previous.slice(start, previous.indexOf('$$;', start) + 3).replace('create function', 'create or replace function');
+      await db.exec(`reset role; ${rollback}; set role authenticated; set request.jwt.claim.sub = '${a}'`);
+      const before = await state();
+      await db.exec("select public.set_notice_read('school/1', false)");
+      const unread = await state();
+      assert.equal(unread.read_at, null);
+      assert.equal(unread.read_rev, before.read_rev, 'rollback keeps the observed revision, but legacy writes do not advance it');
+      assert.equal(unread.is_saved, before.is_saved);
+      const grants = (await db.query(`select has_function_privilege('anon', 'public.set_notice_read(text,boolean)', 'execute') as anon,
+        has_function_privilege('authenticated', 'public.set_notice_read(text,boolean)', 'execute') as authenticated`)).rows[0];
+      assert.deepEqual(grants, { anon: false, authenticated: true });
+      await db.exec(`reset role; ${migration}; set role authenticated; set request.jwt.claim.sub = '${a}'`);
+      await db.exec("select public.set_notice_read('school/1', true)");
+      const restored = await state();
+      assert.ok(restored.read_at);
+      assert.ok(BigInt(restored.read_rev) > BigInt(before.read_rev));
+      assert.equal(restored.is_saved, before.is_saved);
+    });
   } finally { await db.close(); }
 });
