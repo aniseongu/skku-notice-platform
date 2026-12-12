@@ -4,21 +4,30 @@ import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
 import { mergeReadStates, parseReadState, readIds } from '../src/read-notices.ts';
+import { loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushSaved, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue } from '../src/notice-state-sync.ts';
+import { setLocalOwner } from '../src/local-scope.ts';
 
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isSyncable(', '  async pullReads('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue('].map(method).join('\n')} })`);
 
-function make({ rows, session = 'u', stored = [] }) {
-  const run = { stored: [] };
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+setLocalOwner('u');
+
+function make({ rows, session = 'u', sessionIsFn, load, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
+  const run = { stored: [], savedWrites: [] };
   const Controller = new vm.Script(code).runInNewContext({
-    Date, authClient: {}, mergeReadStates, parseReadState, readIds,
-    loadNoticeStates: async () => ({ savedIds: new Set(), read: { v: 2, entries: rows } }),
-    sessionIs: async (_c, id) => id === session,
+    Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds,
+    loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows } })),
+    loadSavedBaseline, loadSavedQueue, planStateSync, pushSaved, settleSavedUpload, storeSavedBaseline, storeSavedQueue, queueIntent, retireConfirmedQueue, nextQueueRev,
+    storeSaved: (items) => run.savedWrites.push(items),
+    sessionIs: sessionIsFn ?? (async (_c, id) => id === session),
     storeReadState: (state) => run.stored.push(state),
   });
   const app = Object.assign(new Controller(), {
+    saved: [], savedTouched: new Set(), savedChangeCount: 0, savedChangedAt: new Map(), savedChains: new Map(),
     authUserId: 'u', subscriptionsEpoch: 1, stateSyncedEpoch: 1, readPulling: false, readPulledAt: 0,
     readState: { v: 2, entries: { 'a/local': 100 } }, read: ['a/local'],
     isCurrentAccount: (id, epoch) => id === 'u' && epoch === 1,
@@ -58,4 +67,109 @@ test('pulling waits for the first sync, runs at most every 30 seconds, and ignor
   assert.deepEqual(switched.app.read, ['a/local']);
   assert.equal(switched.run.stored.length, 0);
   assert.equal(switched.app.readPulling, false);
+});
+
+const savedItem = (id) => ({ id, source_id: 'school', article_no: id, title: id, url: 'https://www.skku.edu/x', posted_on: '2026-11-01', saved_at: '2026-11-02T00:00:00Z' });
+
+test('reopening drops a save that was removed on another device', async () => {
+  mem.clear(); storeSavedBaseline('u', ['school/1']);
+  const { app, run } = make({ rows: {}, savedIds: new Set() });
+  app.saved = [savedItem('school/1')];
+  await app.pullReads();
+  assert.deepEqual(app.saved, []);
+  assert.equal(run.savedWrites.length, 1);
+});
+
+test('an incomplete saved query does not delete anything on reopen', async () => {
+  mem.clear(); storeSavedBaseline('u', ['school/1']);
+  const { app } = make({ rows: {}, savedIds: new Set(), complete: false });
+  app.saved = [savedItem('school/1')];
+  await app.pullReads();
+  assert.deepEqual(app.saved.map((x) => x.id), ['school/1']);
+});
+
+test('a delete that could not be uploaded is retried and wins over the server value', async () => {
+  mem.clear(); storeSavedBaseline('u', ['school/1']); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 5 }]]));
+  const calls = [];
+  const { app } = make({ rows: {}, savedIds: new Set(['school/1']), rpc: async (name, args) => { calls.push([name, args]); return { error: null }; } });
+  app.saved = []; app.savedTouched = new Set(['school/1']);
+  app.sessionOk = true;
+  await app.pullReads();
+  assert.deepEqual(app.saved, []);
+  assert.deepEqual(calls, [['set_notice_saved', { p_notice_id: 'school/1', p_saved: false }]]);
+  assert.equal(loadSavedQueue('u').size, 0);
+  assert.equal(app.savedTouched.has('school/1'), false);
+});
+
+test('a failed retry keeps the queued delete for the next time', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 5 }]]));
+  const { app } = make({ rows: {}, savedIds: new Set(['school/1']), rpc: async () => ({ error: new Error('offline') }) });
+  await app.pullReads();
+  assert.deepEqual([...loadSavedQueue('u')], [['school/1', { saved: false, rev: 5 }]]);
+});
+
+const gate = () => { let open; const promise = new Promise((resolve) => { open = resolve; }); return { promise, open }; };
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('account switching while the retry guard awaits the session never sends the old account delete', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 5 }]]));
+  const g = gate(); const calls = [];
+  const { app } = make({ rows: {}, rpc: async (...a) => { calls.push(a); return { error: null }; }, sessionIsFn: async () => { await g.promise; return true; } });
+  app.isCurrentAccount = (id, epoch) => id === app.authUserId && epoch === 1;
+  const flushing = app.flushSavedQueue({ rpc: async (...a) => { calls.push(a); return { error: null }; } }, 'u', 1);
+  await tick(); app.authUserId = 'b';   // 계정이 바뀐 뒤 세션 확인이 돌아온다
+  g.open(); assert.equal(await flushing, false);
+  assert.equal(calls.length, 0);
+  assert.equal(loadSavedQueue('u').size, 1);
+});
+
+test('uploads for one id are serialized and a late completion never clears a newer queue entry', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 5 }]]));
+  const first = gate(); const sent = [];
+  const client = { rpc: async (name, args) => { sent.push(args.p_saved); if (sent.length === 1) await first.promise; return { error: null }; } };
+  const { app } = make({ rows: {} });
+  const a = app.flushSavedQueue(client, 'u', 1, ['school/1']);
+  await tick();
+  storeSavedQueue('u', new Map([['school/1', { saved: true, rev: 6 }]]));   // 그 사이 다시 저장
+  const b = app.flushSavedQueue(client, 'u', 1, ['school/1']);
+  await tick(); assert.deepEqual(sent, [false], 'second upload waits for the first');
+  first.open(); await a; assert.deepEqual([...loadSavedQueue('u')], [['school/1', { saved: true, rev: 6 }]], 'older completion keeps the newer entry');
+  await b; assert.deepEqual(sent, [false, true]);
+  assert.equal(loadSavedQueue('u').size, 0);
+});
+
+test('a retry sends the current queue value, not a stale plan', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/1', { saved: true, rev: 9 }]]));
+  const sent = []; const { app } = make({ rows: {} });
+  await app.flushSavedQueue({ rpc: async (_n, args) => { sent.push(args.p_saved); return { error: null }; } }, 'u', 1);
+  assert.deepEqual(sent, [true]);
+});
+
+test('a server that already matches the queued intent retires the entry and the protection', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['school/1', { saved: false, rev: 5 }]])); storeSavedBaseline('u', ['school/1']);
+  const { app } = make({ rows: {}, savedIds: new Set() });
+  app.savedTouched = new Set(['school/1']);
+  await app.pullReads();
+  assert.equal(loadSavedQueue('u').size, 0);
+  assert.equal(app.savedTouched.has('school/1'), false);
+});
+
+test('a save made while a stale re-fetch is in flight is not removed by the late response', async () => {
+  mem.clear(); storeSavedBaseline('u', []);
+  const g = gate();
+  const { app } = make({ rows: {}, load: async () => { await g.promise; return { savedIds: new Set(), savedComplete: true, read: { v: 2, entries: {} } }; } });
+  const pulling = app.pullReads();
+  await tick();
+  // 조회 중에 저장이 성공해 큐·보호가 정리되고 기준선도 올라간 상황
+  app.saved = [savedItem('school/1')]; app.savedChangeCount = 1; app.savedChangedAt.set('school/1', 1); storeSavedBaseline('u', ['school/1']);
+  g.open(); await pulling;
+  assert.deepEqual(app.saved.map((x) => x.id), ['school/1']);
+});
+
+test('external postings never enter the persistent queue', async () => {
+  mem.clear(); storeSavedQueue('u', new Map([['ext/1', { saved: true, rev: 1 }]]));
+  const sent = []; const { app } = make({ rows: {} });
+  assert.equal(await app.flushSavedQueue({ rpc: async (...a) => { sent.push(a); return { error: null }; } }, 'u', 1), true);
+  assert.equal(sent.length, 0);
+  assert.equal(loadSavedQueue('u').size, 0);
 });

@@ -22,7 +22,8 @@ import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
-import { loadNoticeStates, planStateSync, pushRead, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { loadNoticeStates, loadSavedBaseline, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type StatePlan } from './notice-state-sync';
+import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
 import { composeSummaryTime, deleteDevice, loadDevices, loadSummaryTime, saveCanvasMode, saveDeviceAlertAll, saveDeviceName, saveSummaryTime, suggestDeviceName, type CanvasMode, type Device } from './devices';
 import { asJudgement, loadMyAiWaiting, loadMyInterests, loadMyJudgments, type MyJudgment } from './my-notices';
@@ -395,6 +396,7 @@ export class AppController extends Reactive {
   opportunitiesStatus: 'idle' | 'ready' | 'unavailable' | 'failed' = 'idle';   // unavailable: 표 없음, failed: 일시적 오류(다음 새로고침에 다시 시도)
   private opportunityQueue = new Map<string, Promise<unknown>>();
   private opportunitiesLoading = false;
+  private opportunitiesPulling = false;
   private exploreSavedStatus: 'idle' | 'ready' | 'failed' = 'idle';
   opportunityFilter: 'all' | OpportunityStatus = 'all';
   // 공고별 팀원 모집(공고 한 건의 목록만 들고 있는다). 계정이 바뀌면 비운다. 함수가 운영에 없으면 구역을 숨긴다.
@@ -696,7 +698,7 @@ export class AppController extends Reactive {
           this.storedSettings = null;
           this.liveSettings.clear();
           this.cacheReady = false; this.listCachePending = !!userId; this.liveFeedReady = false; this.liveAccountReady = false;
-          this.liveListFields.clear(); this.savedTouched.clear();
+          this.liveListFields.clear(); this.savedTouched.clear(); this.savedChangedAt.clear();
           this.detailRestores = new Map(); this.missingSummaries = new Set();
           this.opportunityWrites = new Map();
           this.saveCounts = new Map(); ++this.saveCountRevision;
@@ -804,7 +806,7 @@ export class AppController extends Reactive {
     }
     wide.addEventListener('change', () => { this.isWide = wide.matches; });
     shareWide.addEventListener('change', () => { this.shareWide = shareWide.matches; });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); void this.pullReads(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); void this.pullReads(); void this.pullAccountData(); } });
     listenInboxChanged(() => { void this.refreshInbox(); });   // 다른 탭에서 읽음·삭제한 것
     try { navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage); } catch { /* 서비스 워커가 없으면 창이 다시 보일 때만 읽는다 */ }
     window.setInterval(() => { if (document.visibilityState === 'visible') this.refresh(); }, REFRESH_MS);
@@ -1281,17 +1283,65 @@ export class AppController extends Reactive {
       void this.saveOpportunityFor(notice, this.sourceName(notice), { status: 'interested' }, false, true);
     }
     const changes = added ? [{ id: notice.id, saved: true }] : savedMembers.map((member) => ({ id: member.id, saved: false }));
-    this.uploadStates((guard) => pushSaved(authClient!, changes, guard));
+    const queueUser = this.authUserId, queueEpoch = this.subscriptionsEpoch;
+    const ids = changes.map((change) => change.id).filter((id) => this.isSyncable(id));
+    for (const change of changes) this.savedChangedAt.set(change.id, ++this.savedChangeCount);
+    if (queueUser && ids.length) {
+      // 보내지 못해도 삭제 의도가 새로고침 뒤에 사라지지 않게 먼저 계정별로 적어 둔다(외부 공고는 계정에 올리지 않으니 넣지 않는다).
+      const queue = loadSavedQueue(queueUser);
+      for (const change of changes) if (ids.includes(change.id)) queue.set(change.id, { saved: change.saved, rev: nextQueueRev() });
+      storeSavedQueue(queueUser, queue);
+      this.uploadStates(() => this.flushSavedQueue(authClient!, queueUser, queueEpoch, ids));
+    }
   }
 
-  async refreshOpportunities(userId: string, epoch: number): Promise<void> {
-    if (!authClient || this.opportunitiesLoading) return;
-    this.opportunitiesLoading = true;
+  private savedChangeCount = 0;
+  private savedChangedAt = new Map<string, number>();
+  private savedChains = new Map<string, Promise<unknown>>();
+
+  /** 조회를 시작한 뒤(count 이후) 이 기기에서 바꾼 저장 id. 늦게 도착한 옛 조회 결과로 판단하지 않는다. */
+  private savedChangedSince(count: number): Set<string> {
+    return new Set([...this.savedChangedAt].filter(([, at]) => at > count).map(([id]) => id));
+  }
+
+  /**
+   * 못 보낸 저장 변경(큐)을 서버에 올린다. id마다 차례로 보내 완료 순서가 뒤바뀌지 않게 하고,
+   * 보내는 시점의 큐 값(가장 최근 의도)을 다시 읽어 보낸다. 같은 rev일 때만 큐에서 지운다.
+   */
+  async flushSavedQueue(client: NonNullable<typeof authClient>, userId: string, epoch: number, only?: string[]): Promise<boolean> {
+    const guard = async () => this.isCurrentAccount(userId, epoch) && await sessionIs(client, userId) && this.isCurrentAccount(userId, epoch);
+    const queue = loadSavedQueue(userId);
+    const targets = (only ?? [...queue.keys()]).filter((id) => {
+      if (this.isSyncable(id)) return true;
+      if (queue.delete(id)) storeSavedQueue(userId, queue);   // 계정에 올리지 않는 외부 공고는 큐에서 정리한다
+      return false;
+    });
+    const results = await Promise.all(targets.map((id) => {
+      const key = `${userId}|${id}`;
+      const task = (this.savedChains.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+        const entry = loadSavedQueue(userId).get(id);
+        if (!entry) return true;
+        if (!await pushSaved(client, [{ id, saved: entry.saved }], guard).catch(() => false)) return false;
+        const settled = settleSavedUpload(userId, [{ id, saved: entry.saved, rev: entry.rev }]);
+        if (this.isCurrentAccount(userId, epoch)) for (const done of settled) if (!loadSavedQueue(userId).has(done)) this.savedTouched.delete(done);
+        return true;
+      });
+      this.savedChains.set(key, task);
+      void task.then(() => { if (this.savedChains.get(key) === task) this.savedChains.delete(key); });
+      return task;
+    }));
+    return results.every(Boolean);
+  }
+
+  /** quiet: 앱이 다시 보일 때의 조용한 재조회. 로딩 표시를 켜지 않고, 실패해도 상태를 바꾸거나 다시 시도하지 않는다. */
+  async refreshOpportunities(userId: string, epoch: number, quiet = false): Promise<void> {
+    if (!authClient || this.opportunitiesLoading || (quiet && this.opportunitiesPulling)) return;
+    if (quiet) this.opportunitiesPulling = true; else this.opportunitiesLoading = true;
     const same = () => this.isCurrentAccount(userId, epoch);
     const writes = new Map(this.opportunityWrites);
     const fetchedAt = Date.now();   // 이 조회가 시작된 시각: 서버 값이 없다는 관측은 이 시점 기준이다
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < (quiet ? 1 : 2); attempt++) {
         try {
           const items = await loadOpportunities(authClient, userId, same);
           if (!same()) return;
@@ -1302,6 +1352,8 @@ export class AppController extends Reactive {
             if (current) refreshed.set(id, current);
             else refreshed.delete(id);
           }
+          // 조용한 재조회에서 원격이 지운 기록이라도 지금 열어 둔 공지의 것은 메모를 쓰는 중일 수 있어 그대로 둔다.
+          if (quiet) for (const [id, current] of this.opportunities) if (!refreshed.has(id) && this.detailIsOpen(id)) refreshed.set(id, current);
           this.opportunities = refreshed;
           this.opportunitiesStatus = 'ready';
           for (const id of this.detailRestores.keys()) this.cacheDetail(id, 'opportunity', refreshed.get(id) ?? null, this.opportunityVersion(refreshed.get(id), fetchedAt));
@@ -1311,12 +1363,13 @@ export class AppController extends Reactive {
           if (!same()) return;
           // 표가 없으면(운영 적용 전) 이 영역만 숨긴다. 일시적 오류에는 캐시를 유지한다.
           if (isMissingTable(error)) { this.opportunities = new Map(); this.opportunitiesStatus = 'unavailable'; return; }
+          if (quiet) return;
           this.opportunitiesStatus = 'failed';
           if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2000));
           if (!same()) return;
         }
       }
-    } finally { if (same()) this.opportunitiesLoading = false; }
+    } finally { if (quiet) this.opportunitiesPulling = false; else if (same()) this.opportunitiesLoading = false; }
   }
 
 
@@ -1956,19 +2009,75 @@ export class AppController extends Reactive {
     if (!client || !userId || this.stateSyncedEpoch !== epoch || this.readPulling || Date.now() - this.readPulledAt < 30_000) return;
     this.readPulling = true;
     this.readPulledAt = Date.now();
+    const startCount = this.savedChangeCount, queueSnapshot = loadSavedQueue(userId);   // 조회를 시작한 때의 상태
     try {
       const remote = await loadNoticeStates(client, userId);
-      if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId)) return;
+      if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       const merged = mergeReadStates(remote.read, this.readState ?? parseReadState(null));
       this.readState = merged; this.read = readIds(merged); storeReadState(merged);
+      // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
+      const changed = this.savedChangedSince(startCount);
+      for (const id of retireConfirmedQueue(userId, queueSnapshot, remote)) if (!changed.has(id)) this.savedTouched.delete(id);
+      const pending = queueIntent(loadSavedQueue(userId));
+      const touched = new Set([...this.savedTouched, ...changed]);
+      const currentSaved = new Set(this.saved.map((item) => item.id));
+      const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
+      const plan = planStateSync({ ...remote, savedIds }, this.saved, merged, this.notices, { baseline: loadSavedBaseline(userId), touched, pending });
+      if (plan.saved.length !== this.saved.length || plan.saved.some((item, i) => item !== this.saved[i])) { this.saved = plan.saved; storeSaved(plan.saved); }
+      storeSavedBaseline(userId, plan.nextBaseline);
+      // 못 보낸 변경이 남아 있으면 이번에 다시 보낸다(보내는 시점의 큐 값으로). 실패해도 큐에 남아 다음에 다시 시도한다.
+      await this.flushSavedQueue(client, userId, epoch);
     } catch { /* 행동할 수 없는 오류는 알리지 않는다. 다음에 앱을 열 때 다시 맞춘다 */ }
     finally { this.readPulling = false; }
+  }
+
+  private accountPulledAt = 0;
+  private accountPulling = false;
+
+  /**
+   * 앱이 다시 보일 때 다른 기기에서 바꾼 기회함·구독·키워드·프로필을 조용히 다시 받는다(30초에 한 번까지, 차례로).
+   * 지금 저장·편집 중인 값은 덮지 않고, 실패는 알리지 않으며, 계정이 바뀌면 멈춘다.
+   * 알림 종류·기기(refreshDevices)와 게시판·저장 순서는 의도적으로 제외했다(기기 등록·낙관적 쓰기와 얽혀 있음).
+   */
+  async pullAccountData(): Promise<void> {
+    const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!client || !userId || !pullDue(Date.now(), this.accountPulledAt, this.accountDataLoaded && this.stateSyncedEpoch === epoch, this.accountPulling)) return;
+    this.accountPulling = true; this.accountPulledAt = Date.now();
+    const current = () => this.isCurrentAccount(userId, epoch);
+    try {
+      await runPullSteps([
+        { name: 'opportunities', skip: () => this.opportunitiesStatus !== 'ready' || this.opportunitiesLoading, run: () => this.refreshOpportunities(userId, epoch, true) },
+        // 값을 읽기 시작할 때의 참조를 잡아 두고, 응답이 왔을 때 그대로일 때만 반영한다(그 사이 이 기기에서 쓴 값은 새 참조가 된다).
+        { name: 'subscriptions', skip: () => this.subscriptionsLoading, run: async () => {
+          const before = this.subscriptions;
+          const sources = await loadSubscriptions(client, userId);
+          if (!current() || this.subscriptionsLoading || this.subscriptions !== before) return;
+          if (sources.length === this.subscriptions.length && sources.every((id) => this.subscriptions.includes(id))) return;
+          this.subscriptions = sources; this.recordSetting(userId, epoch, 'subscriptions', sources);
+        } },
+        { name: 'keywords', skip: () => this.preferencesLoading || this.preferencesUnavailable, run: async () => {
+          const before = this.keywords;
+          const keywords = await loadKeywordsPreference(client, userId);
+          if (!current() || this.preferencesLoading || this.keywords !== before || keywords === null) return;
+          if (JSON.stringify(keywords) === JSON.stringify(this.keywords)) return;
+          this.keywords = keywords; remember('keywords', JSON.stringify(keywords)); this.recordSetting(userId, epoch, 'keywords', keywords);
+          if (this.keyword && !keywords.includes(this.keyword)) this.keyword = null;
+        } },
+        // 프로필 쪽을 보는 중이면 쓰던 글이 지워질 수 있고, 첫 설정 중이면 입력이 바뀔 수 있어 건너뛴다(응답이 온 뒤에도 다시 확인).
+        { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.byokBusy || !this.profile.onboardedAt || this.settingsSection === 'profile', run: async () => {
+          const before = this.profile;
+          const row = await loadProfile(client, userId);
+          if (!current() || this.byokBusy || this.profile !== before || this.settingsSection === 'profile' || !this.profile.onboardedAt || !row || JSON.stringify(row) === JSON.stringify(this.profile)) return;
+          this.profile = row; this.recordSetting(userId, epoch, 'profile', row);
+        } },
+      ], current);
+    } finally { this.accountPulling = false; }
   }
 
   uploadStates(run: (guard: () => Promise<boolean>) => Promise<boolean>): void {
     if (!authClient || !this.authUserId) return;
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    const guard = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId);
+    const guard = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId) && epoch === this.subscriptionsEpoch && this.authUserId === userId;
     void run(guard).catch(() => true).then((ok) => { if (!ok && epoch === this.subscriptionsEpoch) this.showToast('이 기기에는 저장했지만 계정에 올리지 못했어요. 다음에 다시 맞출게요'); });
   }
 
@@ -1985,10 +2094,11 @@ export class AppController extends Reactive {
       let mergedWithNotices = false;
       const syncable = (id: string) => this.isSyncable(id);
       // 단계 사이와 청크 사이마다 앱의 계정 상태와 실제 세션이 모두 같은 사용자인지 확인한다.
-      const same = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId);
+      const same = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId) && epoch === this.subscriptionsEpoch && this.authUserId === userId;
       const chain = connectionChain([
         async () => {
           this.exploreSavedStatus = 'idle';
+          const startCount = this.savedChangeCount, queueSnapshot = loadSavedQueue(userId);   // 조회를 시작한 때의 상태
           const remote = await loadNoticeStates(client, userId).catch((error: unknown) => {
             if (this.isCurrentAccount(userId, epoch)) this.exploreSavedStatus = 'failed';
             throw error;
@@ -1999,14 +2109,29 @@ export class AppController extends Reactive {
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
           mergedWithNotices = this.notices.length > 0 && outsideFeed !== null;
+          const changed = this.savedChangedSince(startCount);
+          for (const id of retireConfirmedQueue(userId, queueSnapshot, remote)) if (!changed.has(id)) this.savedTouched.delete(id);
+          const pending = queueIntent(loadSavedQueue(userId));
+          const touched = new Set([...this.savedTouched, ...changed]);
           const currentSaved = new Set(this.saved.map((notice) => notice.id));
-          const savedIds = new Set([...remote.savedIds].filter((id) => !this.savedTouched.has(id) || currentSaved.has(id)));
-          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices]);
+          const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
+          plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...(outsideFeed ?? []), ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending });
           this.saved = plan.saved; storeSaved(plan.saved);
           this.readState = plan.read; this.read = readIds(plan.read); storeReadState(plan.read);
           this.exploreSavedStatus = 'ready';
         },
-        async () => { if (!await pushSaved(client, plan!.uploadSaved.filter((item) => syncable(item.id)), same)) throw new Error('저장을 올리지 못했어요'); },
+        async () => {
+          // 큐에 있는 변경은 아래에서 보내는 시점의 최신 값으로 따로 보낸다. 여기서는 큐에 없는 새 저장만 올린다.
+          const queued = loadSavedQueue(userId);
+          const uploads = plan!.uploadSaved.filter((item) => syncable(item.id) && !queued.has(item.id));
+          // 올리지 못한 새 저장은 기준선에 넣지 않아 다음에 다시 올라간다. 계정이 바뀌었으면 쓰지 않는다.
+          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          storeSavedBaseline(userId, plan!.nextBaseline);
+          if (!await pushSaved(client, uploads, same)) throw new Error('저장을 올리지 못했어요');
+          const settled = settleSavedUpload(userId, uploads);
+          if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
+          if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');
+        },
         async () => { if (!await pushRead(client, plan!.uploadRead.filter((item) => this.isSyncable(item.id, 'read')), same)) throw new Error('읽음을 올리지 못했어요'); },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };

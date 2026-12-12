@@ -6,3 +6,7 @@ export function setLocalOwner(userId: string | null): void {
 export function localKey(key: string): string {
   return `platform:${owner}:${key}`;
 }
+/** 계정을 직접 지정해 만드는 키. 비동기 작업이 끝나는 시점의 현재 계정이 아니라 요청한 계정에 쓰기 위해 쓴다. */
+export function localKeyFor(userId: string, key: string): string {
+  return `platform:user:${userId}:${key}`;
+}
