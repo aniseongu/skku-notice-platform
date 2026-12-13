@@ -123,6 +123,7 @@ DEPARTMENT_BOARD = {
     "생명공학대학/식품생명공학과": "foodlife-notice", "생명공학대학/바이오메카트로닉스학과": "biomecha-notice",
     "생명공학대학/융합생명공학과": "gene-notice",
     "성균융합원/글로벌바이오메디컬공학과": "gbme-notice", "성균융합원/응용AI융합학부": "aicon-notice",
+    "성균융합원/AI융합운영전공": "aicon-notice", "성균융합원/산업인공지능전공": "aicon-notice",
     "성균융합원/에너지학과": "energy-notice", "성균융합원/배터리학과": "ssbat-notice",
     "스포츠과학대학/스포츠과학과": "sports-notice", "경제대학/경제학과": "ecostat-notice",
 }
