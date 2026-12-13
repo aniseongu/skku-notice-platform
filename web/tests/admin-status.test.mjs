@@ -104,3 +104,34 @@ test('isLongIdle: 휴면이 아닌데 21일을 넘게 안 쓴 사람만', () => 
   assert.equal(isLongIdle({ dormant: false, last_active_at: null }), false);    // 사용 기록 없음은 해당 없음
   assert.equal(isLongIdle({ last_active_at: at(30) }), false);                  // 옛 응답(dormant 없음)
 });
+
+test('trafficSummary groups visits by Korean day and compares like with like', async () => {
+  const { trafficSummary, changeText } = await import('../src/admin/admin-status.ts');
+  const now = Date.UTC(2026, 11, 13, 5, 30) ; // KST 14:30
+  const sec = (iso) => Math.floor(Date.parse(iso) / 1000);
+  const rows = [
+    [sec('2026-12-12T14:00:00Z'), 4, 9],  // KST 12-12 23:00 (어제)
+    [sec('2026-12-12T16:00:00Z'), 3, 5],  // KST 12-13 01:00 (오늘)
+    [sec('2026-12-13T04:00:00Z'), 2, 2],  // KST 12-13 13:00 (오늘)
+    [sec('2026-12-12T01:00:00Z'), 6, 8],  // KST 12-12 10:00 (어제 같은 시각 전)
+    [sec('2026-12-05T00:00:00Z'), 7, 7],  // 직전 7일
+  ];
+  const summary = trafficSummary({
+    web_hourly: { data: { rows }, fetched_at: '2026-12-13T05:20:00Z' },
+    search_daily: { data: { rows: [['2026-12-10', 1, 10], ['2026-12-11', 2, 20], ['2026-12-12', 9, 90]], first_incomplete_date: '2026-12-12' }, fetched_at: 'x' },
+    search_queries: { data: { rows: [['a', 1, 2], ['b', 1, 2], ['c', 1, 2], ['d', 1, 2], ['e', 1, 2], ['f', 1, 2]] }, fetched_at: 'x' },
+  }, now);
+  assert.equal(summary.today, 5);
+  assert.equal(summary.yesterdaySameTime, 6, 'KST yesterday 00:00 through 14:30 only');
+  assert.equal(summary.week, 15);
+  assert.equal(summary.prevWeek, 7);
+  assert.deepEqual([summary.clicks, summary.impressions, summary.searchThrough], [3, 30, '2026-12-11'], 'incomplete day is left out');
+  assert.equal(summary.queries.length, 5);
+  assert.deepEqual(trafficSummary(null, now).queries, []);
+  assert.equal(trafficSummary({}, now).today, null);
+  assert.equal(changeText(15, 7), '▲ 114%');
+  assert.equal(changeText(5, 10), '▼ 50%');
+  assert.equal(changeText(5, 5), '변화 없음');
+  assert.equal(changeText(5, 0), null);
+  assert.equal(changeText(null, 5), null);
+});

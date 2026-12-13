@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -53,6 +53,16 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_ops_status' && options.statusDelay) await new Promise((resolve) => setTimeout(resolve, options.statusDelay));
     if (rpc === 'admin_ops_status' && options.statusFail && (options.statusFail === true || ++statusCalls <= options.statusFail)) return json({ code: 'XX000', message: 'boom' }, 500);
     if (rpc === 'admin_ops_more' && options.moreFail && (options.moreFail === true || ++moreCalls <= options.moreFail)) return json({ code: 'XX000', message: 'boom' }, 500);
+    if (rpc === 'admin_traffic' && options.traffic === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
+    if (rpc === 'admin_traffic' && options.traffic === 'fail') return json({ code: 'XX000', message: 'boom' }, 500);
+    if (rpc === 'admin_traffic' && options.traffic === 'data') {
+      const hour = (h: number) => Math.floor((NOW - h * 3600) / 3600) * 3600;
+      return json({
+        web_hourly: { fetched_at: new Date().toISOString(), data: { rows: Array.from({ length: 24 * 14 }, (_, i) => [hour(24 * 14 - i), 2, 3]) } },
+        search_daily: { fetched_at: new Date().toISOString(), data: { rows: Array.from({ length: 8 }, (_, i) => [new Date(Date.now() - (9 - i) * 86400000).toISOString().slice(0, 10), 1, 10]), first_incomplete_date: null } },
+        search_queries: { fetched_at: new Date().toISOString(), data: { rows: [['성균관대 공지', 3, 40], ['성대 인턴', 1, 12]] } },
+      });
+    }
     if (rpc === 'admin_ops_more' && options.more === 'data') return json(MORE());
     if (rpc === 'admin_list_client_errors' && options.errors) {
       if (options.errorCalls) options.errorCalls.n += 1;
@@ -407,6 +417,28 @@ test('admin console: ops details (failure reason, overdue worker, DB size, AI li
   await expect(storage).toContainText('Gemini 오늘 호출');
   await expect(storage).toContainText('한도 걸림 3');
   await expect(storage).toContainText('5건');
+});
+
+test('admin console: 방문·검색 numbers show under the problem sections, and a missing function hides only that section', async ({ page }) => {
+  await open(page, 'admin-traffic', true, '/?api=sample/api/v1&view=settings', 0, { traffic: 'data' });
+  await row(page).click();
+  const traffic = page.getByRole('region', { name: '방문·검색', exact: true });
+  await expect(traffic).toContainText('오늘 방문');
+  await expect(traffic).toContainText('최근 7일 방문');
+  await expect(traffic).toContainText('직전 7일 대비');
+  await expect(traffic).toContainText('검색 클릭 (7일)');
+  await expect(traffic).toContainText('성균관대 공지');
+  await expect(traffic).toContainText('클릭 3 · 노출 40');
+  const [trafficY, serverY] = await Promise.all([traffic.boundingBox(), page.getByRole('region', { name: '서버', exact: true }).first().boundingBox()]);
+  expect(trafficY!.y).toBeLessThan(serverY!.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('admin console: 방문·검색 hides quietly when admin_traffic does not exist yet', async ({ page }) => {
+  await open(page, 'admin-traffic-missing', true, '/?api=sample/api/v1&view=settings', 0, { traffic: 'missing' });
+  await row(page).click();
+  await expect(page.getByRole('region', { name: '서버', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: '방문·검색', exact: true })).toHaveCount(0);
 });
 
 test('admin console: without admin_ops_more the rest is normal and only that part is hidden', async ({ page }) => {

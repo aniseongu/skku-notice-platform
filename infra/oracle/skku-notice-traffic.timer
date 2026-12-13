@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch site visit and search numbers hourly
+
+[Timer]
+OnCalendar=*-*-* *:20:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=skku-notice-traffic.service
+
+[Install]
+WantedBy=timers.target

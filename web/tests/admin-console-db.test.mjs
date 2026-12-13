@@ -68,6 +68,7 @@ async function setup(t) {
   await db.exec(await migration('20261205140000_admin_live_samples.sql'));
   await db.exec(await migration('20261205150000_admin_keys_ocr_detail.sql'));
   await db.exec(await migration('20261213100000_admin_ocr_processed_count.sql'));
+  await db.exec(await migration('20261213110000_admin_traffic.sql'));
   await db.exec(`
     insert into public.admin_users(user_id) values ('${admin}');
     insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
@@ -130,7 +131,7 @@ test('admin functions refuse anonymous and ordinary accounts and keep admin_user
     select p.proname, p.prosecdef, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and (p.proname like 'admin\\_%' or p.proname = 'is_admin')
   `);
-  assert.equal(rows.length, 16);
+  assert.equal(rows.length, 18);
   for (const row of rows) assert.deepEqual([row.prosecdef, row.proconfig], [true, ['search_path=""']], row.proname);
 });
 
@@ -232,4 +233,20 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   await as(db, 'authenticated', admin);
   const feedback = (await db.query('select body, user_email from public.admin_list_feedback()')).rows;
   assert.deepEqual(feedback, [{ body: '알림이 안 와요', user_email: 'member@example.com' }]);
+  // 방문·검색: 서버 워커(service_role)만 쓰고, 관리자만 읽는다.
+  await db.exec('reset role; set role service_role');
+  await db.query(`select public.admin_record_traffic('web_hourly', '{"rows":[[1797069600,2,3]]}')`);
+  await db.query(`select public.admin_record_traffic('web_hourly', '{"rows":[[1797073200,5,12]]}')`);
+  await db.query(`select public.admin_record_traffic('search_queries', '{"rows":[["성균관대 공지",2,30]]}')`);
+  for (const bad of [`'nope', '{}'`, `'web_hourly', '[]'`, `'web_hourly', null`]) {
+    await assert.rejects(db.query(`select public.admin_record_traffic(${bad})`), { code: '22023' }, bad);
+  }
+  await as(db, 'authenticated', admin);
+  const traffic = (await db.query('select public.admin_traffic() as v')).rows[0].v;
+  assert.deepEqual(Object.keys(traffic).sort(), ['search_queries', 'web_hourly']);
+  assert.deepEqual(traffic.web_hourly.data.rows, [[1797073200, 5, 12]], 'second write replaces the first');
+  await as(db, 'authenticated', member);
+  await assert.rejects(db.query('select public.admin_traffic()'), { code: '42501' });
+  await assert.rejects(db.query("select public.admin_record_traffic('web_hourly', '{}')"), { code: '42501' });
+  await assert.rejects(db.query('select * from public.admin_traffic'), { code: '42501' });
 });

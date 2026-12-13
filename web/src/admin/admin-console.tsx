@@ -16,7 +16,7 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 /* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
@@ -147,15 +147,17 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const status = useAdminCustom<Ops>('admin_ops_status', { enabled: false, retry: 1 });
   const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 1 });
   const errors = useAdminCustom<ClientError[]>('admin_list_client_errors', { enabled: false, retry: 1, payload: { p_hours: ERROR_HOURS, p_limit: 50 } });
+  const traffic = useAdminCustom<Traffic>('admin_traffic', { enabled: false, retry: 1 });
   const charts = useRef<(() => Promise<unknown>) | null>(null);
-  const latest = useRef({ overview, status, more, errors });
-  latest.current = { overview, status, more, errors };
+  const latest = useRef({ overview, status, more, errors, traffic });
+  latest.current = { overview, status, more, errors, traffic };
   const refresh = useCallback(() => flow.cycle([
     () => latest.current.status.query.refetch(),
     () => latest.current.overview.query.refetch(),
     () => latest.current.more.query.refetch(),
     () => latest.current.errors.query.refetch(),
     () => charts.current?.() ?? Promise.resolve(),
+    () => latest.current.traffic.query.refetch(),
   ]), [flow]);
   useEffect(() => {
     if (!ops) return;
@@ -169,7 +171,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} traffic={traffic.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
   </>;
 }
@@ -247,7 +249,33 @@ function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Ite
   </div>;
 }
 
-function OpsPage({ onOpen, overview, ops, more, errors, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; errors: Query<ClientError[]>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
+/** 방문·검색(Cloudflare 방문 수, 구글 검색 클릭·노출·검색어). 문제가 있는 구역 아래, 숫자 현황 맨 앞에 둔다. 함수가 아직 없거나 값이 없으면 조용히 접는다. */
+function TrafficSection({ query }: { query: Query<Traffic | null> }) {
+  const missing = query.isError && /could not find the function|function not found|PGRST202/i.test((query.error as Error | null)?.message ?? '');
+  const traffic = query.data?.data ?? undefined;
+  if (missing) return null;
+  if (query.isError && !traffic) return <Section title="방문·검색"><Failed onRetry={() => { void query.refetch(); }} /></Section>;
+  if (!traffic && query.isPending) return <Section title="방문·검색"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section>;
+  const t = trafficSummary(traffic);
+  if (t.today == null && t.clicks == null) return <Section title="방문·검색"><Empty>아직 가져온 숫자가 없어요. 1시간마다 가져와요.</Empty></Section>;
+  const num = (value: number | null) => (value == null ? '–' : value.toLocaleString('ko-KR'));
+  const compare = (change: string | null, label: string) => (change ? `${label} ${change}` : undefined);
+  const through = t.searchThrough ? `${Number(t.searchThrough.slice(5, 7))}월 ${Number(t.searchThrough.slice(8, 10))}일까지` : undefined;
+  return <Section title="방문·검색" action={t.webAt ? <span className={SIDE_INFO}>{ago(t.webAt)} 가져옴</span> : undefined}>
+    <div className={`${TILE_GRID} ${TILE_TALL}`}>
+      <Tile label="오늘 방문" value={num(t.today)} sub={compare(changeText(t.today, t.yesterdaySameTime), '어제 같은 시각 대비')} />
+      <Tile label="최근 7일 방문" value={num(t.week)} sub={compare(changeText(t.week, t.prevWeek), '직전 7일 대비')} />
+      <Tile label="검색 클릭 (7일)" value={num(t.clicks)} sub={through} />
+      <Tile label="검색 노출 (7일)" value={num(t.impressions)} sub={through} />
+    </div>
+    {t.queries.length ? <p className={`${NOTE_TEXT} mt-[12px] mb-[4px]`}>많이 들어온 검색어 (28일)</p> : null}
+    {t.queries.length ? <div className={BOX}>{t.queries.map(([text, clicks, impressions]) => <div key={text} className={ROW}>
+      <div className={ROW_MAIN}><p className={ROW_TITLE}>{text}</p><p className={ROW_META}>클릭 {clicks.toLocaleString('ko-KR')} · 노출 {impressions.toLocaleString('ko-KR')}</p></div>
+    </div>)}</div> : null}
+  </Section>;
+}
+
+function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; errors: Query<ClientError[]>; traffic: Query<Traffic | null>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const o = overview.data?.data;
   const s = ops.data?.data;
   const rawMore = more.data?.data;
@@ -349,7 +377,9 @@ function OpsPage({ onOpen, overview, ops, more, errors, refresh, flow, charts }:
     {/* 구역 순서가 데이터에 따라 정해지므로 다 받기 전에는 자리표시만 둔다(받은 뒤 구역이 서로 자리를 바꾸며 화면이 움직이지 않게). 아래 그래프는 갱신 흐름에 필요해 숨긴 채로 먼저 붙는다. */}
     {!ready ? <div aria-busy="true" aria-label="불러오는 중"><Loading rows={3} /></div> : null}
     <div hidden={!ready}>
-      {shown.map((key) => parts[key])}
+      {shown.filter((key) => hot.has(key)).map((key) => parts[key])}
+      <TrafficSection query={traffic} />
+      {shown.filter((key) => !hot.has(key)).map((key) => parts[key])}
       {foldKeys.length ? <Section title="정상 구역"><div className={BOX}>
         <button type="button" aria-expanded={folded} aria-controls="admin-folded" onClick={() => setFolded(!folded)} className={COLLAPSE_ROW}>
           <span className="inline-flex min-w-0 items-start gap-[8px]"><span aria-hidden="true" className="mt-[2px] flex-none text-accent"><CheckCircleIcon /></span><span className="min-w-0 [overflow-wrap:anywhere]">{foldText}</span></span>

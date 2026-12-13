@@ -201,3 +201,46 @@ export function stripTarget(items: Item[]): Item | undefined {
 export function keyErrorTile(ai: Pick<Ops['ai'], 'key_errors_24h' | 'limited_24h'>): { value: string; sub?: string } {
   return { value: `${ai.key_errors_24h}개`, sub: typeof ai.limited_24h === 'number' ? `사용 한도 ${ai.limited_24h}건` : undefined };
 }
+
+/* 방문·검색: 서버 워커가 가져와 둔 숫자(admin_traffic). 오늘·날짜 묶음은 한국 시간 기준이다. */
+export interface Traffic {
+  web_hourly?: { data: { rows: [number, number, number][] }; fetched_at: string };
+  search_daily?: { data: { rows: [string, number, number][]; first_incomplete_date: string | null }; fetched_at: string };
+  search_queries?: { data: { rows: [string, number, number][] }; fetched_at: string };
+}
+export interface TrafficSummary {
+  today: number | null; yesterdaySameTime: number | null; week: number | null; prevWeek: number | null;
+  clicks: number | null; impressions: number | null; searchThrough: string | null;
+  queries: [string, number, number][]; webAt: string | null; searchAt: string | null;
+}
+const KST_SECONDS = 9 * 3600;
+const DAY = 86400;
+
+/** 숫자 변화를 "▲ 12%" 같은 글자로. 이전 값이 0이거나 없으면 비교하지 않는다. */
+export function changeText(current: number | null, previous: number | null): string | null {
+  if (current == null || previous == null || previous <= 0) return null;
+  const pct = Math.round(((current - previous) / previous) * 100);
+  return pct === 0 ? '변화 없음' : `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}%`;
+}
+
+export function trafficSummary(traffic: Traffic | null | undefined, nowMs = Date.now()): TrafficSummary {
+  const nowSec = Math.floor(nowMs / 1000);
+  const midnight = Math.floor((nowSec + KST_SECONDS) / DAY) * DAY - KST_SECONDS;
+  const hours = traffic?.web_hourly?.data.rows;
+  const sum = (from: number, to: number) => (hours ?? []).reduce((total, [t, visits]) => (t >= from && t < to ? total + visits : total), 0);
+  const search = traffic?.search_daily?.data;
+  const complete = search ? search.rows.filter(([day]) => !search.first_incomplete_date || day < search.first_incomplete_date) : [];
+  const last7 = complete.slice(-7);
+  return {
+    today: hours ? sum(midnight, nowSec + 1) : null,
+    yesterdaySameTime: hours ? sum(midnight - DAY, nowSec - DAY + 1) : null,
+    week: hours ? sum(nowSec - 7 * DAY, nowSec + 1) : null,
+    prevWeek: hours ? sum(nowSec - 14 * DAY, nowSec - 7 * DAY) : null,
+    clicks: search ? last7.reduce((total, [, clicks]) => total + clicks, 0) : null,
+    impressions: search ? last7.reduce((total, [, , impressions]) => total + impressions, 0) : null,
+    searchThrough: complete.length ? complete[complete.length - 1][0] : null,
+    queries: traffic?.search_queries?.data.rows.slice(0, 5) ?? [],
+    webAt: traffic?.web_hourly?.fetched_at ?? null,
+    searchAt: traffic?.search_daily?.fetched_at ?? null,
+  };
+}

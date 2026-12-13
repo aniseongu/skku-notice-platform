@@ -1,0 +1,22 @@
+[Unit]
+Description=Fetch site visit and search numbers for the admin page
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=skku
+WorkingDirectory=/opt/skku-notice-platform
+Environment=PYTHONPATH=/opt/skku-notice-platform/src
+EnvironmentFile=/etc/skku-notice/worker.env
+EnvironmentFile=-/etc/skku-notice/cloudflare-analytics.env
+EnvironmentFile=-/etc/skku-notice/search-console-oauth.env
+ExecStart=/opt/skku-notice-platform/.venv/bin/python -m skku_notice.admin_traffic
+TimeoutStartSec=120
+MemoryMax=96M
+CPUQuota=20%
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
