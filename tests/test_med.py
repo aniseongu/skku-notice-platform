@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (EUC-KR 본문과 긴 주소 시험 문구)
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
