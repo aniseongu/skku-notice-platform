@@ -19,7 +19,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from skku_notice.fetch import FetchError, UnsafeURL, _validate_notice_url
+from skku_notice.fetch import (
+    FetchError,
+    ImageData,
+    ImageTooLarge,
+    UnsafeURL,
+    _read_image_response,
+    _validate_notice_url,
+)
 
 LOGGER = logging.getLogger(__name__)
 LOGIN_HOST = "login.skku.edu"
@@ -107,18 +114,72 @@ class Session:
             self._login(str(response.url), urlsplit(url).hostname or "")
         raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
 
-    def _follow(self, url: str, hops: int = 8) -> httpx.Response:
+    def get_bytes(self, url: str, *, raise_too_large: bool = False,
+                  failure: list[str] | None = None) -> ImageData | None:
+        """그림을 스트리밍한다. 사이트당 최초 로그인만 허용하고 기존 쿠키를 재사용한다.
+
+        fetch_image와 같은 Content-Type·매직 바이트 검사와 MAX_IMAGE_BYTES 상한을 쓴다.
+        응답 헤더·쿠키·로그인 HTML은 반환하지 않는다.
+        """
+        if not _school_host(url):
+            raise FetchError("로그인 그림 주소가 학교 주소가 아니에요")
+        try:
+            site = urlsplit(url).hostname or ""
+            for _ in range(2):
+                response = self._follow(url, stream=True)
+                try:
+                    if urlsplit(str(response.url)).hostname == LOGIN_HOST and site not in _login_attempted:
+                        login_url = str(response.url)
+                    else:
+                        image = _read_image_response(response, url, raise_too_large=raise_too_large,
+                                                     failure=failure)
+                        if image is not None and self._pending_clear:
+                            _clear_backoff()
+                            self._pending_clear = False
+                        return image
+                finally:
+                    response.close()
+                self._login(login_url, site)
+            if failure is not None:
+                failure.append("not-image")
+            return None
+        except ImageTooLarge:
+            raise
+        except httpx.HTTPStatusError as exc:
+            if failure is not None:
+                failure.append(f"http-{exc.response.status_code}")
+            return None
+        except httpx.TimeoutException:
+            raise httpx.TimeoutException("로그인 그림 요청 시간 초과") from None
+        except (httpx.HTTPError, FetchError):
+            # 전송 오류에는 URL·쿠키 등이 포함될 수 있어 원래 예외 체인을 노출하지 않는다.
+            raise FetchError("로그인 그림 요청 실패") from None
+        except (ValueError, OSError):
+            if failure is not None:
+                failure.append("error")
+            return None
+
+    def _follow(self, url: str, hops: int = 8, *, stream: bool = False) -> httpx.Response:
+        def request(target: str) -> httpx.Response:
+            if stream:
+                req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
+                return self._client.send(req, stream=True)
+            return self._client.get(target)
+
         for _ in range(hops):
             try:
-                response = self._client.get(url)
+                response = request(url)
             except httpx.HTTPError as exc:
+                if stream:
+                    raise
                 raise FetchError("로그인 게시판 요청 실패") from exc
             if response.is_redirect and response.headers.get("location"):
                 url = str(response.url.join(response.headers["location"]))
+                response.close()
                 if not _school_host(url):
                     raise FetchError("학교 밖 주소로 넘어가요")
                 if urlsplit(url).hostname == LOGIN_HOST:
-                    return self._client.get(url)
+                    return request(url)
                 continue
             return response
         raise FetchError("리디렉션이 너무 많아요")
@@ -188,16 +249,22 @@ class Session:
         token = first.get("pToken") or str(data.get("pToken") or "")
         form = {"retPage": "xxx", "uid": first.get("uid", ""), "pToken": token, "lang": "ko", "tmpToken": token}
         try:
-            landed = self._client.post(target, data=form, headers={"Referer": f"https://{LOGIN_HOST}/",
-                                                                   "Origin": f"https://{LOGIN_HOST}"})
+            request = self._client.build_request("POST", target, data=form,
+                                                headers={"Referer": f"https://{LOGIN_HOST}/",
+                                                         "Origin": f"https://{LOGIN_HOST}"})
+            landed = self._client.send(request, stream=True)
         except httpx.HTTPError as exc:
             raise FetchError("로그인 뒤 사이트 연결 실패") from exc
-        if landed.is_redirect and landed.headers.get("location"):
-            nxt = str(landed.url.join(landed.headers["location"]))
-            if nxt.startswith("http://"):
-                nxt = "https://" + nxt[len("http://"):].replace(":80/", "/", 1)  # 사이트가 http://…:80으로 돌려보낸다
-            if _school_host(nxt):
-                self._follow(nxt)
+        try:
+            if landed.is_redirect and landed.headers.get("location"):
+                nxt = str(landed.url.join(landed.headers["location"]))
+                if nxt.startswith("http://"):
+                    nxt = "https://" + nxt[len("http://"):].replace(":80/", "/", 1)  # 사이트가 http://…:80으로 돌려보낸다
+                if _school_host(nxt):
+                    # 여기서는 쿠키만 필요하다. 그림으로 돌아와도 본문을 미리 읽어 크기 제한을 우회하지 않는다.
+                    self._follow(nxt, stream=True).close()
+        finally:
+            landed.close()
         self._pending_clear = True
 
 

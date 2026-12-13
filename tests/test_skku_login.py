@@ -200,3 +200,140 @@ def test_concurrent_login_is_refused_by_lock():
             skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
     assert not any(u.endswith("/loginAction") for _, u in calls)
 
+
+def test_get_bytes_reuses_login_cookie_without_another_login():
+    handler, calls = _school()
+    png = b"\x89PNG\r\n\x1a\npicture"
+
+    def with_image(request):
+        if request.url.path == "/image.png":
+            assert "SITE=ok" in request.headers["cookie"]
+            calls.append((request.method, str(request.url)))
+            return httpx.Response(200, content=png, headers={"Content-Type": "image/png"})
+        return handler(request)
+
+    session = skku_login.Session(transport=httpx.MockTransport(with_image))
+    try:
+        session.get("https://sce.skku.edu/sce/notice.do")
+        for _ in range(2):
+            image = session.get_bytes("https://sce.skku.edu/image.png")
+            assert image.data == png and image.mime_type == "image/png"
+        assert sum(u.endswith("/loginAction") for _, u in calls) == 1
+        assert not skku_login.STATE_PATH.exists()
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_get_bytes_can_login_first_but_never_relogin_after_html(expired):
+    handler, calls = _school()
+    png = b"\x89PNG\r\n\x1a\npicture"
+    logged_out = False
+
+    def with_image(request):
+        if request.url.path == "/image.png":
+            calls.append((request.method, str(request.url)))
+            if "SITE=ok" in request.headers.get("cookie", ""):
+                if logged_out:
+                    if expired:
+                        return httpx.Response(302, headers={"Location": "https://login.skku.edu/"})
+                    return httpx.Response(200, text='<input name="userpwd">')
+                return httpx.Response(200, content=png, headers={"Content-Type": "image/png"})
+            return httpx.Response(302, headers={"Location": "https://login.skku.edu/"})
+        return handler(request)
+
+    session = skku_login.Session(transport=httpx.MockTransport(with_image))
+    try:
+        assert session.get_bytes("https://sce.skku.edu/image.png").data == png
+        assert not skku_login.STATE_PATH.exists()
+        logged_out = True
+        for _ in range(2):
+            failure = []
+            assert session.get_bytes("https://sce.skku.edu/image.png", failure=failure) is None
+            assert failure == ["not-image"]
+        assert sum(u.endswith("/loginAction") for _, u in calls) == 1
+    finally:
+        session.close()
+
+
+def test_login_return_does_not_read_image_before_size_check():
+    handler, calls = _school()
+    read = []
+
+    class ImageBody(httpx.SyncByteStream):
+        def __iter__(self):
+            read.append(True)
+            yield b"too large"
+
+    def with_image_return(request):
+        if request.url.path == "/sce/ssoReturn.do":
+            return httpx.Response(302, headers={"Location": "/image.png", "Set-Cookie": "SITE=ok; Path=/"},
+                                  stream=ImageBody())
+        if request.url.path == "/image.png":
+            if "SITE=ok" in request.headers.get("cookie", ""):
+                return httpx.Response(200, stream=ImageBody(), headers={
+                    "Content-Type": "image/png", "Content-Length": str(13 * 1024 * 1024)})
+            return httpx.Response(302, headers={"Location": "https://login.skku.edu/"})
+        return handler(request)
+
+    session = skku_login.Session(transport=httpx.MockTransport(with_image_return))
+    try:
+        failure = []
+        assert session.get_bytes("https://sce.skku.edu/image.png", failure=failure) is None
+        assert failure == ["too-large"]
+        assert read == []
+        assert sum(u.endswith("/loginAction") for _, u in calls) == 1
+        assert skku_login.STATE_PATH.exists()  # 보호된 그림을 확인하기 전에는 쉼 표지를 유지한다.
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize("url", [
+    "https://evil.example/image.png", "http://sce.skku.edu/image.png",
+    "https://sce.skku.edu.evil.example/image.png", "https://user:pass@sce.skku.edu/image.png",
+])
+def test_get_bytes_rejects_non_school_addresses_before_request(url):
+    handler, calls = _school()
+    session = skku_login.Session(transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(FetchError):
+            session.get_bytes(url)
+        assert not calls
+    finally:
+        session.close()
+
+
+@pytest.mark.parametrize("location", [
+    "https://evil.example/image.png", "http://semi.skku.edu/image.png",
+    "https://user:pass@semi.skku.edu/image.png", "https://semi.skku.edu:8443/image.png",
+    "https://private.skku.edu/image.png",
+])
+def test_get_bytes_validates_every_redirect(monkeypatch, location):
+    from skku_notice import fetch
+
+    monkeypatch.setattr(skku_login, "_validate_notice_url", fetch._validate_notice_url)
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: (
+        {"10.0.0.5"} if host == "private.skku.edu" else {"8.8.8.8"}))
+    requests, closed = [], []
+
+    class RedirectBody(httpx.SyncByteStream):
+        def __iter__(self):
+            pytest.fail("redirect body was read")
+            yield b""
+
+        def close(self):
+            closed.append(True)
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(302, headers={"Location": location}, stream=RedirectBody())
+
+    session = skku_login.Session(transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(FetchError):
+            session.get_bytes("https://sce.skku.edu/image.png")
+        assert len(requests) == 1
+        assert closed == [True]
+    finally:
+        session.close()
+

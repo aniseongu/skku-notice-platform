@@ -199,6 +199,47 @@ def _sniff_image_type(data: bytes) -> str | None:
     return None
 
 
+def _read_image_response(response: httpx.Response, url: str, *, raise_too_large: bool = False,
+                         failure: list[str] | None = None) -> ImageData | None:
+    """일반 요청과 로그인 요청에 같은 그림 검사·크기 제한을 적용한다."""
+    def fail(kind: str) -> None:
+        if failure is not None:
+            failure.append(kind)
+        return None
+
+    parsed = urlsplit(url)
+    portal_download = ((parsed.hostname or "").endswith(".skku.edu")
+                       and parsed.path == PORTAL_DOWNLOAD_PATH)
+    response.raise_for_status()
+    # iter_bytes()의 압축 해제 전에 거절해야 압축 폭탄이 크기 상한을 우회하지 못한다.
+    encoding = (response.headers.get("Content-Encoding") or "").strip().lower()
+    if encoding not in ("", "identity"):
+        return fail("content-encoding")
+    mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+    if not mime_type.startswith("image/") and not (
+        portal_download and mime_type in PORTAL_DOWNLOAD_TYPES
+    ):
+        return fail("not-image")
+    size = response.headers.get("Content-Length")
+    if size is not None and int(size) > MAX_IMAGE_BYTES:
+        if raise_too_large:
+            raise ImageTooLarge("content-length")
+        return fail("too-large")
+    data = bytearray()
+    for chunk in response.iter_bytes():
+        data.extend(chunk)
+        if len(data) > MAX_IMAGE_BYTES:
+            if raise_too_large:
+                raise ImageTooLarge("body")
+            return fail("too-large")
+    if not mime_type.startswith("image/"):
+        sniffed = _sniff_image_type(bytes(data[:16]))
+        if sniffed is None:
+            return fail("not-image")
+        mime_type = sniffed
+    return ImageData(bytes(data), mime_type)
+
+
 def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
                 raise_too_large: bool = False, failure: list[str] | None = None) -> ImageData | None:
     """그림을 받는다. 실패하면 None이고, failure 목록에 이유 종류 한 단어(주소·비밀 없음)를 더한다."""
@@ -212,41 +253,13 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         if allow_external:
             hosts.update(EXTERNAL_IMAGE_HOSTS)
         _validate_notice_url(url, allowed_hosts=hosts, https_only=True)
-        parsed = urlsplit(url)
-        portal_download = ((parsed.hostname or "").endswith(".skku.edu")
-                           and parsed.path == PORTAL_DOWNLOAD_PATH)
+        session = _login_session_for(url)
+        if session is not None:
+            return session.get_bytes(url, raise_too_large=raise_too_large, failure=failure)
         with httpx.Client(headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}, timeout=10,
                           follow_redirects=False) as client:
             with client.stream("GET", url) as response:
-                response.raise_for_status()
-                # iter_bytes() decodes HTTP compression before yielding a chunk. Reject it
-                # before reading: a tiny gzip body could otherwise allocate far above our cap.
-                encoding = (response.headers.get("Content-Encoding") or "").strip().lower()
-                if encoding not in ("", "identity"):
-                    return fail("content-encoding")
-                mime_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
-                if not mime_type.startswith("image/") and not (
-                    portal_download and mime_type in PORTAL_DOWNLOAD_TYPES
-                ):
-                    return fail("not-image")
-                size = response.headers.get("Content-Length")
-                if size is not None and int(size) > MAX_IMAGE_BYTES:
-                    if raise_too_large:
-                        raise ImageTooLarge("content-length")
-                    return fail("too-large")
-                data = bytearray()
-                for chunk in response.iter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_IMAGE_BYTES:
-                        if raise_too_large:
-                            raise ImageTooLarge("body")
-                        return fail("too-large")
-                if not mime_type.startswith("image/"):
-                    sniffed = _sniff_image_type(bytes(data[:16]))
-                    if sniffed is None:
-                        return fail("not-image")
-                    mime_type = sniffed
-                return ImageData(bytes(data), mime_type)
+                return _read_image_response(response, url, raise_too_large=raise_too_large, failure=failure)
     except ImageTooLarge:
         raise
     except httpx.HTTPStatusError as exc:
@@ -255,6 +268,8 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         return fail("timeout")
     except UnsafeURL:
         return fail("unsafe-url")
+    except FetchError:
+        return fail("network")
     except httpx.HTTPError:
         return fail("network")
     except (ValueError, OSError, yaml.YAMLError):
