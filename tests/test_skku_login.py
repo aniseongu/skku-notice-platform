@@ -29,6 +29,7 @@ def _school(login_ok=True, calls=None):
                 return httpx.Response(200, json={"returnCode": "success", "returnUrl": "https://sce.skku.edu/sce/ssoReturn.do?k=1"})
             return httpx.Response(200, json={"returnCode": "fail", "ERROR_KEY": "error-0010"})
         if url.host == "sce.skku.edu" and url.path == "/sce/ssoReturn.do":
+            assert request.method == "POST" and b"pToken=" in request.content
             return httpx.Response(302, headers={"location": "https://sce.skku.edu/sce/notice.do", "set-cookie": "SITE=ok; Path=/"})
         return httpx.Response(404)
 

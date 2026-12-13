@@ -150,7 +150,17 @@ class Session:
         target = str(data["returnUrl"])
         if not _school_host(target):
             raise FetchError("로그인 뒤 돌아갈 주소가 학교 주소가 아니에요")
-        self._follow(target)
+        # 학교 로그인 화면의 redirectUrl()과 같다: 돌아갈 주소로 토큰을 폼으로 POST해야 사이트 쿠키가 심긴다.
+        token = str(data.get("pToken") or self._client.cookies.get("pToken") or "")
+        form = {"retPage": "xxx", "uid": "", "pToken": token, "lang": "ko", "tmpToken": token}
+        try:
+            landed = self._client.post(target, data=form, headers={"Referer": f"https://{LOGIN_HOST}/"})
+        except httpx.HTTPError as exc:
+            raise FetchError("로그인 뒤 사이트 연결 실패") from exc
+        if landed.is_redirect and landed.headers.get("location"):
+            nxt = str(landed.url.join(landed.headers["location"]))
+            if _school_host(nxt):
+                self._follow(nxt)
         _clear_backoff()  # 여기까지 왔으면 로그인이 됐다. 다음 실행은 다시 로그인할 수 있다.
 
 
