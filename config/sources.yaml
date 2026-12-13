@@ -89,7 +89,7 @@ sources:
   - id: sscience-notice
     name: 사회과학대학 공지
     kind: skku-cms
-    url: https://sscience.skku.edu/sscience/notice.do
+    url: https://sscience.skku.edu/sscience/community/under_notice.do
     on_demand: true
 
   - id: ecostat-notice
@@ -354,6 +354,36 @@ sources:
     name: 인공지능학과 공지
     kind: skku-cms
     url: https://ai.skku.edu/ai/notice.do
+    on_demand: true
+
+  - id: sco-notice
+    name: 글로벌융합학부 공통 공지
+    kind: skku-cms
+    url: https://sco.skku.edu/sco/community/notice.do
+    on_demand: true
+
+  - id: sco-data-notice
+    name: 데이터사이언스융합전공 공지
+    kind: skku-cms
+    url: https://sco.skku.edu/sco/community/major_data.do
+    on_demand: true
+
+  - id: sco-ai-notice
+    name: 인공지능융합전공 공지
+    kind: skku-cms
+    url: https://sco.skku.edu/sco/community/major_info.do
+    on_demand: true
+
+  - id: sco-culture-notice
+    name: 컬처앤테크놀로지융합전공 공지
+    kind: skku-cms
+    url: https://sco.skku.edu/sco/community/major_culture.do
+    on_demand: true
+
+  - id: sco-design-notice
+    name: 자기설계융합전공 공지
+    kind: skku-cms
+    url: https://sco.skku.edu/sco/community/major_magnetic.do
     on_demand: true
 
   - id: amse-notice
