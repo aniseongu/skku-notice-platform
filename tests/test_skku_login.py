@@ -337,3 +337,53 @@ def test_get_bytes_validates_every_redirect(monkeypatch, location):
     finally:
         session.close()
 
+
+
+def _image_school(login_ok=True, calls=None):
+    calls = calls if calls is not None else []
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        host, path = request.url.host, request.url.path
+        if host == "sce.skku.edu" and path == "/img/poster.png":
+            if "SITE=ok" in request.headers.get("cookie", ""):
+                return httpx.Response(200, content=png, headers={"content-type": "image/png"})
+            return httpx.Response(302, headers={"location": "https://login.skku.edu/?retUrl=t"})
+        if host == "login.skku.edu" and path == "/":
+            return httpx.Response(200, text="<form>")
+        if path == "/loginAction":
+            if not login_ok:
+                return httpx.Response(200, json={"returnCode": "fail", "ERROR_KEY": "error-0010"})
+            return httpx.Response(200, json={"returnCode": "success", "returnUrl": "https://sce.skku.edu/sce/ssoReturn.do",
+                                             "pToken": "t"}, headers=[("set-cookie", "pToken=tok; Domain=.skku.edu; Path=/")])
+        if path == "/sce/ssoReturn.do":
+            return httpx.Response(302, headers={"location": "https://sce.skku.edu/sce/notice.do", "set-cookie": "SITE=ok; Path=/"})
+        if path == "/sce/notice.do":
+            return httpx.Response(200, text="<html>ok</html>")
+        return httpx.Response(404)
+
+    return handler, calls
+
+
+def test_image_path_first_login_succeeds_and_clears_backoff():
+    handler, calls = _image_school()
+    session = skku_login.Session(transport=httpx.MockTransport(handler))
+    data = session.get_bytes("https://sce.skku.edu/img/poster.png")
+    assert data is not None and data.mime_type == "image/png"
+    assert sum(1 for u in calls if u.endswith("/loginAction")) == 1
+    assert not skku_login.STATE_PATH.exists()  # 그림이 받아졌으니 쉼 표지는 남지 않는다
+
+
+def test_image_path_failed_login_sets_backoff_for_everyone():
+    handler, calls = _image_school(login_ok=False)
+    failure: list[str] = []
+    assert skku_login.Session(transport=httpx.MockTransport(handler)).get_bytes(
+        "https://sce.skku.edu/img/poster.png", failure=failure) is None
+    assert failure  # 일시 실패로 분류된다
+    assert skku_login.STATE_PATH.exists()
+    skku_login.reset()  # 새 프로세스(수집 워커)도 쉬는 중이라 로그인하지 않는다
+    h2, calls2 = _image_school()
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(h2)).get("https://sce.skku.edu/sce/notice.do")
+    assert not any(u.endswith("/loginAction") for u in calls2)
