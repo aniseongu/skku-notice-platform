@@ -121,3 +121,22 @@ def test_school_name_resolving_to_private_address_is_rejected(monkeypatch):
     assert skku_login._school_host("https://sce.skku.edu/sce/notice.do") is False
     monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"203.252.1.1"})
     assert skku_login._school_host("https://sce.skku.edu/sce/notice.do") is True
+
+
+def test_login_that_loops_back_to_login_page_tries_only_once():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.host == "login.skku.edu" and request.url.path == "/loginAction":
+            return httpx.Response(200, json={"returnCode": "success", "returnUrl": "https://sce.skku.edu/sce/ssoReturn.do"})
+        if request.url.host == "login.skku.edu":
+            return httpx.Response(200, text="<form>")
+        return httpx.Response(302, headers={"location": "https://login.skku.edu/?retUrl=t"})
+
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert sum(1 for u in calls if u.endswith("/loginAction")) == 1
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert sum(1 for u in calls if u.endswith("/loginAction")) == 1

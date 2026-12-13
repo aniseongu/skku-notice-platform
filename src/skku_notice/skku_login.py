@@ -24,11 +24,13 @@ LOGIN_HOST = "login.skku.edu"
 BACKOFF_SECONDS = 3 * 60 * 60
 STATE_PATH = Path(os.environ.get("SKKU_LOGIN_STATE", "/var/lib/skku-notice/skku-login-state.json"))
 _failed_in_process = False
+_login_attempted = False
 
 
 def reset() -> None:
-    global _failed_in_process
+    global _failed_in_process, _login_attempted
     _failed_in_process = False
+    _login_attempted = False
 
 
 def _backoff_until() -> float:
@@ -102,12 +104,17 @@ class Session:
         raise FetchError("리디렉션이 너무 많아요")
 
     def _login(self, login_page_url: str) -> None:
-        global _failed_in_process
+        global _failed_in_process, _login_attempted
         user, password = os.environ.get("SKKU_ID", ""), os.environ.get("SKKU_PW", "")
         if not user or not password:
             raise FetchError("학교 로그인 정보가 서버에 없어요")
         if _failed_in_process or time.time() < _backoff_until():
             raise FetchError("학교 로그인이 쉬는 중이에요")
+        if _login_attempted:  # 한 실행에서 로그인은 한 번뿐이다(성공했는데도 로그인 화면으로 돌아오면 멈춘다).
+            _failed_in_process = True
+            _set_backoff()
+            raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
+        _login_attempted = True
         body = {"userid": user.strip(), "userpwd": base64.b64encode(password.encode()).decode(), "lang": "ko"}
         try:
             reply = self._client.post(f"https://{LOGIN_HOST}/loginAction", json=body,
