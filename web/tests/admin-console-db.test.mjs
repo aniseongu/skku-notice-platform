@@ -58,6 +58,7 @@ async function setup(t) {
     alter table platform_sources add column if not exists external boolean not null default false;
     alter table platform_sources add column if not exists coop boolean not null default false;
     create table if not exists public.platform_notice_images(notice_id text, image_url text, status text, last_attempt_at timestamptz);
+    create table if not exists public.platform_ocr_cache(content_sha256 text, processed_at timestamptz not null default now());
     create table if not exists public.user_notice_judgments(user_id uuid, notice_id text, created_at timestamptz default now());
     create table if not exists public.user_notice_graduation_assessments(user_id uuid, notice_id text, status text);
     create table if not exists public.user_notification_history(id bigserial, user_id uuid, status text, updated_at timestamptz default now());
@@ -66,6 +67,7 @@ async function setup(t) {
   await db.exec(await migration('20261205130000_admin_ops_status.sql'));
   await db.exec(await migration('20261205140000_admin_live_samples.sql'));
   await db.exec(await migration('20261205150000_admin_keys_ocr_detail.sql'));
+  await db.exec(await migration('20261213100000_admin_ocr_processed_count.sql'));
   await db.exec(`
     insert into public.admin_users(user_id) values ('${admin}');
     insert into public.user_profiles values ('${member}', '[{"college":"소프트웨어융합대학","department":"소프트웨어학과"}]', now());
@@ -185,6 +187,8 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
     reset role;
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/a.png', 'pending', now());
     insert into public.platform_notice_images values ('school/1', 'https://www.skku.edu/b.png', 'failed', '9999-12-31');
+    insert into public.platform_ocr_cache(content_sha256) values ('a'), ('b');
+    insert into public.platform_ocr_cache(content_sha256, processed_at) values ('c', now() - interval '3 days');
     insert into public.user_notice_judgments(user_id, notice_id) values ('${member}', 'school/1');
     insert into public.user_notification_history(user_id, status) values ('${member}', 'sent');
   `);
@@ -200,7 +204,7 @@ test('admin sees counts, users, reports, requests and feedback and can hide a po
   assert.equal(series.server.length, 1);
   assert.deepEqual(series.server[0].slice(1), [75, 50, 0.5]);
   assert.equal(series.hourly.length, 24, 'last 24 hours, one bucket per hour');
-  assert.deepEqual(series.hourly.at(-1).slice(1), [1, 1, 1, 1], 'judged, ocr, push, new notices this hour');
+  assert.deepEqual(series.hourly.at(-1).slice(1), [1, 2, 1, 1, 0], 'judged, newly read ocr (not re-check attempts), push, new notices, re-checks (attempts - new reads, floored at 0)');
   assert.equal((await db.query('select public.admin_ops_timeseries(1000) as v')).rows[0].v.hours, 72);
   await assert.rejects(db.query("select public.admin_record_server_status('{}')"), { code: '42501' });
   await assert.rejects(db.query('select public.admin_record_server_sample(1, 1, 1)'), { code: '42501' });

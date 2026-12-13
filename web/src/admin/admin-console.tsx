@@ -454,7 +454,7 @@ function StorageSection({ more, flag }: { more: More; flag: boolean }) {
 
 type Range = 1 | 6 | 24 | 72;
 const RANGES: readonly (readonly [Range, string])[] = [[1, '1시간'], [6, '6시간'], [24, '24시간'], [72, '3일']];
-interface Series { hours: number; server: [number, number | null, number | null, number | null][]; hourly: [number, number, number, number, number][] }
+interface Series { hours: number; server: [number, number | null, number | null, number | null][]; hourly: [number, number, number, number, number, number?][] }
 const pct = (v: number) => `${Math.round(v)}%`;
 const num = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const load = (v: number) => v.toFixed(2);
@@ -513,12 +513,12 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
     const hourly = data?.hourly ?? [];
     return {
       sx: server.map((p) => p[0]), mem: server.map((p) => p[1]), swap: server.map((p) => p[2]), load: server.map((p) => p[3]),
-      hx: hourly.map((p) => p[0]), judged: hourly.map((p) => p[1]), ocr: hourly.map((p) => p[2]), push: hourly.map((p) => p[3]), notices: hourly.map((p) => p[4]),
+      hx: hourly.map((p) => p[0]), judged: hourly.map((p) => p[1]), ocr: hourly.map((p) => p[2]), push: hourly.map((p) => p[3]), notices: hourly.map((p) => p[4]), recheck: hourly.map((p) => p[5] ?? 0),
     };
   }, [data, server]);
   const liveNow = lastAt != null && now - lastAt < 60;
   const grid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-3';
-  const hourlyGrid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-4';
+  const hourlyGrid = 'grid grid-cols-1 gap-[8px] min-[720px]:grid-cols-2 min-[1280px]:grid-cols-5';
   const status = lastAt == null ? null : liveNow
     ? <span className={`inline-flex items-center gap-[6px] ${SIDE_INFO}`}><span aria-hidden="true" className="size-[8px] rounded-full bg-accent" />실시간</span>
     : <span className={SIDE_INFO}>멈춤</span>;
@@ -531,9 +531,10 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
       </div>}
     </Section>
     <Section title={`시간별 처리량 (최근 ${Math.max(range, 24) === 72 ? '3일' : '24시간'})`}>
-      {series.query.isError && !data ? null : !data ? <ChartSkeleton count={4} grid={hourlyGrid} /> : <div className={hourlyGrid}>
+      {series.query.isError && !data ? null : !data ? <ChartSkeleton count={5} grid={hourlyGrid} /> : <div className={hourlyGrid}>
         <Chart title="AI 판정" kind="bars" x={cols.hx} y={cols.judged} format={num} headline="sum" />
         <Chart title="OCR 처리" kind="bars" x={cols.hx} y={cols.ocr} format={num} headline="sum" />
+        <Chart title="OCR 재확인" kind="bars" x={cols.hx} y={cols.recheck} format={num} headline="sum" />
         <Chart title="알림 보냄" kind="bars" x={cols.hx} y={cols.push} format={num} headline="sum" />
         <Chart title="새 공지" kind="bars" x={cols.hx} y={cols.notices} format={num} headline="sum" />
       </div>}
