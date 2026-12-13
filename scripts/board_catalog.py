@@ -64,6 +64,8 @@ BOARDS: list[tuple[str, str, str]] = [
     ("mcce-notice", "소재부품융합공학과 공지", "https://skb.skku.edu/mcce/notice.do"),
     ("intelligentsw-notice", "지능형소프트웨어학과 공지", "https://intelligentsw.skku.edu/intelligentsw/notice.do"),
     ("ai-notice", "인공지능학과 공지", "https://ai.skku.edu/ai/notice.do"),
+    ("sce-notice", "반도체융합공학과 공지", "https://sce.skku.edu/sce/notice.do"),
+    ("semi-notice", "반도체시스템공학과 공지", "https://ics.skku.edu/semi/community/notice.do"),
     ("sco-notice", "글로벌융합학부 공지", "https://sco.skku.edu/sco/community/notice.do"),
     ("sco-data-notice", "데이터사이언스융합전공 공지", "https://sco.skku.edu/sco/community/major_data.do"),
     ("sco-ai-notice", "인공지능융합전공 공지", "https://sco.skku.edu/sco/community/major_info.do"),
@@ -115,6 +117,7 @@ DEPARTMENT_BOARD = {
     "정보통신대학/전자전기공학부": "eee-notice", "정보통신대학/소재부품융합공학과": "mcce-notice",
     "소프트웨어융합대학/소프트웨어학과": "cse-notice", "소프트웨어융합대학/지능형소프트웨어학과": "intelligentsw-notice",
     "소프트웨어융합대학/인공지능학과": "ai-notice",
+    "정보통신대학/반도체융합공학과": "sce-notice", "정보통신대학/반도체시스템공학과": "semi-notice",
     "소프트웨어융합대학/글로벌융합학부": "sco-notice", "소프트웨어융합대학/데이터사이언스융합전공": "sco-data-notice",
     "소프트웨어융합대학/인공지능융합전공": "sco-ai-notice", "소프트웨어융합대학/컬처앤테크놀로지융합전공": "sco-culture-notice",
     "소프트웨어융합대학/자기설계융합전공": "sco-design-notice",
@@ -161,6 +164,9 @@ EXISTING = {
 
 BOARD_NAMES = {**EXISTING, **{i: n for i, n, _ in BOARDS}}
 
+# 학교 로그인이 필요한 게시판(서버가 SKKU_ID·SKKU_PW로 로그인해 수집한다, src/skku_notice/skku_login.py).
+AUTH_BOARDS = {"sce-notice", "semi-notice"}
+
 BEGIN, END = "# BEGIN catalog", "# END catalog"
 
 
@@ -180,7 +186,10 @@ def check() -> None:
 def sources_block() -> str:
     lines = [BEGIN, "# scripts/board_catalog.py가 만든다. 직접 고치지 않는다. 구독자가 있는 게시판만 수집한다(on_demand).", ""]
     for board_id, name, url in BOARDS:
-        lines += [f"  - id: {board_id}", f"    name: {name}", "    kind: skku-cms", f"    url: {url}", "    on_demand: true", ""]
+        lines += [f"  - id: {board_id}", f"    name: {name}", "    kind: skku-cms", f"    url: {url}", "    on_demand: true"]
+        if board_id in AUTH_BOARDS:
+            lines.append("    auth: skku-login")
+        lines.append("")
     lines.append(END)
     return "\n".join(lines)
 

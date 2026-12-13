@@ -102,11 +102,33 @@ def _validate_notice_url(
         raise
 
 
+def _auth_hosts() -> set[str]:
+    """sources.yaml에서 `auth: skku-login`으로 표시한 게시판의 호스트(학교 로그인이 필요한 곳)."""
+    try:
+        settings = yaml.safe_load(SOURCES_PATH.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return set()
+    return {urlsplit(source["url"]).hostname.lower() for source in settings["sources"]
+            if source.get("auth") == "skku-login"}
+
+
+def _login_session_for(url: str):
+    """로그인이 필요한 게시판 주소면 한 번 실행 동안 같은 로그인 세션을 돌려주고, 아니면 None."""
+    host = (urlsplit(url).hostname or "").lower()
+    if host not in _auth_hosts():
+        return None
+    from skku_notice import skku_login  # 순환 가져오기를 피하려고 함수 안에서 가져온다
+    return skku_login.shared_session()
+
+
 LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처리되지 않게 목록만 한 번 더 시도한다.
 
 
 def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
     """strict: 허용한 목록 주소만 미리 검사하고 리디렉션을 따르지 않는다(부트캠프, 현장실습지원센터)."""
+    session = _login_session_for(url)
+    if session is not None:
+        return session.get(url)
     if strict:
         _validate_notice_url(url, list_page=True)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
@@ -130,6 +152,9 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
 
 def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     _validate_notice_url(url)
+    session = _login_session_for(url)
+    if session is not None:
+        return session.get(url)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
     try:
         response = httpx.get(url, headers=headers, timeout=timeout_seconds, follow_redirects=False)
