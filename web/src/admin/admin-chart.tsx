@@ -125,7 +125,7 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
         : { type: 'category', data: [], boundaryGap: true, axisLine: { lineStyle: { color: line } }, axisTick: { show: false }, splitLine: { show: false },
             axisLabel: { ...label, hideOverlap: true, formatter: xLabel } },
       yAxis: {
-        type: 'value', min: 0, ...(max != null ? { max, interval: max / 2 } : { splitNumber: 3 }),
+        type: 'value', min: 0, ...(kind === 'bars' ? { minInterval: 1 } : {}), ...(max != null ? { max, interval: max / 2 } : { splitNumber: 3 }),
         axisLine: { show: false }, axisTick: { show: false },
         splitLine: { lineStyle: { color: line, width: 1 } },
         axisLabel: { ...label, formatter: (value: number) => live.current.format(value) },
@@ -152,12 +152,13 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
   const summary = values.length
     ? `${title}: ${headline === 'sum' ? `${hours}시간 합계 ${format(sum)}` : `지금 ${format(latest!)}`}, 가장 높을 때 ${format(Math.max(...values))}, 가장 낮을 때 ${format(Math.min(...values))}`
     : `${title}: 아직 기록이 없어요`;
-  return <figure className="m-0 min-h-[200px] min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
-    <figcaption className="flex items-baseline justify-between gap-[8px]">
+  return <figure className="m-0 min-h-[226px] min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
+    <figcaption className="flex flex-col gap-[2px]">
       <span className="text-[13px] leading-[18px] text-ink-2">{title}</span>
-      {headline === 'sum'
-        ? <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink"><span className="mr-[4px] text-[12px] font-normal text-ink-2">{hours}시간 합계</span>{format(sum)}</span>
-        : <span className="text-[15px] leading-[20px] font-semibold tabular-nums text-ink"><span className="mr-[4px] text-[12px] font-normal text-ink-2">지금</span>{latest != null ? format(latest) : '–'}</span>}
+      <span className="flex items-baseline gap-[6px] tabular-nums">
+        <span className="text-[12px] leading-[16px] text-ink-2">{headline === 'sum' ? `${hours}시간 합계` : '지금'}</span>
+        <span className="text-[20px] leading-[26px] font-semibold text-ink">{headline === 'sum' ? format(sum) : latest != null ? format(latest) : '–'}</span>
+      </span>
     </figcaption>
     <div className="relative mt-[6px]" role="img" aria-label={summary}>
       <div ref={box} className="w-full" style={{ height }} />

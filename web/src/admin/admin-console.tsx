@@ -40,7 +40,7 @@ const SIDE_INFO = 'text-[13px] leading-[18px] font-normal text-ink-2';
 const TONE = { ok: 'text-ink-2', run: 'text-accent', bad: 'text-danger', warn: 'text-soon' } as const;
 const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon' } as const;
 /* 그래프 한 칸(제목 줄 20 + 간격 6 + 그래프 150 + 위아래 여백 22 + PC 테두리 2)의 높이를 로딩 자리와 실제가 같게 쓴다. */
-const CHART_BOX = 'min-h-[200px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line min-[720px]:bg-transparent';
+const CHART_BOX = 'min-h-[226px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line min-[720px]:bg-transparent';
 /* 모든 타일에 보조 글줄이 있는 묶음(서버·저장 공간)만 로딩 자리와 실제가 같은 높이로 잡는다. 값만 있는 칸은 낮게 두고, 같은 줄 타일은 격자가 같은 높이로 늘린다. */
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 
