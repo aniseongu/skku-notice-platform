@@ -227,15 +227,18 @@ export function trafficSummary(traffic: Traffic | null | undefined, nowMs = Date
   const nowSec = Math.floor(nowMs / 1000);
   const midnight = Math.floor((nowSec + KST_SECONDS) / DAY) * DAY - KST_SECONDS;
   const hours = traffic?.web_hourly?.data.rows;
+  // 분석 기록이 비교 구간보다 늦게 시작했으면(사이트 분석을 켠 지 얼마 안 됨) 그 비교는 숨긴다. 일부만 있는 구간과 비교하면 ▲1650%처럼 오해를 준다.
+  const first = hours?.length ? Math.min(...hours.map(([t]) => t)) : null;
+  const covered = (from: number) => first != null && first <= from + DAY;
   const sum = (from: number, to: number) => (hours ?? []).reduce((total, [t, visits]) => (t >= from && t < to ? total + visits : total), 0);
   const search = traffic?.search_daily?.data;
   const complete = search ? search.rows.filter(([day]) => !search.first_incomplete_date || day < search.first_incomplete_date) : [];
   const last7 = complete.slice(-7);
   return {
     today: hours ? sum(midnight, nowSec + 1) : null,
-    yesterdaySameTime: hours ? sum(midnight - DAY, nowSec - DAY + 1) : null,
+    yesterdaySameTime: hours && covered(midnight - DAY) ? sum(midnight - DAY, nowSec - DAY + 1) : null,
     week: hours ? sum(nowSec - 7 * DAY, nowSec + 1) : null,
-    prevWeek: hours ? sum(nowSec - 14 * DAY, nowSec - 7 * DAY) : null,
+    prevWeek: hours && covered(nowSec - 14 * DAY) ? sum(nowSec - 14 * DAY, nowSec - 7 * DAY) : null,
     clicks: search ? last7.reduce((total, [, clicks]) => total + clicks, 0) : null,
     impressions: search ? last7.reduce((total, [, , impressions]) => total + impressions, 0) : null,
     searchThrough: complete.length ? complete[complete.length - 1][0] : null,

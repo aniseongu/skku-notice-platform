@@ -115,6 +115,7 @@ test('trafficSummary groups visits by Korean day and compares like with like', a
     [sec('2026-12-13T04:00:00Z'), 2, 2],  // KST 12-13 13:00 (오늘)
     [sec('2026-12-12T01:00:00Z'), 6, 8],  // KST 12-12 10:00 (어제 같은 시각 전)
     [sec('2026-12-05T00:00:00Z'), 7, 7],  // 직전 7일
+    [sec('2026-11-29T06:00:00Z'), 1, 1],  // 직전 7일 맨 앞(기록이 비교 구간 처음부터 있다는 표시)
   ];
   const summary = trafficSummary({
     web_hourly: { data: { rows }, fetched_at: '2026-12-13T05:20:00Z' },
@@ -124,7 +125,11 @@ test('trafficSummary groups visits by Korean day and compares like with like', a
   assert.equal(summary.today, 5);
   assert.equal(summary.yesterdaySameTime, 6, 'KST yesterday 00:00 through 14:30 only');
   assert.equal(summary.week, 15);
-  assert.equal(summary.prevWeek, 7);
+  assert.equal(summary.prevWeek, 8);
+  // 기록이 비교 구간보다 늦게 시작했으면 비교하지 않는다(일부만 있는 구간과 비교하면 오해를 준다).
+  const short = trafficSummary({ web_hourly: { data: { rows: rows.slice(0, 4) }, fetched_at: 'x' } }, now);
+  assert.equal(short.prevWeek, null);
+  assert.equal(short.week, 15);
   assert.deepEqual([summary.clicks, summary.impressions, summary.searchThrough], [3, 30, '2026-12-11'], 'incomplete day is left out');
   assert.equal(summary.queries.length, 5);
   assert.deepEqual(trafficSummary(null, now).queries, []);
