@@ -377,13 +377,11 @@ def test_image_path_first_login_succeeds_and_clears_backoff():
 
 def test_image_path_failed_login_sets_backoff_for_everyone():
     handler, calls = _image_school(login_ok=False)
-    failure: list[str] = []
-    assert skku_login.Session(transport=httpx.MockTransport(handler)).get_bytes(
-        "https://sce.skku.edu/img/poster.png", failure=failure) is None
-    assert failure  # 일시 실패로 분류된다
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(handler)).get_bytes("https://sce.skku.edu/img/poster.png")
     assert skku_login.STATE_PATH.exists()
     skku_login.reset()  # 새 프로세스(수집 워커)도 쉬는 중이라 로그인하지 않는다
     h2, calls2 = _image_school()
     with pytest.raises(FetchError):
-        skku_login.Session(transport=httpx.MockTransport(h2)).get("https://sce.skku.edu/sce/notice.do")
+        skku_login.Session(transport=httpx.MockTransport(h2)).get_bytes("https://sce.skku.edu/img/poster.png")
     assert not any(u.endswith("/loginAction") for u in calls2)
