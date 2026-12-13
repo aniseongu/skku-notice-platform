@@ -98,12 +98,6 @@ sources:
     url: https://sscience.skku.edu/sscience/notice_total.do
     on_demand: true
 
-  - id: sscience-grad-notice
-    name: 사회과학대학 대학원 공지
-    kind: skku-cms
-    url: https://sscience.skku.edu/sscience/notice_grad.do
-    on_demand: true
-
   - id: ecostat-notice
     name: 경제대학 공지
     kind: skku-cms
@@ -366,12 +360,6 @@ sources:
     name: 인공지능학과 공지
     kind: skku-cms
     url: https://ai.skku.edu/ai/notice.do
-    on_demand: true
-
-  - id: xai-notice
-    name: 인공지능융합학과 공지
-    kind: skku-cms
-    url: https://xai.skku.edu/skkuaai/notice.do
     on_demand: true
 
   - id: sco-notice
