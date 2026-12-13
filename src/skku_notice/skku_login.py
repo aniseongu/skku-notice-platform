@@ -11,6 +11,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,12 +41,24 @@ def _backoff_until() -> float:
         return 0.0
 
 
-def _set_backoff() -> None:
+def _set_backoff() -> bool:
+    """쉼 표지를 원자적으로 쓴다. 쓰지 못하면 False(그 경우 로그인을 아예 시도하지 않는다)."""
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        STATE_PATH.write_text(json.dumps({"until": time.time() + BACKOFF_SECONDS}), encoding="utf-8")
+        tmp = STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"until": time.time() + BACKOFF_SECONDS}), encoding="utf-8")
+        tmp.replace(STATE_PATH)
+        return True
     except OSError:
         LOGGER.warning("학교 로그인 쉼 상태를 저장하지 못했어요")
+        return False
+
+
+def _clear_backoff() -> None:
+    try:
+        STATE_PATH.unlink(missing_ok=True)
+    except OSError:
+        LOGGER.warning("학교 로그인 쉼 상태를 지우지 못했어요")
 
 
 def _school_host(url: str) -> bool:
@@ -114,6 +127,11 @@ class Session:
             _failed_in_process = True
             _set_backoff()
             raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
+        # 시도 전에 쉼 표지를 먼저 쓴다: 어떤 이유로 실패하든(점검 화면, 5xx, 쿠키 미설정) 다음 실행이 곧바로 다시 시도하지 않는다.
+        # 표지를 쓸 수 없으면 로그인하지 않는다(계정 잠금 방지가 우선).
+        if not _set_backoff():
+            _failed_in_process = True
+            raise FetchError("학교 로그인 상태를 기록할 수 없어 로그인하지 않아요")
         _login_attempted = True
         body = {"userid": user.strip(), "userpwd": base64.b64encode(password.encode()).decode(), "lang": "ko"}
         try:
@@ -121,17 +139,19 @@ class Session:
                                       headers={"Referer": login_page_url})
             data = reply.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise FetchError("학교 로그인 요청 실패") from exc
-        if data.get("returnCode") != "success" or not data.get("returnUrl"):
             _failed_in_process = True
-            _set_backoff()
-            reason = data.get("ERROR_KEY") or data.get("returnCode") or "unknown"
+            raise FetchError("학교 로그인 요청 실패") from exc
+        if not isinstance(data, dict) or data.get("returnCode") != "success" or not data.get("returnUrl"):
+            _failed_in_process = True
+            raw = str(data.get("ERROR_KEY") or data.get("returnCode") or "unknown") if isinstance(data, dict) else "unknown"
+            reason = raw if re.fullmatch(r"[A-Za-z0-9_-]{1,32}", raw) else "unknown"
             raise FetchError(f"학교 로그인 실패({reason})")
         # 돌아갈 주소가 사이트 쿠키를 심는다.
         target = str(data["returnUrl"])
         if not _school_host(target):
             raise FetchError("로그인 뒤 돌아갈 주소가 학교 주소가 아니에요")
         self._follow(target)
+        _clear_backoff()  # 여기까지 왔으면 로그인이 됐다. 다음 실행은 다시 로그인할 수 있다.
 
 
 _shared: Session | None = None

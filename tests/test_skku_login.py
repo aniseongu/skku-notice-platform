@@ -140,3 +140,47 @@ def test_login_that_loops_back_to_login_page_tries_only_once():
     with pytest.raises(FetchError):
         skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
     assert sum(1 for u in calls if u.endswith("/loginAction")) == 1
+
+
+def test_unwritable_state_means_no_login_attempt(monkeypatch):
+    handler, calls = _school()
+    monkeypatch.setattr(skku_login, "STATE_PATH", skku_login.Path("/proc/nope/state.json"))
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert not any(u.endswith("/loginAction") for _, u in calls)
+
+
+def test_non_json_login_reply_sets_backoff_for_next_run():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "login.skku.edu" and request.url.path == "/loginAction":
+            return httpx.Response(200, text="<html>점검 중</html>")
+        if request.url.host == "login.skku.edu":
+            return httpx.Response(200, text="<form>")
+        return httpx.Response(302, headers={"location": "https://login.skku.edu/?retUrl=t"})
+
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    skku_login.reset()  # 다음 실행(새 프로세스)
+    h2, calls2 = _school()
+    with pytest.raises(FetchError):
+        skku_login.Session(transport=httpx.MockTransport(h2)).get("https://sce.skku.edu/sce/notice.do")
+    assert not any(u.endswith("/loginAction") for _, u in calls2)
+
+
+def test_success_clears_backoff_marker():
+    handler, _ = _school()
+    skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert not skku_login.STATE_PATH.exists()
+
+
+def test_error_key_is_sanitized():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/loginAction":
+            return httpx.Response(200, json={"returnCode": "fail", "ERROR_KEY": "<script>x</script>" * 5})
+        if request.url.host == "login.skku.edu":
+            return httpx.Response(200, text="<form>")
+        return httpx.Response(302, headers={"location": "https://login.skku.edu/?retUrl=t"})
+
+    with pytest.raises(FetchError) as info:
+        skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert "script" not in str(info.value)
