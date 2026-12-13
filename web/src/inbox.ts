@@ -3,6 +3,7 @@
 // 소유자가 바뀌면 남의 항목은 지운다. 설계는 docs/design/2026-11-20_notification-inbox.md.
 import { get, update } from 'idb-keyval';
 import { isAiBootcampArticle } from './aibootcamp-url.ts';
+import { isPharmArticle } from './pharm-url.ts';
 import { isNoticeId } from './deeplink.ts';
 
 export const INBOX_KEY = 'inbox:v1';
@@ -158,6 +159,7 @@ export async function changeInbox(owner: string, change: InboxChange, store: Inb
 export function safeInboxUrl(value: string, appOrigin: string): string | null {
   try {
     const url = new URL(value);
+    if (url.hostname.includes('pharm.skku.edu') && !isPharmArticle(value)) return null;
     const internship = (url.hostname === 'linkareer.com' && /^\/activity\/\d+\/?$/.test(url.pathname)) || (url.hostname === 'jasoseol.com' && /^\/recruit\/\d+\/?$/.test(url.pathname));
     const allowed = url.origin === appOrigin || url.hostname === 'skku.edu' || url.hostname.endsWith('.skku.edu') || internship || isAiBootcampArticle(value);
     return url.protocol === 'https:' && !url.username && !url.password && !url.port && allowed ? url.href : null;

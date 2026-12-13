@@ -500,3 +500,23 @@ test('a team alert never trusts a loose url, tag, or a focus that does not match
     assert.equal(data.notice, null, `${tag} ${url}`);
   }
 });
+
+test('pharmacy push validates the exact original before opening its app notice', async () => {
+  const w = worker();
+  const url = 'https://pharm.skku.edu/bbs/board.php?bo_table=notice&wr_id=2835';
+  await w.push({ url, tag: 'notice:pharm-notice/2835' });
+  assert.equal(w.notifications.at(-1).data.url, url);
+  await w.click(w.notifications.at(-1));
+  assert.equal(w.opened.at(-1), w.scope + '?notice=pharm-notice%2F2835&push=1');
+  for (const bad of [url.replace('.edu/', '.edu.evil.com/'), url.replace('://', '://user@'),
+    url.replace('.edu/', '.edu:443/'), url.replace('.edu/', '.edu:8443/'),
+    url.replace('https:', 'http:'), url.replace('://pharm.', '://evil.pharm.'),
+    url.replace('bo_table=notice', 'bo_table=news'), url + '&page=2', url + '#content',
+    url.replace('2835', 'abc'), url + '\n',
+    'https://pharm.skku.edu/bbs/login.php']) {
+    await w.push({ url: bad });
+    assert.equal(w.notifications.at(-1).data.url, w.scope, bad);
+    await w.click({ tag: 'old', data: { url: bad } });
+    assert.equal(w.opened.at(-1), w.scope, bad);
+  }
+});

@@ -132,6 +132,9 @@ async function rememberInbox(entries, to) {
 function checkedTarget(value) {
   try {
     const candidate = new URL(value);
+    if (candidate.hostname.includes('pharm.skku.edu')
+      && (!/^https:\/\/pharm\.skku\.edu\/bbs\/board\.php\?bo_table=notice&wr_id=[0-9]+$/.test(value)
+        || /[\x00-\x20\x7f]/.test(value))) return self.registration.scope;
     const internship = (candidate.hostname === 'linkareer.com' && /^\/activity\/\d+\/?$/.test(candidate.pathname))
       || (candidate.hostname === 'jasoseol.com' && /^\/recruit\/\d+\/?$/.test(candidate.pathname));
     const bootcamp = /^https:\/\/aibootcamp-skku\.co\.kr\/news\/[0-9]+$/i.test(value)

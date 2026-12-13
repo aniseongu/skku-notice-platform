@@ -4,6 +4,7 @@
 import ipaddress
 import json
 import logging
+import re
 import socket
 import time
 import urllib.error
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, tollgate
+from skku_notice import aibootcamp, pharm, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -70,8 +71,15 @@ def _validate_notice_url(
         parsed = urlsplit(url)
         host = parsed.hostname
         safe_label = f"{parsed.scheme}://{host}" if host else "invalid URL"
-        if list_page and not (aibootcamp.is_list(parsed) or tollgate.is_list(parsed)):
+        if list_page and not (aibootcamp.is_list(parsed) or pharm.is_list(parsed)
+                              or tollgate.is_list(parsed)):
             raise UnsafeURL(safe_label)
+        if pharm.HOST in url.lower() and (url != url.strip() or re.search(r"[\x00-\x20\x7f]", url)):
+            raise UnsafeURL(safe_label)
+        if not list_page and pharm.HOST in parsed.netloc.lower():
+            permitted = pharm.is_image(parsed) if https_only else pharm.article_no(parsed)
+            if not permitted:
+                raise UnsafeURL(safe_label)
         if not list_page and host == aibootcamp.HOST:
             permitted = aibootcamp.is_image(parsed) if https_only else aibootcamp.article_no(parsed)
             if not permitted:
@@ -125,7 +133,8 @@ LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처�
 
 
 def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
-    """strict: 허용한 목록 주소만 미리 검사하고 리디렉션을 따르지 않는다(부트캠프, 현장실습지원센터)."""
+    """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터)."""
+    strict = strict or (urlsplit(url).hostname or "").lower() == pharm.HOST
     session = _login_session_for(url)
     if session is not None:
         return session.get(url)

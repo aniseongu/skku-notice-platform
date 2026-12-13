@@ -34,6 +34,12 @@ sources:
     url: https://aibootcamp-skku.co.kr/news
     on_demand: true
 
+  - id: pharm-notice
+    name: 약학대학 공지
+    kind: gnuboard
+    url: https://pharm.skku.edu/bbs/board.php?bo_table=notice
+    on_demand: true
+
   # 현장실습지원센터 공지. robots.txt가 첫 화면만 허용하지만 소유자 지시(2026-12-05)로 로그인 없이 열리는
   # 공개 목록·본문만 일반 GET으로 읽는다(목록 한 시간에 한 번, 본문 실행당 최대 5건, docs/BLOCKERS.md).
   # 학교 로그인이 필요한 기관조회(현장실습 탭)는 여전히 수동 가져오기만 한다(스킬 tollgate-coop-import).

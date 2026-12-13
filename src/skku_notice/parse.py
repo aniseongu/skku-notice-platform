@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import nh3
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from skku_notice import aibootcamp, tollgate
+from skku_notice import aibootcamp, pharm, tollgate
 from skku_notice.model import Notice
 
 ROW_SELECTOR = "ul.board-list-wrap > li"
@@ -103,6 +103,8 @@ def parse_list(html: str, source_id: str, board_url: str) -> list[Notice]:
     tree = LexborHTMLParser(html)
     if aibootcamp.is_list(urlsplit(board_url)):
         return _parse_gnuboard_list(tree, source_id, board_url)
+    if pharm.is_list(urlsplit(board_url)):
+        return _parse_gnuboard_list(tree, source_id, board_url, pharmacy=True)
     if tollgate.is_list(urlsplit(board_url)):
         return _parse_tollgate_list(tree, source_id)
     if tree.css_first("ul.board-list-wrap") is None:
@@ -148,24 +150,30 @@ def _gnuboard_date(text: str, today: date | None = None) -> date:
     return date.fromisoformat(text)
 
 
-def _parse_gnuboard_list(tree: LexborHTMLParser, source_id: str, board_url: str) -> list[Notice]:
+def _parse_gnuboard_list(tree: LexborHTMLParser, source_id: str, board_url: str,
+                         *, pharmacy: bool = False) -> list[Notice]:
     notices = []
-    for row in tree.css("#bo_list tbody tr"):
-        link = row.css_first(".bo_tit a[href]")
-        date_node = row.css_first(".td_datetime")
+    for row in tree.css("#board_list > li" if pharmacy else "#bo_list tbody tr"):
+        link = row.css_first("a[href]" if pharmacy else ".bo_tit a[href]")
+        date_node = row.css_first(".time" if pharmacy else ".td_datetime")
         if link is None or date_node is None:
             raise ParseError("Gnuboard row without title link or date")
         url = urljoin(board_url, link.attributes["href"])
-        number = aibootcamp.article_no(urlsplit(url), from_list=True)
-        title = _clean(link)
+        number = (pharm.article_no(urlsplit(url)) if pharmacy
+                  else aibootcamp.article_no(urlsplit(url), from_list=True))
+        title_node = link.css_first("h2") if pharmacy else link
+        if pharmacy and title_node:
+            for badge in title_node.css(".category"):
+                badge.decompose()
+        title = _clean(title_node) if title_node else ""
         if not number or not title:
             raise ParseError("Gnuboard row without article number or title")
         try:
             posted_on = _gnuboard_date(_clean(date_node))
         except ValueError as exc:
             raise ParseError("Gnuboard row with invalid date") from exc
-        pinned = "bo_notice" in row.attributes.get("class", "").split()
-        canonical_url = f"{aibootcamp.ORIGIN}/news/{number}"
+        pinned = ("notice" if pharmacy else "bo_notice") in row.attributes.get("class", "").split()
+        canonical_url = pharm.article_url(number) if pharmacy else f"{aibootcamp.ORIGIN}/news/{number}"
         notices.append(Notice(source_id, number, title, None, canonical_url, posted_on, pinned))
     if not notices:
         raise ParseError("Gnuboard list has no articles")
@@ -220,6 +228,8 @@ def _image_url(src: str, base_url: str) -> str | None:
     if (parsed.scheme not in {"http", "https"}
             or ((aibootcamp.is_origin(urlsplit(base_url)) or parsed.hostname == aibootcamp.HOST)
                 and not aibootcamp.is_image(parsed))
+            or ((pharm.is_origin(urlsplit(base_url)) or pharm.HOST in parsed.netloc.lower())
+                and not pharm.is_image(parsed))
             or ((parsed.hostname or "").rstrip(".") == tollgate.HOST and not tollgate.is_file(parsed))
             or re.search(r"/_res/[^/]+/img/common/", path)
             or re.search(r"(?:^|[/_-])(?:sns|icon|ico)(?:[/_.-]|$)", path)):
@@ -286,8 +296,10 @@ def _html_body(body: LexborNode, base_url: str) -> str:
         url = urljoin(base_url, raw)
         parsed = urlsplit(url)
         bootcamp_link = node.tag == "a" and aibootcamp.HOST in parsed.netloc.lower()
+        pharmacy_link = node.tag == "a" and pharm.HOST in parsed.netloc.lower()
         if (parsed.scheme not in {"http", "https", "mailto"}
                 or (node.tag == "img" and _image_url(raw, base_url) is None)
+                or (pharmacy_link and not pharm.article_no(parsed))
                 or (bootcamp_link and not aibootcamp.article_no(parsed))):
             if node.tag == "img":
                 node.decompose()
@@ -322,8 +334,10 @@ def _unwrap_encoded_editor(body: LexborNode) -> LexborNode:
 def parse_detail(html: str, base_url: str) -> Detail:
     tree = LexborHTMLParser(html)
     number = aibootcamp.article_no(urlsplit(base_url))
+    pharmacy_number = pharm.article_no(urlsplit(base_url))
     tollgate_view = tollgate.is_view(urlsplit(base_url))
-    selectors = ("#bo_v_con",) if number else (".v_wrap .txt_wrap",) if tollgate_view else DETAIL_SELECTORS
+    selectors = (("#bo_v_con",) if number or pharmacy_number
+                 else (".v_wrap .txt_wrap",) if tollgate_view else DETAIL_SELECTORS)
     body = next((tree.css_first(selector) for selector in selectors if tree.css_first(selector)), None)
     if body is None:
         raise ParseError("detail body not found")
@@ -343,6 +357,15 @@ def parse_detail(html: str, base_url: str) -> Detail:
         if _clean(link)
     )
     image_nodes = body.css("img[src]")
+    if pharmacy_number:
+        # Keep downloads in the original page; never collect GnuBoard download endpoints.
+        attachments = tuple(
+            (_clean(link), pharm.article_url(pharmacy_number), _clean(link).rsplit(".", 1)[-1].upper(), None)
+            for link in tree.css("#bo_view .bo_file a[href]")
+            if _clean(link)
+            and pharm.is_attachment(urlsplit(urljoin(base_url, link.attributes["href"])), pharmacy_number)
+        )
+        image_nodes = [*tree.css("#bo_v_img img[src]"), *image_nodes]
     if tollgate_view:
         attachments = tuple(
             (_clean(link), url, _clean(link).rsplit(".", 1)[-1].upper() if "." in _clean(link) else "", None)

@@ -12,7 +12,7 @@ from uuid import UUID
 import requests
 from py_vapid import Vapid
 
-from skku_notice import aibootcamp, platform_push
+from skku_notice import aibootcamp, pharm, platform_push
 from skku_notice.deadline import KST
 from skku_notice.scheduled_collection import NoticeStore, WorkerRun
 
@@ -178,6 +178,8 @@ def safe_notice_url(value: str) -> bool:
     try:
         url = urlsplit(value)
         host = (url.hostname or "").lower()
+        if pharm.HOST in url.netloc.lower():
+            return pharm.article_no(url) is not None and not re.search(r"[\x00-\x20\x7f]", value)
         if host == aibootcamp.HOST:
             return aibootcamp.article_no(url) is not None
         school = host == "skku.edu" or host.endswith(".skku.edu")

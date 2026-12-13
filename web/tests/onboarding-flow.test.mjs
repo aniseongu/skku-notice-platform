@@ -49,7 +49,7 @@ test('앞 단계에 필수 답이 비면 뒤 단계에서 그 단계로 돌아�
 });
 
 test('board catalog only points at known boards and valid college/department pairs', () => {
-  const known = new Set([...BOARD_CATALOG.map((board) => board.id), 'skku-notice01', 'cse-notice', 'sw-notice', 'futurecar-notice']);
+  const known = new Set([...BOARD_CATALOG.map((board) => board.id), 'skku-notice01', 'cse-notice', 'sw-notice', 'futurecar-notice', 'pharm-notice']);
   assert.equal(new Set(BOARD_CATALOG.map((board) => board.id)).size, BOARD_CATALOG.length);
   assert.ok(BOARD_CATALOG.every((board) => /^[a-z0-9-]+$/.test(board.id) && board.url.startsWith('https://') && new URL(board.url).hostname.endsWith('.skku.edu')));
   for (const [college, id] of Object.entries(COLLEGE_BOARD)) {
