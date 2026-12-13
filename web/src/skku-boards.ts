@@ -54,7 +54,7 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'intelligentsw-notice', name: '지능형소프트웨어학과 공지', url: 'https://intelligentsw.skku.edu/intelligentsw/notice.do' },
   { id: 'ai-notice', name: '인공지능학과 공지', url: 'https://ai.skku.edu/ai/notice.do' },
   { id: 'xai-notice', name: '인공지능융합학과 공지', url: 'https://xai.skku.edu/skkuaai/notice.do' },
-  { id: 'sco-notice', name: '글로벌융합학부 공통 공지', url: 'https://sco.skku.edu/sco/community/notice.do' },
+  { id: 'sco-notice', name: '글로벌융합학부 공지', url: 'https://sco.skku.edu/sco/community/notice.do' },
   { id: 'sco-data-notice', name: '데이터사이언스융합전공 공지', url: 'https://sco.skku.edu/sco/community/major_data.do' },
   { id: 'sco-ai-notice', name: '인공지능융합전공 공지', url: 'https://sco.skku.edu/sco/community/major_info.do' },
   { id: 'sco-culture-notice', name: '컬처앤테크놀로지융합전공 공지', url: 'https://sco.skku.edu/sco/community/major_culture.do' },

@@ -375,7 +375,7 @@ sources:
     on_demand: true
 
   - id: sco-notice
-    name: 글로벌융합학부 공통 공지
+    name: 글로벌융합학부 공지
     kind: skku-cms
     url: https://sco.skku.edu/sco/community/notice.do
     on_demand: true

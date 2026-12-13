@@ -66,7 +66,7 @@ BOARDS: list[tuple[str, str, str]] = [
     ("intelligentsw-notice", "지능형소프트웨어학과 공지", "https://intelligentsw.skku.edu/intelligentsw/notice.do"),
     ("ai-notice", "인공지능학과 공지", "https://ai.skku.edu/ai/notice.do"),
     ("xai-notice", "인공지능융합학과 공지", "https://xai.skku.edu/skkuaai/notice.do"),
-    ("sco-notice", "글로벌융합학부 공통 공지", "https://sco.skku.edu/sco/community/notice.do"),
+    ("sco-notice", "글로벌융합학부 공지", "https://sco.skku.edu/sco/community/notice.do"),
     ("sco-data-notice", "데이터사이언스융합전공 공지", "https://sco.skku.edu/sco/community/major_data.do"),
     ("sco-ai-notice", "인공지능융합전공 공지", "https://sco.skku.edu/sco/community/major_info.do"),
     ("sco-culture-notice", "컬처앤테크놀로지융합전공 공지", "https://sco.skku.edu/sco/community/major_culture.do"),
