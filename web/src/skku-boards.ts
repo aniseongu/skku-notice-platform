@@ -112,6 +112,7 @@ export const COLLEGE_BOARD: Readonly<Record<string, string>> = {
   '사범대학': 'coe-notice',
   '학부대학': 'hakbu-notice',
   '약학대학': 'pharm-notice',
+  '의과대학': 'med-notice',
 };
 
 export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {

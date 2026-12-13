@@ -135,13 +135,16 @@ function checkedTarget(value) {
     if (candidate.hostname.includes('pharm.skku.edu')
       && (!/^https:\/\/pharm\.skku\.edu\/bbs\/board\.php\?bo_table=notice&wr_id=[0-9]+$/.test(value)
         || /[\x00-\x20\x7f]/.test(value))) return self.registration.scope;
+    const medical = /^https:\/\/www\.skkumed\.ac\.kr\/community_notice_w\.asp\?bcode=nt&number=[0-9]+$/.test(value)
+      && !/[\x00-\x20\x7f]/.test(value);
+    if (candidate.hostname.includes('skkumed.ac.kr') && !medical) return self.registration.scope;
     const internship = (candidate.hostname === 'linkareer.com' && /^\/activity\/\d+\/?$/.test(candidate.pathname))
       || (candidate.hostname === 'jasoseol.com' && /^\/recruit\/\d+\/?$/.test(candidate.pathname));
     const bootcamp = /^https:\/\/aibootcamp-skku\.co\.kr\/news\/[0-9]+$/i.test(value)
       && /^\/news\/[0-9]+$/.test(candidate.pathname) && !/[\r\n]/.test(value);
     if (candidate.protocol === 'https:' && !candidate.username && !candidate.password && !candidate.port
       && (candidate.origin === self.location.origin || candidate.hostname === 'skku.edu'
-        || candidate.hostname.endsWith('.skku.edu') || internship || bootcamp)) return candidate.href;
+        || candidate.hostname.endsWith('.skku.edu') || internship || bootcamp || medical)) return candidate.href;
   } catch { /* 올바르지 않은 주소는 앱으로 연다 */ }
   return self.registration.scope;
 }

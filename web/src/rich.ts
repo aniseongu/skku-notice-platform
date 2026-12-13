@@ -2,6 +2,7 @@
 // 학교 게시판에서 온 내용이라 허용 목록 밖의 태그, 속성, 주소는 모두 버린다.
 import DOMPurify from 'dompurify';
 import { allowAiBootcampBodyUrl } from './aibootcamp-url.ts';
+import { allowMedBodyUrl } from './med-url.ts';
 import { allowPharmBodyUrl } from './pharm-url.ts';
 import { IMAGE_MISSING_CLASS } from './cls';
 
@@ -19,6 +20,7 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
   }
   if ((attr.attrName === 'href' || attr.attrName === 'src')
     && (!allowAiBootcampBodyUrl(attr.attrValue, attr.attrName === 'src')
+      || !allowMedBodyUrl(attr.attrValue, attr.attrName === 'src')
       || !allowPharmBodyUrl(attr.attrValue, attr.attrName === 'src'))) attr.keepAttr = false;
 });
 

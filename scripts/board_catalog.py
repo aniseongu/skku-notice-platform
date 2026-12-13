@@ -98,7 +98,7 @@ COLLEGE_BOARD = {
     "문과대학": "liberalarts-notice", "사회과학대학": "sscience-notice", "경제대학": "ecostat-notice", "경영대학": "biz-notice",
     "예술대학": "art-notice", "자연과학대학": "cscience-notice", "정보통신대학": "ice-notice", "소프트웨어융합대학": "sw-notice",
     "공과대학": "enc-notice", "생명공학대학": "biotech-notice", "스포츠과학대학": "sports-notice", "유학대학": "scos-notice",
-    "사범대학": "coe-notice", "학부대학": "hakbu-notice", "약학대학": "pharm-notice",
+    "사범대학": "coe-notice", "학부대학": "hakbu-notice", "약학대학": "pharm-notice", "의과대학": "med-notice",
 }
 
 # "대학/학과" -> 게시판 id. 학과 게시판이 없는 학과는 단과대학 게시판만 추천한다.
@@ -163,6 +163,7 @@ EXISTING = {
     "futurecar-notice": "미래차 부트캠프 공지",
     "aibootcamp-news": "인공지능 부트캠프 공지",
     "pharm-notice": "약학대학 공지",
+    "med-notice": "의과대학 공지",
     "tollgate-notice": "현장실습지원센터 공지",
 }
 

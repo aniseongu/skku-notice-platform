@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import nh3
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from skku_notice import aibootcamp, pharm, tollgate
+from skku_notice import aibootcamp, med, pharm, tollgate
 from skku_notice.model import Notice
 
 ROW_SELECTOR = "ul.board-list-wrap > li"
@@ -62,7 +62,12 @@ def _parse_row(row: LexborNode, source_id: str, board_url: str) -> Notice:
     article_no = query.get("articleNo", [""])[0]
     title = _clean(link)
     view_url = None
-    if not article_no and query.get("viewBoardId"):
+    if med.is_list(urlsplit(board_url)):
+        article_no = med.article_no(urlsplit(urljoin(board_url, href)), from_list=True) or ""
+        if re.search(r"[\x00-\x20\x7f]", href):
+            article_no = ""
+        view_url = med.article_url(article_no)
+    elif not article_no and query.get("viewBoardId"):
         # 일부 단과대·학과 사이트는 articleNo 대신 viewBoardId와 itemId를 쓴다. itemId의 앞 32자리가 고정이고
         # 뒤 6글자는 요청마다 바뀌지만 서버는 앞부분만 확인하므로, 주소가 흔들리지 않게 뒤를 고정해 저장한다.
         # viewBoardId는 분류(게시판) 번호라 여러 글이 같은 값을 가진다. 목록의 "No.N"이 글마다 다른 번호다.
@@ -228,6 +233,8 @@ def _image_url(src: str, base_url: str) -> str | None:
     if (parsed.scheme not in {"http", "https"}
             or ((aibootcamp.is_origin(urlsplit(base_url)) or parsed.hostname == aibootcamp.HOST)
                 and not aibootcamp.is_image(parsed))
+            or ((med.is_origin(urlsplit(base_url)) or med.HOST in parsed.netloc.lower())
+                and not med.is_image(parsed))
             or ((pharm.is_origin(urlsplit(base_url)) or pharm.HOST in parsed.netloc.lower())
                 and not pharm.is_image(parsed))
             or ((parsed.hostname or "").rstrip(".") == tollgate.HOST and not tollgate.is_file(parsed))
@@ -296,9 +303,11 @@ def _html_body(body: LexborNode, base_url: str) -> str:
         url = urljoin(base_url, raw)
         parsed = urlsplit(url)
         bootcamp_link = node.tag == "a" and aibootcamp.HOST in parsed.netloc.lower()
+        medical_link = node.tag == "a" and med.HOST in parsed.netloc.lower()
         pharmacy_link = node.tag == "a" and pharm.HOST in parsed.netloc.lower()
         if (parsed.scheme not in {"http", "https", "mailto"}
                 or (node.tag == "img" and _image_url(raw, base_url) is None)
+                or (medical_link and not med.article_no(parsed))
                 or (pharmacy_link and not pharm.article_no(parsed))
                 or (bootcamp_link and not aibootcamp.article_no(parsed))):
             if node.tag == "img":
@@ -342,6 +351,9 @@ def parse_detail(html: str, base_url: str) -> Detail:
     if body is None:
         raise ParseError("detail body not found")
     body = _unwrap_encoded_editor(body)
+    if med.article_no(urlsplit(base_url)):
+        for metadata in body.css("title, meta, style, script"):
+            metadata.decompose()
     raw = _body(body).replace("\r\n", "\n").replace("\r", "\n")
     lines = [" ".join(line.split()) for line in raw.split("\n")]
     cleaned = []

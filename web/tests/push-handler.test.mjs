@@ -520,3 +520,23 @@ test('pharmacy push validates the exact original before opening its app notice',
     assert.equal(w.opened.at(-1), w.scope, bad);
   }
 });
+
+test('medical push validates the exact original before opening its app notice', async () => {
+  const w = worker();
+  const url = 'https://www.skkumed.ac.kr/community_notice_w.asp?bcode=nt&number=4798';
+  await w.push({ url, tag: 'notice:med-notice/4798' });
+  assert.equal(w.notifications.at(-1).data.url, url);
+  await w.click(w.notifications.at(-1));
+  assert.equal(w.opened.at(-1), w.scope + '?notice=med-notice%2F4798&push=1');
+  for (const bad of [url.replace('.ac.kr/', '.ac.kr.evil.com/'), url.replace('://', '://user@'),
+    url.replace('.ac.kr/', '.ac.kr:443/'), url.replace('.ac.kr/', '.ac.kr:8443/'),
+    url.replace('https:', 'http:'), url.replace('://www.skkumed.', '://evil.www.skkumed.'),
+    url.replace('bcode=nt', 'bcode=other'), url + '&pg=2', url + '#content',
+    url.replace('4798', 'abc'), url + '\n',
+    'https://www.skkumed.ac.kr/login.asp', url.replace('www.skkumed.ac.kr', 'skkumed.ac.kr')]) {
+    await w.push({ url: bad });
+    assert.equal(w.notifications.at(-1).data.url, w.scope, bad);
+    await w.click({ tag: 'old', data: { url: bad } });
+    assert.equal(w.opened.at(-1), w.scope, bad);
+  }
+});

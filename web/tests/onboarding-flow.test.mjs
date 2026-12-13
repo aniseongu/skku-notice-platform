@@ -17,7 +17,7 @@ test('recommended boards: school-wide first, then department and college boards 
     ['skku-notice01', 'cse-notice', 'sw-notice', 'aiuniv-notice', 'ai-notice']);
   // 학과 게시판이 없는 학과는 단과대학 게시판만, 둘 다 없는 곳은 성균관대 공지만 추천한다.
   assert.deepEqual(boardsForPrograms([{ college: '문과대학', department: '문헌정보학과' }]), ['skku-notice01', 'lis-notice', 'liberalarts-notice']);
-  assert.deepEqual(boardsForPrograms([{ college: '의과대학', department: '의학과' }]), ['skku-notice01']);
+  assert.deepEqual(boardsForPrograms([{ college: '의과대학', department: '의학과' }]), ['skku-notice01', 'med-notice']);
   assert.deepEqual(boardsForPrograms([{ college: '학부대학', department: null }]), ['skku-notice01', 'hakbu-notice']);
   assert.deepEqual(boardsForPrograms([{ college: '사범대학', department: '교육학과' }]).includes('coe-notice'), true);
 });
@@ -49,7 +49,7 @@ test('앞 단계에 필수 답이 비면 뒤 단계에서 그 단계로 돌아�
 });
 
 test('board catalog only points at known boards and valid college/department pairs', () => {
-  const known = new Set([...BOARD_CATALOG.map((board) => board.id), 'skku-notice01', 'cse-notice', 'sw-notice', 'futurecar-notice', 'pharm-notice']);
+  const known = new Set([...BOARD_CATALOG.map((board) => board.id), 'skku-notice01', 'cse-notice', 'sw-notice', 'futurecar-notice', 'pharm-notice', 'med-notice']);
   assert.equal(new Set(BOARD_CATALOG.map((board) => board.id)).size, BOARD_CATALOG.length);
   assert.ok(BOARD_CATALOG.every((board) => /^[a-z0-9-]+$/.test(board.id) && board.url.startsWith('https://') && new URL(board.url).hostname.endsWith('.skku.edu')));
   for (const [college, id] of Object.entries(COLLEGE_BOARD)) {

@@ -1,0 +1,628 @@
+<!doctype html>
+
+<html lang="ko" class="no-js">
+<head>
+<title>의과대학 | 커뮤니티 | 공지사항</title>
+<meta http-equiv="Content-Type" content="text/html; charset=euc-kr" />
+<meta http-equiv="Content-Script-Type" content="text/javascript" />
+<meta http-equiv="Content-Style-Type" content="text/css" />
+<meta http-equiv="X-UA-Compatible" content="IE=edge" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0,minimum-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<meta name="robots" content="index,follow"/>
+<link rel="stylesheet" type="text/css" href="css/cms.css" />
+<link rel="stylesheet" type="text/css" href="css/layout.css" />
+<link rel="stylesheet" type="text/css" href="css/table.css" />
+<link rel="stylesheet" type="text/css" href="css/m_gnb.css" />
+<link rel="stylesheet" type="text/css" href="css/toastr.css" />
+<link rel="stylesheet" type="text/css" href="css/table.css" />
+<link rel="stylesheet" type="text/css" href="css/board.css" />
+<link rel="stylesheet" type="text/css" href="css/board2.css" />
+<link rel="stylesheet" type="text/css" href="css/user.css" />  
+
+<script type="text/javascript" src="js/jquery-3.7.1.min.js"></script>
+
+<script type="text/javascript" src="js/cms.js"></script>
+<script type="text/javascript" src="js/main_lnk.js"></script>
+<script type="text/javascript" src="js/m_mn.js"></script>
+<script type="text/javascript" src="js/user.js"></script>
+<script type="text/javascript" src="js/comm.js"></script><!-- 2018.08.28 추가 -->
+</head>
+<body id="item_body" class="pc">
+
+
+
+<header>
+<div class="top-header-wrap">
+    <div class="top-header-box">
+        <div class="top-right-header-box">
+           <ul class="header-link-box" style="display:flex; align-items: center;">
+                <li><a href="index.asp" title="HOME">HOME</a></li>
+                <li><a href="https://www.skkumed.ac.kr/eng" target="eng" title="eng">ENG</a></li>
+                <li><a style="display: flex; align-items: center; gap: 5px;" href="https://www.skkumed.ac.kr/community_give_01.asp" target="_blank" title="발전기금 바로가기"><img src="images/fund.png" alt=""> 발전기금</a></li>  
+                <li><a href="https://www.skku.edu/index_pc.jsp" target="_blank" title="성균관대학교 홈페이지 바로가기">SKKU</a></li>  
+                <li><a href="https://biomedical.skku.edu/" target="_blank" title="기초의학대학원 홈페이지 바로가기">기초의학대학원(ENG)</a></li>  
+                <li class="kakao">
+                    <a href="https://pf.kakao.com/_ttFjxj" target="_blank">
+                        <img src="./images/kakao_channel.png" alt="" style="width: 25px;">
+                    </a>
+                </li>
+          </ul>
+        </div>
+    </div>
+</div> 
+<div class="bottom-header-wrap">
+    <div class="bottom-header-box">
+        <div class="bottom-top-header-box">
+            <a href="#" class="btn_menu" title="메뉴 열기"><img src="images/btn_m_menu.gif" alt="메뉴" /></a>
+            <a class="logo" href="index.asp" title="성균관대학교 의과대학 바로가기"> 
+                <h1><img src="images/logo_2026_kr.png" alt="성균관대학교" style="width: 200px;"></h1>                   
+                
+            </a>           
+        </div>
+        <div class="bottom-bottom-header-box">
+            <!-- gnb -->
+             <div class="gnb">
+    <ul class="gnb-ul">
+        <li>
+            <a href="intro1_dean.asp">대학소개</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="intro1_dean.asp">학장 메시지</a>
+                </li>
+
+                <li>
+                    <a href="intro1_dean_history.asp">역대 학장 메시지</a>
+                </li>
+
+                <li>
+                    <a href="intro1_mission.asp">사명·비전</a>
+                </li>
+
+                <li>
+                    <a href="intro1_goal.asp">교육목표</a>
+                </li>
+
+                <li>
+                    <a href="intro1_term_goal.asp">시기성과</a>
+                </li>
+
+                <li>
+                    <a href="intro1_organization.asp">조직기구표</a>
+                </li>
+                <!-- <li>
+                    <a href="intro1_uni.asp">대학현황</a>
+                </li> -->
+                <li>
+                    <a href="intro1_hospital.asp">부속/교육병원</a>
+                </li>
+                <li>
+                    <a href="intro1_generation.asp">역대학장</a>
+                </li>
+                <li>
+                    <a href="intro1_staff.asp">행정실소개</a>
+                </li>
+                <li>
+                    <a href="intro1_map.asp">오시는 길</a>
+                </li>
+            </ul>
+        </li>
+        <li>
+            <a href="intro2_lab1.asp">교실소개</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="intro2_lab1.asp">기초의학</a>
+                </li>
+                <li>
+                    <a href="intro2_lab2.asp">임상의학</a>
+                </li>
+
+                <li>
+                    <a href="intro2_lab3.asp">의학교육</a>
+                </li>
+
+            </ul>
+        </li>
+        <li>
+            <a href="center1.asp">연구기관</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="center1.asp">의과학연구원 및 의학연구소</a>
+                </li>
+                
+                <li>
+                    <a href="center3.asp">항생제내성연구소</a>
+                </li>
+                <li>
+                    <a href="center4.asp">미래헬스케어연구소</a>
+                </li>
+                <li>
+                    <a href="center5.asp">임상영양연구소</a>
+                </li>
+                <li>
+                    <a href="center2.asp">면역항암치료 연구센터</a>
+                </li>
+                <li>
+                    <a href="center6.asp">성균국제보건연구소</a>
+                </li>
+            </ul>
+        </li>
+        <li>
+            <a href="course_curriculum.asp">학사과정</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="https://grad.skku.edu/admission/html/main/main.html" target="w2">입학안내</a>
+                </li>
+                <li>
+                    <a href="course_curriculum.asp">교육과정</a>
+                </li>
+                <li>
+                    <a href="course_pbl.asp">PBL</a>
+                </li>
+                <li>
+                    <a href="https://www.skku.edu/skku/campus/support/scholarship.do" target="w3">장학제도</a>
+                </li>
+                <!-- 2022.1.12 by 김범찬 <li> <a href="course_campus.asp" >교육시설</a> </li> -->
+                <li>
+                    <a href="course_school.asp">학교생활</a>
+                </li>
+                <li>
+                    <a href="course_schedulemed.asp">학사일정</a>
+                </li>
+            </ul>
+        </li>
+        <li>
+            <a href="course2_bio_curriculum.asp">대학원과정</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="https://gradschool.skku.edu/" target="w5">입학안내</a>
+                </li>
+                <li>
+                    <a href="course2_bio_curriculum.asp">의생명과학계열</a>
+                </li>
+                <li>
+                    <a href="course2_cl_curriculum.asp">임상의학계열</a>
+                </li>
+                <li>
+                    <a href="https://mebihe.skku.edu/mebihe/index.do#" target="_blank">메타바이오헬스학과</a>
+                </li>
+            </ul>
+        </li>
+        <li>
+            <a href="community_news.asp">커뮤니티</a>
+            <ul class="sub-mn">
+                <li>
+                    <a href="community_news.asp">의과대학뉴스룸</a>
+                </li>
+                <li>
+                    <a href="community_notice.asp">공지사항</a>
+                </li>
+                <!-- <li> <a href="community_newsletter.asp">의과대학소식지</a> </li> <li> <a
+                href="community_engnewsletter.asp" >영문뉴스레터</a> </li> -->
+
+                <li>
+                    <a href="community_retire.asp">퇴임교수 인터뷰</a>
+                </li>
+
+                <!-- <li> <a href="community_webzine.asp" >의학교육실웹진</a> </li> -->
+
+                <!-- 250508 범찬책임 요청 -->
+                <!-- <li>
+                    <a href="community_qna.asp">묻고답하기</a>
+                </li> -->
+                <!-- <li> <a href="document_notice.asp" >행정문서</a> </li> -->
+
+
+            </ul>
+        </li>
+        <li>
+            <a href="community_give_info.asp">발전기금</a>
+            <ul class="sub-mn">
+                <li><a href="community_give_info.asp">발전기금소개</a></li>
+                <li><a href="community_give_01.asp">기부방법</a></li>                
+                <li><a href="community_give_02.asp">기부자예우</a></li>
+                <li><a href="community_give_news.asp">기부소식</a></li>
+                <li><a href="community_give_board_01.asp">Honorable Donors</a></li>
+            </ul>
+        </li>
+    </ul>
+</div>              
+            <!-- //gnb -->     
+        </div>
+    </div>
+</div>
+<nav class="slideMenu">
+    <div class="m_gnb">
+    <a href="#a" class="slide_close" title="닫기"><span class="hide">닫기</span></a>	
+	<ul class="dep1">			
+        <li>
+          <a href="intro1_dean.asp" >대학소개</a> 					
+            <ul class="dep2">							
+              <li>
+                    <a href="intro1_dean.asp">학장 메시지</a>
+                </li>
+
+                <li>
+                    <a href="intro1_dean_history.asp">역대 학장 메시지</a>
+                </li>
+
+                <li>
+                    <a href="intro1_mission.asp">사명·비전</a>
+                </li>
+
+                <li>
+                    <a href="intro1_goal.asp">교육목표</a>
+                </li>
+
+                <li>
+                    <a href="intro1_term_goal.asp">시기성과</a>
+                </li>
+
+                <li>
+                    <a href="intro1_organization.asp">조직기구표</a>
+                </li>
+                <li>
+                    <a href="intro1_uni.asp">대학현황</a>
+                </li>
+                <li>
+                    <a href="intro1_hospital.asp">부속/교육병원</a>
+                </li>
+                <li>
+                    <a href="intro1_generation.asp">역대학장</a>
+                </li>
+                <li>
+                    <a href="intro1_staff.asp">행정실소개</a>
+                </li>
+                <li>
+                    <a href="intro1_map.asp">오시는 길</a>
+                </li>					
+            </ul>				
+        </li>		
+        <li>
+          <a href="intro2_lab1.asp" >교실소개</a> 				
+            <ul class="dep2">							
+                <li>
+                    <a href="intro2_lab1.asp">기초의학</a>
+                </li>
+                <li>
+                    <a href="intro2_lab2.asp">임상의학</a>
+                </li>
+
+                <li>
+                    <a href="intro2_lab3.asp">의학교육</a>
+                </li>
+													
+			  
+            </ul>					
+        </li>			
+        <li>
+          <a href="center1.asp" >연구기관</a> 				
+          <ul class="dep2">							
+            <li>
+                <a href="center1.asp">의과학연구원 및 의학연구소</a>
+            </li>
+            
+            <li>
+                <a href="center3.asp">항생제내성연구소</a>
+            </li>
+            <li>
+                <a href="center4.asp">미래헬스케어연구소</a>
+            </li>
+            <li>
+                <a href="center5.asp">임상영양연구소</a>
+            </li>
+            <li>
+                <a href="center2.asp">면역항암치료 연구센터</a>
+            </li>				
+          </ul>				
+        </li>		
+        <li>
+          <a href="course_curriculum.asp" >학사과정</a> 					
+          <ul class="dep2">						
+           <li>
+                    <a href="https://grad.skku.edu/admission/html/main/main.html" target="w2">입학안내</a>
+                </li>
+                <li>
+                    <a href="course_curriculum.asp">교육과정</a>
+                </li>
+                <li>
+                    <a href="course_pbl.asp">PBL</a>
+                </li>
+                <li>
+                    <a href="https://www.skku.edu/skku/campus/support/scholarship.do" target="w3">장학제도</a>
+                </li>
+                <!-- 2022.1.12 by 김범찬 <li> <a href="course_campus.asp" >교육시설</a> </li> -->
+                <li>
+                    <a href="course_school.asp">학교생활</a>
+                </li>
+                <li>
+                    <a href="course_schedulemed.asp">학사일정</a>
+                </li>						
+          </ul>			
+        </li>		
+        <li>
+          <a href="course2_bio_curriculum.asp" >대학원과정</a>					
+          <ul class="dep2">							
+            <li>
+                <a href="https://gradschool.skku.edu/" target="w4">입학안내</a>
+            </li>						
+            <li>
+                <a href="course2_bio_curriculum.asp" >의생명과학계열</a>
+                  <ul class="dep3">					
+                      <li>
+                          <a href="course2_bio_curriculum.asp" >교육과정</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_guidebook.asp" >학사안내책자</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_form.asp" >별지서식</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_lecture.asp" >강의시간표</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_notice.asp" >공지사항</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_schedule.asp" >학사일정</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_International.asp" >International Students</a>
+                      </li>
+                      <li>
+                          <a href="course2_bio_qna.asp" >묻고답하기</a>
+                      </li>						
+                  </ul>
+            </li>					
+            <li>
+                <a href="course2_cl_curriculum.asp" >임상의학계열</a>
+                <ul class="dep3">					
+                    <li>
+                        <a href="course2_cl_curriculum.asp" >교육과정</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_guidebook.asp" >학사안내책자</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_form.asp" >별지서식</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_lecture.asp">강의시간표</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_dataroom.asp">수업자료실</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_notice.asp" >공지사항</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_schedule.asp" >학사일정</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_International.asp" >International Students</a>
+                    </li>
+                    <li>
+                        <a href="course2_cl_qna.asp" >묻고답하기</a>
+                    </li>						
+				</ul>
+            </li>	
+          </ul>
+        </li>
+        <li>
+           <a href="community_news.asp" >커뮤니티</a> 	
+            <ul class="dep2">							
+                <li>
+                    <a href="community_news.asp">의과대학뉴스룸</a>
+                </li>
+                <li>
+                    <a href="community_notice.asp">공지사항</a>
+                </li>
+                <!-- <li> <a href="community_newsletter.asp">의과대학소식지</a> </li> <li> <a
+                href="community_engnewsletter.asp" >영문뉴스레터</a> </li> -->
+
+                <li>
+                    <a href="community_retire.asp">퇴임교수 인터뷰</a>
+                </li>
+			  
+            </ul>		
+        </li>	
+        <li>
+            <a href="community_give_info.asp" >발전기금</a> 	
+             <ul class="dep2">							
+                <li><a href="community_give_info.asp">발전기금소개</a></li>
+                <li><a href="community_give_01.asp">기부방법</a></li>                
+                <li><a href="community_give_02.asp">기부자예우</a></li>
+                <li><a href="community_give_news.asp">기부소식</a></li>
+                <li><a href="community_give_board_01.asp">Honorable Donors</a></li>
+               
+             </ul>		
+         </li>	
+	</ul>
+    </div>    
+</nav>   
+</header>
+<div class="sub-visual-wrap sub-num01">
+<div class="sub-visual-box">
+    <p>커뮤니티</p>
+    <div class="path-group">
+      <div class="jwxe_navigator jw-relative" style=""><ul class="path-box"><li>
+        <div class="jwxe_navigator jw-relative" style="">
+          <ul class="path-box">
+            <li><img src="images/ico_home.png" alt="home" /></li>
+            <li>커뮤니티</li>
+            <li>공지사항</li>
+          </ul>
+        </div>
+      </li>
+      </ul>
+      </div>
+    </div>
+</div>
+</div>
+<div class="sub-container">
+<div class='lnb'><ul class='lnb-menu'><li><a href='community_news.asp' class='jwxe_3871'>의과대학뉴스룸</a></li><li><a href='community_notice.asp' class='jwxe_3871 active'>공지사항</a></li><li><a href='community_retire.asp' class='jwxe_3871'>퇴임교수인터뷰</a></li></ul></div>
+<!--
+<div class="lnb">
+    <ul class="lnb-menu">
+        <li>
+          <a href="community_news.asp" class="jwxe_3871 active" >의과대학소식</a>
+        </li>
+		
+        <li>
+          <a href="community_notice.asp" class="jwxe_3871" >공지사항</a>
+        </li>
+		
+    </ul>	
+</div>
+-->
+  
+	<div class="content-wrap">
+		<div class="title">
+			<div class="page-title">
+             <ul class="tool-box">  
+<li><a class="jwxe_a_print jw-relative"   id="jwxe_print"   href="javascript:window.print()"></a></li>
+<li><a class="jwxe_a_zoom_in jw-relative" id="zoomIn" href="javascript:zoom_in()" ></a></li>
+<li><a href="javascript:zoom_out()" name="zoomOut" class="jwxe_a_zoom_out jw-relative" id="zoomOut"></a></li>
+</ul>  <!-- 2018.08.28 인쇄/확대/축소 -->
+<h3 class='page-title-txt'>공지사항</h3>
+</div>
+		</div>		
+		<div class="content" id="jwxe_main_content">
+            <div class="content-box">
+                <div class="board-name-view board-wrap">
+                    <div class="board-view-box ">
+                          <div class="board-view-title-wrap">
+                              <h4>질병결석 출석 인정 절차 변경 안내</h4>
+                              <ul class="board-etc-wrap">
+                                <li>의과대학행정실</li>
+                                 <li>조회수 <span class="board-mg-l10">664</span></li>
+                                <li>2026-11-19 오전 11:05:52</li>
+                              </ul>
+                          </div>
+                           
+							
+                            <div class="board-view-content-wrap board-view-txt">
+                               <div class="fr-view"><p><head><title>제목없음</title><style type="text/css">#dext_body .raon_placeholder { display: inline-block; }#dext_body .raon_placeholder:empty:before { content: attr(placeholder); color: #ee0000; }#dext_body .raon_placeholder:focus:before { content: none; }#dext_body { cursor:text; margin:10px; font-family:굴림; font-size:12pt; word-break:normal; word-wrap:normal; }#dext_body p { line-height:1.2; margin-top:0px; margin-bottom:0px; }#dext_body li { line-height:1.2; margin-top:0px; margin-bottom:0px; }</style><meta http-equiv="Content-Type" content="text/html" charset="utf-8"></head><body id="dext_body" spellcheck="false"><p style="line-height: 1.5; font-family: 굴림; font-size: 12pt; margin-top: 0px; margin-bottom: 0px;"><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">안녕하세요.&nbsp;의과대학&nbsp;행정실입니다.</span></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">학부생의&nbsp;질병으로&nbsp;인한&nbsp;결석의&nbsp;출석&nbsp;인정&nbsp;기준&nbsp;및&nbsp;절차가&nbsp;변경되었음을&nbsp;안내드립니다.</span></span><br><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">본&nbsp;사항은&nbsp;교육위원회&nbsp;및&nbsp;운영위원회&nbsp;논의&nbsp;결과에&nbsp;따라&nbsp;마련된&nbsp;것으로,&nbsp;학부생&nbsp;여러분께서는&nbsp;아래&nbsp;변경된&nbsp;기준&nbsp;및&nbsp;절차를&nbsp;반드시&nbsp;확인하여&nbsp;주시기&nbsp;바랍니다.</span></span><br><br><span style="font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><b style="font-family: &quot;맑은 고딕&quot;;"><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">1.&nbsp;출석&nbsp;인정&nbsp;신청&nbsp;기준</span></b></span><br><span style="font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><b style="font-family: &quot;맑은 고딕&quot;;"><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">가.&nbsp;사전&nbsp;신청이&nbsp;가능한&nbsp;경우</span></b></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">출석&nbsp;인정&nbsp;신청은&nbsp;책임교수의&nbsp;사전&nbsp;허락을&nbsp;원칙으로&nbsp;합니다.&nbsp;질병으로&nbsp;인한&nbsp;병원&nbsp;진료의&nbsp;경우에도&nbsp;사전&nbsp;예약&nbsp;등으로&nbsp;결석이&nbsp;예상되는&nbsp;경우,&nbsp;반드시&nbsp;책임교수에게&nbsp;사전에&nbsp;신청하여&nbsp;출석&nbsp;인정&nbsp;가능&nbsp;여부를&nbsp;확인한&nbsp;후&nbsp;관련&nbsp;증빙서류를&nbsp;제출하여야&nbsp;합니다.</span></span><br><br><span style="font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><b style="font-family: &quot;맑은 고딕&quot;;"><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">나.&nbsp;사전&nbsp;신청이&nbsp;불가능한&nbsp;경우</span></b></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">갑작스러운&nbsp;질병&nbsp;등으로&nbsp;사전&nbsp;신청이&nbsp;불가능한&nbsp;경우에는&nbsp;입원&nbsp;또는&nbsp;응급실&nbsp;방문&nbsp;기록이&nbsp;있는&nbsp;경우에&nbsp;한하여&nbsp;출석&nbsp;인정&nbsp;신청이&nbsp;가능합니다.&nbsp;그&nbsp;외&nbsp;일반&nbsp;병·의원&nbsp;진료에&nbsp;따른&nbsp;결석은&nbsp;출석으로&nbsp;인정하지&nbsp;않는&nbsp;것을&nbsp;원칙으로&nbsp;합니다.</span></span><br><br><span style="font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><b style="font-family: &quot;맑은 고딕&quot;;"><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">2.&nbsp;유의사항</span></b></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">-&nbsp;진료확인서,&nbsp;진단서&nbsp;등&nbsp;증빙서류를&nbsp;제출하더라도&nbsp;위&nbsp;기준에&nbsp;부합하지&nbsp;않는&nbsp;경우&nbsp;출석&nbsp;인정이&nbsp;어려울&nbsp;수&nbsp;있습니다.</span></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">-&nbsp;질병으로&nbsp;인한&nbsp;결석이&nbsp;예상되는&nbsp;경우&nbsp;반드시&nbsp;사전에&nbsp;책임교수에게&nbsp;문의하여&nbsp;출석&nbsp;인정&nbsp;가능&nbsp;여부를&nbsp;확인하시기&nbsp;바랍니다.</span></span><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">-&nbsp;출석&nbsp;인정&nbsp;여부는&nbsp;과목&nbsp;책임교수&nbsp;고유의&nbsp;권한입니다.</span></span><br><br><span style="font-family: &quot;맑은 고딕&quot;; color: rgb(255, 0, 0);" 맑은="" 고딕";="" font-size:="" 12pt;="" color:="" rgb(255,="" 0,="" 0);"=""><b style="font-family: &quot;맑은 고딕&quot;;"><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">3.&nbsp;시행일:&nbsp;2026.11.19.(목)&nbsp;~</span></b></span><br><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">학생&nbsp;여러분께서는&nbsp;변경된&nbsp;출석&nbsp;인정&nbsp;기준&nbsp;및&nbsp;절차를&nbsp;숙지하여&nbsp;수업&nbsp;참여&nbsp;및&nbsp;출결&nbsp;관리에&nbsp;차질이&nbsp;없도록&nbsp;협조하여&nbsp;주시기&nbsp;바랍니다.</span></span><br><br><span style="font-size: 12pt; font-family: &quot;맑은 고딕&quot;;" 맑은="" 고딕";="" font-size:="" 12pt;"=""><span style="font-family: &quot;맑은 고딕&quot;; font-size: 12pt;">※&nbsp;본&nbsp;안내는&nbsp;질병으로&nbsp;인한&nbsp;결석의&nbsp;출석&nbsp;인정&nbsp;기준&nbsp;및&nbsp;절차에&nbsp;관한&nbsp;사항이며,&nbsp;질병&nbsp;외&nbsp;기타&nbsp;사유로&nbsp;결석하는&nbsp;경우에도&nbsp;기존과&nbsp;동일하게&nbsp;책임교수의&nbsp;사전&nbsp;허락을&nbsp;받아야&nbsp;합니다.</span></span><br></p></body></p></div>
+                            </div> 
+                      </div>
+                </div>
+                    <div class="board-txt-navi-wrap">
+                        <dl class="board-txt-navi-box">
+                            <dt>이전글</dt>
+                            <dd> 
+                             <a href="community_notice_w.asp?bcode=nt&number=4797">성균지능화에너지솔루션국가연구소(SIEST) 개소식 안내</a>
+							</dd>
+                        </dl>
+                        <dl class="board-txt-navi-box">
+                            <dt>다음글</dt>
+                            <dd>
+                              <a href="community_notice_w.asp?bcode=nt&number=4799">학부생 온라인 시험 부정행위 방지를 위한 관리체계 시행 안내</a>
+                            </dd>
+                        </dl>
+                    </div>
+                    <p>&nbsp;</p>
+                    <ul class="btn-wrap board-text-right">
+                        <li>	
+                            <a class="btn btn01 board-mg-t20" href="community_notice.asp?bcode=nt&pg=1">목록보기</a>
+                        </li>                     
+                    </ul>
+            </div>        
+        </div>
+	</div>
+</div>
+<script>
+
+function OpenGrade(url){
+   url=window.open(url, 'newWin', "width=1100,height=800,scrollbars=yes,resizable=yes, status=1,top=0, left=0");
+}
+</script>
+
+
+<div class="main-lnk-wrap">
+<div class="main-lnk-box">
+      <ul class="lnk-ul">
+        <li>
+            <a href="https://art.skkumed.ac.kr/v3/index.asp" title="E-Porfolio" target="_blank">E-포트폴리오</a>
+        </li>
+          <li>
+              <a href="https://lrc.skkumed.ac.kr" title="L.R.C" target="_blank">L.R.C</a>
+		  </li>
+		  
+		  
+
+          <li>
+              <a href="https://faculty.skkumed.ac.kr" target="b" title="교원채용" target="_blank">교원채용</a>
+		   </li>
+		  <li>
+              <a href="https://helper.skku.edu/helper/index.do" target="d" title="인권센터" target="_blank">인권센터</a>
+		  </li>
+      </ul>
+</div>
+</div>  
+</div>
+<script>
+  //-- 구굴통계 2016.07.29
+  //-- 2018.09.01 
+  (function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
+  (i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
+  m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
+  })(window,document,'script','https://www.google-analytics.com/analytics.js','ga');
+
+  ga('create', 'UA-4815848-7', 'auto');
+  ga('send', 'pageview');
+</script>
+
+<footer>
+<div class="foot-wrap">
+	<div class="foot-bottom-wrap">
+		<div class="foot-bottom-box">
+			<p>
+				School of Medicine, Sungkyunkwan University(SKKU)</p>
+			<ul class="footer-lnk">
+			    <li>
+					<a href="https://www.skku.edu" target="d" title="성균관대학교">성균관대학교</a>
+				</li>				
+				
+				<li>
+					<a href="https://www.samsunghospital.com" target="a" title="삼성서울병원">삼성서울병원</a>
+				</li>
+				<li>
+					<a href="https://www.mededu.or.kr/" target="b" title="의과대학이러닝컨소시엄">의과대학이러닝컨소시엄</a>
+				</li>
+                <li>
+					<a href="https://medicalai.skkumed.ac.kr/" target="c" title="의료 인공지능 융합인재 양성 사업단">의료 인공지능 융합인재 양성 사업단</a>
+				</li>
+                <!-- <li>
+                    <a href="https://www.medsci.or.kr/" target="e" title="융합형의사과학자양성 사업단">융합형의사과학자양성 사업단</a>
+                </li> -->
+			</ul>
+			<address>
+				<ul class="footer-contact">
+					<li>
+                      16419 경기도 수원시 장안구 서부로 2066  성균관대학교 의과대학 Tel : 031-299-6021~7 Fax : 031-299-6029
+					</li>
+					
+                    <!-- <li>06355 서울시 강남구 일원로 115 삼성생명 일원역빌딩 의과대학 임상교육장 B동9층 Tel : 02-2148-9911~6 Fax : 02-2148-9919 </li> -->
+					
+					<li>COPYRIGHT ⓒ 2018 SUNGKYUNKWAN UNIVERSITY SCHOOL OF MEDICINE</li>
+				</ul>
+				<ul class="footer-law">
+					<li>
+						<a class="txt-blue" href="https://www.skku.edu/skku/etc/private.do" target="e" title="개인정보처리방침 바로가기">개인정보처리방침</a>
+				    </li>
+					<li>
+						<a href="https://www.skku.edu/skku/etc/netizen.do" target="f" title="네티즌윤리규약 바로가기">네티즌윤리규약</a>
+				    </li>
+					<li>
+  					 <a href="#" onclick="window.open('https://www.skku.edu/skku/etc/pop_email.do', '', 'width=470, height=510, left=300, top=200');" title="이메일무단수집거부 바로가기">이메일무단수집거부</a>
+					</li>
+				</ul>
+			</address>
+			<a class="scroll-top-btn" href="#" title="상단으로 이동"><img alt="top" src="images/btn_scroll_top.gif" /></a></div>
+	</div>
+</div>
+</footer>  
+<noscript><p>이 사이트는 자바스크립트를 지원하지 않으면 정상적으로 보이지 않을수 있습니다.</p></noscript>
+
+</body>
+</html>
