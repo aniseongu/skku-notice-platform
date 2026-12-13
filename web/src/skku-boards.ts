@@ -6,7 +6,9 @@ export interface BoardRef { id: string; name: string; url: string }
 export const DEFAULT_BOARD = 'skku-notice01';
 export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'liberalarts-notice', name: '문과대학 공지', url: 'https://skb.skku.edu/liberal/community/under_notice.do' },
-  { id: 'sscience-notice', name: '사회과학대학 공지', url: 'https://sscience.skku.edu/sscience/community/under_notice.do' },
+  { id: 'sscience-notice', name: '사회과학대학 공지', url: 'https://sscience.skku.edu/sscience/notice.do' },
+  { id: 'sscience-total-notice', name: '사회과학대학 통합공지', url: 'https://sscience.skku.edu/sscience/notice_total.do' },
+  { id: 'sscience-grad-notice', name: '사회과학대학 대학원 공지', url: 'https://sscience.skku.edu/sscience/notice_grad.do' },
   { id: 'ecostat-notice', name: '경제대학 공지', url: 'https://ecostat.skku.edu/ecostat/notice_total.do' },
   { id: 'biz-notice', name: '경영대학 공지', url: 'https://biz.skku.edu/bizskk/notice.do' },
   { id: 'art-notice', name: '예술대학 공지', url: 'https://art.skku.edu/art/notice.do' },
