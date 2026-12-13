@@ -42,6 +42,8 @@ const DOT = { ok: 'bg-ink-3', run: 'bg-accent', bad: 'bg-danger', warn: 'bg-soon
 /* 그래프 한 칸(제목 줄 20 + 간격 6 + 그래프 150 + 위아래 여백 22 + PC 테두리 2)의 높이를 로딩 자리와 실제가 같게 쓴다. */
 const CHART_BOX = 'min-h-[226px] rounded-lg bg-surface min-[720px]:border min-[720px]:border-line min-[720px]:bg-transparent';
 /* 모든 타일에 보조 글줄이 있는 묶음(서버·저장 공간)만 로딩 자리와 실제가 같은 높이로 잡는다. 값만 있는 칸은 낮게 두고, 같은 줄 타일은 격자가 같은 높이로 늘린다. */
+// 받는 중 타일 자리와 같은 높이로 비어 있음·실패 안내를 둬서 아래 구역이 밀리지 않게 한다(휴대폰 2줄, PC 1줄).
+const TRAFFIC_BODY = 'min-h-[192px] min-[720px]:min-h-[98px]';
 const TILE_TALL = '[&>div]:min-h-[92px] min-[720px]:[&>div]:min-h-[98px]';
 
 const FOLDABLE: readonly SectionKey[] = ['errors', 'workers', 'push', 'stale', 'boards'];
@@ -254,10 +256,10 @@ function TrafficSection({ query }: { query: Query<Traffic | null> }) {
   const missing = query.isError && /could not find the function|function not found|PGRST202/i.test((query.error as Error | null)?.message ?? '');
   const traffic = query.data?.data ?? undefined;
   if (missing) return null;
-  if (query.isError && !traffic) return <Section title="방문·검색"><Failed onRetry={() => { void query.refetch(); }} /></Section>;
+  if (query.isError && !traffic) return <Section title="방문·검색"><div className={TRAFFIC_BODY}><Failed onRetry={() => { void query.refetch(); }} /></div></Section>;
   if (!traffic && query.isPending) return <Section title="방문·검색"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section>;
   const t = trafficSummary(traffic);
-  if (t.today == null && t.clicks == null) return <Section title="방문·검색"><Empty>아직 가져온 숫자가 없어요. 1시간마다 가져와요.</Empty></Section>;
+  if (t.today == null && t.clicks == null) return <Section title="방문·검색"><div className={TRAFFIC_BODY}><Empty>아직 가져온 숫자가 없어요. 1시간마다 가져와요.</Empty></div></Section>;
   const num = (value: number | null) => (value == null ? '–' : value.toLocaleString('ko-KR'));
   const compare = (change: string | null, label: string) => (change ? `${label} ${change}` : undefined);
   const through = t.searchThrough ? `${Number(t.searchThrough.slice(5, 7))}월 ${Number(t.searchThrough.slice(8, 10))}일까지` : undefined;
