@@ -8,6 +8,7 @@ loginAction에 JSON을 보내면(비밀번호는 base64, 전송 구간은 TLS) �
 """
 
 import base64
+import fcntl
 import json
 import logging
 import os
@@ -25,13 +26,13 @@ LOGIN_HOST = "login.skku.edu"
 BACKOFF_SECONDS = 3 * 60 * 60
 STATE_PATH = Path(os.environ.get("SKKU_LOGIN_STATE", "/var/lib/skku-notice/skku-login-state.json"))
 _failed_in_process = False
-_login_attempted = False
+_login_attempted: set[str] = set()
 
 
 def reset() -> None:
-    global _failed_in_process, _login_attempted
+    global _failed_in_process
     _failed_in_process = False
-    _login_attempted = False
+    _login_attempted.clear()
 
 
 def _backoff_until() -> float:
@@ -79,6 +80,7 @@ class Session:
 
     def __init__(self, *, transport: httpx.BaseTransport | None = None, user_agent: str = "skku-notice-platform/0.1",
                  timeout: float = 20.0) -> None:
+        self._pending_clear = False
         self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=timeout,
                                     follow_redirects=False, transport=transport)
 
@@ -96,8 +98,13 @@ class Session:
                 if response.status_code != 200:
                     raise FetchError(f"{urlsplit(url).hostname}: HTTP {response.status_code}")
                 response.encoding = "utf-8"
+                if 'name="userpwd"' in response.text:
+                    raise FetchError("로그인 화면이 돌아왔어요")
+                if self._pending_clear:
+                    _clear_backoff()  # 보호된 페이지가 실제로 열린 뒤에만 쉼 표지를 지운다.
+                    self._pending_clear = False
                 return response.text
-            self._login(str(response.url))
+            self._login(str(response.url), urlsplit(url).hostname or "")
         raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
 
     def _follow(self, url: str, hops: int = 8) -> httpx.Response:
@@ -116,14 +123,31 @@ class Session:
             return response
         raise FetchError("리디렉션이 너무 많아요")
 
-    def _login(self, login_page_url: str) -> None:
-        global _failed_in_process, _login_attempted
+    def _login(self, login_page_url: str, site: str) -> None:
+        """로그인 시도 전체를 프로세스 간 잠금으로 감싼다(두 프로세스가 동시에 자격 증명을 보내지 못하게)."""
+        lock_path = STATE_PATH.with_suffix(".lock")
+        try:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            handle = lock_path.open("a")
+        except OSError as exc:
+            raise FetchError("학교 로그인 잠금을 만들 수 없어 로그인하지 않아요") from exc
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise FetchError("다른 프로세스가 학교 로그인 중이에요") from exc
+            self._login_locked(login_page_url, site)
+        finally:
+            handle.close()
+
+    def _login_locked(self, login_page_url: str, site: str) -> None:
+        global _failed_in_process
         user, password = os.environ.get("SKKU_ID", ""), os.environ.get("SKKU_PW", "")
         if not user or not password:
             raise FetchError("학교 로그인 정보가 서버에 없어요")
         if _failed_in_process or time.time() < _backoff_until():
             raise FetchError("학교 로그인이 쉬는 중이에요")
-        if _login_attempted:  # 한 실행에서 로그인은 한 번뿐이다(성공했는데도 로그인 화면으로 돌아오면 멈춘다).
+        if site in _login_attempted:  # 한 사이트에서 로그인은 실행당 한 번뿐이다(성공했는데도 로그인 화면으로 돌아오면 멈춘다).
             _failed_in_process = True
             _set_backoff()
             raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
@@ -132,7 +156,7 @@ class Session:
         if not _set_backoff():
             _failed_in_process = True
             raise FetchError("학교 로그인 상태를 기록할 수 없어 로그인하지 않아요")
-        _login_attempted = True
+        _login_attempted.add(site)
         body = {"userid": user.strip(), "userpwd": base64.b64encode(password.encode()).decode(), "lang": "ko"}
         try:
             reply = self._client.post(f"https://{LOGIN_HOST}/loginAction", json=body,
@@ -151,17 +175,30 @@ class Session:
         if not _school_host(target):
             raise FetchError("로그인 뒤 돌아갈 주소가 학교 주소가 아니에요")
         # 학교 로그인 화면의 redirectUrl()과 같다: 돌아갈 주소로 토큰을 폼으로 POST해야 사이트 쿠키가 심긴다.
-        token = str(data.get("pToken") or self._client.cookies.get("pToken") or "")
-        form = {"retPage": "xxx", "uid": "", "pToken": token, "lang": "ko", "tmpToken": token}
+        # 학교 서버는 로그인 응답에서 pToken·uid·loginUserID 쿠키를 값과 함께 한 번, 값 없이 한 번 더 보낸다. 브라우저는
+        # 값이 있는 쪽을 쓰므로, 값이 있는 첫 쿠키를 직접 심는다(httpx는 빈 값으로 덮어써서 로그인이 안 됐다, 2026-12-14 서버 확인).
+        first: dict[str, str] = {}
+        for header in reply.headers.get_list("set-cookie"):
+            name, _, rest = header.partition("=")
+            value = rest.partition(";")[0]
+            if value and name not in first and name in ("pToken", "uid", "loginUserID"):
+                first[name] = value
+        for name, value in first.items():
+            self._client.cookies.set(name, value, domain=".skku.edu", path="/")
+        token = first.get("pToken") or str(data.get("pToken") or "")
+        form = {"retPage": "xxx", "uid": first.get("uid", ""), "pToken": token, "lang": "ko", "tmpToken": token}
         try:
-            landed = self._client.post(target, data=form, headers={"Referer": f"https://{LOGIN_HOST}/"})
+            landed = self._client.post(target, data=form, headers={"Referer": f"https://{LOGIN_HOST}/",
+                                                                   "Origin": f"https://{LOGIN_HOST}"})
         except httpx.HTTPError as exc:
             raise FetchError("로그인 뒤 사이트 연결 실패") from exc
         if landed.is_redirect and landed.headers.get("location"):
             nxt = str(landed.url.join(landed.headers["location"]))
+            if nxt.startswith("http://"):
+                nxt = "https://" + nxt[len("http://"):].replace(":80/", "/", 1)  # 사이트가 http://…:80으로 돌려보낸다
             if _school_host(nxt):
                 self._follow(nxt)
-        _clear_backoff()  # 여기까지 왔으면 로그인이 됐다. 다음 실행은 다시 로그인할 수 있다.
+        self._pending_clear = True
 
 
 _shared: Session | None = None

@@ -26,10 +26,12 @@ def _school(login_ok=True, calls=None):
             assert body["userpwd"] == "cHc="  # base64("pw")
             assert body["userid"] == "me"
             if login_ok:
-                return httpx.Response(200, json={"returnCode": "success", "returnUrl": "https://sce.skku.edu/sce/ssoReturn.do?k=1"})
+                return httpx.Response(200, json={"returnCode": "success", "returnUrl": "https://sce.skku.edu/sce/ssoReturn.do?k=1", "pToken": "jsontok"},
+                                      headers=[("set-cookie", "pToken=realtok; Domain=.skku.edu; Path=/"),
+                                               ("set-cookie", "pToken=; Domain=.skku.edu; Path=/")])
             return httpx.Response(200, json={"returnCode": "fail", "ERROR_KEY": "error-0010"})
         if url.host == "sce.skku.edu" and url.path == "/sce/ssoReturn.do":
-            assert request.method == "POST" and b"pToken=" in request.content
+            assert request.method == "POST" and b"pToken=realtok" in request.content  # 빈 값으로 덮인 쿠키가 아니라 첫 값
             return httpx.Response(302, headers={"location": "https://sce.skku.edu/sce/notice.do", "set-cookie": "SITE=ok; Path=/"})
         return httpx.Response(404)
 
@@ -185,3 +187,16 @@ def test_error_key_is_sanitized():
     with pytest.raises(FetchError) as info:
         skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
     assert "script" not in str(info.value)
+
+
+def test_concurrent_login_is_refused_by_lock():
+    import fcntl
+    handler, calls = _school()
+    lock_path = skku_login.STATE_PATH.with_suffix(".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        with pytest.raises(FetchError):
+            skku_login.Session(transport=httpx.MockTransport(handler)).get("https://sce.skku.edu/sce/notice.do")
+    assert not any(u.endswith("/loginAction") for _, u in calls)
+
