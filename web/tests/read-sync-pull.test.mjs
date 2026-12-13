@@ -138,7 +138,7 @@ test('incomplete initial reads leave reads pending but finish saved sync; a late
   assert.equal(run.stored.length, 0);
   assert.equal(loadReadQueue('u').size, 1);
   assert.equal(loadSavedQueue('u').size, 0);
-  assert.deepEqual(sent, [['set_notice_saved', { p_notice_id: 'school/1', p_saved: false }]]);
+  assert.deepEqual(sent, [['set_notice_saved_v2', { p_notice_id: 'school/1', p_saved: false }]]);
   complete = true;
   await app.pullReads();
   assert.equal(loads, 2);
@@ -293,7 +293,7 @@ test('a delete that could not be uploaded is retried and wins over the server va
   app.sessionOk = true;
   await app.pullReads();
   assert.deepEqual(app.saved, []);
-  assert.deepEqual(calls, [['set_notice_saved', { p_notice_id: 'school/1', p_saved: false }]]);
+  assert.deepEqual(calls, [['set_notice_saved_v2', { p_notice_id: 'school/1', p_saved: false }]]);
   assert.equal(loadSavedQueue('u').size, 0);
   assert.equal(app.savedTouched.has('school/1'), false);
 });
@@ -425,7 +425,7 @@ test('save, failed upload, app restart (touched lost): the queued save survives 
   await app.pullReads();
   assert.deepEqual(asked, []);
   assert.deepEqual(app.saved.map((x) => x.id), ['school/1']);
-  assert.deepEqual(seen, [['set_notice_saved', true, ['school/1']]], 'the queue entry is still there while the RPC runs');
+  assert.deepEqual(seen, [['set_notice_saved_v2', true, ['school/1']]], 'the queue entry is still there while the RPC runs');
   assert.equal(loadSavedQueue('u').size, 0);
 });
 

@@ -2317,7 +2317,7 @@ export class AppController extends Reactive {
           // 올리지 못한 새 저장은 기준선에 넣지 않아 다음에 다시 올라간다. 계정이 바뀌었으면 쓰지 않는다.
           if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
           storeSavedBaseline(userId, plan!.nextBaseline);
-          if (!await pushSaved(client, uploads, same)) throw new Error('저장을 올리지 못했어요');
+          if (!await pushSaved(client, uploads, same, 'sync')) throw new Error('저장을 올리지 못했어요');
           const settled = settleSavedUpload(userId, uploads);
           if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
           if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');

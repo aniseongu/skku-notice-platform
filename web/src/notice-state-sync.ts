@@ -308,9 +308,30 @@ export async function sessionIs(client: SupabaseClient, userId: string): Promise
   return data.session?.user.id === userId;
 }
 
-export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean }[], guard: AccountGuard): Promise<boolean> {
+/** 새 함수(set_notice_saved_v2)가 없는 서버를 만나면 잠깐(RECHECK_MS) 옛 이름으로 쓰고, 그 뒤에 다시 새 함수를 찾는다(배포 순서와 상관없이 저장이 막히지 않게). */
+const RECHECK_MS = 30_000;
+let savedRpcV2MissingAt = 0;
+const isMissingFunction = (error: { code?: string; message?: string } | null) => !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+
+/**
+ * 저장·해제를 서버에 올린다.
+ * - 'user'(사용자가 누른 것, 보내지 못한 변경 큐): v2. 서버가 그대로 따르고 해제 표지를 지운다.
+ * - 'sync'(열 때 합쳐서 올리는 것): 저장 올리기는 옛 이름(set_notice_saved)으로 보낸다. 서버가 이미 해제된 공지는 되살리지 않는다.
+ *   다른 기기가 방금 해제한 것을 낡은 관측으로 되살리는 경합(2026-12-13 사고의 새 번들판)을 서버가 막는다. 해제 올리기는 v2.
+ * 옛 이름은 오래된 번들도 쓰므로 서버는 그쪽을 막아 둔다.
+ */
+export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean }[], guard: AccountGuard, source: 'user' | 'sync' = 'user'): Promise<boolean> {
   return inChunks(items, guard, async ({ id, saved }) => {
-    const { error } = await client.rpc('set_notice_saved', { p_notice_id: id, p_saved: saved });
+    const args = { p_notice_id: id, p_saved: saved };
+    const wantV2 = source === 'user' || !saved;
+    if (wantV2 && Date.now() - savedRpcV2MissingAt >= RECHECK_MS) {
+      const { error } = await client.rpc('set_notice_saved_v2', args);
+      if (!isMissingFunction(error)) { if (error) throw error; return; }
+      savedRpcV2MissingAt = Date.now();
+      // 기다리는 동안 계정이 바뀌었으면 다른 계정에 쓰지 않는다.
+      if (!await guard()) throw new Error('계정이 바뀌었어요');
+    }
+    const { error } = await client.rpc('set_notice_saved', args);
     if (error) throw error;
   });
 }

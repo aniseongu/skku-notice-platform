@@ -179,6 +179,7 @@ export async function fastEntryFixture(page, options = {}) {
         break;
       }
       case 'user_notice_states': result = [...saved.values()]; break;
+      case 'set_notice_saved_v2':
       case 'set_notice_saved': {
         if (arguments_.p_saved) saved.set(arguments_.p_notice_id, { notice_id: arguments_.p_notice_id, is_saved: true, read_at: null });
         else saved.delete(arguments_.p_notice_id);
