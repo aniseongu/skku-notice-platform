@@ -145,6 +145,12 @@ OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("biomedipharm-notice", "융합·연계전공", "수강, 성적, 학위논문 등 학사 안내", ()),
 ]
 
+# 학과 게시판 말고 함께 추천할 공통 게시판(글로벌융합학부 전공은 학부 공통 공지에도 학사 안내가 올라온다).
+DEPARTMENT_EXTRA_BOARD = {
+    f"소프트웨어융합대학/{d}": "sco-notice"
+    for d in ("데이터사이언스융합전공", "인공지능융합전공", "컬처앤테크놀로지융합전공", "자기설계융합전공")
+}
+
 # sources.yaml의 자동 생성 구역 바깥에서 관리하는 게시판.
 DEFAULT_BOARD = "skku-notice01"
 EXISTING = {
@@ -168,7 +174,7 @@ def check() -> None:
     assert all(url.startswith("https://") and ".skku.edu/" in url for url in urls), "unexpected host"
     known = set(ids) | set(EXISTING)
     assert all(i in known for i, _, _, _ in OTHER_BOARDS), "unknown other board"
-    for target in [*COLLEGE_BOARD.values(), *DEPARTMENT_BOARD.values()]:
+    for target in [*COLLEGE_BOARD.values(), *DEPARTMENT_BOARD.values(), *DEPARTMENT_EXTRA_BOARD.values()]:
         assert target in known, f"unknown board {target}"
 
 
@@ -206,6 +212,10 @@ def typescript() -> str:
         *college,
         "};",
         "",
+        "export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {",
+        *[f"  '{k}': '{v}'," for k, v in DEPARTMENT_EXTRA_BOARD.items()],
+        "};",
+        "",
         "export const DEPARTMENT_BOARD: Readonly<Record<string, string>> = {",
         *department,
         "};",
@@ -216,7 +226,8 @@ def typescript() -> str:
         "  for (const program of programs) {",
         "    const department = program.department ? DEPARTMENT_BOARD[`${program.college}/${program.department}`] : undefined;",
         "    const college = COLLEGE_BOARD[program.college];",
-        "    for (const id of [department, college]) if (id && !ids.includes(id)) ids.push(id);",
+        "    const extra = program.department ? DEPARTMENT_EXTRA_BOARD[`${program.college}/${program.department}`] : undefined;",
+        "    for (const id of [department, extra, college]) if (id && !ids.includes(id)) ids.push(id);",
         "    for (const other of OTHER_BOARDS) if (other.recommendFor.some((key) => key === program.college || key === `${program.college}/${program.department}`) && !ids.includes(other.id)) ids.push(other.id);",
         "  }",
         "  return ids;",

@@ -109,6 +109,13 @@ export const COLLEGE_BOARD: Readonly<Record<string, string>> = {
   '유학대학': 'scos-notice',
 };
 
+export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {
+  '소프트웨어융합대학/데이터사이언스융합전공': 'sco-notice',
+  '소프트웨어융합대학/인공지능융합전공': 'sco-notice',
+  '소프트웨어융합대학/컬처앤테크놀로지융합전공': 'sco-notice',
+  '소프트웨어융합대학/자기설계융합전공': 'sco-notice',
+};
+
 export const DEPARTMENT_BOARD: Readonly<Record<string, string>> = {
   '문과대학/국어국문학과': 'korean-notice',
   '문과대학/영어영문학과': 'english-notice',
@@ -173,7 +180,8 @@ export function boardsForPrograms(programs: readonly Program[]): string[] {
   for (const program of programs) {
     const department = program.department ? DEPARTMENT_BOARD[`${program.college}/${program.department}`] : undefined;
     const college = COLLEGE_BOARD[program.college];
-    for (const id of [department, college]) if (id && !ids.includes(id)) ids.push(id);
+    const extra = program.department ? DEPARTMENT_EXTRA_BOARD[`${program.college}/${program.department}`] : undefined;
+    for (const id of [department, extra, college]) if (id && !ids.includes(id)) ids.push(id);
     for (const other of OTHER_BOARDS) if (other.recommendFor.some((key) => key === program.college || key === `${program.college}/${program.department}`) && !ids.includes(other.id)) ids.push(other.id);
   }
   return ids;

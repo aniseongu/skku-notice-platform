@@ -161,3 +161,9 @@ test('missingRequired: a new required item added to the registry is the only mis
   assert.deepEqual(missingItems({ draft, doubleAnswer: 'no', keysUsable: true }, registry).map((item) => item.label), ['연락처']);
   assert.deepEqual(REQUIRED_ITEMS.map((item) => item.step), ['primary', 'double', 'status', 'internship']);
 });
+
+test('글로벌융합학부 전공은 학부 공통 공지도 함께 추천한다', () => {
+  const ids = boardsForPrograms([{ college: '소프트웨어융합대학', department: '인공지능융합전공' }]);
+  assert.ok(ids.includes('sco-notice'));
+  assert.ok(!boardsForPrograms([{ college: '소프트웨어융합대학', department: '소프트웨어학과' }]).includes('sco-notice'));
+});
