@@ -1,5 +1,6 @@
 // 앱 화면. 상태와 동작은 AppController가 맡고, 이 파일은 구독해서 그리기만 한다.
 // 그림자 DOM을 쓰지 않아 전역 토큰과 글꼴을 그대로 받는다. 학교 글자는 React가 자동으로 이스케이프한다.
+import { LOGIN_REQUIRED_BOARDS } from './skku-boards';
 import { UpdateBar } from './update-bar';
 import { aiConnectModel } from './ai-connect-model';
 import { loadedSavedReorder, useScreenLoaded, warmScreens } from './lazy-screens';
@@ -688,6 +689,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
+    loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),
     retry: () => app.retryBody(notice),
     opportunity: app.opportunityShown(notice) ? (() => {

@@ -96,6 +96,9 @@ export const OTHER_BOARDS: readonly OtherBoard[] = [
   { id: 'biomedipharm-notice', name: '바이오의약융합전공 공지', group: '융합·연계전공', help: '수강, 성적, 학위논문 등 학사 안내', recommendFor: [] },
 ];
 
+/** 학교 로그인이 있어야 원문이 열리는 게시판(서버가 로그인해서 수집한다). */
+export const LOGIN_REQUIRED_BOARDS: ReadonlySet<string> = new Set(['sce-notice', 'semi-notice']);
+
 export const COLLEGE_BOARD: Readonly<Record<string, string>> = {
   '문과대학': 'liberalarts-notice',
   '사회과학대학': 'sscience-notice',

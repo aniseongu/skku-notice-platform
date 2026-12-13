@@ -168,3 +168,11 @@ test('글로벌융합학부 전공은 학부 공통 공지도 함께 추천한�
   assert.ok(ids.includes('sco-notice'));
   assert.ok(!boardsForPrograms([{ college: '소프트웨어융합대학', department: '소프트웨어학과' }]).includes('sco-notice'));
 });
+
+test('로그인 필요 게시판 표시는 서버 설정의 auth 게시판과 같다', async () => {
+  const { LOGIN_REQUIRED_BOARDS } = await import('../src/skku-boards.ts');
+  const yaml = (await import('node:fs')).readFileSync(new URL('../../config/sources.yaml', import.meta.url), 'utf8');
+  const fromConfig = [...yaml.matchAll(/- id: ([a-z0-9-]+)\n(?:    [^\n]*\n)*?    auth: skku-login/g)].map((m) => m[1]).sort();
+  assert.deepEqual([...LOGIN_REQUIRED_BOARDS].sort(), fromConfig);
+  assert.ok(LOGIN_REQUIRED_BOARDS.has('sce-notice'));
+});
