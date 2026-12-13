@@ -145,12 +145,12 @@ class Session:
         user, password = os.environ.get("SKKU_ID", ""), os.environ.get("SKKU_PW", "")
         if not user or not password:
             raise FetchError("학교 로그인 정보가 서버에 없어요")
-        if _failed_in_process or time.time() < _backoff_until():
-            raise FetchError("학교 로그인이 쉬는 중이에요")
         if site in _login_attempted:  # 한 사이트에서 로그인은 실행당 한 번뿐이다(성공했는데도 로그인 화면으로 돌아오면 멈춘다).
             _failed_in_process = True
             _set_backoff()
             raise FetchError("학교 로그인 뒤에도 로그인 화면으로 돌아와요")
+        if _failed_in_process or time.time() < _backoff_until():
+            raise FetchError("학교 로그인이 쉬는 중이에요")
         # 시도 전에 쉼 표지를 먼저 쓴다: 어떤 이유로 실패하든(점검 화면, 5xx, 쿠키 미설정) 다음 실행이 곧바로 다시 시도하지 않는다.
         # 표지를 쓸 수 없으면 로그인하지 않는다(계정 잠금 방지가 우선).
         if not _set_backoff():
