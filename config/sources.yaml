@@ -381,6 +381,13 @@ sources:
     url: https://hakbu.skku.edu/hakbu/notice.do
     on_demand: true
 
+  - id: semi-notice
+    name: 반도체시스템공학과 공지
+    kind: skku-cms
+    url: https://semi.skku.edu/semi/community/notice.do
+    on_demand: true
+    auth: skku-login
+
   - id: sco-notice
     name: 글로벌융합학부 공지
     kind: skku-cms

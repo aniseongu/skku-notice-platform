@@ -18,7 +18,8 @@ test('recommended boards: school-wide first, then department and college boards 
   // 학과 게시판이 없는 학과는 단과대학 게시판만, 둘 다 없는 곳은 성균관대 공지만 추천한다.
   assert.deepEqual(boardsForPrograms([{ college: '문과대학', department: '문헌정보학과' }]), ['skku-notice01', 'lis-notice', 'liberalarts-notice']);
   assert.deepEqual(boardsForPrograms([{ college: '의과대학', department: '의학과' }]), ['skku-notice01']);
-  assert.deepEqual(boardsForPrograms([{ college: '학부대학', department: null }]), ['skku-notice01']);
+  assert.deepEqual(boardsForPrograms([{ college: '학부대학', department: null }]), ['skku-notice01', 'hakbu-notice']);
+  assert.deepEqual(boardsForPrograms([{ college: '사범대학', department: '교육학과' }]).includes('coe-notice'), true);
 });
 
 test('소프트웨어융합대학 전공이면 AI중심대학사업단이 추천에 들어가고 다른 대학은 아니다', () => {
