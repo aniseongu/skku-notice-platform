@@ -57,6 +57,11 @@ export function installMode(userAgent: string, standalone: boolean, hasPrompt: b
   return 'none';
 }
 
+/** 알림 권유 문구의 첫 문장. 설치한 앱으로 열었으면 '앱', 브라우저(PC·휴대폰)로 열었으면 '브라우저'를 닫아도 알려 준다. */
+export function pushLead(standalone: boolean): string {
+  return standalone ? '앱을 닫아도 알림을 보여드려요' : '브라우저를 닫아도 알림을 보여드려요';
+}
+
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return window.matchMedia?.('(display-mode: standalone)').matches === true || (navigator as { standalone?: boolean }).standalone === true;

@@ -77,3 +77,9 @@ test('설치 배너: 처음엔 보이고, 한 번 닫으면 14일 쉬고, 두 �
   assert.equal(installBannerDue(installBannerDismissed(once, 5), 5 + 99 * day), false);
   assert.equal(installBannerDue('깨짐', 0), false);
 });
+
+test('pushLead names the app only when opened as an installed app', async () => {
+  const { pushLead } = await import('../src/install-hint.ts');
+  assert.equal(pushLead(true), '앱을 닫아도 알림을 보여드려요');
+  assert.equal(pushLead(false), '브라우저를 닫아도 알림을 보여드려요');
+});

@@ -3,6 +3,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { AppController } from './app-controller';
 import { NoticeShell } from './notice-shell';
+import { AppErrorBoundary } from './app-error-boundary';
 import { reportReactError } from './error-report';
 
 class NoticeAppElement extends HTMLElement {
@@ -17,7 +18,7 @@ class NoticeAppElement extends HTMLElement {
       onUncaughtError: (error) => { reportReactError(error); if (typeof reportError === 'function') reportError(error); else console.error(error); },
       onCaughtError: (error) => { reportReactError(error); console.error(error); },
     });
-    this.root.render(<NoticeShell app={this.controller} />);
+    this.root.render(<AppErrorBoundary><NoticeShell app={this.controller} /></AppErrorBoundary>);
   }
 
   disconnectedCallback() {
