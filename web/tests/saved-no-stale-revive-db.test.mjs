@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['20261107030000_public_notices.sql', '20261107050000_user_notice_states.sql', '20261107051000_notice_state_operations.sql', '20261212200000_read_change_version.sql', '20261213120000_saved_no_stale_revive.sql'];
+const MIGRATIONS = ['20261107030000_public_notices.sql', '20261107050000_user_notice_states.sql', '20261107051000_notice_state_operations.sql', '20261212200000_read_change_version.sql', '20261213120000_saved_no_stale_revive.sql', '20261213140000_offline_replay_guard.sql'];
 
 test('old set_notice_saved cannot revive a removed save, v2 can, and read-only rows stay savable', async (t) => {
   const db = new PGlite();
@@ -62,7 +62,7 @@ test('old set_notice_saved cannot revive a removed save, v2 can, and read-only r
     });
     await t.test('anonymous callers stay denied and both functions are invoker-only', async () => {
       await db.exec('reset role');
-      for (const sig of ['set_notice_saved(text,boolean)', 'set_notice_saved_v2(text,boolean)']) {
+      for (const sig of ['set_notice_saved(text,boolean)', 'set_notice_saved_v2(text,boolean,timestamptz)']) {
         const r = (await db.query(`select prosecdef, has_function_privilege('anon', '${sig}', 'execute') anon, has_function_privilege('authenticated', '${sig}', 'execute') auth from pg_proc where oid='public.${sig}'::regprocedure`)).rows[0];
         assert.deepEqual([r.prosecdef, r.anon, r.auth], [false, false, true], sig);
       }

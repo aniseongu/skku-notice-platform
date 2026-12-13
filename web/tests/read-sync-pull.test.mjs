@@ -143,7 +143,7 @@ test('incomplete initial reads leave reads pending but finish saved sync; a late
   await app.pullReads();
   assert.equal(loads, 2);
   assert.equal(app.stateSyncedEpoch, 1);
-  assert.deepEqual(sent.at(-1), ['set_notice_read', { p_notice_id: 'school/1', p_read: true }]);
+  assert.deepEqual(sent.at(-1), ['set_notice_read_v2', { p_notice_id: 'school/1', p_read: true, p_expected_rev: 0 }]);
   assert.equal(loadReadQueue('u').size, 0);
 });
 

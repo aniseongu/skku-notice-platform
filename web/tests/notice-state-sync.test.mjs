@@ -93,7 +93,7 @@ test('push reports partial failure instead of hiding it', async () => {
   const client = { rpc: async (name, args) => { seen.push([name, args]); return { error: args.p_notice_id === 'bad' ? new Error('x') : null }; } };
   assert.equal(await pushSaved(client, [{ id: 'a', saved: true }, { id: 'bad', saved: true }], () => true), false);
   assert.equal(await pushRead(client, [{ id: 'a', read: false }], () => true), true);
-  assert.deepEqual(seen.at(-1), ['set_notice_read', { p_notice_id: 'a', p_read: false }]);
+  assert.deepEqual(seen.at(-1), ['set_notice_read_v2', { p_notice_id: 'a', p_read: false }]);
 });
 
 test('upload stops before sending anything once the account has changed', async () => {

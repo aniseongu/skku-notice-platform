@@ -1246,6 +1246,9 @@ export class AppController extends Reactive {
   }
 
   /** Serialize each id, re-read the durable intent at send time, and settle only the matching revision. */
+  /** 이 탭이 방금 서버에 적용한 읽음 버전(계정|공지 → 버전). 같은 공지를 연달아 바꿀 때 기대 버전으로 쓴다. */
+  private readRevApplied?: Map<string, number>;
+
   async flushReadQueue(client: NonNullable<typeof authClient>, userId: string, epoch: number, only?: string[]): Promise<boolean> {
     const guard = async () => this.isCurrentAccount(userId, epoch) && await sessionIs(client, userId) && this.isCurrentAccount(userId, epoch);
     const ids = [...new Set(only ?? loadReadQueue(userId).keys())].filter((id) => this.isSyncable(id, 'read'));
@@ -1256,7 +1259,12 @@ export class AppController extends Reactive {
         const task = (this.readChains.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
           const entry = loadReadQueue(userId).get(id);
           if (!entry) return true;
-          if (!await pushRead(client, [{ id, read: entry.read }], guard).catch(() => false)) return false;
+          // 기대 버전: 기기에 기록된 관측과 이 탭이 방금 적용한 버전 중 큰 값. 적용한 버전은 공유 저장소에 쓰지 않는다(다른 탭이 서버의 새 상태를 받을 기회를 잃는다).
+          const expectedRev = Math.max(loadReadVersions(userId).get(id) ?? 0, (this.readRevApplied ??= new Map()).get(key) ?? 0);
+          if (!await pushRead(client, [{ id, read: entry.read, expectedRev }], guard, (_doneId, rev) => {
+            // 적용됐으면 이 탭에서 다음 조작의 기대 버전으로만 기억한다. 적용되지 않았으면(서버에 더 새 변경) 올리지 않아 다음 동기화가 서버 상태를 가져온다.
+            if (rev !== null && rev > ((this.readRevApplied ??= new Map()).get(key) ?? 0)) this.readRevApplied.set(key, rev);
+          }).catch(() => false)) return false;
           settleReadUpload(userId, id, entry.rev);
           return true;
         });
@@ -1401,7 +1409,7 @@ export class AppController extends Reactive {
       const task = (this.savedChains.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
         const entry = loadSavedQueue(userId).get(id);
         if (!entry) return true;
-        if (!await pushSaved(client, [{ id, saved: entry.saved }], guard).catch(() => false)) return false;
+        if (!await pushSaved(client, [{ id, saved: entry.saved, intentAt: entry.rev }], guard).catch(() => false)) return false;
         const settled = settleSavedUpload(userId, [{ id, saved: entry.saved, rev: entry.rev }]);
         if (this.isCurrentAccount(userId, epoch)) for (const done of settled) if (!loadSavedQueue(userId).has(done)) this.savedTouched.delete(done);
         return true;

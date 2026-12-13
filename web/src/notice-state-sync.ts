@@ -308,37 +308,50 @@ export async function sessionIs(client: SupabaseClient, userId: string): Promise
   return data.session?.user.id === userId;
 }
 
-/** 새 함수(set_notice_saved_v2)가 없는 서버를 만나면 잠깐(RECHECK_MS) 옛 이름으로 쓰고, 그 뒤에 다시 새 함수를 찾는다(배포 순서와 상관없이 저장이 막히지 않게). */
-const RECHECK_MS = 30_000;
-let savedRpcV2MissingAt = 0;
+/**
+ * 새 함수(…_v2)가 없는 서버면(배포 순서가 어긋난 짧은 때) 해제·읽지 않음만 옛 이름으로 쓴다. 없다는 사실을 기억하지 않는다.
+ * v2는 새 번들 전용이다(새 번들은 자체 삭제·읽지 않음 표지 로직이 있어 서버가 따른다). 옛 이름은 오래된 번들도 쓰므로
+ * 서버가 해제한 저장·읽지 않음으로 돌린 읽음을 되살리지 못하게 막아 둔다(2026-12-13 사고).
+ * v2에는 오프라인 재생 방지 인자(extra)를 더한다: 서버에 더 새로운 변경이 있으면 서버가 적용하지 않는다.
+ */
 const isMissingFunction = (error: { code?: string; message?: string } | null) => !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+
+async function callWithV2(client: SupabaseClient, base: 'set_notice_saved' | 'set_notice_read', args: Record<string, unknown>, extra: Record<string, unknown>, guard: AccountGuard, wantV2: boolean): Promise<unknown> {
+  if (wantV2) {
+    const { data, error } = await client.rpc(`${base}_v2`, { ...args, ...extra });
+    if (!isMissingFunction(error)) { if (error) throw error; return data; }
+    // 읽음·저장(긍정 변경)은 옛 이름으로 보내지 않는다: 서버가 옛 이름을 이미 보호 중이면 조용히 무시한 것을 성공으로 알고 큐를 지운다.
+    // 던지면 큐에 남아 다음에 새 함수로 다시 시도한다. 해제·읽지 않음은 옛 이름도 그대로 적용하므로 폴백한다.
+    if (args.p_saved === true || args.p_read === true) throw new Error('새 함수를 아직 쓸 수 없어요');
+    // 기다리는 동안 계정이 바뀌었으면 다른 계정에 쓰지 않는다.
+    if (!await guard()) throw new Error('계정이 바뀌었어요');
+  }
+  const { error } = await client.rpc(base, args);
+  if (error) throw error;
+  return undefined;
+}
 
 /**
  * 저장·해제를 서버에 올린다.
- * - 'user'(사용자가 누른 것, 보내지 못한 변경 큐): v2. 서버가 그대로 따르고 해제 표지를 지운다.
- * - 'sync'(열 때 합쳐서 올리는 것): 저장 올리기는 옛 이름(set_notice_saved)으로 보낸다. 서버가 이미 해제된 공지는 되살리지 않는다.
- *   다른 기기가 방금 해제한 것을 낡은 관측으로 되살리는 경합(2026-12-13 사고의 새 번들판)을 서버가 막는다. 해제 올리기는 v2.
- * 옛 이름은 오래된 번들도 쓰므로 서버는 그쪽을 막아 둔다.
+ * - 'user'(사용자가 누른 것, 보내지 못한 변경 큐): v2. intentAt(누른 시각)을 보내, 그 뒤에 다른 기기에서 해제한 것을 낡은 저장이 덮지 못하게 한다.
+ * - 'sync'(열 때 합쳐서 올리는 것): 저장 올리기는 보호된 옛 이름으로 보낸다. 해제 올리기는 v2.
  */
-export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean }[], guard: AccountGuard, source: 'user' | 'sync' = 'user'): Promise<boolean> {
-  return inChunks(items, guard, async ({ id, saved }) => {
-    const args = { p_notice_id: id, p_saved: saved };
-    const wantV2 = source === 'user' || !saved;
-    if (wantV2 && Date.now() - savedRpcV2MissingAt >= RECHECK_MS) {
-      const { error } = await client.rpc('set_notice_saved_v2', args);
-      if (!isMissingFunction(error)) { if (error) throw error; return; }
-      savedRpcV2MissingAt = Date.now();
-      // 기다리는 동안 계정이 바뀌었으면 다른 계정에 쓰지 않는다.
-      if (!await guard()) throw new Error('계정이 바뀌었어요');
-    }
-    const { error } = await client.rpc('set_notice_saved', args);
-    if (error) throw error;
+export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean; intentAt?: number }[], guard: AccountGuard, source: 'user' | 'sync' = 'user'): Promise<boolean> {
+  return inChunks(items, guard, async ({ id, saved, intentAt }) => {
+    // 큐의 rev는 누른 시각(밀리초)이다. 미래 값(시계 오류)이나 0은 보내지 않는다.
+    const at = intentAt && intentAt > 1e12 ? Math.min(intentAt, Date.now()) : undefined;
+    await callWithV2(client, 'set_notice_saved', { p_notice_id: id, p_saved: saved }, at && saved ? { p_intent_at: new Date(at).toISOString() } : {}, guard, source === 'user' || !saved);
   });
 }
 
-export async function pushRead(client: SupabaseClient, items: { id: string; read: boolean }[], guard: AccountGuard): Promise<boolean> {
-  return inChunks(items, guard, async ({ id, read }) => {
-    const { error } = await client.rpc('set_notice_read', { p_notice_id: id, p_read: read });
-    if (error) throw error;
+/**
+ * 읽음·읽지 않음을 서버에 올린다. expectedRev는 이 기기가 마지막으로 본 서버 읽음 버전(모르면 0)이다.
+ * 서버가 그보다 새 변경을 갖고 있으면 적용하지 않고, onResult에 null을 알린다(관측 버전을 올리지 않아 다음에 서버 상태를 받는다).
+ */
+export async function pushRead(client: SupabaseClient, items: { id: string; read: boolean; expectedRev?: number }[], guard: AccountGuard, onResult?: (id: string, rev: number | null) => void): Promise<boolean> {
+  return inChunks(items, guard, async ({ id, read, expectedRev }) => {
+    const data = await callWithV2(client, 'set_notice_read', { p_notice_id: id, p_read: read }, expectedRev === undefined ? {} : { p_expected_rev: expectedRev }, guard, true);
+    const rev = typeof data === 'number' || typeof data === 'string' ? Number(data) : null;
+    onResult?.(id, Number.isSafeInteger(rev) && (rev as number) > 0 ? rev : null);
   });
 }
