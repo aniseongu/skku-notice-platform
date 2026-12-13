@@ -236,7 +236,7 @@ function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Ite
     <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gaps.join('·')}을 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
   </div>;
   if (allClear(items, gaps)) return <div className={shell}>
-    <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span className="text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
+    <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span aria-hidden="true" className="inline-flex flex-none text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
   </div>;
   const text = stripText(items);
   return <div className={shell}>
