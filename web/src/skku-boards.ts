@@ -53,6 +53,8 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'intelligentsw-notice', name: '지능형소프트웨어학과 공지', url: 'https://intelligentsw.skku.edu/intelligentsw/notice.do' },
   { id: 'ai-notice', name: '인공지능학과 공지', url: 'https://ai.skku.edu/ai/notice.do' },
   { id: 'sce-notice', name: '반도체융합공학과 공지', url: 'https://sce.skku.edu/sce/notice.do' },
+  { id: 'coe-notice', name: '사범대학 공지', url: 'https://coe.skku.edu/coe/community/under_notice.do' },
+  { id: 'hakbu-notice', name: '학부대학 공지', url: 'https://hakbu.skku.edu/hakbu/notice.do' },
   { id: 'sco-notice', name: '글로벌융합학부 공지', url: 'https://sco.skku.edu/sco/community/notice.do' },
   { id: 'sco-data-notice', name: '데이터사이언스융합전공 공지', url: 'https://sco.skku.edu/sco/community/major_data.do' },
   { id: 'sco-ai-notice', name: '인공지능융합전공 공지', url: 'https://sco.skku.edu/sco/community/major_info.do' },
@@ -106,6 +108,8 @@ export const COLLEGE_BOARD: Readonly<Record<string, string>> = {
   '생명공학대학': 'biotech-notice',
   '스포츠과학대학': 'sports-notice',
   '유학대학': 'scos-notice',
+  '사범대학': 'coe-notice',
+  '학부대학': 'hakbu-notice',
 };
 
 export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {

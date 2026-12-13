@@ -65,6 +65,8 @@ BOARDS: list[tuple[str, str, str]] = [
     ("intelligentsw-notice", "지능형소프트웨어학과 공지", "https://intelligentsw.skku.edu/intelligentsw/notice.do"),
     ("ai-notice", "인공지능학과 공지", "https://ai.skku.edu/ai/notice.do"),
     ("sce-notice", "반도체융합공학과 공지", "https://sce.skku.edu/sce/notice.do"),
+    ("coe-notice", "사범대학 공지", "https://coe.skku.edu/coe/community/under_notice.do"),
+    ("hakbu-notice", "학부대학 공지", "https://hakbu.skku.edu/hakbu/notice.do"),
     ("sco-notice", "글로벌융합학부 공지", "https://sco.skku.edu/sco/community/notice.do"),
     ("sco-data-notice", "데이터사이언스융합전공 공지", "https://sco.skku.edu/sco/community/major_data.do"),
     ("sco-ai-notice", "인공지능융합전공 공지", "https://sco.skku.edu/sco/community/major_info.do"),
@@ -95,6 +97,7 @@ COLLEGE_BOARD = {
     "문과대학": "liberalarts-notice", "사회과학대학": "sscience-notice", "경제대학": "ecostat-notice", "경영대학": "biz-notice",
     "예술대학": "art-notice", "자연과학대학": "cscience-notice", "정보통신대학": "ice-notice", "소프트웨어융합대학": "sw-notice",
     "공과대학": "enc-notice", "생명공학대학": "biotech-notice", "스포츠과학대학": "sports-notice", "유학대학": "scos-notice",
+    "사범대학": "coe-notice", "학부대학": "hakbu-notice",
 }
 
 # "대학/학과" -> 게시판 id. 학과 게시판이 없는 학과는 단과대학 게시판만 추천한다.

@@ -369,6 +369,18 @@ sources:
     on_demand: true
     auth: skku-login
 
+  - id: coe-notice
+    name: 사범대학 공지
+    kind: skku-cms
+    url: https://coe.skku.edu/coe/community/under_notice.do
+    on_demand: true
+
+  - id: hakbu-notice
+    name: 학부대학 공지
+    kind: skku-cms
+    url: https://hakbu.skku.edu/hakbu/notice.do
+    on_demand: true
+
   - id: sco-notice
     name: 글로벌융합학부 공지
     kind: skku-cms
