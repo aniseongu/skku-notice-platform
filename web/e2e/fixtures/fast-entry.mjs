@@ -46,6 +46,7 @@ export async function fastEntryFixture(page, options = {}) {
   const requests = [];
   const opportunities = new Map();
   const saved = options.saved ?? new Map();
+  const savedRevisions = new Map([...saved].map(([id, row]) => [id, row.saved_rev ?? 0]));
   const subscriptions = new Map();
   const summaries = new Map();
   const settings = { ...options };
@@ -178,12 +179,20 @@ export async function fastEntryFixture(page, options = {}) {
         result = id ? [opportunities.get(id)].filter(Boolean) : [...opportunities.values()];
         break;
       }
-      case 'user_notice_states': result = [...saved.values()]; break;
+      case 'user_notice_states': result = [...saved].map(([id, row]) => ({ ...row, saved_rev: savedRevisions.get(id) ?? null })); break;
       case 'set_notice_saved_v2':
       case 'set_notice_saved': {
-        if (arguments_.p_saved) saved.set(arguments_.p_notice_id, { notice_id: arguments_.p_notice_id, is_saved: true, read_at: null });
-        else saved.delete(arguments_.p_notice_id);
-        result = null;
+        const id = arguments_.p_notice_id;
+        const previousRev = savedRevisions.get(id) ?? 0;
+        if (endpoint === 'set_notice_saved_v2' && arguments_.p_expected_rev != null && previousRev > arguments_.p_expected_rev) {
+          result = null;
+          break;
+        }
+        const rev = saved.has(id) !== arguments_.p_saved ? previousRev + 1 : previousRev || 1;
+        savedRevisions.set(id, rev);
+        if (arguments_.p_saved) saved.set(id, { notice_id: id, is_saved: true, read_at: null, saved_rev: rev });
+        else saved.delete(id);
+        result = endpoint === 'set_notice_saved_v2' ? rev : null;
         break;
       }
       case 'byok': {

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-const MIGRATIONS = ['20261107030000_public_notices.sql', '20261107050000_user_notice_states.sql', '20261107051000_notice_state_operations.sql', '20261212200000_read_change_version.sql', '20261213120000_saved_no_stale_revive.sql', '20261213130000_read_no_stale_revive.sql', '20261213140000_offline_replay_guard.sql'];
+const MIGRATIONS = ['20261107030000_public_notices.sql', '20261107050000_user_notice_states.sql', '20261107051000_notice_state_operations.sql', '20261212200000_read_change_version.sql', '20261213120000_saved_no_stale_revive.sql', '20261213130000_read_no_stale_revive.sql', '20261213140000_offline_replay_guard.sql', '20261213150000_saved_version.sql'];
 
 test('offline replays cannot override newer changes made on another device', async (t) => {
   const db = new PGlite();
@@ -61,7 +61,7 @@ test('offline replays cannot override newer changes made on another device', asy
     });
     await t.test('permissions: anon denied, authenticated only, invoker', async () => {
       await db.exec('reset role');
-      for (const sig of ['set_notice_saved_v2(text,boolean,timestamptz)', 'set_notice_read_v2(text,boolean,bigint)']) {
+      for (const sig of ['set_notice_saved_v2(text,boolean,timestamptz,bigint)', 'set_notice_read_v2(text,boolean,bigint)']) {
         const r = (await db.query(`select prosecdef, has_function_privilege('anon', '${sig}', 'execute') anon, has_function_privilege('authenticated', '${sig}', 'execute') auth from pg_proc where oid='public.${sig}'::regprocedure`)).rows[0];
         assert.deepEqual([r.prosecdef, r.anon, r.auth], [false, false, true], sig);
       }

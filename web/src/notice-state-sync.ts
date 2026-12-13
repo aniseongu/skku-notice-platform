@@ -10,6 +10,7 @@ const CHUNK = 10;
 /** savedComplete가 false이면 저장 조회가 끝까지 읽히지 않은 것이라 "서버에 없음"을 근거로 지우지 않는다. */
 export interface RemoteNoticeStates {
   savedIds: Set<string>; read: ReadState; savedComplete?: boolean;
+  savedVersions?: Map<string, number>;
   /** Versioned rows include explicit unread (read_at NULL), represented by absence from read.entries. */
   readVersions?: ReadonlyMap<string, number>;
   readComplete?: boolean;
@@ -21,13 +22,17 @@ export async function loadNoticeStates(client: SupabaseClient, userId: string): 
   // Read tombstones must not fall off a recent-read limit. Read all pages, with a unique stable order.
   const [readRes, savedRes] = await Promise.all([
     loadReadRows(client, userId),
-    readAllRows<{ notice_id: unknown }>((from, to) => client.from('user_notice_states').select('notice_id').eq('user_id', userId).eq('is_saved', true)
-      .order('notice_id', { ascending: true }).range(from, to)),
+    loadSavedRows(client, userId),
   ]);
   if (readRes.error) throw readRes.error;
   if (savedRes.error) throw savedRes.error;
   const savedIds = new Set<string>();
-  for (const row of savedRes.data) if (typeof row.notice_id === 'string') savedIds.add(row.notice_id);
+  const savedVersions = new Map<string, number>();
+  for (const row of savedRes.data) if (typeof row.notice_id === 'string') {
+    savedIds.add(row.notice_id);
+    const version = savedVersion(row.saved_rev);
+    if (version !== undefined) savedVersions.set(row.notice_id, version);
+  }
   const read: ReadState = { v: 2, entries: Object.create(null) as Record<string, number> };
   const readVersions = new Map<string, number>();
   for (const row of readRes.data ?? []) {
@@ -37,7 +42,28 @@ export async function loadNoticeStates(client: SupabaseClient, userId: string): 
     const version = Number(row.read_rev);
     if (Number.isSafeInteger(version) && version > 0) readVersions.set(row.notice_id, version);
   }
-  return { savedIds, read, readVersions, readComplete: readRes.data.length < MAX_SAVED_ROWS, savedComplete: savedRes.data.length < MAX_SAVED_ROWS };
+  return { savedIds, savedVersions, read, readVersions, readComplete: readRes.data.length < MAX_SAVED_ROWS, savedComplete: savedRes.data.length < MAX_SAVED_ROWS };
+}
+
+interface SavedRow { notice_id: unknown; saved_rev?: unknown }
+function savedVersion(value: unknown): number | undefined {
+  const version = Number(value ?? 0);
+  return Number.isSafeInteger(version) && version >= 0 ? version : undefined;
+}
+const missingSavedVersion = (error: unknown) => {
+  const e = error as { code?: string; message?: string } | null;
+  return e?.code === '42703' && e.message?.includes('saved_rev');
+};
+async function loadSavedRows(client: SupabaseClient, userId: string) {
+  const result = await readAllRows<SavedRow>((from, to) => client.from('user_notice_states')
+    .select('notice_id,saved_rev').eq('user_id', userId).eq('is_saved', true)
+    .order('notice_id', { ascending: true }).range(from, to));
+  if (missingSavedVersion(result.error)) {
+    return readAllRows<SavedRow>((from, to) => client.from('user_notice_states')
+      .select('notice_id').eq('user_id', userId).eq('is_saved', true)
+      .order('notice_id', { ascending: true }).range(from, to));
+  }
+  return result;
 }
 
 interface ReadRow { notice_id: unknown; read_at: unknown; read_rev?: unknown }
@@ -58,17 +84,29 @@ async function loadReadRows(client: SupabaseClient, userId: string) {
  * 이 기기에만 있는 저장 id 중 서버에 is_saved=false 행이 있는 것(다른 기기에서 해제한 것)을 찾는다.
  * 해제해도 서버는 행을 지우지 않고 is_saved=false로 남긴다(set_notice_saved). 확인하지 못한 id는 unchecked로 돌려주고, 그 id는 이번에 올리지도 빼지도 않는다.
  */
-export async function loadSavedTombstones(client: SupabaseClient, userId: string, ids: readonly string[]): Promise<{ found: Set<string>; unchecked: Set<string> }> {
+export async function loadSavedTombstones(client: SupabaseClient, userId: string, ids: readonly string[]): Promise<{ found: Set<string>; unchecked: Set<string>; versions: Map<string, number> }> {
   const found = new Set<string>(), unchecked = new Set<string>();
+  const versions = new Map<string, number>();
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
     try {
-      const { data, error } = await client.from('user_notice_states').select('notice_id').eq('user_id', userId).eq('is_saved', false).in('notice_id', chunk);
+      const query = (versioned: boolean) => {
+        const table = client.from('user_notice_states');
+        return (versioned ? table.select('notice_id,saved_rev') : table.select('notice_id'))
+          .eq('user_id', userId).eq('is_saved', false).in('notice_id', chunk);
+      };
+      let result = await query(true);
+      if (missingSavedVersion(result.error)) result = await query(false);
+      const { data, error } = result;
       if (error) { for (const id of chunk) unchecked.add(id); continue; }   // 실패한 묶음만 확인 못 한 것으로 두고, 성공한 묶음의 결과는 살린다
-      for (const row of data ?? []) if (typeof row.notice_id === 'string') found.add(row.notice_id);
+      for (const row of (data ?? []) as unknown as SavedRow[]) if (typeof row.notice_id === 'string') {
+        found.add(row.notice_id);
+        const version = savedVersion(row.saved_rev);
+        if (version !== undefined) versions.set(row.notice_id, version);
+      }
     } catch { for (const id of chunk) unchecked.add(id); }
   }
-  return { found, unchecked };
+  return { found, unchecked, versions };
 }
 
 export interface StatePlan {
@@ -147,6 +185,42 @@ export function settleReadUpload(userId: string, id: string, rev: number): void 
 
 const BASELINE_KEY = 'saved-baseline';
 const QUEUE_KEY = 'saved-queue';
+const SAVED_VERSIONS_KEY = 'saved-versions';
+const MAX_SAVED_VERSIONS = 3000;
+export function loadSavedVersions(userId: string): Map<string, number> {
+  const versions = new Map<string, number>();
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(localKeyFor(userId, SAVED_VERSIONS_KEY)) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [id, rev] of Object.entries(parsed)) if (Number.isSafeInteger(rev) && Number(rev) >= 0) versions.set(id, Number(rev));
+    }
+  } catch { /* unknown observation */ }
+  return new Map([...versions].slice(-MAX_SAVED_VERSIONS));
+}
+export function storeSavedVersions(userId: string, versions: ReadonlyMap<string, number>): void {
+  const valid = [...versions].filter(([, rev]) => Number.isSafeInteger(rev) && rev >= 0).slice(-MAX_SAVED_VERSIONS);
+  try { localStorage.setItem(localKeyFor(userId, SAVED_VERSIONS_KEY), JSON.stringify(Object.fromEntries(valid))); } catch { /* observe again next pull */ }
+}
+/** 이 기기가 자기 쓰기로 서버에서 받은 저장 버전. 관측(saved-versions)과 섞지 않는다: 관측 값을 expected에 쓰면 오래 오프라인이던 기기의 낡은 변경이 통과한다. */
+const SAVED_APPLIED_KEY = 'saved-applied';
+export function loadSavedApplied(userId: string): Map<string, number> {
+  const applied = new Map<string, number>();
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(localKeyFor(userId, SAVED_APPLIED_KEY)) ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [id, rev] of Object.entries(parsed)) if (Number.isSafeInteger(rev) && Number(rev) >= 0) applied.set(id, Number(rev));
+    }
+  } catch { /* unknown */ }
+  return new Map([...applied].slice(-MAX_SAVED_VERSIONS));
+}
+export function storeSavedApplied(userId: string, applied: ReadonlyMap<string, number>): void {
+  const all = [...applied].filter(([, rev]) => Number.isSafeInteger(rev) && rev >= 0);
+  // 상한을 넘으면 가장 오래 안 쓴 것부터 버리되, 큐에 대기 중인 항목의 값은 지키지 않고 버리지 않는다.
+  const queued = new Set(loadSavedQueue(userId).keys());
+  let extra = all.length - MAX_SAVED_VERSIONS;
+  const valid = extra <= 0 ? all : all.filter(([id]) => queued.has(id) || extra-- <= 0);
+  try { localStorage.setItem(localKeyFor(userId, SAVED_APPLIED_KEY), JSON.stringify(Object.fromEntries(valid))); } catch { /* 탭 메모리 값만 쓴다 */ }
+}
 export function loadSavedBaseline(userId: string): Set<string> | null {
   try {
     const raw = localStorage.getItem(localKeyFor(userId, BASELINE_KEY));
@@ -159,7 +233,7 @@ export function storeSavedBaseline(userId: string, ids: Iterable<string>): void 
   try { localStorage.setItem(localKeyFor(userId, BASELINE_KEY), JSON.stringify([...ids])); } catch { /* 저장소를 못 써도 다음에 합집합으로 맞춘다 */ }
 }
 /** 서버에 아직 못 보낸 저장·삭제 변경. rev는 변경마다 늘어나는 번호라 같은 값으로 되돌린 변경도 구분한다. */
-export interface QueueEntry { saved: boolean; rev: number }
+export interface QueueEntry { saved: boolean; rev: number; base?: number }
 let lastRev = 0;
 export function nextQueueRev(): number { lastRev = Math.max(lastRev + 1, Date.now()); return lastRev; }
 
@@ -170,7 +244,11 @@ export function loadSavedQueue(userId: string): Map<string, QueueEntry> {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       for (const [id, value] of Object.entries(parsed)) {
         if (typeof value === 'boolean') queue.set(id, { saved: value, rev: 0 });
-        else if (value && typeof value === 'object' && typeof (value as QueueEntry).saved === 'boolean') queue.set(id, { saved: (value as QueueEntry).saved, rev: Number((value as QueueEntry).rev) || 0 });
+        else if (value && typeof value === 'object' && typeof (value as QueueEntry).saved === 'boolean') {
+          const entry = value as QueueEntry;
+          queue.set(id, { saved: entry.saved, rev: Number(entry.rev) || 0,
+            ...(Number.isSafeInteger(entry.base) && entry.base! >= 0 ? { base: entry.base } : {}) });
+        }
       }
     }
   } catch { /* 깨진 값은 비어 있는 것으로 본다 */ }
@@ -333,14 +411,14 @@ async function callWithV2(client: SupabaseClient, base: 'set_notice_saved' | 'se
 
 /**
  * 저장·해제를 서버에 올린다.
- * - 'user'(사용자가 누른 것, 보내지 못한 변경 큐): v2. intentAt(누른 시각)을 보내, 그 뒤에 다른 기기에서 해제한 것을 낡은 저장이 덮지 못하게 한다.
+ * - 'user'(사용자가 누른 것, 보내지 못한 변경 큐): v2. 처음 관측한 서버 버전을 보내 낡은 변경을 거절한다.
  * - 'sync'(열 때 합쳐서 올리는 것): 저장 올리기는 보호된 옛 이름으로 보낸다. 해제 올리기는 v2.
  */
-export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean; intentAt?: number }[], guard: AccountGuard, source: 'user' | 'sync' = 'user'): Promise<boolean> {
-  return inChunks(items, guard, async ({ id, saved, intentAt }) => {
-    // 큐의 rev는 누른 시각(밀리초)이다. 미래 값(시계 오류)이나 0은 보내지 않는다.
-    const at = intentAt && intentAt > 1e12 ? Math.min(intentAt, Date.now()) : undefined;
-    await callWithV2(client, 'set_notice_saved', { p_notice_id: id, p_saved: saved }, at && saved ? { p_intent_at: new Date(at).toISOString() } : {}, guard, source === 'user' || !saved);
+export async function pushSaved(client: SupabaseClient, items: { id: string; saved: boolean; expectedRev?: number }[], guard: AccountGuard, source: 'user' | 'sync' = 'user', onResult?: (id: string, rev: number | null) => void): Promise<boolean> {
+  return inChunks(items, guard, async ({ id, saved, expectedRev }) => {
+    const data = await callWithV2(client, 'set_notice_saved', { p_notice_id: id, p_saved: saved }, expectedRev === undefined ? {} : { p_expected_rev: expectedRev }, guard, source === 'user' || !saved);
+    const rev = typeof data === 'number' || typeof data === 'string' ? Number(data) : null;
+    onResult?.(id, Number.isSafeInteger(rev) && (rev as number) > 0 ? rev : null);
   });
 }
 

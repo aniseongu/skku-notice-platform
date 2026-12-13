@@ -42,17 +42,35 @@ test('read uploads use v2 and report the applied version; a skipped replay repor
   assert.deepEqual(args[0], ['set_notice_read_v2', { p_notice_id: 'fresh', p_read: true, p_expected_rev: 6 }]);
 });
 
-test('saves pass the intent time only for user saves of a plausible time; the legacy fallback never gets the extra argument', async () => {
-  const noV2 = { error: { code: 'PGRST202', message: 'Could not find the function' } };
-  const seen = [];
-  const client = { rpc: async (name, a) => { seen.push([name, a]); return name.endsWith('_v2') ? noV2 : { error: null }; } };
-  await pushSaved(client, [{ id: 'a', saved: true, intentAt: Date.now() - 1000 }], ok, 'user');
-  assert.equal(typeof seen[0][1].p_intent_at, 'string');
-  assert.equal(seen.length, 1, 'a positive change is not sent to the legacy name');
-  const second = [];
-  const c2 = { rpc: async (name, a) => { second.push([name, a]); return { error: null }; } };
-  await pushSaved(c2, [{ id: 'b', saved: true, intentAt: 5 }, { id: 'c', saved: false, intentAt: Date.now() }, { id: 'd', saved: true, intentAt: Date.now() + 9e9 }], ok, 'user');
-  assert.equal(second[0][1].p_intent_at, undefined, 'a tiny rev is not a time');
-  assert.equal(second[1][1].p_intent_at, undefined, 'removals never carry it');
-  assert.ok(Date.parse(second[2][1].p_intent_at) <= Date.now(), 'future values are clamped');
+test('saved CAS sends expectedRev for saves and unsaves, reports applied versions and conflicts without device time', async () => {
+  const seen = [], results = [];
+  const client = { rpc: async (name, args) => {
+    seen.push([name, args]);
+    return { data: args.p_notice_id === 'stale' ? null : '7', error: null };
+  } };
+  assert.equal(await pushSaved(client, [
+    { id: 'save', saved: true, expectedRev: 6 },
+    { id: 'unsave', saved: false, expectedRev: 0 },
+    { id: 'stale', saved: false, expectedRev: 1 },
+    { id: 'unknown', saved: true },
+  ], ok, 'user', (id, rev) => results.push([id, rev])), true);
+  assert.deepEqual(results, [['save', 7], ['unsave', 7], ['stale', null], ['unknown', 7]]);
+  assert.deepEqual(seen, [
+    ['set_notice_saved_v2', { p_notice_id: 'save', p_saved: true, p_expected_rev: 6 }],
+    ['set_notice_saved_v2', { p_notice_id: 'unsave', p_saved: false, p_expected_rev: 0 }],
+    ['set_notice_saved_v2', { p_notice_id: 'stale', p_saved: false, p_expected_rev: 1 }],
+    ['set_notice_saved_v2', { p_notice_id: 'unknown', p_saved: true }],
+  ]);
+});
+
+test('legacy unsave fallback receives no CAS argument and reports no version; failed saves have no result', async () => {
+  const seen = [], results = [];
+  const client = { rpc: async (name, args) => {
+    seen.push([name, args]); return name.endsWith('_v2') ? missing : { error: null };
+  } };
+  const onResult = (id, rev) => results.push([id, rev]);
+  assert.equal(await pushSaved(client, [{ id: 'gone', saved: false, expectedRev: 4 }], ok, 'user', onResult), true);
+  assert.equal(await pushSaved(client, [{ id: 'keep', saved: true, expectedRev: 4 }], ok, 'user', onResult), false);
+  assert.deepEqual(seen[1], ['set_notice_saved', { p_notice_id: 'gone', p_saved: false }]);
+  assert.deepEqual(results, [['gone', null]]);
 });

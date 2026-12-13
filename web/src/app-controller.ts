@@ -22,7 +22,7 @@ import { loadSubscriptions, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
-import { loadNoticeStates, loadReadQueue, storeReadQueue, loadReadVersions, storeReadVersions, settleReadUpload, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type RemoteNoticeStates, type StatePlan } from './notice-state-sync';
+import { loadNoticeStates, loadSavedApplied, storeSavedApplied, loadSavedVersions, storeSavedVersions, loadReadQueue, storeReadQueue, loadReadVersions, storeReadVersions, settleReadUpload, loadSavedBaseline, loadSavedTombstones, loadSavedQueue, nextQueueRev, planStateSync, pushRead, queueIntent, retireConfirmedQueue, settleSavedUpload, storeSavedBaseline, storeSavedQueue, pushSaved, sessionIs, type RemoteNoticeStates, type StatePlan } from './notice-state-sync';
 import { decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, type OrderKind } from './order-sync';
 import { pullDue, runPullSteps } from './account-pull';
 import { connectionChain } from './connection-chain';
@@ -1228,6 +1228,11 @@ export class AppController extends Reactive {
   }
 
   private applyReadSync(remote: RemoteNoticeStates, userId: string, start: { writes: Map<string, number>; protect: Set<string> }): void {
+    if (remote.savedComplete !== false && remote.savedVersions) {
+      const versions = loadSavedVersions(userId);
+      for (const [id, rev] of remote.savedVersions) versions.set(id, Math.max(versions.get(id) ?? 0, rev));
+      storeSavedVersions(userId, versions);
+    }
     if (remote.readComplete === false) return;
     const prefix = `${userId}|`, protectedRead = new Set(start.protect);
     for (const [key, rev] of this.readWrites) if (key.startsWith(prefix) && start.writes.get(key) !== rev) protectedRead.add(key.slice(prefix.length));
@@ -1362,7 +1367,12 @@ export class AppController extends Reactive {
     if (queueUser && ids.length) {
       // 보내지 못해도 삭제 의도가 새로고침 뒤에 사라지지 않게 먼저 계정별로 적어 둔다(외부 공고는 계정에 올리지 않으니 넣지 않는다).
       const queue = loadSavedQueue(queueUser);
-      for (const change of changes) if (ids.includes(change.id)) queue.set(change.id, { saved: change.saved, rev: nextQueueRev() });
+      const versions = loadSavedVersions(queueUser);
+      for (const change of changes) if (ids.includes(change.id)) {
+        const previous = queue.get(change.id);
+        const base = previous ? previous.base : versions.get(change.id);
+        queue.set(change.id, { saved: change.saved, rev: nextQueueRev(), ...(base === undefined ? {} : { base }) });
+      }
       storeSavedQueue(queueUser, queue);
       this.uploadStates(() => this.flushSavedQueue(authClient!, queueUser, queueEpoch, ids));
     }
@@ -1371,6 +1381,8 @@ export class AppController extends Reactive {
   private savedChangeCount = 0;
   private savedChangedAt = new Map<string, number>();
   private savedChains = new Map<string, Promise<unknown>>();
+  private savedRevApplied?: Map<string, number>;
+  private savedRestoreWanted?: Set<string>;
 
   /** 조회를 시작한 뒤(count 이후) 이 기기에서 바꾼 저장 id. 늦게 도착한 옛 조회 결과로 판단하지 않는다. */
   private savedChangedSince(count: number): Set<string> {
@@ -1382,8 +1394,14 @@ export class AppController extends Reactive {
     const pending = loadSavedQueue(userId);
     const ids = this.saved.map((item) => item.id).filter((id) => !remoteSaved.has(id) && !this.savedTouched.has(id) && !pending.has(id));
     if (!ids.length) return { tombstones: new Set(), unchecked: new Set() };
-    const { found, unchecked } = await loadSavedTombstones(client, userId, ids);
-    return this.isCurrentAccount(userId, epoch) ? { tombstones: found, unchecked } : { tombstones: new Set(), unchecked: new Set(ids) };
+    const { found, unchecked, versions } = await loadSavedTombstones(client, userId, ids);
+    if (!this.isCurrentAccount(userId, epoch)) return { tombstones: new Set(), unchecked: new Set(ids) };
+    if (versions) {
+      const observed = loadSavedVersions(userId);
+      for (const [id, rev] of versions) observed.set(id, Math.max(observed.get(id) ?? 0, rev));
+      storeSavedVersions(userId, observed);
+    }
+    return { tombstones: found, unchecked };
   }
 
   /** 같은 id로 아직 서버에 쓰는 중인 요청이 있는 id. 서버 값이 아직 옛 것일 수 있다. */
@@ -1409,7 +1427,28 @@ export class AppController extends Reactive {
       const task = (this.savedChains.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
         const entry = loadSavedQueue(userId).get(id);
         if (!entry) return true;
-        if (!await pushSaved(client, [{ id, saved: entry.saved, intentAt: entry.rev }], guard).catch(() => false)) return false;
+        const expectedRev = entry.base === undefined ? undefined : Math.max(entry.base, (this.savedRevApplied ??= new Map()).get(key) ?? 0, loadSavedApplied(userId).get(id) ?? 0);
+        let applied: number | null = null;
+        if (!await pushSaved(client, [{ id, saved: entry.saved, expectedRev }], guard, 'user', (_id, rev) => { applied = rev; }).catch(() => false)) return false;
+        if (applied === null) {
+          const current = loadSavedQueue(userId);
+          if (current.get(id)?.rev === entry.rev) {
+            current.delete(id); storeSavedQueue(userId, current);
+            if (this.isCurrentAccount(userId, epoch)) this.savedTouched.delete(id);
+            // 낡은 해제가 거절됐다: 서버는 저장 상태이므로 다음 조회가 피드 밖 공지도 저장 목록에 되살리게 표시한다.
+            if (entry.saved === false) (this.savedRestoreWanted ??= new Set()).add(key);
+          }
+          return true;
+        }
+        (this.savedRevApplied ??= new Map()).set(key, applied);
+        const own = loadSavedApplied(userId);
+        const keep = Math.max(own.get(id) ?? 0, applied);
+        own.delete(id); own.set(id, keep);   // 삽입 순서를 최신으로 올려 상한 정리에서 방금 값이 먼저 잘리지 않게 한다
+        storeSavedApplied(userId, own);
+        const versions = loadSavedVersions(userId);
+        const seen = Math.max(versions.get(id) ?? 0, applied);
+        versions.delete(id); versions.set(id, seen);
+        storeSavedVersions(userId, versions);
         const settled = settleSavedUpload(userId, [{ id, saved: entry.saved, rev: entry.rev }]);
         if (this.isCurrentAccount(userId, epoch)) for (const done of settled) if (!loadSavedQueue(userId).has(done)) this.savedTouched.delete(done);
         return true;
@@ -2194,6 +2233,21 @@ export class AppController extends Reactive {
       const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       this.applyReadSync(remote, userId, readStart);
+      // 낡은 해제가 거절된 공지가 피드 밖이면 글 정보를 따로 받아 저장 목록에 되살린다(서버에 저장으로 남아 있을 때만).
+      const wanted = this.savedRestoreWanted;
+      const outside: Notice[] = [];
+      if (wanted?.size) {
+        const known = new Set([...this.notices.map((notice) => notice.id), ...this.saved.map((notice) => notice.id)]);
+        const prefix = `${userId}|`;
+        const ids = [...wanted].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+        const lookup = ids.filter((id) => remote.savedIds.has(id) && !known.has(id) && !this.isExternalNotice(id) && !this.savedTouched.has(id) && !loadSavedQueue(userId).has(id));
+        if (remote.savedComplete !== false) for (const id of ids) if (!remote.savedIds.has(id) || known.has(id)) wanted.delete(`${prefix}${id}`);
+        if (lookup.length) {
+          const found = await loadSavedNoticeDetails(client, lookup, () => this.isCurrentAccount(userId, epoch)).catch(() => null);
+          if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
+          if (found) outside.push(...found);
+        }
+      }
       // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
       const changed = this.savedChangedSince(startCount);
       for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2201,9 +2255,11 @@ export class AppController extends Reactive {
       const touched = new Set([...this.savedTouched, ...changed, ...startProtect]);
       const currentSaved = new Set(this.saved.map((item) => item.id));
       const savedIds = new Set([...remote.savedIds].filter((id) => !touched.has(id) || currentSaved.has(id) || pending.get(id) === false));
-      const plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), this.notices, { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked });
+      const plan = planStateSync({ ...remote, savedIds }, this.saved, this.readState ?? parseReadState(null), [...outside, ...this.notices], { baseline: loadSavedBaseline(userId), touched, pending, tombstones, unchecked });
       if (plan.saved.length !== this.saved.length || plan.saved.some((item, i) => item !== this.saved[i])) { this.saved = plan.saved; storeSaved(plan.saved); }
       storeSavedBaseline(userId, plan.nextBaseline);
+      // 복원 표지는 저장 목록에 실제로 반영된 뒤에만 지운다(반영이 막힌 조회에서는 다음 조회를 위해 남긴다).
+      if (wanted) for (const notice of outside) if (plan.saved.some((item) => item.id === notice.id)) wanted.delete(`${userId}|${notice.id}`);
       // 못 보낸 변경이 남아 있으면 이번에 다시 보낸다(보내는 시점의 큐 값으로). 실패해도 큐에 남아 다음에 다시 시도한다.
       await this.flushSavedQueue(client, userId, epoch);
       if (remote.readComplete !== false) await this.flushReadQueue(client, userId, epoch);

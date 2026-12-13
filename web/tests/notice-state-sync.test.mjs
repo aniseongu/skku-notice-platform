@@ -319,7 +319,7 @@ test('only the missing read_rev column falls back to legacy querying; failed lat
       let columns;
       const q = { select: (value) => { columns = value; selected.push(value); return q; }, eq: () => q, not: () => q, or: () => q, order: () => q,
         range: async (from) => {
-          if (columns === 'notice_id') return { data: [], error: null };
+          if (columns === 'notice_id' || columns === 'notice_id,saved_rev') return { data: [], error: null };
           if (columns === 'notice_id,read_at') return { data: [{ notice_id: 's/old', read_at: '2026-11-03T00:00:00Z' }], error: null };
           if (missing) return { data: null, error: { code: '42703', message: 'column user_notice_states.read_rev does not exist' } };
           return from === 0 ? { data: Array.from({ length: 1000 }, (_, i) => ({ notice_id: `s/${i}`, read_at: null, read_rev: 1 })), error: null } : { data: null, error: new Error('read page offline') };
