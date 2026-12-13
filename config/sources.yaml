@@ -356,6 +356,12 @@ sources:
     url: https://ai.skku.edu/ai/notice.do
     on_demand: true
 
+  - id: xai-notice
+    name: 인공지능융합학과 공지
+    kind: skku-cms
+    url: https://xai.skku.edu/skkuaai/notice.do
+    on_demand: true
+
   - id: sco-notice
     name: 글로벌융합학부 공통 공지
     kind: skku-cms
