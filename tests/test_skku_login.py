@@ -37,6 +37,7 @@ def _school(login_ok=True, calls=None):
 
 @pytest.fixture(autouse=True)
 def _state(tmp_path, monkeypatch):
+    monkeypatch.setattr(skku_login, "_validate_notice_url", lambda *a, **k: None)
     monkeypatch.setenv("SKKU_ID", "me")
     monkeypatch.setenv("SKKU_PW", "pw")
     monkeypatch.setattr(skku_login, "STATE_PATH", tmp_path / "state.json")
@@ -111,3 +112,12 @@ def test_fetch_list_uses_login_session_only_for_auth_hosts(monkeypatch, tmp_path
     monkeypatch.setattr(skku_login, "shared_session", lambda: session)
     assert fetch.fetch_list("https://sce.skku.edu/sce/notice.do", "ua", 5) == "<html>목록</html>"
     assert fetch._login_session_for("https://ice.skku.edu/ice/notice.do") is None
+
+
+def test_school_name_resolving_to_private_address_is_rejected(monkeypatch):
+    from skku_notice import fetch
+    monkeypatch.setattr(skku_login, "_validate_notice_url", fetch._validate_notice_url)
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"10.0.0.5"})
+    assert skku_login._school_host("https://sce.skku.edu/sce/notice.do") is False
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"203.252.1.1"})
+    assert skku_login._school_host("https://sce.skku.edu/sce/notice.do") is True

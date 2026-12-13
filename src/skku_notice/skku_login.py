@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from skku_notice.fetch import FetchError
+from skku_notice.fetch import FetchError, UnsafeURL, _validate_notice_url
 
 LOGGER = logging.getLogger(__name__)
 LOGIN_HOST = "login.skku.edu"
@@ -47,9 +47,16 @@ def _set_backoff() -> None:
 
 
 def _school_host(url: str) -> bool:
+    """학교 주소인지 확인한다. 이름이 .skku.edu여도 사설·내부 IP로 풀리면 거절한다(SSRF 방지, 요청마다 확인)."""
     parsed = urlsplit(url)
-    return parsed.scheme == "https" and bool(parsed.hostname) and parsed.hostname.endswith(".skku.edu") \
-        and parsed.username is None and parsed.password is None
+    if not (parsed.scheme == "https" and parsed.hostname and parsed.hostname.endswith(".skku.edu")
+            and parsed.username is None and parsed.password is None):
+        return False
+    try:
+        _validate_notice_url(url, https_only=True)
+    except UnsafeURL:
+        return False
+    return True
 
 
 class Session:
