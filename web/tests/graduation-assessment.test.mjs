@@ -221,3 +221,16 @@ test('missing facts note does not blame the notice for what AI has not checked y
   assert.equal(missingNote({ aiStatus: 'no_key', facts: { missing: ['기관 종류', '담당 업무'] } }), '아직 확인하지 못한 내용: 기관 종류');
   assert.equal(missingNote({ aiStatus: null, facts: null }), '');
 });
+
+test('a department-board posting uses the department as its reason while unverified duties stay out of the short result', async () => {
+  const { reasonOf, jobNote } = await import('../src/graduation-assessment.ts');
+  const { department } = parseAssessment({ status: 'READY', department: track('LIKELY', { checks: [
+    { rule_id: 'DEPT-BOARD-RECRUITMENT', result: 'pass', note: '소프트웨어학과에서 게시한 인턴 모집이에요' },
+    { rule_id: 'DEPT-COMPANY-FT', result: 'pass', note: '전일제 90일이에요' },
+    { rule_id: 'DEPT-WORK', result: 'unknown', note: '실제 담당 업무를 공고에서 확인하지 못했어요' },
+  ] }) });
+  assert.equal(reasonOf(department), '소프트웨어학과에서 게시한 인턴 모집이에요');
+  assert.equal(jobNote(department), '');
+  assert.equal(jobNote({ ...department, checks: department.checks.map(c =>
+    c.ruleId === 'DEPT-WORK' ? { ...c, result: 'pass', note: 'AI 학습 업무예요' } : c) }), 'AI 학습 업무예요');
+});

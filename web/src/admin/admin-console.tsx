@@ -318,7 +318,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
         <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
         <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
         <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
-        <Tile label="졸업요건 대기" value={s.ai.graduation_pending} tone={s.ai.graduation_pending > LIMITS.queue ? 'warn' : undefined} />
+        <Tile label="졸업요건 대기" value={s.ai.graduation_pending} sub={s.ai.graduation_dormant ? `휴면 계정 ${s.ai.graduation_dormant}건 보류` : undefined} tone={s.ai.graduation_pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="AI 키 오류 24시간" value={keyErrorTile(s.ai).value} sub={keyErrorTile(s.ai).sub} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
       </div>}
     </Section>

@@ -14,7 +14,7 @@ export interface Overview {
 export interface Ops {
   server: { collected_at: string; snapshot: { memory_kb?: Record<string, number | null>; load?: number[] | null; disk_bytes?: { total: number; free: number }; uptime_seconds?: number; units?: Record<string, UnitStatus> } } | null;
   ocr: { pending: number; failed: number; failed_permanent: number; failed_retry: number; image_only_7d: number; ready: number; tried_1h: number };
-  ai: { judged_1h: number; judged_24h: number; graduation_pending: number; key_errors_24h: number; keys_active: number; limited_24h?: number };
+  ai: { judged_1h: number; judged_24h: number; graduation_pending: number; graduation_dormant?: number; key_errors_24h: number; keys_active: number; limited_24h?: number };
   push: { sent_24h: number; not_sent_24h: number };
   notices: { new_24h: number; total: number };
   stale_sources: { id: string; name: string; last_success_at: string | null }[];

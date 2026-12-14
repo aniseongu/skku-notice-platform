@@ -405,3 +405,24 @@ test('a board whose last success is later than its last failure is marked recove
   await db.exec(`reset role; set role authenticated; set request.jwt.claim.sub = '${member}';`);
   await assert.rejects(read(db), { code: '42501' });
 });
+
+test('graduation queue separates dormant accounts from work the judge can process', async (t) => {
+  const db = await setup(t);
+  await db.exec(`
+    insert into public.platform_sources(id, name, url, last_success_at) values ('school', 'school', 'https://example.test/', now());
+    insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen)
+      values ('school/1','school','1','인턴 모집','https://example.test/1',current_date,now());
+    insert into public.user_notice_graduation_assessments(user_id,notice_id)
+      values ('${member}','school/1'), ('${dormant}','school/1');
+  `);
+  const queue = async () => (await db.query('select public.admin_ops_status() as value')).rows[0].value.ai;
+  await db.exec(`set role authenticated; set request.jwt.claim.sub = '${member}';`);
+  await assert.rejects(queue(), { code: '42501' });
+  await asAdmin(db);
+  let ai = await queue();
+  assert.deepEqual([ai.graduation_pending, ai.graduation_dormant], [1, 1]);
+  await db.exec(`reset role; update auth.users set last_sign_in_at=now() where id='${dormant}';`);
+  await asAdmin(db);
+  ai = await queue();
+  assert.deepEqual([ai.graduation_pending, ai.graduation_dormant], [2, 0]);
+});
