@@ -52,3 +52,30 @@ def extract_deadline(title: str, posted_on: date) -> datetime | None:
                 hits.append(datetime.combine(current, time(hour, minute), KST))
         previous = current
     return max(hits) if hits else None
+
+# This marks an open-ended recruitment period, so the date before it is its first day.
+OPEN_END_RE = re.compile(
+    r"^\s*(?:부터\s*)?(?:[~∼～〜–-]\s*)?(?:채용|충원|선발|모집\s*인원\s*충원)\s*시\s*까지"
+)
+
+
+def is_open_period_start(at: str, *texts: str) -> bool:
+    """Reject only a reported date that matches the start of an open-ended period."""
+    day = datetime.fromisoformat(at).astimezone(KST).date()
+    start = False
+    for text in texts:
+        for found in DATE_RE.finditer(text):
+            if (found["year"] and int(found["year"]) != day.year) or (
+                int(found["month"]), int(found["day"])
+            ) != (day.month, day.day):
+                continue
+            after = text[found.end() :].split("\n", 1)[0]
+            if OPEN_END_RE.match(after):
+                start = True
+            else:
+                clock = TIME_RE.match(after)
+                after_clock = after[clock.end() :] if clock else after
+                before = text[max(0, found.start() - 15) : found.start()]
+                if AFTER_RE.match(after_clock) or BEFORE_RE.search(before):
+                    return False  # A separately stated closing date takes priority.
+    return start

@@ -106,3 +106,17 @@ test('a prefetched push body paints immediately and is replaced by the current s
     await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문이에요.');
   } finally { held.release(); }
 });
+
+test('an explicit recruitment closure shows 마감 in list and detail even with a future deadline', async ({ page }) => {
+  const id = 'skku-notice01/103';
+  await fastEntryFixture(page, { additionalNotices: [{
+    id, source_id: 'skku-notice01', article_no: '103', title: '[모집마감] 동계 인턴 모집',
+    posted_on: new Date().toISOString().slice(0, 10), url: 'https://www.skku.edu/example', pinned: false,
+    deadline: '2099-01-01T14:59:00Z', first_seen: null,
+  }] });
+  await page.goto('/?tab=all');
+  const closed = page.locator(`.row[data-id="${id}"]`);
+  await expect(closed.locator('.dday')).toHaveText('마감');
+  await closed.click();
+  await expect(page.locator('notice-detail-screen .detail-deadline')).toHaveText('마감');
+});

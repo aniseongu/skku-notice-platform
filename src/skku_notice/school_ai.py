@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 from google.genai import types
 
-from skku_notice.deadline import KST
+from skku_notice.deadline import KST, is_open_period_start
 from skku_notice.eligibility import ELIGIBILITY_RULE
 from skku_notice.gemini_client import gemini_client
 from skku_notice.judge import (
@@ -53,7 +53,7 @@ SYSTEM = (
     "'마감'과 그 마감 시각, 마감 없이 가야 하는 행사·시험·설명회만 있으면 '일정'과 시작 시각, 없거나 분명하지 않으면 "
     "'없음'과 빈 문자열을 쓰세요. deadline_at은 한국 시간 ISO 8601(예: 2026-11-16T10:00:00+09:00)이고 시각이 없으면 "
     "마감은 23:59, 일정은 09:00입니다. 연도가 없으면 오늘 기준으로 가장 가까운 앞날의 연도를 쓰고, 기간이면 마감은 끝나는 날, "
-    "일정은 시작하는 날을 쓰세요."
+    "일정은 시작하는 날을 쓰세요. 채용 시까지나 충원 시까지처럼 종료 날짜가 없으면 '없음'입니다. 모집 시작일과 근무 시작일은 마감일로 쓰지 마세요."
 )
 
 
@@ -105,7 +105,7 @@ def judge_school_notices(
         label = f"HTTP {code}" if isinstance(code, int) else type(exc).__name__
         print(f"공지 AI 판정 대기: {label}", file=sys.stderr)
         return {}
-    allowed = {item["id"] for item in batch}
+    allowed = {item["id"]: item for item in batch}
     judgments = {}
     for reply in replies:
         if not isinstance(reply, dict):
@@ -125,6 +125,9 @@ def judge_school_notices(
                 text = None
             kind = reply.get("deadline_kind")
             at = _valid_deadline(reply.get("deadline_at"), kind) if kind in {"마감", "일정"} else None
+            item = allowed[key]
+            if kind == "마감" and at and is_open_period_start(at, str(item.get("title") or ""), str(item.get("body") or "")):
+                at = None
             judgments[key] = Judgment(
                 verdict, clean, model, summary=text,
                 deadline=at, deadline_kind=kind if at else None,

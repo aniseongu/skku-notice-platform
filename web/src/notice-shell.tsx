@@ -32,7 +32,7 @@ import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
 import type { CanvasMode } from './devices';
 import type { NotifyKind } from './preferences';
-import { bodyInterests, withMyDeadline } from './notice-view';
+import { bodyInterests, recruitmentClosed, withMyDeadline } from './notice-view';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 
 const SavedReorderScreen = lazy(() => import('./saved-reorder'));
@@ -462,12 +462,12 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   // 저장 탭의 마감 규칙: 마감이 지난 공지는 어느 정렬이든 맨 아래 '마감 지난 글'로 모은다(다른 탭의 마감순과 같은 이름).
   // 다만 지원함·결과 나옴은 마감 뒤에도 이어지는 일이라 그대로 둔다(마감순에서는 '지원 진행 중').
   const saved = app.view === 'saved';
-  const tracking = (notice: Notice) => saved && notice.deadline != null && deadlinePassed(notice.deadline) && ['applied', 'result'].includes(app.statusOf(notice) ?? '');
+  const tracking = (notice: Notice) => saved && (recruitmentClosed(notice.title) || (notice.deadline != null && deadlinePassed(notice.deadline))) && ['applied', 'result'].includes(app.statusOf(notice) ?? '');
   for (const notice of list) {
-    const closed = notice.deadline != null && deadlinePassed(notice.deadline) && !tracking(notice);
+    const closed = (recruitmentClosed(notice.title) || (notice.deadline != null && deadlinePassed(notice.deadline))) && !tracking(notice);
     const key = saved && closed ? '마감 지난 글'
       : app.sortFor(app.tab()) === 'deadline'
-      ? !notice.deadline ? '마감일 미정' : tracking(notice) ? '지원 진행 중' : deadlinePassed(notice.deadline) ? '마감 지난 글' : deadlineGroup(notice.deadline, today)
+      ? tracking(notice) ? '지원 진행 중' : closed ? '마감 지난 글' : !notice.deadline ? '마감일 미정' : deadlineGroup(notice.deadline, today)
       : saved ? (app.sortFor('saved') === 'latest' ? postedGroup(savedDay.get(notice.id) ?? notice.posted_on, today) : '저장한 공지') : postedGroup(notice.posted_on, today);
     groups.set(key, [...(groups.get(key) ?? []), notice]);
   }

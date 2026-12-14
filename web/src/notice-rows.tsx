@@ -1,4 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client';
+import { recruitmentClosed } from './notice-view';
 import { cleanTitle, deadlinePassed, deadlineText, daysLeft, safeUrl, type Notice, type Verdict } from './data';
 import { Reason } from './reason';
 import type { GradPart } from './graduation-assessment';
@@ -58,7 +59,8 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
     const metaSpan = model.savedView ? `${META_SPAN} ${SAVED_META_SPAN}` : META_SPAN;
     const board = row.source ? <span className={`board ${metaSpan} ${row.read ? '' : 'min-[720px]:text-ink-2 min-[720px]:font-semibold'}`}>{row.source}</span> : null;
     const category = tags ? <span className={`cat ${metaSpan}`} title={tags}>{tags}</span> : null;
-    const passed = n.deadline ? deadlinePassed(n.deadline) : false;
+    const closed = recruitmentClosed(n.title);
+    const passed = closed || (!!n.deadline && deadlinePassed(n.deadline));
     const urgent = !!n.deadline && !passed && daysLeft(n.deadline, model.today) <= 3;
     const hasReason = row.interests.length > 0 || !!row.ai || !!row.rule || (row.grad?.length ?? 0) > 0 || !!row.pending;
     const bg = model.selecting && row.selected ? 'bg-sunken' : row.current ? 'bg-sunken' : row.read ? 'bg-read' : 'bg-surface';
@@ -86,7 +88,7 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
         </span>
         <span className={`title [grid-area:title] line-clamp-2 text-[16px] leading-[23px] min-[720px]:text-[15px] min-[720px]:leading-[22px] ${row.read ? 'font-normal text-ink-2' : 'font-semibold'}`}>{title}</span>
         <span className="sub [grid-area:reason] mt-[2px] text-[14px] leading-[20px] text-ink-2 empty:hidden min-[720px]:mt-0 min-[720px]:overflow-hidden min-[720px]:text-[13px] min-[720px]:leading-[19px] min-[720px]:text-ellipsis min-[720px]:whitespace-nowrap"><Reason interests={row.interests} ai={row.ai} rule={row.rule} read={row.read} grad={row.grad} pending={row.pending} /></span>
-        {n.deadline ? <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} [grid-area:dday] self-center text-[14px] leading-[18px] tabular-nums min-[720px]:self-start min-[720px]:pt-[2px] min-[720px]:text-right ${ddayWeight} ${ddayColor}`}>{deadlineText(n.deadline, model.today)}</span> : null}
+        {closed || n.deadline ? <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} [grid-area:dday] self-center text-[14px] leading-[18px] tabular-nums min-[720px]:self-start min-[720px]:pt-[2px] min-[720px]:text-right ${ddayWeight} ${ddayColor}`}>{closed ? '마감' : deadlineText(n.deadline!, model.today)}</span> : null}
       </a>
     </li>;
   })}</ol>;
