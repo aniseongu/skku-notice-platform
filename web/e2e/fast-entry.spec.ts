@@ -225,3 +225,21 @@ test('refresh pulls remote saves and explicit refresh also sees a recent removal
   await page.evaluate(() => document.querySelector('notice-app')!.controller.collectNow());
   await expect.poll(isSaved).toBe(false);
 });
+
+test('software majors see the department-board rule in the internship criteria', async ({ page }) => {
+  await fastEntryFixture(page, { graduation: true });
+  await page.route('**/rest/v1/user_profiles**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const profile = {
+      programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }],
+      year: 3, admission_year: 2024, enrollment_status: '재학', military_service: '해당 없음',
+      onboarded_at: '2026-01-01', dept_internship_done: false, university_3p_internship_selected: true,
+    };
+    const single = route.request().headers().accept?.includes('vnd.pgrst.object');
+    await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: single ? profile : [profile] });
+  });
+  await page.goto(deepLink('external-intern/777'));
+  const criteria = page.getByRole('button', { name: '판정 근거 보기' });
+  await criteria.click();
+  await expect(page.getByText('소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봐요.', { exact: false })).toBeVisible();
+});

@@ -83,7 +83,7 @@ export function GraduationNotes({ model }: { model: GraduationModel }) {
       {readFacts(ready.facts) ? <p className="m-0">공고에서 읽은 내용: {readFacts(ready.facts)}</p> : null}
       {missingNote(ready) ? <p className="m-0">{missingNote(ready)}</p> : null}
       {hasP3 ? <p className="m-0">3품은 근무 시간이 280시간 이상인지 확인해요</p> : null}
-      {hasDept ? <p className="m-0">솦은 소프트웨어 업무인지와 근무 기간·시간을 확인해요</p> : null}
+      {hasDept ? <p className="m-0">소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봐요. 업무 내용과 근무 기간·시간도 확인해요</p> : null}
     </div> : null}
     {ready.aiStatus && ready.aiStatus !== 'used' && ready.aiStatus !== 'no_key' ? <p className="m-0 mt-[12px] text-ink-3" role="status">{AI_NOTE[ready.aiStatus as 'unavailable' | 'limit']}{ready.aiStatus === 'limit' && (model.aiKeys ?? 3) < 3 ? '. 다른 AI 키를 더 연결하면 오늘도 더 확인해요' : ''}</p> : null}
   </div>;
