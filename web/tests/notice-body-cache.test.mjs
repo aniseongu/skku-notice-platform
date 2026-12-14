@@ -5,6 +5,7 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import vm from 'node:vm';
 import { mergeBodySnapshot } from '../src/body-cache.ts';
+import { retryFeed } from '../src/load-recovery.ts';
 
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const methods = ['  async refresh(', '  body(', '  abortBodies(', '  retryBody('].map((start) =>
@@ -19,7 +20,7 @@ function setup({ owner = null, cached = null } = {}) {
   const requests = [], writes = [];
   const Controller = script.runInNewContext({
     fetchBody: (_notice, signal, publish) => new Promise((resolve) => requests.push({ generation: app.generatedAt, resolve, signal, publish })),
-    authClient: null, mergeBodySnapshot,
+    authClient: null, mergeBodySnapshot, retryFeed,
     loadBodyCache: () => typeof cached === 'function' ? cached() : Promise.resolve(cached),
     saveBodyCache: (_owner, _notice, body, current) => { if (current()) writes.push(body); return Promise.resolve(); },
     fetchJson: async () => ({ generated_at: 'new', notices: [notice], sources: [] }),
@@ -32,7 +33,7 @@ function setup({ owner = null, cached = null } = {}) {
     clearTimeout,
   });
   const app = Object.assign(new Controller(), {
-    authUserId: owner, bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, generatedAt: 'old', board: 'all',
+    authUserId: owner, bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, feedSeq: 0, generatedAt: 'old', board: 'all',
     hasCoop: () => true, syncStates() {}, tab: () => 'saved', requestUpdate() {},
   });
   return { app, requests, writes };

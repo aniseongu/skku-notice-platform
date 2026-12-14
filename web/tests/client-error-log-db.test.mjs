@@ -168,3 +168,42 @@ test('purge_client_errors deletes only rows older than 14 days', async (t) => {
   assert.equal((await db.query('select public.purge_client_errors() as n')).rows[0].n, 1);
   assert.deepEqual((await rows(db)).map((x) => x.message), ['new']);
 });
+
+test('only operations can resolve observed errors; recurrence starts fresh and stale resolutions do not hide it', async t => {
+  const db = await setup(t);
+  const sql = await readFile(new URL('20261214120000_resolve_client_errors.sql', migrations), 'utf8');
+  await db.exec(sql);
+  await db.exec(sql);
+  await as(db, 'anon');
+  await report(db, 'error', 'same', null, 'settings', 'old');
+  await report(db, 'error', 'same');
+  await report(db, 'error', 'other');
+  await db.exec('reset role');
+  await db.exec(`insert into public.client_error_log (fingerprint, day, kind, message, last_seen)
+    select fingerprint, day - 1, kind, message, last_seen - interval '1 day'
+    from public.client_error_log where message = 'same'`);
+  const { fingerprint, observed } = (await db.query(`select fingerprint, last_seen::text as observed
+    from public.client_error_log where message = 'same' order by last_seen desc limit 1`)).rows[0];
+  const resolve = () => db.query('select public.resolve_client_error($1,$2) as n', [fingerprint, observed]);
+  for (const role of ['anon', 'authenticated']) {
+    await as(db, role, admin);
+    await assert.rejects(resolve(), /permission denied/);
+  }
+  const list = async () => {
+    await as(db, 'authenticated', admin);
+    return (await db.query('select * from public.admin_list_client_errors()')).rows;
+  };
+  assert.equal((await list()).find(r => r.message === 'same').count, 3);
+  await as(db, 'service_role');
+  assert.equal((await resolve()).rows[0].n, 2);
+  assert.equal((await resolve()).rows[0].n, 0);
+  assert.deepEqual((await list()).map(r => r.message), ['other']);
+  await as(db, 'anon');
+  await report(db, 'error', 'same', null, 'home', 'new');
+  await as(db, 'service_role');
+  assert.equal((await resolve()).rows[0].n, 0);
+  const again = (await list()).find(r => r.message === 'same');
+  assert.deepEqual([again.count, again.version, again.route], [1, 'new', 'home']);
+  assert.deepEqual(again.first_seen, again.last_seen);
+  assert.equal((await rows(db)).length, 3);
+});
