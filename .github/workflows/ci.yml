@@ -43,7 +43,18 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npm test
+      - name: Run database latency test without parallel test workers
+        run: node --experimental-strip-types --test tests/push-candidates-fast.test.mjs
+      - name: Run remaining web tests
+        shell: bash
+        run: |
+          test_files=()
+          for file in tests/*.test.mjs; do
+            if [[ "$file" != tests/push-candidates-fast.test.mjs ]]; then
+              test_files+=("$file")
+            fi
+          done
+          node --experimental-strip-types --test "${test_files[@]}"
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
