@@ -1,4 +1,4 @@
-import { get, set, del } from 'idb-keyval';
+import { get, set, del, update } from 'idb-keyval';
 import type { Notice, Source } from './data.ts';
 import type { MyJudgment } from './my-notices.ts';
 import type { MyNoticeInfo, MyTranslationTitle } from './byok.ts';
@@ -48,4 +48,12 @@ export async function loadListCache(userId: string, store: Store = defaultStore)
 }
 export async function clearListCache(userId: string, store: Store = defaultStore): Promise<void> {
   try { await store.del(key(userId)); } catch { /* IndexedDB is optional. */ }
+}
+
+/** A settings change can finish before the full feed arrives. Preserve the rest of its snapshot. */
+export async function patchListSubscriptions(userId: string, subscriptions: string[]): Promise<void> {
+  try {
+    await update<Record<string, unknown> | undefined>(key(userId), cached =>
+      cached?.version === 1 ? { ...cached, subscriptions: [...subscriptions] } : cached);
+  } catch { /* IndexedDB is optional. */ }
 }

@@ -52,7 +52,7 @@ import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScr
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { retryFeed } from './load-recovery';
 import { clearAdminCache } from './admin/admin-cache-clear';
-import { clearListCache, loadListCache, saveListCache } from './list-cache';
+import { clearListCache, loadListCache, patchListSubscriptions, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
 import { clearBodyCache, loadBodyCache, mergeBodySnapshot, saveBodyCache } from './body-cache';
 import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
@@ -309,7 +309,7 @@ export class AppController extends Reactive {
   pushRegistration: ServiceWorkerRegistration | null = null;
   pushVapidKey: string | null = null;
   stateSyncedEpoch = -1;
-  private readPulling = false;
+  private readPulling: Promise<void> | false = false;
   private readPulledAt = 0;
   private readWrites = new Map<string, number>();
   private readChains = new Map<string, Promise<unknown>>();
@@ -881,7 +881,7 @@ export class AppController extends Reactive {
   /** 로그인 전에는 앱 어느 데이터도 받지 않는다. 로그인 화면만 보인다. */
   get gated() { return !!authClient && this.authReady && !this.authUserId; }
 
-  async refresh(initial = false) {
+  async refresh(initial = false, manual = false) {
     if (this.authReady === false || this.gated) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
@@ -932,7 +932,14 @@ export class AppController extends Reactive {
         this.needsReadBaseline = false;
       }
       if (this.board !== 'all' && !this.sources.some((s) => s.id === this.board)) this.board = 'all';
-      void this.syncStates();
+      if (userId && this.stateSyncedEpoch === epoch) {
+        // Use the newly received notices when merging saved rows from another device.
+        const pull = this.pullReads(manual);
+        if (manual) {
+          await withTimeout(pull, 3000).catch(() => undefined);
+          if (!current()) return;
+        }
+      } else void this.syncStates();
     } catch (error) {
       fullDone = true;
       if (!current()) return;
@@ -1189,10 +1196,12 @@ export class AppController extends Reactive {
   async collectNow() {
     if (this.loading || this.gated) return;
     const before = new Set(this.notices.map((n) => n.id));
+    const epoch = this.subscriptionsEpoch, seq = this.feedSeq + 1;
     this.mineSync = null;
-    await this.refresh();
-    if (this.failed) return;
+    await this.refresh(false, true);
+    if (this.failed || epoch !== this.subscriptionsEpoch || seq !== this.feedSeq) return;
     await (this.mineSync as Promise<void> | null)?.catch(() => undefined);   // refresh 안에서 정해져 타입이 좁혀지지 않게 한다
+    if (epoch !== this.subscriptionsEpoch || seq !== this.feedSeq) return;
     const added = (n: Notice) => !before.has(n.id);
     const shown = this.visible().filter(added).length;
     const tab = this.tab();
@@ -1588,6 +1597,7 @@ export class AppController extends Reactive {
 
   private advanceAccountEpoch(): number {
     const epoch = ++this.subscriptionsEpoch;
+    this.readPulledAt = 0; this.readPulling = false;
     this.qeWrites.abort();
     this.qeWrites = new AbortController();
     this.qeUnblockPending = null;
@@ -2217,39 +2227,50 @@ export class AppController extends Reactive {
   }
 
   /**
-   * 앱을 다시 열었을 때 서버 읽음 버전으로 맞추고 못 보낸 이 기기의 변경을 재시도한다.
-   * 첫 동기화가 끝난 뒤에만, 30초에 한 번까지.
+   * 첫 동기화 뒤 목록 갱신·앱 복귀 시 다른 기기의 저장과 읽음을 맞춘다.
+   * 자동 조회는 30초 간격으로 제한하고 직접 새로고침한 경우에는 바로 확인한다.
    */
-  async pullReads(): Promise<void> {
+  async pullReads(manual = false): Promise<void> {
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!client || !userId || this.stateSyncedEpoch !== epoch || this.readPulling || Date.now() - this.readPulledAt < 30_000) return;
-    this.readPulling = true;
+    if (!client || !userId || this.stateSyncedEpoch !== epoch) return;
+    if (this.readPulling) {
+      if (!manual) return;
+      // The running request may predate a change on another device. Queue one fresh read.
+      await this.readPulling;
+      if (!this.isCurrentAccount(userId, epoch)) return;
+      if (this.readPulling) return this.readPulling;
+    }
+    if (!manual && Date.now() - this.readPulledAt < 30_000) return;
     this.readPulledAt = Date.now();
     const readStart = this.readSyncStart(userId);
     const startCount = this.savedChangeCount, queueSnapshot = loadSavedQueue(userId);   // 조회를 시작한 때의 상태
     // 시작할 때 못 올렸거나 올리는 중이거나 만진 저장은, 응답이 오기 전에 끝나 표시가 지워져도 이 옛 응답으로 바꾸지 않는다.
     const startProtect = new Set([...queueSnapshot.keys(), ...this.savedInFlight(userId), ...this.savedTouched]);
+    let finish!: () => void;
+    this.readPulling = new Promise<void>(resolve => { finish = resolve; });
     try {
       const remote = await loadNoticeStates(client, userId);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
       if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
       this.applyReadSync(remote, userId, readStart);
-      // 낡은 해제가 거절된 공지가 피드 밖이면 글 정보를 따로 받아 저장 목록에 되살린다(서버에 저장으로 남아 있을 때만).
+      // 다른 기기에서 공유 링크로 저장한 공지는 이 기기의 목록에 없을 수 있다.
       const wanted = this.savedRestoreWanted;
-      const outside: Notice[] = [];
-      if (wanted?.size) {
-        const known = new Set([...this.notices.map((notice) => notice.id), ...this.saved.map((notice) => notice.id)]);
-        const prefix = `${userId}|`;
-        const ids = [...wanted].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
-        const lookup = ids.filter((id) => remote.savedIds.has(id) && !known.has(id) && !this.isExternalNotice(id) && !this.savedTouched.has(id) && !loadSavedQueue(userId).has(id));
-        if (remote.savedComplete !== false) for (const id of ids) if (!remote.savedIds.has(id) || known.has(id)) wanted.delete(`${prefix}${id}`);
-        if (lookup.length) {
-          const found = await loadSavedNoticeDetails(client, lookup, () => this.isCurrentAccount(userId, epoch)).catch(() => null);
-          if (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch)) return;
-          if (found) outside.push(...found);
+      const known = new Set([...this.notices.map(n => n.id), ...this.saved.map(n => n.id)]);
+      const queued = loadSavedQueue(userId);
+      const lookup = [...remote.savedIds].filter(id => !known.has(id) && !this.savedTouched.has(id) && !queued.has(id));
+      if (wanted && remote.savedComplete !== false) {
+        const prefix = userId + '|';
+        for (const key of wanted) {
+          if (!key.startsWith(prefix)) continue;
+          const id = key.slice(prefix.length);
+          if (!remote.savedIds.has(id) || known.has(id)) wanted.delete(key);
         }
       }
+      const outside = lookup.length
+        ? await loadSavedNoticeDetails(client, lookup, () => this.isCurrentAccount(userId, epoch)).catch(() => [])
+        : [];
+      if (lookup.length && (!this.isCurrentAccount(userId, epoch) || !await sessionIs(client, userId) || !this.isCurrentAccount(userId, epoch))) return;
       // 저장도 같은 규칙으로 맞춘다(다른 기기에서 지운 저장을 켜 둔 동안에도 반영). 조회 뒤에 이 기기에서 바꾼 것과 못 보낸 변경은 서버 값보다 우선한다.
       const changed = this.savedChangedSince(startCount);
       for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2266,7 +2287,10 @@ export class AppController extends Reactive {
       await this.flushSavedQueue(client, userId, epoch);
       if (remote.readComplete !== false) await this.flushReadQueue(client, userId, epoch);
     } catch { /* 행동할 수 없는 오류는 알리지 않는다. 다음에 앱을 열 때 다시 맞춘다 */ }
-    finally { this.readPulling = false; }
+    finally {
+      if (this.isCurrentAccount(userId, epoch)) this.readPulling = false;
+      finish();
+    }
   }
 
   private accountPulledAt = 0;
@@ -2292,6 +2316,7 @@ export class AppController extends Reactive {
           if (!current() || this.subscriptionsLoading || this.subscriptions !== before) return;
           if (sources.length === this.subscriptions.length && sources.every((id) => this.subscriptions.includes(id))) return;
           this.subscriptions = sources; this.recordSetting(userId, epoch, 'subscriptions', sources);
+          void patchListSubscriptions(userId, sources);
         } },
         { name: 'keywords', skip: () => this.preferencesLoading || this.preferencesUnavailable, run: async () => {
           const before = this.keywords;
@@ -2571,6 +2596,7 @@ export class AppController extends Reactive {
       if (final && !this.profile.onboardedAt) this.aiWelcomeUserId = userId;
       this.applyOnboardingSaved(nextProfile); this.subscriptions = boards; this.setKeywords(words);
       this.recordSetting(userId, epoch, 'subscriptions', boards);
+      void patchListSubscriptions(userId, boards);
       this.recordSetting(userId, epoch, 'keywords', words);
       this.onboardingChain = null;
       this.showToast('설정을 저장했어요');
@@ -3388,6 +3414,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, epoch)) return false;
       this.subscriptions = enabled ? [...new Set([...this.subscriptions, sourceId])] : this.subscriptions.filter((id) => id !== sourceId);
       this.recordSetting(userId, epoch, 'subscriptions', this.subscriptions);
+      void patchListSubscriptions(userId, this.subscriptions);
       return true;
     } catch {
       if (this.isCurrentAccount(userId, epoch)) this.subscriptionsError = '구독을 저장하지 못했어요. 다시 시도해 주세요.';
@@ -4307,13 +4334,25 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     });
   }
 
-  private bodyReadTokens = new Map<string, AbortController>();
+  private bodyReadTokens = new Map<string, { controller: AbortController; changedAt: string | null; edited: boolean }>();
 
   body(notice: Notice): NoticeBody | null | 'loading' {
     const { bodies, generatedAt: generation, subscriptionsEpoch: epoch } = this;
     const userId = this.authUserId;
+    // The global freshness timestamp is the oldest board's success, not a notice revision.
+    const tokens = this.bodyReadTokens ??= new Map();
+    const prior = tokens.get(notice.id);
+    const changedAt = notice.changed_at ?? null;
+    const edited = !!prior && (prior.edited || prior.changedAt !== changedAt);
+    if (prior && prior.changedAt !== changedAt) {
+      prior.controller.abort();
+      this.bodyAborts.delete(notice.id);
+      tokens.delete(notice.id);
+      bodies.delete(notice.id);
+    }
     const cached = bodies.get(notice.id);
-    const fallback = this.deepNotice?.notice.id === notice.id ? this.deepNotice.body : null;
+    const detail = this.deepNotice?.notice.id === notice.id ? this.deepNotice : null;
+    const fallback = detail && !edited && !(changedAt && detail.prefetched) ? detail.body : null;
     if (cached && cached !== 'loading') return cached;
     const reusable = fallback?.body || fallback?.body_html ? fallback : null;
     if (cached !== undefined) return reusable ?? cached;
@@ -4321,10 +4360,10 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     bodies.set(notice.id, 'loading');
     const controller = new AbortController();
     this.bodyAborts.set(notice.id, controller);
-    (this.bodyReadTokens ??= new Map()).set(notice.id, controller);
+    tokens.set(notice.id, { controller, changedAt, edited });
     const current = () => userId === this.authUserId && epoch === this.subscriptionsEpoch
       && generation === this.generatedAt && bodies === this.bodies && !controller.signal.aborted
-      && this.bodyReadTokens.get(notice.id) === controller;
+      && tokens.get(notice.id)?.controller === controller;
     const publish = (body: NoticeBody) => {
       if (!current() || this.bodyAborts.get(notice.id) !== controller) return;
       const previous = bodies.get(notice.id);
@@ -4344,7 +4383,8 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
       } else bodies.set(notice.id, body);
       this.requestUpdate();
     });
-    const reading = reusable && authClient
+    // A push snapshot is only a first paint. Only a live single-notice RPC can skip the text query.
+    const reading = reusable && !changedAt && !detail?.prefetched && authClient
       ? loadPublicBody(authClient, notice.source_id, notice.article_no, controller.signal, reusable, publish)
       : fetchBody(notice, controller.signal, publish);
     withTimeout(reading, 20_000, () => controller.abort()).catch(() => null).then((body) => {

@@ -18,6 +18,6 @@ export async function loadPrefetchedNotice(id: string, now = Date.now()): Promis
     const record = await get(PREFETCH_KEY) as { items?: Record<string, { at: number; row: unknown }> } | undefined;
     const hit = record?.items?.[id];
     if (!hit || now - hit.at > MAX_AGE_MS || !hit.row || typeof hit.row !== 'object') return null;
-    return publicRowToNotice(hit.row as Parameters<typeof publicRowToNotice>[0]);
+    return { ...publicRowToNotice(hit.row as Parameters<typeof publicRowToNotice>[0]), prefetched: true };
   } catch { return null; }
 }

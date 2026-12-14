@@ -48,7 +48,7 @@ export function withoutNotice(href: string): string {
   return url.href;
 }
 
-export interface PublicNotice { notice: Notice; source: string; external: boolean; coop: boolean; body: NoticeBody }
+export interface PublicNotice { prefetched?: boolean; notice: Notice; source: string; external: boolean; coop: boolean; body: NoticeBody }
 
 interface PublicRow {
   id: string; source_id: string; source_name: string; external: boolean | null; title: string; category: string | null;

@@ -215,3 +215,46 @@ test('a newer disk snapshot may arrive after the older final response but never 
     assert.equal(app.bodies.get(notice.id), retried ? undefined : newest);
   }
 });
+
+test('a changed notice refreshes its body even when the oldest board timestamp is frozen', async () => {
+  const { app, requests } = setup();
+  const changed = { ...notice, changed_at: '2026-12-14T03:00:00Z' };
+  app.body(notice);
+  requests[0].resolve({ body: '이전 본문' });
+  await setImmediate();
+  assert.equal(app.body(changed), 'loading');
+  requests[1].resolve(newBody);
+  await setImmediate();
+  assert.equal(app.body(changed), newBody);
+  assert.equal(requests.length, 2);
+});
+
+test('an old in-flight body cannot publish after an individual edit', async () => {
+  const { app, requests } = setup();
+  const changed = { ...notice, changed_at: '2026-12-14T03:00:00Z' };
+  app.body(notice);
+  app.body(changed);
+  assert.equal(requests[0].signal.aborted, true);
+  requests[0].publish({ body: '이전 본문' });
+  requests[0].resolve({ body: '이전 본문' });
+  await setImmediate();
+  assert.equal(app.body(changed), 'loading');
+  requests[1].resolve(newBody);
+  await setImmediate();
+  assert.equal(app.body(changed), newBody);
+});
+
+test('a live link stays readable while verifying an edited notice, but a known old version never replaces it', async () => {
+  const { app, requests } = setup();
+  app.deepNotice = { notice, body: newBody };
+  const revision = { ...notice, changed_at: '2026-12-14T00:00:00Z' };
+  assert.equal(app.body(revision), newBody);
+  requests[0].resolve(newBody);
+  await setImmediate();
+  const next = { ...notice, changed_at: '2026-12-14T00:10:00Z' };
+  assert.equal(app.body(next), 'loading');
+  assert.equal(app.body(next), 'loading');
+  requests[1].resolve({ body: '수정됨' });
+  await setImmediate();
+  assert.equal(app.body(next).body, '수정됨');
+});

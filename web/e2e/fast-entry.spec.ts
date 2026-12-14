@@ -188,3 +188,40 @@ test('saved graduation results and progress stay visible while their refresh is 
     await expect(reason).toBeVisible();
   } finally { refresh.release(); }
 });
+
+test('subscription changes survive a reload before the server returns subscriptions', async ({ page }) => {
+  await fastEntryFixture(page);
+  await page.goto('/');
+  await expect(page.getByText('목록 첫 번째 공지').first()).toBeVisible();
+  await page.waitForFunction(() => document.querySelector('notice-app')!.controller.liveAccountReady);
+  await page.evaluate(() => document.querySelector('notice-app')!.controller.toggleSubscription('unsubscribed', true));
+  const added = page.locator('notice-rows-screen .row').filter({ hasText: '목록의 미구독 게시판 공지' });
+  await expect(added).toBeVisible();
+  const held = hold();
+  await page.route('**/rest/v1/user_source_subscriptions**', async route => {
+    if (route.request().method() === 'GET') await held.gate;
+    await route.fallback();
+  });
+  try {
+    await page.reload();
+    await expect(added).toBeVisible();
+  } finally { held.release(); }
+});
+
+test('refresh pulls remote saves and explicit refresh also sees a recent removal', async ({ page }) => {
+  const id = 'skku-notice01/100';
+  const saved = new Map();
+  await fastEntryFixture(page, { saved });
+  await page.goto('/');
+  await page.waitForFunction(() => {
+    const app = document.querySelector('notice-app')!.controller;
+    return app.liveFeedReady && app.stateSyncedEpoch === app.subscriptionsEpoch;
+  });
+  const isSaved = () => page.evaluate(id => document.querySelector('notice-app')!.controller.saved.some(n => n.id === id), id);
+  saved.set(id, { notice_id: id, is_saved: true, read_at: null, saved_rev: 1 });
+  await page.evaluate(() => document.querySelector('notice-app')!.controller.refresh());
+  await expect.poll(isSaved).toBe(true);
+  saved.delete(id);
+  await page.evaluate(() => document.querySelector('notice-app')!.controller.collectNow());
+  await expect.poll(isSaved).toBe(false);
+});

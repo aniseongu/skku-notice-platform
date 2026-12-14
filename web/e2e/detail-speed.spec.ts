@@ -70,3 +70,39 @@ test('reload uses its own persisted body before a held refresh, then updates and
     await expect.poll(() => cachedBody(page, 'B')).toBe(null);
   } finally { held.release(); }
 });
+
+test('a prefetched push body paints immediately and is replaced by the current server text', async ({ page }) => {
+  const held = gate();
+  await fastEntryFixture(page, { feedGate: held.promise });
+  await page.goto('/favicon.svg');
+  await page.evaluate(async id => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('keyval-store');
+      request.onupgradeneeded = () => request.result.createObjectStore('keyval');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const tx = db.transaction('keyval', 'readwrite');
+    tx.objectStore('keyval').put({ items: { [id]: { at: Date.now() - 3600000, row: {
+      id, source_id: 'skku-notice01', source_name: '성대 공지', title: '예전 제목', url: 'https://www.skku.edu/example',
+      posted_on: '2026-12-14', body: '알림에 저장된 본문', body_html: '<p>알림에 저장된 본문</p>',
+    } } } }, 'notice-prefetch:v1');
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+  }, id);
+  await page.route('**/rest/v1/platform_notices**', async route => {
+    if (route.request().method() === 'GET') await held.promise;
+    await route.fallback();
+  });
+  const rich = page.locator('notice-detail-screen .rich');
+  try {
+    await page.goto('/?notice=skku-notice01%2F100&push=1');
+    await expect(rich).toContainText('알림에 저장된 본문');
+    held.release();
+    await expect(rich).toContainText('목록 공지 본문이에요.');
+    await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문이에요.');
+  } finally { held.release(); }
+});

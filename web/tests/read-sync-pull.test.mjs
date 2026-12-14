@@ -12,7 +12,7 @@ import { connectionChain } from '../src/connection-chain.ts';
 // 같은 계정의 다른 기기에서 읽은 공지는 앱을 다시 열 때 가져오고, 외부 공고의 읽음도 계정에 올린다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const code = stripTypeScriptTypes(`(class { ${['  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight(', '  private readSyncStart(', '  private applyReadSync(', '  async flushReadQueue(', '  updateRead(', '  toggleSave(', '  async syncStates('].map(method).join('\n')} })`);
+const code = stripTypeScriptTypes(`(class { ${['  private isCurrentAccount(', '  isExternalNotice(', '  isSyncable(', '  async pullReads(', '  private savedChangedSince(', '  async flushSavedQueue(', '  private async savedTombstones(', '  private savedInFlight(', '  private readSyncStart(', '  private applyReadSync(', '  async flushReadQueue(', '  updateRead(', '  toggleSave(', '  async syncStates('].map(method).join('\n')} })`);
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.has(k) ? mem.get(k) : null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
@@ -37,7 +37,6 @@ function make({ details = async () => [], rows, versions = new Map(), readComple
     authUserId: 'u', subscriptionsEpoch: 1, stateSyncedEpoch: 1, readPulling: false, readPulledAt: 0,
     liveFeedReady: true, exploreSavedStatus: 'idle', stateChain: null,
     readState: { v: 2, entries: { 'a/local': 100 } }, read: ['a/local'],
-    isCurrentAccount: (id, epoch) => id === 'u' && epoch === 1,
     notices: [{ id: 'school/1', source_id: 'school' }, { id: 'ext/1', source_id: 'ext' }],
     sources: [{ id: 'school', external: false }, { id: 'ext', external: true }],
   });
@@ -735,4 +734,31 @@ test('applied cap drops the least recently used keys, never a just-updated or qu
   assert.equal(after.get('n/new'), 2);
   assert.equal(after.get('n/0'), 1, 'queued key is protected');
   assert.equal(after.has('n/2'), false, 'oldest unprotected key dropped');
+});
+
+test('manual refresh pulls new saves from another device even outside the feed and inside the automatic cooldown', async () => {
+  const { app } = make({ rows: { 'school/1': 500 }, savedIds: new Set(['out/9']),
+    details: async () => [{ id: 'out/9', source_id: 'school', title: 'shared' }] });
+  app.readPulledAt = Date.now();
+  await app.pullReads(true);
+  assert.deepEqual(app.saved.map(item => item.id), ['out/9']);
+  assert.ok(app.read.includes('school/1'));
+});
+
+for (const switched of [false, true]) test('manual refresh during an automatic pull waits and rechecks only the same account, switch=' + switched, async () => {
+  const held = gate();
+  let calls = 0;
+  const { app } = make({ load: async () => {
+    if (++calls === 1) await held.promise;
+    return { savedIds: new Set(calls === 1 ? [] : ['school/1']), savedComplete: true, read: { v: 2, entries: {} }, readComplete: true };
+  } });
+  const auto = app.pullReads();
+  const manual = app.pullReads(true);
+  await tick();
+  assert.equal(calls, 1);
+  if (switched) { app.subscriptionsEpoch++; app.authUserId = 'b'; }
+  held.open();
+  await Promise.all([auto, manual]);
+  assert.equal(calls, switched ? 1 : 2);
+  assert.deepEqual(app.saved.map(item => item.id), switched ? [] : ['school/1']);
 });
