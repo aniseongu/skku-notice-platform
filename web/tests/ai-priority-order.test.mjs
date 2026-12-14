@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 새로 가입해 밀린 공지가 많은 사람의 키를 어떤 공지에 먼저 쓰는지: 마감된 것은 쓰지 않고, 구독한 게시판 → 마감이 가까운 순 → 최신순.
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   const user = '00000000-0000-0000-0000-000000000001';
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);

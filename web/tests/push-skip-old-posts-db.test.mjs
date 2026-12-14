@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // (posted_on은 NOT NULL 열이라 null 경우는 DB에서 만들 수 없고, 조건의 is null 분기는 방어용이다.)
 // 처음 수집된 날보다 게시일이 3일 넘게 앞선 옛 글은 새 글 알림 후보가 아니다(수정됨 알림은 그대로).
@@ -15,6 +16,7 @@ const FIRST_SEEN_CASES = [
 
 for (const [label, firstSeen] of FIRST_SEEN_CASES) test(`old posts are skipped for new-notice pushes only (first seen ${label})`, async () => {
   const db = new PGlite();
+  await installStorageFixture(db);
   const user = '00000000-0000-0000-0000-000000000001';
   try {
     await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;

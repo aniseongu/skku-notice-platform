@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 모든 AI 결과가 끝난 뒤에 보이고 알린다(20261205100000): 학교 판정 대기열은 본문·그림을 6시간 기다리고(목록 상한 24시간보다 먼저 판정),
 // AI 한도로 AI 없이 끝난 인턴십 요건은 다시 확인할 때까지 기다린다.
@@ -10,6 +11,7 @@ const long = 'x'.repeat(60);
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

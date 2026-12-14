@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 알림 후보의 마감은 화면(withMyDeadline)과 같다: 공지의 마감이 먼저, 없으면 AI가 본문에서 뽑은 내 판정의 날짜와 종류(마감·일정).
 // 로그인 화면 알림 예시의 둘째 줄("관심 키워드 인턴, 12월 5일(토) 마감이에요")이 학교 공지에서도 나오게 한다(2026-11-15).
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   const user = '00000000-0000-0000-0000-000000000001';
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);

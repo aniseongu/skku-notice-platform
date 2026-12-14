@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const [A, B, C, D] = [1, 2, 3, 4].map((n) => `00000000-0000-0000-0000-00000000000${n}`);
 const NOW = '2026-12-08T03:00:00Z'; // noon KST
@@ -10,6 +11,7 @@ const migration = await readFile(new URL('20261208210000_question_reply_push.sql
 
 test('question reply push database contract', async (t) => {
   const db = new PGlite();
+  await installStorageFixture(db);
   t.after(() => db.close());
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create schema extensions; create table auth.users(id uuid primary key);

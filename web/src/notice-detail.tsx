@@ -2,7 +2,10 @@ import { SegmentedChoice } from './segmented-choice';
 import { Reason } from './reason';
 import { createRoot, type Root } from 'react-dom/client';
 import { cleanTitle, deadlineDetail, deadlinePassed, deadlineText, daysLeft, koreanDate, safeUrl, type Notice, type NoticeBody, type Verdict } from './data';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { authClient } from './auth';
+import { LOGIN_REQUIRED_BOARDS } from './skku-boards';
+import { mediaHtml, watchLoginMedia, type MediaUrls } from './login-media';
 import { useDelayed } from './ui';
 import { summaryLines } from './summary-lines';
 import type { GradPart } from './graduation-assessment';
@@ -146,7 +149,7 @@ const hasPastedImage = (html: string | null | undefined): boolean => /<img\b[^>]
 const embeddedImageRef = (url: string): boolean =>
   /^https:\/\/tollgate\.skku\.edu\/main\/board\/notice\/view\.do\?encBbsSeq=[0-9a-f]{32}#embedded-image-[0-9a-f]{16}$/.test(url);
 
-function Body({ body: rawBody, heading = '본문' }: { body: NoticeBody; heading?: string }) {
+function Body({ body: rawBody, heading = '본문', media = {} }: { body: NoticeBody; heading?: string; media?: MediaUrls }) {
   const empty = !readable(rawBody.body) && !readable(rawBody.body_html) && !hasPastedImage(rawBody.body_html);
   const body: NoticeBody = empty ? { ...rawBody, body: '', body_html: null } : rawBody;
   if (!body.body && !body.body_html && !body.images?.length && body.body_status !== 'ready') {
@@ -155,10 +158,10 @@ function Body({ body: rawBody, heading = '본문' }: { body: NoticeBody; heading
     return <p className={NOTE} role="status">{messages[status]}</p>;
   }
   if (body.body_html && !body.body_from_image) return <section className={`${DETAIL_SECTION} body-text`} aria-label={heading}>
-    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: cleanHtml(body.body_html) }} />
+    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: mediaHtml(cleanHtml(body.body_html), media) }} />
   </section>;
   const paragraphs = (body.body ?? '').split(/\n+/).filter(Boolean);
-  const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map(safeUrl).filter((url) => url !== '#');
+  const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map((url) => safeUrl(media[url] ?? url)).filter((url) => url !== '#');
   if (!paragraphs.length && !images.length) return <p className={NOTE}>본문에 글자가 없어요. '원문 열기'에서 확인해 주세요</p>;
   // 글자가 없고 그림만 있으면 빈 "본문" 제목을 달지 않고 그림만 보여 준다.
   return <section className={`${DETAIL_SECTION} body-text`} aria-label={paragraphs.length ? '본문' : '본문 그림'}>
@@ -198,7 +201,16 @@ function LockedDetailLine({ onClick, children }: { onClick: () => void; children
 
 function NoticeDetail({ model }: { model: NoticeDetailModel }) {
   const { notice, body, ai, interests, guest, subscription } = model;
+  const enabledMedia = !guest && LOGIN_REQUIRED_BOARDS.has(notice.source_id);
+  const [mediaState, setMediaState] = useState<{ id: string; urls: MediaUrls }>({ id: '', urls: {} });
+  useEffect(() => {
+    if (!enabledMedia || !authClient) return;
+    return watchLoginMedia(authClient, notice.id, ({ urls }) => setMediaState({ id: notice.id, urls }));
+  }, [notice.id, enabledMedia]);
+  const media: MediaUrls = enabledMedia && mediaState.id === notice.id ? mediaState.urls : {};
   const loaded = body === 'loading' ? null : body;
+  const mirroredFiles = loaded?.attachments?.some((file) => !!media[file.url]) ?? false;
+  const hasMedia = mirroredFiles || (loaded?.images?.some((url) => !!media[url]) ?? false);
   const summary = model.mySummary || loaded?.summary || null;
   const title = cleanTitle(notice.title_ko || notice.title);
   const passed = notice.deadline ? deadlinePassed(notice.deadline) : false;
@@ -227,11 +239,11 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     {model.opportunity ? <OpportunitySection key={`opportunity-${notice.id}`} model={model.opportunity} /> : null}
     {model.team ? <TeamSection key={`team-${notice.id}`} model={model.team} /> : null}
     {body === 'loading' ? <BodyLoading key={`body-${notice.id}`} /> : !loaded ? <><p className={NOTE} role="status">본문을 불러오지 못했어요. 다시 불러오거나 원문을 확인해 주세요</p><button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" onClick={model.retry}>본문 다시 불러오기</button></>
-      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" /></div></> : <Body body={loaded} />}
+      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} /></div></> : <Body body={loaded} media={media} />}
     {model.coop ? <p className={NOTE}>신청은 톨게이트에 학교 계정으로 로그인한 뒤 할 수 있어요</p> : null}
-    {model.loginOnly ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열려요</p> : null}
+    {model.loginOnly && !hasMedia ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열려요</p> : null}
     {/* 그림에서 읽은 글은 판정에만 쓰고 화면에는 보이지 않는다(틀린 글자가 섞여 있고 그림이 더 정확하다). */}
-    {loaded?.attachments?.length ? <section className={DETAIL_SECTION} aria-labelledby="sec-files"><h3 id="sec-files" className={SECTION_TITLE}>첨부 {loaded.attachments.length}개</h3><ul className="attachments m-0 p-0 list-none [&>li+li]:border-t [&>li+li]:border-line">{loaded.attachments.map((file, index) => <li key={index}><a className="file flex items-center gap-[10px] min-h-[48px] text-[14px] text-ink no-underline" href={safeUrl(file.url)} target="_blank" rel="noopener"><span className="file-type flex-none min-w-[40px] px-0 py-[2px] border border-line rounded-[4px] text-[11px] font-semibold text-center text-ink-2">{fileType(file.name, file.type)}</span><span className="file-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>{file.size ? <span className="file-size flex-none text-[12px] text-ink-3 tabular-nums">{file.size}</span> : null}</a></li>)}</ul><p className={NOTE_FIRST}>누르면 학교 공지 사이트의 원본 파일을 받아요</p></section> : null}
+    {loaded?.attachments?.length ? <section className={DETAIL_SECTION} aria-labelledby="sec-files"><h3 id="sec-files" className={SECTION_TITLE}>첨부 {loaded.attachments.length}개</h3><ul className="attachments m-0 p-0 list-none [&>li+li]:border-t [&>li+li]:border-line">{loaded.attachments.map((file, index) => <li key={index}><a className="file flex items-center gap-[10px] min-h-[48px] text-[14px] text-ink no-underline" href={safeUrl(media[file.url] ?? file.url)} target="_blank" rel="noopener"><span className="file-type flex-none min-w-[40px] px-0 py-[2px] border border-line rounded-[4px] text-[11px] font-semibold text-center text-ink-2">{fileType(file.name, file.type)}</span><span className="file-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>{file.size ? <span className="file-size flex-none text-[12px] text-ink-3 tabular-nums">{file.size}</span> : null}</a></li>)}</ul><p className={NOTE_FIRST}>{mirroredFiles ? '파일을 바로 받아요' : '누르면 학교 공지 사이트의 원본 파일을 받아요'}</p></section> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 질문·후기 보기</LockedDetailLine> : null}
     {model.questions ? <QuestionsSection key={model.questions.key} model={model.questions} /> : null}
     {guest ? <a className={`${SOLID_BUTTON} mt-[16px]`} href={safeUrl(notice.url)} target="_blank" rel="noopener noreferrer">원문 보기</a>
@@ -247,6 +259,6 @@ class NoticeDetailElement extends HTMLElement {
   set model(value: NoticeDetailModel) { this.current = value; this.renderReact(); }
   connectedCallback() { this.root = createRoot(this); this.renderReact(); }
   disconnectedCallback() { this.root?.unmount(); this.root = null; }
-  private renderReact() { if (this.root && this.current) this.root.render(<NoticeDetail model={this.current} />); }
+  private renderReact() { if (this.root && this.current) this.root.render(<NoticeDetail key={this.current.guest ? 'guest' : 'member'} model={this.current} />); }
 }
 customElements.define('notice-detail-screen', NoticeDetailElement);

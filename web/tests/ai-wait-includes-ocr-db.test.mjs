@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 본문·그림 읽기가 끝나기 전에도 AI 확인 전으로 본다(20261201120000). 대기열 준비 조건은 list_byok_pending에만 있다.
 const A = '00000000-0000-0000-0000-00000000000a';
@@ -9,6 +10,7 @@ const long = 'x'.repeat(60);
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

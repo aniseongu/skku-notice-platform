@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 그림 읽기가 영구 실패한 공지는 본문이 비어도 판정 대기열에 들어간다(20261201110000).
 const A = '00000000-0000-0000-0000-00000000000a';
@@ -9,6 +10,7 @@ const long = 'x'.repeat(60);
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

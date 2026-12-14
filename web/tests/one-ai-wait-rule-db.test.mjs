@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 목록에 뜨는 때와 알림이 나가는 때가 같은 규칙(notice_ai_waiting)을 쓴다(20261201100000_one_ai_wait_rule.sql).
 const A = '00000000-0000-0000-0000-00000000000a';
@@ -10,6 +11,7 @@ const long = 'x'.repeat(60);
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

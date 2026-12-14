@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 알림 종류별 끄고 켜기: 성균관대 공지(school) / 현장실습(coop) / 인턴 공고(intern).
 // 종류 분류는 웹 notice-scope.ts의 kindOf와 같다: coop → 현장실습, external → 인턴 공고, 그 밖 → 성균관대 공지.
@@ -10,6 +11,7 @@ const dir = new URL('../../supabase/migrations/', import.meta.url);
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

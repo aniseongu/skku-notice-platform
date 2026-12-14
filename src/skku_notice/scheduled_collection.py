@@ -36,6 +36,7 @@ from skku_notice.jobs import (
     pick_detail_numbers,
     skku_career_list,
 )
+from skku_notice.login_media import mirror_collected_media
 from skku_notice.parse import ParseError, parse_detail, parse_list
 
 
@@ -623,6 +624,7 @@ def run_collection(
             print(f"본문 다시 읽기 {rechecked}건", flush=True)
     except (StoreError, KeyError, TypeError, ValueError) as exc:
         print(f"본문 다시 읽기 실패 ({type(exc).__name__})", flush=True)
+    mirror_collected_media(store, sources)
     return total, failed
 
 

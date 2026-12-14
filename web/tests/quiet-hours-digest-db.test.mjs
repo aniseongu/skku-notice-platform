@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const alice = '00000000-0000-0000-0000-000000000001';
 const bob = '00000000-0000-0000-0000-000000000002';
@@ -14,6 +15,7 @@ const end = '2026-11-23T04:00:00Z'; // 13:00 KST
 
 test('quiet-hour preferences isolate accounts and default to ordinary delivery', async (t) => {
   const db = new PGlite();
+  await installStorageFixture(db);
   t.after(() => db.close());
   const rows = async (sql, params) => (await db.query(sql, params)).rows;
   const regular = () => rows('select * from public.list_notice_push_candidates(100)');

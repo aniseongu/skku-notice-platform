@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const [A, B, C, D] = [1, 2, 3, 4].map((number) => `00000000-0000-0000-0000-00000000000${number}`);
 const notice = 'school/1';
@@ -18,6 +19,7 @@ const migrations = await Promise.all([
 
 async function setup(t, allMigrations = false) {
   const db = new PGlite();
+  await installStorageFixture(db);
   t.after(() => db.close());
   await db.exec(`
     create role anon;

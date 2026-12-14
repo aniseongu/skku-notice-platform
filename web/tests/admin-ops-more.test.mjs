@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const admin = '00000000-0000-0000-0000-000000000001';
 const member = '00000000-0000-0000-0000-000000000002';
@@ -9,6 +10,7 @@ const dormant = '00000000-0000-0000-0000-000000000004';
 
 async function setup(t) {
   const db = new PGlite();
+  await installStorageFixture(db);
   t.after(() => db.close());
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;

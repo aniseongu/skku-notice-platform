@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 수정됨 알림도 대표 글만 알린다(20261130110000). 사본에 대표 글 판정이 복사돼도 사본이 고쳐졌다고 알리지 않는다.
 const user = '00000000-0000-0000-0000-000000000001';
@@ -9,6 +10,7 @@ const body = '글로벌 IT전문가와의 만남 행사 안내입니다. 신청 
 
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;

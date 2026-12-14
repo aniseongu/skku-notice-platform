@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 const alice = '00000000-0000-0000-0000-000000000001';
 const bob = '00000000-0000-0000-0000-000000000002';
@@ -12,6 +13,7 @@ const morning = '2026-11-23T00:00:00Z';
 
 test('saved deadline reminders use account saves, KST dates, service-only claims and bounded retries', async () => {
   const db = new PGlite();
+  await installStorageFixture(db);
   const rows = async (sql, params) => (await db.query(sql, params)).rows;
   const candidates = (now = morning) => rows(
     'select * from public.list_saved_deadline_reminders(20, $1)', [now],

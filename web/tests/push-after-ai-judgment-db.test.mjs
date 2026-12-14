@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // (push-any-ai-key-db 설정 복사) 알림 후보가 Groq·OpenRouter 키(user_ai_keys)만 연결한 사용자도 "키가 있는 사용자"로 본다.
 // 키가 있으면 학교 글은 판정을 기다렸다가(이유 줄과 함께) 알리고, 외부 인턴 공고는 관련 있음 판정만 알린다. AI를 꺼 두면 기다리지 않는다.
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   const user = '00000000-0000-0000-0000-000000000001';
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);

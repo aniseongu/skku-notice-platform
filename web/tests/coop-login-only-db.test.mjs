@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
 
 // 현장실습(coop) 공지와 로그인 전용 읽기: anon은 공지 표 4개를 못 읽고, 정리 함수는 expires_at이 지난 공지만 지우며,
 // 현장실습은 새 공지 알림 후보에서 빠진다.
 async function setup() {
   const db = new PGlite();
+  await installStorageFixture(db);
   const user = '00000000-0000-0000-0000-000000000001';
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
