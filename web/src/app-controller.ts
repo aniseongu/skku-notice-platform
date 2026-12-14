@@ -50,6 +50,7 @@ import { Reactive, defineReactive } from './reactive';
 import { focusFromSearch, focusFromValue, isNoticeId, loadPublicNotice, noticeIdFromSearch, type DeepFocus, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
 import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScroll, skipPagehideScroll, type ScrollSnapshot } from './scroll-memory';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
+import { retryFeed } from './load-recovery';
 import { clearAdminCache } from './admin/admin-cache-clear';
 import { clearListCache, loadListCache, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
@@ -884,13 +885,14 @@ export class AppController extends Reactive {
     if (this.authReady === false || this.gated) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
+    const current = () => seq === this.feedSeq && epoch === this.subscriptionsEpoch && userId === this.authUserId;
     let fullDone = false;
     this.loading = true;
     if (userId) void this.showLatestFirst(userId, epoch, seq, () => fullDone);
     try {
-      const notices = await fetchJson<NoticesFile>('notices.json');
+      const notices = await retryFeed(() => fetchJson<NoticesFile>('notices.json'), current);
       fullDone = true;
-      if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
+      if (!current()) return;
       // 뒤늦게 채운 본문도 새 수집 결과와 함께 다시 받는다.
       if (this.generatedAt !== notices!.generated_at) {
         if (this.liveFeedReady && this.deepNotice) {
@@ -933,13 +935,13 @@ export class AppController extends Reactive {
       void this.syncStates();
     } catch (error) {
       fullDone = true;
-      if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
+      if (!current()) return;
       console.error(error);
       reportHandled('refresh', error);
       this.failed = true;
       if (this.notices.length) this.showToast('새 목록을 받지 못했어요. 잠시 뒤 새로고침해 주세요');
     } finally {
-      if (epoch === this.subscriptionsEpoch && userId === this.authUserId) this.loading = false;
+      if (current()) this.loading = false;
     }
     // 현장실습이 모두 마감돼 메뉴에서 사라졌는데 그 보기에 있으면 성대 공지로 옮긴다.
     if (!this.failed && this.tab() === 'coop' && !this.hasCoop() && !this.sharedDetail && !this.openedId && !(this.detailOpen && this.selectedId)) {

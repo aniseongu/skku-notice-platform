@@ -1,5 +1,7 @@
 // 설정 화면. 구조와 문구는 원본(첫 쪽 → 하위 쪽)을 따르고, 계정·게시판·내 정보는 다중 사용자 구조에 맞췄다.
 // 스위치는 바로 반영되는 설정에만 쓰고(role="switch"), 켜짐·꺼짐을 글자로도 알린다(색에만 의존하지 않는다).
+import { applyUpdate, updateAvailable } from './app-update';
+import { warmIfCurrent } from './load-recovery';
 import { createRoot, type Root } from 'react-dom/client';
 import { lazy, Suspense, useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -30,16 +32,30 @@ import type { NotifyKind, NotifyKinds } from './preferences';
 import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
 
 /** 관리자 화면은 관리자 계정이 열 때만 내려받는다(Refine·ECharts가 본 번들에 섞이지 않게 따로 나눈다). */
-const loadAdminConsole = () => import('./admin/admin-console');
-const AdminConsole = lazy(loadAdminConsole);
+const loadAdminConsole = (): Promise<typeof import('./admin/admin-console') | undefined> => import('./admin/admin-console');
+function AdminLoadFailed() {
+  return <button type="button" className={GHOST_BUTTON} onClick={() => updateAvailable() ? applyUpdate() : window.location.reload()}>관리자 화면 다시 불러오기</button>;
+}
+const AdminConsole = lazy(async () => {
+  try {
+    const module = await loadAdminConsole();
+    if (module?.default) return module;
+  } catch { /* A new deployment or lost connection may invalidate the chunk. */ }
+  return { default: AdminLoadFailed };
+});
 
 /** 관리자 계정이 설정 홈을 보면 쉬는 틈에 관리자 화면 코드와 이 계정의 마지막 데이터를 미리 받아 둔다(관리자 줄을 누르면 바로 그려진다). */
 function useAdminWarmup(isAdmin: boolean | undefined, userId: string | null, client: SupabaseClient | null | undefined) {
   useEffect(() => {
     if (!isAdmin || !userId || !client) return;
-    const run = () => { void loadAdminConsole().then((module) => module.warmAdmin(client, userId)); };
-    if (typeof requestIdleCallback === 'function') { const id = requestIdleCallback(run, { timeout: 3000 }); return () => cancelIdleCallback(id); }
-    const id = setTimeout(run, 1500); return () => clearTimeout(id);
+    let current = true;
+    const run = () => { void warmIfCurrent(loadAdminConsole, () => current, client, userId); };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(run, { timeout: 3000 });
+      return () => { current = false; cancelIdleCallback(id); };
+    }
+    const id = setTimeout(run, 1500);
+    return () => { current = false; clearTimeout(id); };
   }, [isAdmin, userId, client]);
 }
 

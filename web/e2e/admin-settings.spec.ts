@@ -1012,3 +1012,21 @@ test('applying the update on settings > admin reopens the same admin screen with
   await expect(page.getByRole('heading', { name: '설정', exact: true, level: 1 })).toBeVisible();
   await expect(page).not.toHaveURL(/section=admin/);
 });
+
+test('admin chunk failure offers reload without an unhandled warmup error', async ({ page }) => {
+  const failures: string[] = [];
+  page.on('pageerror', error => failures.push(error.name));
+  const chunk = /\/src\/admin\/admin-console\.tsx(?:\?.*)?$/;
+  await page.route(chunk, route => route.abort());
+  const missed = page.waitForEvent('requestfailed', request => chunk.test(request.url()));
+  await open(page, 'admin-a', true);
+  await missed;
+  await row(page).click();
+  const reload = page.getByRole('button', { name: '관리자 화면 다시 불러오기' });
+  await expect(reload).toBeVisible();
+  await page.unroute(chunk);
+  await page.evaluate(() => window.dispatchEvent(new Event("vite:preloadError", { cancelable: true })));
+  await reload.click();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  expect(failures).toEqual([]);
+});
