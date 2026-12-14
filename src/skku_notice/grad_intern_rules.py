@@ -330,7 +330,9 @@ DEPT_LABELS = {
 }
 
 
-def assess_department(profile: GradProfile, facts: InternFacts) -> Assessment:
+def assess_department(
+    profile: GradProfile, facts: InternFacts, *, department_recruitment: bool = False,
+) -> Assessment:
     refs = (SOURCES["DEPT-APPLICABLE"], SOURCES["DEPT-ORG"])
     applicable, reason = _dept_applicability(profile)
     if applicable == "no":
@@ -363,6 +365,10 @@ def assess_department(profile: GradProfile, facts: InternFacts) -> Assessment:
             notes.append("법인 기업·공공기관이 아니면 시작 전에 신청서를 내고 졸업평가위원회 심의를 받아야 해요")
 
     status = _combine(checks, rough=org in COMPANY_TYPES or org == "skku_sw_lab")
+    if department_recruitment and status != NOT_ELIGIBLE:
+        checks.insert(0, Check("DEPT-BOARD-RECRUITMENT", PASS, "소프트웨어학과에서 게시한 인턴 모집이에요"))
+        notes.append("학과에서 게시한 인턴 모집이에요. 최종 인정에 필요한 수행 조건과 제출 서류를 확인하세요")
+        status = LIKELY
     if status in (LIKELY, CONDITIONAL) and _crosses_year(facts.start_date, facts.end_date):
         notes.append("연도가 바뀌어요. 인증은 당해 신청이 원칙이라 신청 시기를 학과에 확인하세요")
     unknowns = tuple(c.note for c in checks if c.result == UNKNOWN)

@@ -385,3 +385,34 @@ def test_malformed_cached_facts_are_ignored_and_asked_again():
     store = Broken([req], key=None)
     counts = svc.run_graduation(store, MASTER, NOW, client_factory=lambda key: None, sleep=lambda s: None)
     assert counts.get("grad_shared", 0) == 0 and store.saved[0]["ai_status"] == "no_key"
+
+
+def test_department_recruitment_is_a_candidate_independently_of_3p():
+    title = "[인턴십 모집][웨이온] 동계 인턴십 모집"
+    body = "AI 비전 카메라 및 스마트카메라 분야의 실무 경험을 쌓을 인턴을 모집합니다."
+    profile = svc.profile_from_row(request())
+    on_board = svc.assess(profile, title, body, None, notice_id="cse-notice/229787")
+    elsewhere = svc.assess(profile, title, body, None, notice_id="sw-notice/229787")
+    assert on_board["department"]["status"] == "LIKELY"
+    assert elsewhere["department"]["status"] == "NEEDS_REVIEW"
+    assert on_board["university_3p"] == elsewhere["university_3p"]
+    assert svc.assess_from_stored(profile, on_board["facts"], notice_id="cse-notice/229787", title=title) == on_board
+    admin = svc.assess(profile, "[인턴십] 졸업 서류 제출 안내", body, None, notice_id="cse-notice/229788")
+    assert admin["department"]["status"] == "NEEDS_REVIEW"
+    assert not svc._department_recruitment("cse-notice/2", "인턴십 만족도 조사", body)
+    assert svc._department_recruitment("cse-notice/3", "Summer Internship Recruitment", "")
+    assert svc._department_recruitment("cse-notice/4", "AI 인턴십", body)
+
+
+def test_department_source_refresh_reruns_stored_facts_without_ai():
+    req = {**request(), "notice_id": "cse-notice/229787", "title": "AI 인턴 모집", "body": ""}
+    original = svc.assess(svc.profile_from_row(req), req["title"], req["body"], None)
+    store = Store([req], key=key_row(), previous={
+        "input_hash": req["input_hash"], "ruleset_version": "cse-board-candidate-refresh",
+        "extractor_version": "previous", "ai_status": "no_key", "facts": original["facts"],
+    })
+    models = Models()
+    counts = svc.run_graduation(store, MASTER, NOW, client_factory=factory(models))
+    assert models.calls == 0
+    assert counts["grad_rerule"] == 1
+    assert store.saved[0]["department"]["status"] == "LIKELY"

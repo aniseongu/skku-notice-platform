@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from datetime import UTC, datetime
 
@@ -40,21 +41,34 @@ def profile_from_row(row: dict) -> GradProfile:
     return GradProfile(year if isinstance(year, int) else None, track, sw_major, selected if isinstance(selected, bool) else None)
 
 
-def assess(profile: GradProfile, title: str, body: str, ai: dict | None, judgment: tuple | None = None) -> dict:
+def _department_recruitment(notice_id: str, title: str, body: str) -> bool:
+    # Use the trusted crawler source, never the model's classification of the publisher.
+    return (notice_id.startswith("cse-notice/")
+            and bool(re.search(r"인턴|현장\s*실습|\bintern(?:ship)?s?\b", title, re.I))
+            and not re.search(r"서류|제출|절차|인증|졸업|수료|설명회|결과|발표|지침|이수|교과목|학점\s*인정|설문|조사|\bsurvey\b", title, re.I)
+            and bool(re.search(r"모집|채용|선발|\brecruit(?:ment|ing)?\b|\bhiring\b", title, re.I)
+                     or re.search(r"인턴(?:십)?(?:을|를)?\s*모집|모집\s*(?:직무|분야|인원)|지원\s*방법|\bhow to apply\b", body, re.I)))
+
+
+def assess(profile: GradProfile, title: str, body: str, ai: dict | None, judgment: tuple | None = None,
+           *, notice_id: str = "") -> dict:
     extracted = build_facts(title, body, ai, judgment)
     return {
-        "department": assess_department(profile, extracted.facts).as_dict(),
+        "department": assess_department(profile, extracted.facts,
+                                        department_recruitment=_department_recruitment(notice_id, title, body)).as_dict(),
         "university_3p": assess_university_3p(profile, extracted.facts).as_dict(),
         "facts": extracted.as_dict(),
     }
 
 
-def assess_from_stored(profile: GradProfile, stored: dict) -> dict | None:
+def assess_from_stored(profile: GradProfile, stored: dict, *, notice_id: str = "",
+                       title: str = "", body: str = "") -> dict | None:
     """저장해 둔 사실로 규칙만 다시 돌린다(AI 호출 0회). 사실을 되살릴 수 없으면 None."""
     facts = facts_from_dict(stored)
     if facts is None:
         return None
-    return {"department": assess_department(profile, facts).as_dict(),
+    return {"department": assess_department(profile, facts,
+                                            department_recruitment=_department_recruitment(notice_id, title, body)).as_dict(),
             "university_3p": assess_university_3p(profile, facts).as_dict(), "facts": stored}
 
 
@@ -83,6 +97,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         user_id, notice_id = req["user_id"], req["notice_id"]
         key = store.key_for(user_id)
         previous = store.assessment(user_id, notice_id) or {}
+        source_policy_refresh = previous.get("ruleset_version") == "cse-board-candidate-refresh"
         same_input = (
             previous.get("input_hash") == req.get("input_hash") and previous.get("ruleset_version") == DEPT_RULESET
             and previous.get("extractor_version") == EXTRACTOR_VERSION
@@ -95,9 +110,11 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         # AI로 읽은 사실은 추출기 버전이 옛것이어도 버리지 않는다(다시 뽑으면 키의 한도를 쓴다). 그 밖의 판정은 사실을 공짜로
         # 다시 뽑을 수 있으니 추출기가 바뀌었으면 새 추출기로 만든다.
         if (previous.get("input_hash") == req.get("input_hash") and previous.get("ruleset_version") != DEPT_RULESET
-                and (previous.get("extractor_version") == EXTRACTOR_VERSION or previous.get("ai_status") == "used")
+                and (source_policy_refresh or previous.get("extractor_version") == EXTRACTOR_VERSION
+                     or previous.get("ai_status") == "used")
                 and isinstance(previous.get("facts"), dict)):
-            rerun = assess_from_stored(profile_from_row(req), previous["facts"])
+            rerun = assess_from_stored(profile_from_row(req), previous["facts"], notice_id=notice_id,
+                                      title=req["title"], body=req.get("body") or "")
             if rerun is not None:
                 store.save_assessment({
                     "user_id": user_id, "notice_id": notice_id, "status": "READY", "input_hash": req.get("input_hash"),
@@ -117,7 +134,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         if shared is not None:
             ai, ai_status = shared, "used"
             counts["grad_shared"] = counts.get("grad_shared", 0) + 1
-        elif rows_for(store, user_id, key):
+        elif not source_policy_refresh and rows_for(store, user_id, key):
             rows = rows_for(store, user_id, key)
             if used_calls >= AI_CALLS_PER_RUN:
                 continue  # 이번 실행의 AI 호출 몫을 다 썼다. 대기 상태로 두고 다음 실행에서 이어서 처리한다.
@@ -144,7 +161,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
                         store.save_ai_facts(user_id, notice_id, text_hash, EXTRACTOR_VERSION, ai, model)
 
         result = assess(profile_from_row(req), req["title"], req.get("body") or "", ai,
-                        (req.get("judgment_verdict"), req.get("judgment_reason")))
+                        (req.get("judgment_verdict"), req.get("judgment_reason")), notice_id=notice_id)
         store.save_assessment({
             "user_id": user_id, "notice_id": notice_id, "status": "READY", "input_hash": req.get("input_hash"),
             "ruleset_version": DEPT_RULESET, "extractor_version": EXTRACTOR_VERSION, "ai_status": ai_status,
