@@ -416,3 +416,25 @@ def test_department_source_refresh_reruns_stored_facts_without_ai():
     assert models.calls == 0
     assert counts["grad_rerule"] == 1
     assert store.saved[0]["department"]["status"] == "LIKELY"
+
+
+def test_hours_refresh_corrects_old_total_and_keeps_the_department_result_without_ai():
+    req = {**request(), "notice_id": "cse-notice/229787", "title": "웨이온 인턴 모집",
+           "body": "인턴십 기간: 2026년 12월 19일부터 약 3개월\n근무 시간: 1일 8시간(유연근무제)"}
+    profile = svc.profile_from_row(req)
+    original = svc.assess(profile, req["title"], req["body"], None, notice_id=req["notice_id"])
+    store = Store([req], key=key_row(), previous={
+        "input_hash": req["input_hash"], "ruleset_version": "work-hours-evidence-refresh",
+        "extractor_version": EXTRACTOR_VERSION, "ai_status": "used",
+        "facts": {**original["facts"], "explicitly_stated_hours": 8, "daily_hours": None},
+    })
+    models = Models()
+    svc.run_graduation(store, MASTER, NOW, client_factory=factory(models))
+    assert models.calls == 0
+    row = store.saved[0]
+    assert row["department"]["status"] == "LIKELY"
+    assert row["university_3p"]["status"] == "CONDITIONAL"
+    note = row["university_3p"]["checks"][0]["note"]
+    assert "3개월 동안 하루 8시간, 주 5일" in note and "약 512시간" in note
+    assert row["facts"]["daily_hours"] == 8
+    assert row["facts"]["explicitly_stated_hours"] is None

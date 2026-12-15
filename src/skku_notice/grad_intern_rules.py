@@ -393,18 +393,26 @@ def _p3_hours_check(facts: InternFacts) -> Check:
             return Check("3P-HOURS", PASS, f"공고에 {hours}시간으로 적혀 있어 기준(280시간)을 넘어서 인정될 수 있어요(실제 인정은 출근 기록 기준이에요)")
         return Check("3P-HOURS", FAIL, f"공고의 {hours}시간은 기준(280시간)에 못 미쳐서 인정되기 어려워요")
     if facts.work_mode in ("full_time", "unknown"):
-        # 근무시간이 공고에 없으면 전일 근무(1일 8시간, 주 5일)로 보고 계산한다(설명에는 쓰지 않는다). 파트타임이라고 적힌 공고는 여기에 오지 않는다.
-        stated = bool(facts.daily_hours and facts.days_per_week)
-        daily, weekly = (facts.daily_hours, facts.days_per_week) if stated else (P3_MAX_DAILY_HOURS, 5)
+        daily = min(facts.daily_hours or P3_MAX_DAILY_HOURS, P3_MAX_DAILY_HOURS)
+        weekly = facts.days_per_week or 5
         estimate = None
         if facts.start_date and facts.end_date and facts.end_date >= facts.start_date:
-            estimate = ((facts.end_date - facts.start_date).days + 1) * weekly * daily // 7  # 공휴일은 빼지 않아 실제와 조금 다를 수 있다
+            estimate = ((facts.end_date - facts.start_date).days + 1) * weekly * daily // 7
         elif facts.duration_days:
             estimate = facts.duration_days * weekly // 7 * daily
         if estimate is not None:
             if estimate < P3_MIN_HOURS:
                 return Check("3P-HOURS", FAIL, f"약 {estimate}시간이라 기준(280시간)에 못 미쳐서 인정되기 어려워요")
+            if facts.daily_hours and not facts.days_per_week and facts.duration_months:
+                basis = f"약 {facts.duration_months}개월 동안 하루 {daily}시간, 주 5일로 계산하면 약 {estimate}시간이에요"
+                return Check("3P-HOURS", PASS,
+                             f"{basis}. 3품 기준은 280시간이고 실제 인정 시간은 출근 기록으로 확인해요")
             return Check("3P-HOURS", PASS, f"약 {estimate}시간이라 기준(280시간)을 넘어서 인정될 수 있어요(실제 인정은 출근 기록 기준이에요)")
+    if facts.daily_hours and not facts.days_per_week:
+        daily = min(facts.daily_hours, P3_MAX_DAILY_HOURS)
+        days_needed = (P3_MIN_HOURS + daily - 1) // daily
+        return Check("3P-HOURS", UNKNOWN,
+                     f"하루 {daily}시간 기준으로 {days_needed}일을 근무해야 280시간을 채워요. 실제 근무일 수를 확인해 주세요")
     return Check("3P-HOURS", UNKNOWN, "근무 시간을 공고에서 확인하지 못했어요")
 
 

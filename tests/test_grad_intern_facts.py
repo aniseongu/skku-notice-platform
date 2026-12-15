@@ -698,3 +698,21 @@ def test_bad_evidence_items_are_dropped_not_the_whole_reply():
     assert cleaned["evidence"] == [{"field": "tasks", "quote": "백엔드 개발"}]
     assert len(reply["evidence"]) == 3, "input is not mutated"
     assert drop_bad_evidence(None) is None and drop_bad_evidence({"a": 1}) == {"a": 1}
+
+
+def test_waion_daily_hours_are_not_a_total_even_if_ai_quotes_them_as_one():
+    body = "인턴십 기간: 2026년 12월 19일부터 약 3개월\n근무 시간: 1일 8시간(유연근무제)"
+    ai = ai_reply(explicitly_stated_hours=8, evidence=[{"field": "hours", "quote": "1일 8시간"}])
+    facts = gf.build_facts("웨이온 인턴 모집", body, ai).facts
+    assert (facts.explicitly_stated_hours, facts.daily_hours, facts.days_per_week) == (None, 8, None)
+    assert facts.duration_months == 3
+    assert gf.build_facts("인턴 모집", body + "\n총 480시간", ai).facts.explicitly_stated_hours == 480
+    assert gf.build_facts("인턴 모집", body + "\n총 근무시간: 200시간", ai).facts.explicitly_stated_hours == 200
+
+
+def test_daily_and_weekly_totals_do_not_count_as_full_internship_hours():
+    daily = gf.static_facts("인턴 모집", "1일 총 8시간")
+    assert daily["daily_hours"] == 8 and "explicitly_stated_hours" not in daily
+    assert "explicitly_stated_hours" not in gf.static_facts("인턴 모집", "주당 총 40시간")
+    assert "explicitly_stated_hours" not in gf.static_facts("Intern", "Total 40 hours per week")
+    assert gf.static_facts("인턴 모집", "8주 총 200시간")["explicitly_stated_hours"] == 200

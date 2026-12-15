@@ -280,3 +280,11 @@ def test_mixed_it_roles_are_likely_not_needs_review():
     work = next(c for c in result.checks if c.rule_id == "DEPT-WORK")
     assert work.result == "pass" and "‘디지털·IT’ 직무가 소프트웨어 업무 분야" in work.note
     assert result.status == LIKELY
+
+
+def test_3p_daily_time_without_workdays_applies_the_daily_cap():
+    from skku_notice.grad_intern_rules import _p3_hours_check
+
+    check = _p3_hours_check(facts(start_date=None, end_date=None, duration_days=None, explicitly_stated_hours=None, daily_hours=10, days_per_week=None))
+    assert check.result == "unknown"
+    assert "하루 8시간" in check.note and "35일" in check.note

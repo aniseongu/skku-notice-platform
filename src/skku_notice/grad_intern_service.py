@@ -13,7 +13,7 @@ import time
 from datetime import UTC, datetime
 
 from skku_notice.ai_users import build_user_ai, gather_rows, used_today
-from skku_notice.grad_intern_facts import build_facts, call_gemini, facts_from_dict, valid_reply
+from skku_notice.grad_intern_facts import build_facts, call_gemini, facts_from_dict, static_facts, valid_reply
 from skku_notice.grad_intern_rules import GradProfile, assess_department, assess_university_3p
 from skku_notice.grad_intern_sources import DEPT_RULESET, EXTRACTOR_VERSION, P3_RULESET
 
@@ -98,6 +98,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         key = store.key_for(user_id)
         previous = store.assessment(user_id, notice_id) or {}
         source_policy_refresh = previous.get("ruleset_version") == "cse-board-candidate-refresh"
+        hours_refresh = previous.get("ruleset_version") == "work-hours-evidence-refresh"
         same_input = (
             previous.get("input_hash") == req.get("input_hash") and previous.get("ruleset_version") == DEPT_RULESET
             and previous.get("extractor_version") == EXTRACTOR_VERSION
@@ -110,10 +111,17 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         # AI로 읽은 사실은 추출기 버전이 옛것이어도 버리지 않는다(다시 뽑으면 키의 한도를 쓴다). 그 밖의 판정은 사실을 공짜로
         # 다시 뽑을 수 있으니 추출기가 바뀌었으면 새 추출기로 만든다.
         if (previous.get("input_hash") == req.get("input_hash") and previous.get("ruleset_version") != DEPT_RULESET
-                and (source_policy_refresh or previous.get("extractor_version") == EXTRACTOR_VERSION
+                and (source_policy_refresh or hours_refresh or previous.get("extractor_version") == EXTRACTOR_VERSION
                      or previous.get("ai_status") == "used")
                 and isinstance(previous.get("facts"), dict)):
-            rerun = assess_from_stored(profile_from_row(req), previous["facts"], notice_id=notice_id,
+            stored = previous["facts"]
+            if hours_refresh:
+                observed = static_facts(req["title"], req.get("body") or "")
+                fields = ("explicitly_stated_hours", "daily_hours", "days_per_week")
+                stored = {**stored, **{field: observed.get(field) for field in fields}}
+                if not stored.get("end_date") and observed.get("duration_days"):
+                    stored.update(duration_days=observed["duration_days"], duration_months=observed.get("duration_months"))
+            rerun = assess_from_stored(profile_from_row(req), stored, notice_id=notice_id,
                                       title=req["title"], body=req.get("body") or "")
             if rerun is not None:
                 store.save_assessment({
@@ -134,7 +142,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         if shared is not None:
             ai, ai_status = shared, "used"
             counts["grad_shared"] = counts.get("grad_shared", 0) + 1
-        elif not source_policy_refresh and rows_for(store, user_id, key):
+        elif not (source_policy_refresh or hours_refresh) and rows_for(store, user_id, key):
             rows = rows_for(store, user_id, key)
             if used_calls >= AI_CALLS_PER_RUN:
                 continue  # 이번 실행의 AI 호출 몫을 다 썼다. 대기 상태로 두고 다음 실행에서 이어서 처리한다.

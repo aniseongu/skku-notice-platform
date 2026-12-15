@@ -83,12 +83,14 @@ def period_dates(match: re.Match) -> tuple[date, date] | None:
 
 FULL_TIME = re.compile(r"전일제|풀\s*타임|full[\s-]?time|주\s*5\s*일\s*(?:\(?\s*)?(?:풀|전일)", re.I)
 PART_TIME = re.compile(r"파트\s*타임|시간제|part[\s-]?time", re.I)
-TOTAL_HOURS = re.compile(r"(?:총|합계)\s*(\d{2,4})\s*시간")
+TOTAL_HOURS = re.compile(r"(?:총|합계)\s*(?:근무\s*시간\s*[:：]?\s*)?(\d{1,4})\s*시간")
 # "5개월", "근무 기간: 6개월", "3개월간" 등. 모집 인원이나 마감 안내의 개월 수와 섞이지 않게 근무·인턴 말이 가까이 있을 때만 읽는다.
 MONTHS = re.compile(
     r"(?:근무|인턴(?:십)?|실습|활동|기간|진행)[^\n]{0,12}?(\d{1,2})\s*개월"
     # "[근무기간]\n- 3개월", "3. 근무 기간\n\n- 3개월(ASAP)"처럼 이름표 다음 줄에 개월 수가 오는 모양
     r"|(?:근무|인턴(?:십)?|실습|활동|진행)\s{0,2}기간[\s:：\-–•·\[\]]{0,16}(\d{1,2})\s{0,2}개월"
+    r"|(?:근무|인턴(?:십)?|실습|활동)\s*기간[ 	:：]*20\d{2}\s*[.년/-]\s*\d{1,2}\s*[.월/-]\s*"
+    r"\d{1,2}\s*일?\s*부터\s*(?:약\s*)?(\d{1,2})\s*개월"
     # "3개월 체험형 인턴", "3개월간 진행"처럼 개월 수 뒤에 인턴 종류 말이 한 단어 끼는 모양
     r"|(\d{1,2})\s{0,2}개월\s{0,2}(?:간|동안)?\s{0,2}(?:체험형|단기|채용\s{0,2}전환형|전환형)?\s{0,2}(?:진행|근무|인턴|실습)")
 WEEKS = re.compile(r"(?:근무|인턴(?:십)?|실습|활동|기간|진행)[^\n]{0,12}?(\d{1,2})\s*주(?!\s*(?:\d|일|\d일))|(\d{1,2})\s*주\s*(?:간|동안)\s*(?:진행|근무|인턴|실습)?")
@@ -311,10 +313,10 @@ def lacks_key_facts(title: str, body: str) -> bool:
 # --- LLM 없이 코드로만 읽는 규칙(Gemini 키가 없어도 동작한다) ---
 # 근무 형태: "주 5일"과 하루 7시간 이상(예: 09:00 ~ 18:00, 하루 7H)이면 전일제로 본다. 파트타임·시간제 말이 있으면 정하지 않는다.
 WEEK5 = re.compile(r"주\s*5\s*일")
-WEEK_HOURS = re.compile(r"주\s*(\d{1,2})\s*시간")
+WEEK_HOURS = re.compile(r"주(?:당)?\s*(?:총\s*)?(\d{1,2})\s*시간")
 WEEK_DAYS_LOW = re.compile(r"주\s*([1-4])\s*일")
 FULL_DAY = re.compile(r"(?:1일|일|하루)\s*8\s*시간|풀\s*타임|종일\s*근무")
-DAY_HOURS = re.compile(r"(?:하루|1\s*일)\s*(\d{1,2})\s*(?:[Hh]|시간)")
+DAY_HOURS = re.compile(r"(?:하루|1\s*일|일일)\s*(?:총\s*)?(\d{1,2})\s*(?:[Hh]|시간)")
 DAYS_PER_WEEK = re.compile(r"주\s*([1-7])\s*일")
 CLOCK = re.compile(r"(\d{1,2})\s*:\s*(\d{2})\s*[~\-–∼]\s*(\d{1,2})\s*:\s*(\d{2})")
 
@@ -453,10 +455,19 @@ def static_facts(title: str, body: str) -> dict:
         daily, weekly = next(iter(per_day)), next(iter(week_hours))
         if daily and weekly % daily == 0 and 1 <= weekly // daily <= 7:
             per_week = {weekly // daily}  # "주 35시간, 1일 7시간"이면 주 5일
-    if len(per_day) == 1 and len(per_week) == 1:
-        found["daily_hours"], found["days_per_week"] = per_day.pop(), per_week.pop()
-        found["evidence"].append({"field": "hours", "quote": f"1일 {found['daily_hours']}시간, 주 {found['days_per_week']}일"})
-    total_found = _hits((TOTAL_HOURS, TOTAL_HOURS_EN), text)
+    if len(per_day) == 1:
+        found["daily_hours"] = next(iter(per_day))
+        if len(per_week) == 1:
+            found["days_per_week"] = next(iter(per_week))
+    total_found = []
+    for value, match in _hits((TOTAL_HOURS, TOTAL_HOURS_EN), text):
+        before = text[max(0, match.start() - 30):match.start()]
+        after = text[match.end():]
+        recurring_prefix = re.search(r"(?:하루|1\s*일|일일|매주|주당|\bdaily|\bweekly)\s*$", before, re.I)
+        bare_week = re.search(r"주\s*$", before) and not re.search(r"\d\s*주\s*$", before)
+        recurring_suffix = re.match(r"\s*(?:/|per\b|each\b|a\b)\s*(?:day|week)\b|\s*(?:일일|주당)", after, re.I)
+        if not (recurring_prefix or bare_week or recurring_suffix):
+            total_found.append((value, match))
     hours = {n for n, _ in total_found}
     if len(hours) == 1:
         found["explicitly_stated_hours"] = hours.pop()
@@ -548,7 +559,7 @@ SYSTEM = (
     "기계 점검 등)는 non_software, 그 밖이거나 업무가 안 적혀 있으면 unknown입니다. 모집 직무가 여러 개이면 가장 먼저 나온 "
     "직무만 보세요. 날짜는 근무(실습) 기간이며 모집 마감일이 아닙니다. YYYY-MM-DD로 쓰세요. duration_months는 "
     "시작·종료일 없이 \"5개월\"처럼 기간만 적힌 경우의 개월 수입니다. 공고 본문과 \"그림에서 읽은 글\"(이미지 글자)에 모두 근무 기간, 회사 이름, 직무가 있을 수 있으니 둘 다 보세요. explicitly_stated_hours는 "
-    "공고에 총 근무 시간이 적힌 경우만 쓰세요. academic_credit은 학점이 적힌 경우만 쓰세요. 값을 쓴 항목마다 공고 원문에서 "
+    "공고에 총 근무 시간이 적힌 경우만 쓰세요. 1일·주당 근무시간을 총 시간 칸에 쓰지 마세요. academic_credit은 학점이 적힌 경우만 쓰세요. 값을 쓴 항목마다 공고 원문에서 "
     "그대로 옮긴 짧은 근거 문장을 evidence에 넣으세요. 공고에는 본문, \"요약:\" 줄(이 학생의 Gemini가 만든 요약), 그림에서 읽은 글(잡음이 많음)이 "
     "섞여 있을 수 있고 모두 근거로 쓸 수 있습니다. 그림 글자의 깨진 글자(예: '위고무을융를')는 무시하고 뜻이 분명한 줄만 쓰세요. "
     "회사 이름은 \"○○에서 ~를 모집합니다\" 같은 문장의 ○○이고, 법인 표기((주) 등)가 없어도 회사 이름이면 됩니다. "
@@ -747,10 +758,6 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
                 and "start_date" not in values and "duration_months" not in values:
             values["duration_months"] = months
             values["duration_days"] = months * 30
-        hours = ai.get("explicitly_stated_hours")
-        if isinstance(hours, int) and not isinstance(hours, bool) and 1 <= hours <= 5000 and supported("hours") \
-                and "explicitly_stated_hours" not in values:
-            values["explicitly_stated_hours"] = hours
         category = ai.get("task_category")
         if category in TASK_CATEGORIES and category != "unknown" and supported("tasks"):
             values["task_category"] = category
