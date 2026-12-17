@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -108,7 +108,9 @@ def test_invalid_bundle_never_falls_back_to_legacy(monkeypatch, capsys, tmp_path
 
 
 def test_main_reports_counts_without_secrets(monkeypatch, capsys, tmp_path):
-    notices = {"notices": [_notice("1", "2026-12-16T10:00:00+09:00")]}
+    # 마감이 지나면 캘린더에 넣지 않으니 날짜를 고정하지 않고 늘 미래로 둔다.
+    soon = (datetime.now(KST) + timedelta(days=30)).replace(hour=10, minute=0, second=0, microsecond=0)
+    notices = {"notices": [_notice("1", soon.isoformat())]}
     (tmp_path / "notices.json").write_text(json.dumps(notices))
     (tmp_path / "matched.json").write_text(json.dumps({"items": {"cse-notice:1": {"rule_name": "채용"}}}))
     monkeypatch.setenv("SAVED_NOTICES", json.dumps(notices["notices"]))
