@@ -13,3 +13,6 @@ export function createAuthClient(url: string | undefined, key: string | undefine
 }
 
 export const authClient = createAuthClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
+
+// 요청 제한이 풀릴 때 만료된 토큰을 한 번 갱신해 둔다(대기 중이던 쓰기가 계정 확인에서 막히지 않게).
+if (authClient) restriction.onResume(() => authClient.auth.getSession());

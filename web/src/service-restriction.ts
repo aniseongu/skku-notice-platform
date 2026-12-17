@@ -22,6 +22,8 @@ export interface Restriction {
   probe(): void;
   /** 402가 아닌 응답을 받았다(제한이 풀렸다). */
   clear(): void;
+  /** 쉬는 시간이 끝나거나 시험 요청이 나가기 전에 한 번 부르는 함수(만료된 로그인 토큰을 미리 갱신한다). */
+  onResume(fn: () => Promise<unknown>): void;
   /** 요청 함수를 감싼다. */
   wrap(base: FetchLike): FetchLike;
 }
@@ -30,20 +32,28 @@ const isAuthUrl = (input: RequestInfo | URL): boolean => {
   try { return new URL(input instanceof Request ? input.url : String(input), 'https://x.invalid').pathname.startsWith('/auth/v1/'); } catch { return false; }
 };
 
+const isRestUrl = (input: RequestInfo | URL): boolean => {
+  try { return new URL(input instanceof Request ? input.url : String(input), 'https://x.invalid').pathname.startsWith('/rest/v1/'); } catch { return false; }
+};
+
 export function createRestriction(now: () => number = Date.now): Restriction {
-  let until = 0, level = 0, probeUntil = 0;
+  let until = 0, level = 0, probeUntil = 0, resumeHook: (() => Promise<unknown>) | null = null, resuming: Promise<void> | null = null;
   const duration = () => Math.min(RESTRICT_FIRST_MS * 2 ** level, RESTRICT_MAX_MS);
   const self: Restriction = {
     active: () => now() < until && now() >= probeUntil,
     remainingMs: () => Math.max(0, until - now()),
     hit() {
       // 같은 쉬는 시간 안에 한꺼번에 돌아온 여러 402는 한 번으로 센다.
+      resuming = null;
       if (now() < until && now() >= probeUntil) return;
-      if (until !== 0) level = Math.min(level + 1, 10);
+      // 직접 새로고침의 시험 요청이 또 402면 같은 길이로 다시 쉰다(연타해도 단계가 오르지 않는다).
+      const probing = now() < until && now() < probeUntil;
+      if (until !== 0 && !probing) level = Math.min(level + 1, 10);
       until = now() + duration(); probeUntil = 0;
     },
+    onResume(fn) { resumeHook = fn; },
     probe() { if (now() < until) probeUntil = now() + PROBE_WINDOW_MS; },
-    clear() { until = 0; level = 0; probeUntil = 0; },
+    clear() { until = 0; level = 0; probeUntil = 0; resuming = null; },
     wrap(base) {
       return async (input, init) => {
         const auth = isAuthUrl(input);
@@ -51,11 +61,16 @@ export function createRestriction(now: () => number = Date.now): Restriction {
           if (auth) throw new TypeError('Failed to fetch');   // 재시도 가능한 오류로 보이게(세션을 지우지 않는다)
           return new Response(JSON.stringify({ message: 'Service restricted', code: '402' }), { status: 402, headers: { 'content-type': 'application/json', 'x-client-restricted': '1' } });
         }
+        if (!auth && resumeHook && until !== 0) {
+          const hook = resumeHook;
+          resuming ??= Promise.resolve().then(hook).then(() => undefined, () => undefined);
+          await resuming;
+        }
         const response = await base(input, init);
         if (response.status === 402) {
           self.hit();
           if (auth) throw new TypeError('Failed to fetch');
-        } else if (until !== 0 && (now() >= until || now() < probeUntil)) self.clear();   // 쉬는 시간이 끝났거나 시험 요청이 통과했다
+        } else if (until !== 0 && response.ok && isRestUrl(input) && (now() >= until || now() < probeUntil)) self.clear();   // 쉬는 시간이 끝났거나 시험 요청이 통과했다
         return response;
       };
     },
@@ -71,4 +86,9 @@ export const isRestricted = (): boolean => restriction.active();
 export function isRestrictedError(error: unknown): boolean {
   const e = error as { status?: unknown; code?: unknown; context?: { status?: unknown } } | null;
   return !!e && (e.status === 402 || e.code === '402' || e.context?.status === 402);
+}
+
+/** 네트워크 실패·재시도 가능한 로그인 오류(요청 제한 중 로그아웃 등). */
+export function isRetryableAuthError(error: unknown): boolean {
+  return error instanceof TypeError || (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
 }

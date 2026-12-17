@@ -2,7 +2,7 @@ import { preloadSavedReorder } from './lazy-screens';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
-import { isRestricted, restriction } from './service-restriction.ts';
+import { isRestricted, isRetryableAuthError, restriction } from './service-restriction.ts';
 import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
@@ -1150,7 +1150,8 @@ export class AppController extends Reactive {
       }
       if (!isCurrent()) return;
       const { error } = await authClient.auth.signOut({ scope: 'local' });
-      if (error) throw error;
+      // 요청 제한(402) 중에는 서버 응답을 못 받아 재시도 오류가 나지만 이 기기의 세션은 이미 지워졌으므로 로그아웃은 끝난 것으로 본다.
+      if (error && !isRetryableAuthError(error)) throw error;
       // 다시 로그인하면 설정이 아니라 공지 목록에서 시작하게 주소를 첫 화면으로 돌려놓는다.
       history.replaceState(null, '', location.pathname);
       this.deepId = null; this.deepNotice = null; this.preview = { status: 'idle' };

@@ -49,11 +49,11 @@ test('success after the latch lapses resets the backoff to 15 minutes', async ()
   const now = clock(); const r = createRestriction(now);
   let mode = 'bad';
   const f = r.wrap(async () => (mode === 'bad' ? restricted() : ok()));
-  await f('https://x/a'); now.advance(r.remainingMs() + 1); await f('https://x/a');
+  await f('https://x/rest/v1/a'); now.advance(r.remainingMs() + 1); await f('https://x/rest/v1/a');
   assert.equal(r.remainingMs(), 30 * MIN);
-  now.advance(r.remainingMs() + 1); mode = 'good'; await f('https://x/a');
+  now.advance(r.remainingMs() + 1); mode = 'good'; await f('https://x/rest/v1/a');
   assert.equal(r.active(), false);
-  mode = 'bad'; await f('https://x/a');
+  mode = 'bad'; await f('https://x/rest/v1/a');
   assert.equal(r.remainingMs(), RESTRICT_FIRST_MS);
 });
 
@@ -61,15 +61,15 @@ test('a manual probe lets one short window through and re-latches when it 402s a
   const now = clock(); const r = createRestriction(now);
   let calls = 0;
   const f = r.wrap(async () => { calls += 1; return restricted(); });
-  await f('https://x/a');
+  await f('https://x/rest/v1/a');
   r.probe();
   assert.equal(r.active(), false);
-  await f('https://x/b');
+  await f('https://x/rest/v1/b');
   assert.equal(calls, 2);
-  assert.equal(r.active(), true);                       // re-latched, longer
-  assert.equal(r.remainingMs(), 30 * MIN);
+  assert.equal(r.active(), true);                       // re-latched, same length
+  assert.equal(r.remainingMs(), RESTRICT_FIRST_MS);
   now.advance(PROBE_WINDOW_MS + 1);
-  await f('https://x/c');
+  await f('https://x/rest/v1/c');
   assert.equal(calls, 2);
 });
 
@@ -77,9 +77,9 @@ test('a probe that succeeds clears the latch', async () => {
   const now = clock(); const r = createRestriction(now);
   let good = false;
   const f = r.wrap(async () => (good ? ok() : restricted()));
-  await f('https://x/a');
+  await f('https://x/rest/v1/a');
   good = true; r.probe();
-  await f('https://x/a');
+  await f('https://x/rest/v1/a');
   now.advance(PROBE_WINDOW_MS + 1);
   assert.equal(r.active(), false);
 });
@@ -131,4 +131,59 @@ test('isRestrictedError recognizes supabase-js style errors', () => {
   assert.equal(isRestrictedError({ context: { status: 402 } }), true);
   assert.equal(isRestrictedError({ status: 500 }), false);
   assert.equal(isRestrictedError(null), false);
+});
+
+test('1: non-402 failures (500, 401, storage) never reset the backoff; only an ok /rest/v1/ response does', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let mode = 'bad';
+  const f = r.wrap(async (url) => (mode === 'bad' ? restricted() : mode === 'err' ? new Response('x', { status: 500 }) : ok()));
+  await f('https://x.supabase.co/rest/v1/a'); now.advance(r.remainingMs() + 1);
+  await f('https://x.supabase.co/rest/v1/a');
+  assert.equal(r.remainingMs(), 30 * MIN);
+  mode = 'err'; now.advance(r.remainingMs() + 1);
+  await f('https://x.supabase.co/rest/v1/a');                       // 500 after the latch lapsed
+  await f('https://x.supabase.co/storage/v1/object/a');
+  mode = 'ok'; await f('https://x.supabase.co/functions/v1/byok');  // ok but not a REST call
+  mode = 'bad'; await f('https://x.supabase.co/rest/v1/a');
+  assert.equal(r.remainingMs(), 60 * MIN, 'level kept growing');
+  now.advance(r.remainingMs() + 1); mode = 'ok';
+  await f('https://x.supabase.co/rest/v1/a');                       // real success clears
+  mode = 'bad'; await f('https://x.supabase.co/rest/v1/a');
+  assert.equal(r.remainingMs(), RESTRICT_FIRST_MS);
+});
+
+test('2: a 402 on a manual probe re-arms the current duration, repeated taps do not escalate', async () => {
+  const now = clock(); const r = createRestriction(now);
+  const f = r.wrap(async () => restricted());
+  await f('https://x/rest/v1/a');
+  for (let i = 0; i < 6; i += 1) { r.probe(); await f('https://x/rest/v1/a'); now.advance(PROBE_WINDOW_MS + 1); }
+  assert.ok(r.remainingMs() <= RESTRICT_FIRST_MS);
+  assert.ok(r.remainingMs() > RESTRICT_FIRST_MS - 60_000);
+});
+
+test('3: retryable auth errors are recognized so a local sign-out during restriction still completes', async () => {
+  const { isRetryableAuthError } = await import('../src/service-restriction.ts');
+  assert.equal(isRetryableAuthError(new TypeError('Failed to fetch')), true);
+  assert.equal(isRetryableAuthError({ name: 'AuthRetryableFetchError' }), true);
+  assert.equal(isRetryableAuthError({ name: 'AuthApiError' }), false);
+  const r = createRestriction(clock());
+  const client = createClient('https://x.supabase.co', 'sb_publishable_test', { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: r.wrap(async () => restricted()) } });
+  await r.wrap(async () => restricted())('https://x.supabase.co/rest/v1/a');
+  const { error } = await client.auth.signOut({ scope: 'local' });
+  assert.ok(!error || isRetryableAuthError(error));
+});
+
+test('4: the resume hook runs once, after the latch lapses and before the first non-auth request', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let hooks = 0, mode = 'bad';
+  r.onResume(async () => { hooks += 1; });
+  const f = r.wrap(async () => (mode === 'bad' ? restricted() : ok()));
+  await f('https://x/rest/v1/a');
+  await f('https://x/rest/v1/a');
+  assert.equal(hooks, 0, 'not while latched');
+  now.advance(r.remainingMs() + 1); mode = 'ok';
+  await Promise.all([f('https://x/rest/v1/a'), f('https://x/rest/v1/b')]);
+  assert.equal(hooks, 1);
+  await f('https://x/rest/v1/c');
+  assert.equal(hooks, 1, 'cleared: no more hook');
 });
