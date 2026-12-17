@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { clearAccountQueries } from '../src/account-queries.ts';
 import { asJudgement, loadMyInterests, loadMyJudgments } from '../src/my-notices.ts';
 
 function client({ judgments = [], interests = [], error = null } = {}) {
@@ -12,6 +13,7 @@ function client({ judgments = [], interests = [], error = null } = {}) {
 }
 
 test('my judgments become the original judgement shape and bad rows are dropped', async () => {
+  await clearAccountQueries('user-a');
   const c = client({ judgments: [
     { notice_id: 'a/1', verdict: 'relevant', reason: '대상이에요', model: 'm', deadline: '2026-11-10T05:00:00Z', deadline_kind: '마감' },
     { notice_id: 'a/2', verdict: 'maybe', reason: '확인이 필요해요', model: 'm', deadline: null, deadline_kind: null },
@@ -25,10 +27,12 @@ test('my judgments become the original judgement shape and bad rows are dropped'
   assert.deepEqual(c.asked[0].eq, { user_id: 'user-a' }, 'only my own rows are asked for');
   assert.deepEqual(asJudgement(map.get('a/2')).ai, { verdict: 'maybe', reason: '확인이 필요해요', model: 'm' });
   assert.equal(asJudgement(map.get('a/2')).notified, false);
+  await clearAccountQueries('user-a');
   await assert.rejects(loadMyJudgments(client({ error: new Error('boom') }), 'user-a'));
 });
 
 test('every judgment is loaded even past the 1000-row page size (server max rows)', async () => {
+  await clearAccountQueries('user-a');
   const judgments = Array.from({ length: 2345 }, (_, i) => ({ notice_id: `a/${i}`, verdict: 'relevant', reason: '대상이에요', model: 'm', deadline: null, deadline_kind: null }));
   const c = client({ judgments });
   const map = await loadMyJudgments(c, 'user-a');

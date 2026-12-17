@@ -16,7 +16,21 @@ export async function loadLatestNotices(client: SupabaseClient, limit = LATEST_R
   return result.error ? null : (result.data as unknown as Notice[] | null);
 }
 
-export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFile | null> {
+/** 5분마다·탭 복귀 때 공지 1000여 행을 통째로 다시 받지 않게 하는 기억. 서버의 notice_feed_signature(공지 개수와 가장 늦은 변경 시각)가
+ * 그대로이고 15분이 안 지났으면 직전 공지 목록을 쓴다. 출처 목록(작고 기준 시각이 들어 있다)은 항상 새로 읽는다. 공지 표는 계정별 내용이 없어 계정과 무관하다. */
+export interface FeedMemo { signature: string; at: number; notices: NoticesFile['notices'] }
+export const FEED_MEMO_MS = 15 * 60_000;
+export const feedMemoFresh = (memo: { value: FeedMemo | null } | undefined, now = Date.now()): boolean => !!memo?.value && now >= memo.value.at && now - memo.value.at < FEED_MEMO_MS;
+
+/** 서명을 못 읽으면(함수가 아직 없는 DB 등) null이라 기억을 쓰지 않고 전체를 읽는다. */
+export async function readFeedSignature(client: SupabaseClient): Promise<string | null> {
+  const { data, error } = await client.rpc('notice_feed_signature');
+  const row = (Array.isArray(data) ? data[0] : data) as { total?: unknown; latest?: unknown } | null | undefined;
+  if (error || !row || (typeof row.total !== 'number' && typeof row.total !== 'string')) return null;
+  return `${row.total}|${typeof row.latest === 'string' ? row.latest : ''}`;
+}
+
+export async function loadPublicFeed(client: SupabaseClient, memo?: { value: FeedMemo | null }, now = Date.now()): Promise<NoticesFile | null> {
   // external, coop 컬럼이 아직 없는 데이터베이스에서도 피드가 깨지지 않게 한 칸씩 줄여 다시 읽는다.
   const readSources = async () => {
     const read = (columns: string) => client.from('platform_sources').select(columns).order('id');
@@ -35,7 +49,16 @@ export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFil
     const withExpiry = await read(`${NOTICE_COLUMNS},expires_at`);
     return withExpiry.error ? read(NOTICE_COLUMNS) : withExpiry;
   };
-  const [sourceResult, noticeResult] = await Promise.all([readSources(), readNotices()]);
+  // 서명은 공지 조회보다 먼저 읽는다(그 사이 바뀐 공지는 다음 서명 비교에서 걸린다). 기억이 있으면 서명과 출처를 함께 읽는다.
+  const known = feedMemoFresh(memo, now) ? memo!.value : null;
+  let signature: string | null = null;
+  let sourcesRead: Awaited<ReturnType<typeof readSources>> | undefined;
+  if (memo && known) [signature, sourcesRead] = await Promise.all([readFeedSignature(client), readSources()]);
+  else if (memo) signature = await readFeedSignature(client);
+  const reuse = !!known && !!signature && signature === known.signature && !!sourcesRead && !sourcesRead.error;
+  const [sourceResult, noticeResult] = reuse
+    ? [sourcesRead!, { data: known!.notices as unknown[], error: null as unknown }]
+    : await Promise.all([sourcesRead ?? readSources(), readNotices()]);
   if (sourceResult.error || noticeResult.error || !sourceResult.data?.length || !noticeResult.data?.length) return null;
   const sourceRows = sourceResult.data as unknown as { id: string; name: string; url: string; last_success_at: string | null; external?: boolean; coop?: boolean; shared_board?: boolean }[];
   // 일시 중지한 게시판은 더 수집하지 않으니, 외부 중계 게시판(FRESHNESS_EXCLUDED)은 지연이 전체를 끌어내리지 않게 기준 시각에서 뺀다.
@@ -44,10 +67,12 @@ export async function loadPublicFeed(client: SupabaseClient): Promise<NoticesFil
   if (!successes.length) return null;
   // The oldest successful source prevents a failing board from looking freshly updated.
   const generatedAt = successes.reduce((a, b) => Date.parse(a) < Date.parse(b) ? a : b);
+  const notices = [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()];
+  if (memo) memo.value = signature ? { signature, at: reuse ? known!.at : now, notices } : null;
   return { version: 1, generated_at: generatedAt,
     sources: sourceRows.map(({ id, name, url, external, coop, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),
     // 쪽 사이에 행이 끼어들어 경계 행이 두 번 올 수 있으니 id로 한 번만 남긴다(React key 중복 방지).
-    notices: [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()] };
+    notices };
 }
 
 /** 저장에만 남은 공지의 행을 받는다. 피드 범위와 구독 여부에 의존하지 않는다. */

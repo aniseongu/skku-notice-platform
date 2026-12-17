@@ -1,6 +1,11 @@
 // 공통 공지 형식과 화면에서 쓰는 날짜와 분류 계산.
 import { authClient } from './auth';
-import { loadLatestNotices, loadPublicBody, loadPublicFeed } from './platform-data';
+import { feedMemoFresh, loadLatestNotices, loadPublicBody, loadPublicFeed, type FeedMemo } from './platform-data';
+const feedMemo: { value: FeedMemo | null } = { value: null };
+/** 직접 새로고침이나 계정 바뀜 때: 다음 공지 조회는 기억을 쓰지 않고 새로 받는다. */
+export function forgetFeedMemo(): void { feedMemo.value = null; }
+/** 공지 목록 기억을 쓸 수 있는 동안(15분)이면 true. 이때는 최신 120행을 먼저 받는 조회도 건너뛴다(어차피 기억이 맞으면 전체 조회가 없다). */
+export const feedMemoUsable = (): boolean => feedMemoFresh(feedMemo);
 
 // external: 외부 인턴 공고(링커리어, 자소설닷컴, D-026). 성대 공지 탭에는 넣지 않는다.
 // coop: 톨게이트 현장실습(학교 로그인이 필요한 공고). external이기도 하며 인턴 공고 탭이 아닌 현장실습 탭에 보인다.
@@ -125,7 +130,7 @@ export async function fetchJson<T>(name: string, optional = false, signal?: Abor
   // 로그인 설정이 있으면 공지는 로그인한 사용자의 DB에서만 읽는다. 공개 스냅샷으로 대신하지 않는다.
   if (authClient && !(import.meta.env.DEV && requested)) {
     const match = /^notices\/([\w-]+)\/(\d+)\.json$/.exec(name);
-    const live = name === 'notices.json' ? await loadPublicFeed(authClient)
+    const live = name === 'notices.json' ? await loadPublicFeed(authClient, feedMemo)
       : match ? await loadPublicBody(authClient, match[1], match[2], signal) : null;
     if (live) return live as T;
     if (optional) return null;

@@ -1,12 +1,13 @@
 import { preloadSavedReorder } from './lazy-screens';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
+import { clearAccountQueries, startBackfillPoll } from './account-queries';
 import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
   type IconName, type Judgement, type MatchedFile, type Notice, type NoticeBody, type NoticesFile, type Source,
-  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, fetchLatestNotices, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
+  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, fetchLatestNotices, feedMemoUsable, forgetFeedMemo, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
 } from './data';
 import { type SavedNotice, type SavedSort, SAVED_ORDER_LIMIT, loadSaved, orderSaved, parseSavedOrder, savedOrderToStore, storeSaved, toggleSaved } from './saved-notices';
 import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState } from './read-notices';
@@ -327,7 +328,8 @@ export class AppController extends Reactive {
   aiError = '';
   byokStatus: ByokStatus | null = null;
   byokBackfill = 0;
-  private byokPoll: ReturnType<typeof setTimeout> | null = null;
+  private byokPoll: { stop: () => void; refetch: () => void } | null = null;
+  private stopByokPoll(): void { const poll = this.byokPoll; this.byokPoll = null; poll?.stop(); }
   byokLoading = false;
   byokBusy = false;
   byokError = '';
@@ -695,9 +697,11 @@ export class AppController extends Reactive {
             this.selectedId = null; this.openedId = null;
             void clearDetailCache(previousUserId);
             void clearBodyCache(previousUserId);
+            void clearAccountQueries(previousUserId);
           }
           if (previousUserId && !userId) {
             void clearListCache(previousUserId);
+            void clearAccountQueries(previousUserId);
             void clearSettingsCache(previousUserId);
             void clearAdminCache(previousUserId);
           }
@@ -717,7 +721,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; } this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
+          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
@@ -885,10 +889,12 @@ export class AppController extends Reactive {
     if (this.authReady === false || this.gated) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
+    if (manual || initial) forgetFeedMemo();
     const current = () => seq === this.feedSeq && epoch === this.subscriptionsEpoch && userId === this.authUserId;
     let fullDone = false;
     this.loading = true;
-    if (userId) void this.showLatestFirst(userId, epoch, seq, () => fullDone);
+    // 공지 목록 기억이 쓸 만하면(서명이 같으면 전체 조회가 없으므로) 최신 120행 조회를 따로 하지 않는다. 서명이 달라 전체를 받게 되면 그 결과가 곧 정답이다.
+    if (userId && !feedMemoUsable()) void this.showLatestFirst(userId, epoch, seq, () => fullDone);
     try {
       const notices = await retryFeed(() => fetchJson<NoticesFile>('notices.json'), current);
       fullDone = true;
@@ -916,6 +922,7 @@ export class AppController extends Reactive {
       }
       remember('has-coop', this.hasCoop() ? '1' : '0');
       if (userId && !initial) {
+        if (this.byokBackfill > 0) this.byokPoll?.refetch();   // 판정 채우기 남은 수는 공지 새로고침 때마다 한 번 더 읽는다(수만 읽는 작은 요청)
         void this.refreshMyDeadlines(userId, epoch);
         this.mineSync = this.refreshMine(userId, epoch);
         void this.refreshMyTranslations(userId, epoch);
@@ -1862,10 +1869,10 @@ export class AppController extends Reactive {
 
 
   /** 내 판정과 관심 키워드를 다시 읽는다. 로그인할 때와 공지를 새로 불러올 때 부른다. */
-  async refreshMine(userId: string, epoch: number): Promise<void> {
+  async refreshMine(userId: string, epoch: number, force = false): Promise<void> {
     if (!authClient) return;
     if (this.opportunitiesStatus === 'failed') void this.refreshOpportunities(userId, epoch);
-    const [judgments, interests, statuses, waiting] = await Promise.all([loadMyJudgments(authClient, userId).catch(() => null), loadMyInterests(authClient).catch(() => null), loadGraduationStatuses(authClient, userId).catch(() => null), loadMyAiWaiting(authClient).catch(() => null)]);
+    const [judgments, interests, statuses, waiting] = await Promise.all([loadMyJudgments(authClient, userId, force).catch(() => null), loadMyInterests(authClient).catch(() => null), loadGraduationStatuses(authClient, userId, force).catch(() => null), loadMyAiWaiting(authClient).catch(() => null)]);
     if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
     if (waiting) { this.liveListFields.add('aiWaiting'); this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
     if (judgments) { this.liveListFields.add('judgments'); this.myJudgments = judgments; }
@@ -2652,22 +2659,27 @@ export class AppController extends Reactive {
     }
   }
 
-  // 키를 등록한 뒤 워커가 이미 모인 공지를 채우는 동안 남은 수를 1분마다 다시 읽는다. 0이 되거나 계정이 바뀌면 멈춘다.
+  // 키를 등록한 뒤 워커가 이미 모인 공지를 채우는 동안 남은 수만 가끔 확인한다(account-queries.ts의 startBackfillPoll).
+  // 간격은 1분부터 두 배씩 늘어 최대 10분, 0이 되거나 같은 수가 3번 연속이거나 30분이 지나면 멈춘다.
+  // 수가 줄었을 때만 내 판정의 변경분을 받는다(전체 목록을 다시 받지 않는다).
   async refreshByokBackfill(userId: string, epoch: number): Promise<void> {
-    if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; }
+    this.stopByokPoll();
     if (!authClient || !this.byokStatus || this.byokStatus.disabled) { this.byokBackfill = 0; return; }
-    const count = await loadByokBackfillCount(authClient);
-    if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId) return;
-    this.byokBackfill = count;
-    this.recordAiSettings(userId, epoch);
-    if (count > 0) {
-      this.byokPoll = setTimeout(() => {
-        this.byokPoll = null;
-        if (epoch === this.subscriptionsEpoch && this.authUserId === userId) {
-          void this.refreshByokBackfill(userId, epoch).then(() => this.refreshMine(userId, epoch));
-        }
-      }, 60_000);
-    }
+    const client = authClient;
+    const current = () => epoch === this.subscriptionsEpoch && this.authUserId === userId;
+    let first = true;
+    const firstCount = new Promise<void>((resolve) => {
+      this.byokPoll = startBackfillPoll({
+        userId, load: () => loadByokBackfillCount(client),
+        onCount: (count) => {
+          if (current()) { this.byokBackfill = count; this.recordAiSettings(userId, epoch); }
+          if (first) { first = false; resolve(); }
+        },
+        onDecrease: () => { if (current()) void this.refreshMine(userId, epoch, true); },
+      });
+      setTimeout(resolve, 5000);
+    });
+    await firstCount;
   }
 
   // 키는 요청 한 번에만 쓰고 앱 상태에는 두지 않는다. 계정이 바뀌면 결과를 버린다.
@@ -3093,7 +3105,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, requestedEpoch)) return;
       const epoch = this.advanceAccountEpoch();
       const isCurrent = () => this.isCurrentAccount(userId, epoch);
-      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId), clearBodyCache(userId), clearAdminCache(userId)]);
+      await Promise.all([clearListCache(userId), clearSettingsCache(userId), clearDetailCache(userId), clearBodyCache(userId), clearAdminCache(userId), clearAccountQueries(userId)]);
       await releaseInbox(userId, { isCurrent });
       await this.releasePush(userId, isCurrent);
       if (!isCurrent()) return;
@@ -3170,7 +3182,7 @@ export class AppController extends Reactive {
     try {
       await removeByokKey(authClient);
       if (epoch === this.subscriptionsEpoch) { this.byokStatus = null; this.byokBackfill = 0; this.recordAiSettings(userId, epoch); this.refreshWaitingAfterAiChange(userId, epoch); }
-      if (this.byokPoll) { clearTimeout(this.byokPoll); this.byokPoll = null; }
+      this.stopByokPoll();
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 지우지 못했어요.';
     } finally {

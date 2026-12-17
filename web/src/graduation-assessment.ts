@@ -2,6 +2,9 @@
 // 이 모듈은 본인 행만 읽고 "확인 요청"만 쓴다. 결과를 "인정"이라고 말하지 않는다(최종 인증은 학과와 학교가 한다).
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAllRows } from './paged-rows.ts';
+import { deltaSource } from './delta-sync.ts';
+import { fetchMine } from './account-queries.ts';
+import { loadTombstones, mergeTombstones } from './ai-tombstones.ts';
 import type { UserProfile } from './profile.ts';
 import type { WorkPeriod } from './keyword-match.ts';
 
@@ -207,26 +210,44 @@ export function gradParts(statuses: GraduationStatuses | undefined, tracks: Visi
   return parts;
 }
 
-/** 내 판정 결과의 요약만 한 번에 읽는다(목록 표지와 "인턴십 충족만 보기"에 쓴다). */
-export async function loadGraduationStatuses(client: SupabaseClient, userId: string): Promise<Map<string, GraduationStatuses>> {
-  const { data, error } = await readAllRows<Record<string, unknown>>((from, to) => client.from('user_notice_graduation_assessments').select('notice_id,department,university_3p,facts')
-    .eq('user_id', userId).eq('status', 'READY').order('notice_id', { ascending: true }).range(from, to));
-  if (error) throw error;
-  // 상세와 같은 기준(displayStatus)으로 읽는다: 조건부라도 확인할 것이 남았으면 확인 필요, 통과한 검사뿐이면 가능.
-  const read = (value: unknown): Status | null => {
-    const raw = value as { status?: unknown; checks?: unknown } | null;
-    if (!STATUSES.includes(raw?.status as Status)) return null;
-    if (raw?.status !== 'CONDITIONAL') return raw?.status as Status;
-    const results = Array.isArray(raw.checks) ? raw.checks.map((c) => (c as { result?: unknown } | null)?.result) : [];
-    return results.length > 0 && results.every((r) => r === 'pass') ? 'LIKELY' : 'NEEDS_REVIEW';
-  };
-  const period = (value: unknown): WorkPeriod | undefined => {
-    const facts = value as { start_date?: unknown; end_date?: unknown; duration_days?: unknown } | null;
-    if (!facts) return undefined;
-    const text = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-    return { start: text(facts.start_date), end: text(facts.end_date), days: typeof facts.duration_days === 'number' ? facts.duration_days : null };
-  };
-  return new Map((data ?? []).map((row) => [String(row.notice_id), { dept: read(row.department), p3: read(row.university_3p), period: period(row.facts) }]));
+/** 상세와 같은 기준(displayStatus)의 목록용 단계: 조건부라도 확인할 것이 남았으면 확인 필요, 통과한 검사뿐이면 가능.
+ * 서버의 my_graduation_statuses(grad_display_status)가 같은 계산을 한다. 둘이 같은 결과인지는 시험이 고정한다. */
+export function listStatus(value: unknown): Status | null {
+  const raw = value as { status?: unknown; checks?: unknown } | null;
+  if (!STATUSES.includes(raw?.status as Status)) return null;
+  if (raw?.status !== 'CONDITIONAL') return raw?.status as Status;
+  const results = Array.isArray(raw.checks) ? raw.checks.map((c) => (c as { result?: unknown } | null)?.result) : [];
+  return results.length > 0 && results.every((r) => r === 'pass') ? 'LIKELY' : 'NEEDS_REVIEW';
+}
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/;
+const dateText = (v: unknown) => (typeof v === 'string' && DATE_TEXT.test(v) ? v : null);
+
+/** 서버 목록 요약 행(my_graduation_statuses) 하나를 목록 표지용 값으로. 결과가 아직 없는 행(ready가 false)은 null이라 목록에서 빠진다. */
+export function parseGraduationSummary(row: Record<string, unknown>): GraduationStatuses | null {
+  if (row.ready !== true) return null;
+  const status = (v: unknown) => (STATUSES.includes(v as Status) ? v as Status : null);
+  const out: GraduationStatuses = { dept: status(row.dept), p3: status(row.p3) };
+  if (row.has_facts === true) out.period = { start: dateText(row.start_date), end: dateText(row.end_date), days: typeof row.duration_days === 'number' ? row.duration_days : null };
+  return out;
+}
+
+const graduationSource = deltaSource<GraduationStatuses>('graduation');
+
+/** 내 졸업요건 판정의 목록용 요약만 읽는다(목록 표지와 "인턴십 충족만 보기"). facts·department·university_3p 전체 JSON은 받지 않는다(상세가 한 건씩 읽는다).
+ * 처음엔 전체, 그 뒤에는 updated_at이 바뀐 행만 합친다. */
+export async function loadGraduationStatuses(client: SupabaseClient, userId: string, force = false): Promise<Map<string, GraduationStatuses>> {
+  return fetchMine('graduation', userId, () => graduationSource.load(userId, async (since) => {
+    // 전체 받기는 notice_id 순서(쪽 사이에 행이 바뀌어도 안정적), 변경분은 updated_at 순서.
+    const { data, error } = await readAllRows<Record<string, unknown>>((from, to) => {
+      const query = client.rpc('my_graduation_statuses', { p_since: since });
+      return (since ? query.order('updated_at', { ascending: true }) : query).order('notice_id', { ascending: true }).range(from, to);
+    });
+    if (error) throw error;
+    const changed = data.filter((row) => typeof row.notice_id === 'string').map((row) => ({
+      id: row.notice_id as string, updatedAt: typeof row.updated_at === 'string' ? row.updated_at : null, value: parseGraduationSummary(row),
+    }));
+    return since ? mergeTombstones(changed, await loadTombstones(client, userId, 'graduation', since)) : changed;
+  }), force);
 }
 
 /** 학과에 문의할 때 붙여 넣을 질문. 개인 정보는 넣지 않는다. */

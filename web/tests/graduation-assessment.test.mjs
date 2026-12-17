@@ -176,8 +176,13 @@ test('목록 표지는 상세와 같은 기준이다: 조건부라도 확인할 
     { notice_id: 'a', department: { status: 'CONDITIONAL', checks: [{ result: 'pass' }, { result: 'unknown' }] }, university_3p: { status: 'CONDITIONAL', checks: [{ result: 'unknown' }] }, facts: null },
     { notice_id: 'b', department: { status: 'LIKELY', checks: [] }, university_3p: { status: 'CONDITIONAL', checks: [{ result: 'pass' }] }, facts: null },
   ];
-  const query = { select: () => query, eq: () => query, order: () => query, range: async (from, to) => ({ data: rows.slice(from, to + 1), error: null }) };
-  const map = await loadGraduationStatuses({ from: () => query }, 'u');
+  // 서버 요약(my_graduation_statuses)이 같은 계산을 하므로 클라이언트 계산(listStatus)으로 행 요약을 만들어 같은 경로에 넣는다.
+  const { listStatus } = await import('../src/graduation-assessment.ts');
+  const summary = rows.map((r) => ({ notice_id: r.notice_id, ready: true, dept: listStatus(r.department), p3: listStatus(r.university_3p), has_facts: false, updated_at: '2026-12-17T00:00:00Z' }));
+  const query = { order: () => query, range: async (from, to) => ({ data: summary.slice(from, to + 1), error: null }) };
+  const { clearAccountQueries } = await import('../src/account-queries.ts');
+  await clearAccountQueries('u');
+  const map = await loadGraduationStatuses({ rpc: () => query }, 'u');
   assert.deepEqual([map.get('a').dept, map.get('a').p3], ['NEEDS_REVIEW', 'NEEDS_REVIEW']);
   assert.deepEqual([map.get('b').dept, map.get('b').p3], ['LIKELY', 'LIKELY']);
   assert.deepEqual(gradParts(map.get('a'), { dept: true, p3: true }), []);
