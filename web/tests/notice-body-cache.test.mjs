@@ -18,7 +18,7 @@ const newBody = { id: notice.id, body: '새 본문' };
 
 function setup({ owner = null, cached = null } = {}) {
   const requests = [], writes = [];
-  const Controller = script.runInNewContext({
+  const Controller = script.runInNewContext({ isRestricted: () => false, restriction: { probe() {} },
     fetchBody: (_notice, signal, publish) => new Promise((resolve) => requests.push({ generation: app.generatedAt, resolve, signal, publish })),
     authClient: null, mergeBodySnapshot, retryFeed,
     loadBodyCache: () => typeof cached === 'function' ? cached() : Promise.resolve(cached),

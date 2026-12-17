@@ -21,7 +21,7 @@ beforeEach(() => { mem.clear(); setLocalOwner('u'); });
 
 function make({ details = async () => [], rows, versions = new Map(), readComplete = true, session = 'u', sessionIsFn, load, tombstonesFn, savedIds = new Set(), complete = true, rpc = async () => ({ error: null }) }) {
   const run = { stored: [], savedWrites: [] };
-  const Controller = new vm.Script(code).runInNewContext({
+  const Controller = new vm.Script(code).runInNewContext({ isRestricted: () => false, restriction: { probe() {} },
     Date, authClient: { rpc }, client: undefined, mergeReadStates, parseReadState, readIds, setReadState, connectionChain,
     loadSavedNoticeDetails: details, loadSavedApplied, storeSavedApplied,
     loadNoticeStates: load ?? (async () => ({ savedIds, savedComplete: complete, read: { v: 2, entries: rows }, readVersions: versions, readComplete })),

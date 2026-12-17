@@ -21,7 +21,7 @@ const read = (order, extra = {}) => ({ available: true, order, unset: false, tok
 
 function make({ boardLoad, board = [], saved = [], boardRead = read([]), savedRead = read([]), rpc, kindsLoad, saveKind, boardSave } = {}) {
   const run = { boardSaves: [], savedSaves: [], rpcCalls: [], toasts: [] };
-  const Controller = new vm.Script(code).runInNewContext({
+  const Controller = new vm.Script(code).runInNewContext({ isRestricted: () => false, restriction: { probe() {} },
     JSON, Date, BOARD_ORDER_LIMIT: 200, SAVED_ORDER_LIMIT: 200, OrderRpcMissing,
     authClient: {}, decideOrder, decideOrderToken, loadOrderSync, markOrderPending, settleOrderUpload, storeOrderSync, pullDue, runPullSteps,
     parseBoardOrder: (x) => x, parseSavedOrder: (x) => x,
