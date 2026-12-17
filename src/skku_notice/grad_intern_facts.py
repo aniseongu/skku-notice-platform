@@ -356,28 +356,62 @@ IT_DEPT = re.compile(
     r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어", re.I)
 
 
-# 직무 이름에서만 찾는 AI·AX·IT 직무(제목, "모집분야"류 이름표 줄, 괄호 속 직무 목록). 회사·팀 소개, 담당 업무 문장, 고객사 목록은 보지 않는다.
-IT_ROLE = re.compile(
-    r"(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입)"
-    r"|(?<![A-Za-z])AI\s*(?:신규\s*사업|사업|서비스)\s*(?:PM\b|PO\b|기획|담당)|(?<![A-Za-z])(?:AX|DX)(?![A-Za-z])"
+# 직무 이름에서만 찾는 AI·AX·IT 직무. 직무 이름표("모집분야", "포지션" 등)가 있으면 그 줄의 직무 이름만, 이름표가 없을 때만 제목을 본다.
+# 회사·팀 소개, 담당 업무 문장·글머리 줄, 고객사 목록은 보지 않는다. 직무 이름은 / , · ( ) 로 나눈 조각 단위로 판단한다.
+_IT_TAIL = r"(?:인턴|업무|담당|팀|직무|파트|기획|PM|PO|Product)"
+IT_ROLE_TOKEN = re.compile(
+    r"(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입|인턴|업무|팀|직무|파트)"
+    r"|(?<![A-Za-z])AI\s*(?:신규\s*사업|사업|서비스)\s*(?:PM\b|PO\b|기획|담당)"
+    r"|(?<![A-Za-z])(?:AX|DX)(?![A-Za-z])(?=\s*$|\s*" + _IT_TAIL + r"|\s+\S+\s*팀)"
     r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
-    r"|데이터\s*(?:엔지니어|사이언티스트|분석가)", re.I)
-ROLE_LABEL = re.compile(r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|직무|Position)\s*\]?\s*[:：|]?[ \t]*", re.I)
+    r"|데이터\s*(?:엔지니어|사이언티스트|분석가)|Data\s*(?:Scientist|Analyst|Engineer)|(?<![A-Za-z])(?:AI|ML)\s*Engineer|MLOps|AI\s*Researcher", re.I)
+ROLE_LABEL = re.compile(r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|직무(?!\s*(?:기술서|설명|내용|소개))|Position)\s*\]?[ \t]*[:：|]?[ \t]*", re.I)
+_NOT_VALUE_LINE = re.compile(r"^\s*(?:[-•·※▪*✅◦○●■□]|\d+[.)]|(?:담당\s*업무|주요\s*업무|자격|우대|지원|근무|모집\s*(?:기간|인원|분야|직무|부문))|\[)")
+_ROLE_SPLIT = re.compile(r"[/,·()\[\]_|]|\s-\s")
 
 
-def role_segments(title: str, body: str) -> list[str]:
-    """직무 이름이 적힌 곳만 모은다: 제목, 그리고 이름표 줄과 그 뒤 두 줄(300자까지)."""
-    parts = [title or ""]
+def _role_lines(body: str) -> list[str]:
+    lines: list[str] = []
     for label in ROLE_LABEL.finditer(body or ""):
-        parts.append("\n".join((body[label.end():label.end() + 300]).split("\n")[:3]))
-    return parts
+        rest_end = body.find("\n", label.end())
+        rest = body[label.end():rest_end if rest_end >= 0 else len(body)].strip()
+        if rest:
+            lines.append(rest)  # 이름표 줄에 값이 있으면 그 줄만 본다
+            continue
+        following = body[label.end():].split("\n")[1:6] if rest_end >= 0 else []
+        taken = 0
+        for line in following:
+            if not line.strip():
+                continue
+            if _NOT_VALUE_LINE.search(line) or taken >= 2:
+                break
+            lines.append(line.strip())
+            taken += 1
+    return lines
 
 
-def it_role_hit(title: str, body: str) -> str | None:
-    for part in role_segments(title, squeeze(body)[:MAX_TEXT]):
-        if match := IT_ROLE.search(part):
-            return match.group(0)
-    return None
+def _role_name(token: str, match: re.Match[str]) -> str:
+    before = token[:match.start()].split()
+    prefix = f"{before[-1]} " if before and re.fullmatch(r"[A-Za-z&]{2,10}", before[-1]) else ""
+    return (prefix + match.group(0)).strip()
+
+
+def it_role_hit(title: str, body: str, *, with_mix: bool = False):
+    """직무 이름에서 찾은 AI·AX·IT 직무 이름(없으면 None). with_mix면 (이름, 이름표 줄에서 찾았나, 비SW 직무도 함께 있나)."""
+    lines = _role_lines(squeeze(body)[:MAX_TEXT])
+    from_label = bool(lines)
+    tokens = [t.strip() for line in (lines or [title or ""]) for t in _ROLE_SPLIT.split(line) if t.strip()]
+    name: str | None = None
+    others = False
+    for token in tokens:
+        match = IT_ROLE_TOKEN.search(token)
+        if match and name is None:
+            name = _role_name(token, match)
+        elif not match and NON_SW_WORDS.search(SW_DESIGN.sub(" ", token)):
+            others = True
+    if with_mix:
+        return (name, from_label, others) if name else None
+    return name
 
 
 # 표로 된 공고(그림 글자 포함)는 "모집분야 | 일반사무 | 26명"처럼 이름표와 값이 다른 줄에 흩어져 "담당 업무: ..." 한 줄 형태로 읽히지 않는다.
@@ -395,12 +429,12 @@ IT_ROLE_MARK = re.compile(r"(?:개발|전산|정보\s*통신|IT|디지털|데이
 def static_task_category(title: str, body: str) -> tuple[str, str] | None:
     """(분야, 근거 문장) 또는 None. 코드만으로 뚜렷하게 정할 수 있을 때만 답한다."""
     body = squeeze(body)[:MAX_TEXT]
-    if hit := it_role_hit(title, body):
-        # 직무 이름에 AI·AX·IT가 있다. 다른 비SW 직무도 함께 나열됐으면 일부 직무만 해당(mixed_it), 아니면 그 직무 분야로 본다.
-        others = SW_DESIGN.sub(" ", "\n".join(role_segments(title, body))).replace(hit, " ")
-        return ("mixed_it", hit) if NON_SW_WORDS.search(others) else ("data_ai", hit)
     # 뚜렷한 직무 표기("일반사무 26명")가 가장 믿을 만한 근거다. 우대·가점 자격증 목록의 단어("데이터분석전문가")에 흔들리지 않게 먼저 본다.
     role = ROLE_HEADCOUNT.search(body) or ROLE_AFTER_LABEL.search(body) or ROLE_AFTER_HEADER.search(body) or ROLE_OWN_LINE.search(body)
+    found = it_role_hit(title, body, with_mix=True)
+    if found and (found[1] or not role):
+        # 직무 이름에 AI·AX·IT가 있다. 다른 비SW 직무도 함께 나열됐으면 일부 직무만 해당(mixed_it), 아니면 그 직무 분야로 본다.
+        return ("mixed_it" if found[2] else "data_ai", found[0])
     if role and not IT_TRACK.search(body) and not IT_ROLE_MARK.search(body) and not IT_DEPT.search(body):
         quote = role.group(0)
         return "non_software", quote.split("\n")[-1].strip(" |\t") or quote.strip()   # 근거 문장은 원문에 있는 한 줄이어야 한다
@@ -585,7 +619,7 @@ SYSTEM = (
     "개발·디자인·리서치(웹 디자인 포함)는 application_embedded, 클라우드·인프라는 cloud_platform, 데이터 분석·인공지능·머신러닝 학습 데이터 라벨링·데이터 품질 검증은 data_ai, 시스템·네트워크는 "
     "system_network, 보안은 security, 소프트웨어 테스트·품질 보증은 software_qa, 소프트웨어와 무관한 업무(영업, 회계, 행정, "
     "기계 점검 등)는 non_software, 그 밖이거나 업무가 안 적혀 있으면 unknown입니다. AI·AX(기획·PM·컨설턴트·엔지니어·전환·도입)와 IT·전산·DX·디지털·데이터 직무는 소프트웨어 업무입니다(data_ai 등). 모집 직무가 여러 개이면 "
-    "첫 직무만 보지 말고 나열된 모든 직무를 보세요. 그중 AI·AX·IT 직무가 있으면 영업 같은 다른 직무가 먼저 나와도 non_software로 답하지 말고 그 직무를 tasks에 넣으세요. 날짜는 근무(실습) 기간이며 모집 마감일이 아닙니다. YYYY-MM-DD로 쓰세요. duration_months는 "
+    "첫 직무만 보지 말고 나열된 모든 직무를 보세요. 그중 AI·AX·IT 직무가 있으면 영업 같은 다른 직무가 먼저 나와도 non_software로 답하지 말고 그 직무를 tasks에 넣으세요. 단, 직무 이름(모집분야·포지션)이 AI·AX·IT일 때만 해당하며 업무 설명 문장 속 단어는 직무로 보지 마세요. \"디지털\" 하나만으로 소프트웨어로 보지 마세요(디지털 마케팅은 non_software). 날짜는 근무(실습) 기간이며 모집 마감일이 아닙니다. YYYY-MM-DD로 쓰세요. duration_months는 "
     "시작·종료일 없이 \"5개월\"처럼 기간만 적힌 경우의 개월 수입니다. 공고 본문과 \"그림에서 읽은 글\"(이미지 글자)에 모두 근무 기간, 회사 이름, 직무가 있을 수 있으니 둘 다 보세요. explicitly_stated_hours는 "
     "공고에 총 근무 시간이 적힌 경우만 쓰세요. 1일·주당 근무시간을 총 시간 칸에 쓰지 마세요. academic_credit은 학점이 적힌 경우만 쓰세요. 값을 쓴 항목마다 공고 원문에서 "
     "그대로 옮긴 짧은 근거 문장을 evidence에 넣으세요. 공고에는 본문, \"요약:\" 줄(이 학생의 Gemini가 만든 요약), 그림에서 읽은 글(잡음이 많음)이 "
@@ -809,7 +843,10 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
         values["task_category"] = "mixed_it"
         evidence.append({"field": "tasks", "quote": dept_name})
         # 판정 문구가 첫 직무(영업 등)가 아니라 이 IT 직무 이름을 적도록 직무 목록 맨 앞에 둔다
+        if dept_name in tasks:
+            tasks.remove(dept_name)
         tasks.insert(0, dept_name)
+        del tasks[5:]
 
     verdict, reason = judgment or (None, None)
     from_judgment = False

@@ -787,3 +787,32 @@ def test_ai_ax_mentions_outside_roles_stay_non_software():
     for title, body in cases:
         assert _category(title, body) == "non_software", title
         assert _category(title, body, None) != "mixed_it", title
+
+
+def test_role_label_window_ignores_bullets_and_compound_labels():
+    cases = [
+        ("[A사] 마케팅 인턴", "모집분야: 마케팅\n- AI 기획 및 도입 지원 보고서"),
+        ("[B사] 총무 인턴", "직무: 총무\n- Dx 비용 정산"),
+        ("[C사] 해외영업 인턴", "직무: 해외영업\n- 데이터 분석가 지원 업무"),
+        ("[D사] 마케팅 인턴", "직무기술서\n담당 직무: 마케팅\nAX 담당자 협업"),
+        ("[E사] 일반사무 인턴", "직무: 일반사무\nAX 고객사: 삼성, LG"),
+        ("[DX Lab] 인턴 모집", "모집분야: 회계\n회계 보조"),
+    ]
+    for title, body in cases:
+        assert _category(title, body) == "non_software", title
+        assert _category(title, body, None) != "mixed_it", title
+        assert gf.it_role_hit(title, body) is None, title
+
+
+def test_english_it_role_names_are_software_roles():
+    for role in ("Data Scientist", "Data Analyst", "Data Engineer", "AI Engineer", "ML Engineer", "MLOps", "AI Researcher"):
+        assert gf.it_role_hit(f"[예시] {role} 인턴", "회사 소개") is not None, role
+        assert _category("[예시] 영업 인턴", f"모집분야: 영업, {role}") in ("mixed_it", "data_ai"), role
+
+
+def test_role_name_is_full_token_in_evidence():
+    extracted = gf.build_facts(GC_TITLE, GC_BODY, {"task_category": "non_software", "tasks": ["ETC 전문의약품 영업(병/의원)"],
+                                                   "evidence": [{"field": "tasks", "quote": "ETC 전문의약품 영업(병/의원)"}]})
+    assert "AX Product Manager" in [e["quote"] for e in extracted.evidence]
+    assert len(extracted.facts.roles) <= 5
+    assert gf.it_role_hit("[LG전자] 채용브랜딩 / HR AX", "") == "HR AX"
