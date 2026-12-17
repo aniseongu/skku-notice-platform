@@ -2,6 +2,7 @@ import { preloadSavedReorder } from './lazy-screens';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
+import { isRestricted, restriction } from './service-restriction.ts';
 import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
@@ -887,6 +888,8 @@ export class AppController extends Reactive {
 
   async refresh(initial = false, manual = false) {
     if (this.authReady === false || this.gated) return;
+    // Supabase 요청 제한(402) 중에는 자동 새로고침을 조용히 건너뛰고 화면·기기 캐시의 목록을 그대로 둔다. 직접 새로고침만 한 번 시험한다.
+    if (manual) restriction.probe(); else if (!initial && isRestricted()) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
     if (manual || initial) forgetFeedMemo();
@@ -2239,7 +2242,7 @@ export class AppController extends Reactive {
    */
   async pullReads(manual = false): Promise<void> {
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!client || !userId || this.stateSyncedEpoch !== epoch) return;
+    if (!client || !userId || this.stateSyncedEpoch !== epoch || (!manual && isRestricted())) return;
     if (this.readPulling) {
       if (!manual) return;
       // The running request may predate a change on another device. Queue one fresh read.
@@ -2310,7 +2313,7 @@ export class AppController extends Reactive {
    */
   async pullAccountData(): Promise<void> {
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!client || !userId || !pullDue(Date.now(), this.accountPulledAt, this.accountDataLoaded && this.stateSyncedEpoch === epoch, this.accountPulling)) return;
+    if (!client || !userId || isRestricted() || !pullDue(Date.now(), this.accountPulledAt, this.accountDataLoaded && this.stateSyncedEpoch === epoch, this.accountPulling)) return;
     this.accountPulling = true; this.accountPulledAt = Date.now();
     const current = () => this.isCurrentAccount(userId, epoch);
     try {

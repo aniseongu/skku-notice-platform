@@ -3,6 +3,8 @@
 export type ErrorKind = 'error' | 'rejection' | 'react' | 'handled';
 export interface ErrorPayload { p_kind: ErrorKind; p_message: string; p_stack: string | null; p_route: string; p_version: string; p_ua: string }
 
+import { isRestricted } from './service-restriction.ts';
+
 const MAX_PER_SESSION = 10;
 
 /** 주소의 쿼리·해시를 지우고 이메일·JWT·긴 토큰 모양 글자를 가린 뒤 자른다. */
@@ -95,7 +97,7 @@ let reporter: Reporter | null = null;
 function post(payload: ErrorPayload) {
   const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-  if (!url || !key || !key.startsWith('sb_publishable_')) return;
+  if (!url || !key || !key.startsWith('sb_publishable_') || isRestricted()) return;
   try {
     void fetch(`${url}/rest/v1/rpc/report_client_error`, {
       method: 'POST', keepalive: true, credentials: 'omit',

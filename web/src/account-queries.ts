@@ -1,5 +1,6 @@
 import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { clearMineCache } from './delta-sync.ts';
+import { restriction } from './service-restriction.ts';
 
 // (gcTime을 끝없이 둔 것은 결과가 계정별 키로만 쌓이고 로그아웃·계정 바뀜 때 removeQueries로 비우기 때문이다.)
 // 계정별 데이터 조회의 공용 틀(TanStack Query의 QueryClient, 화면 없이 쓴다): 같은 키의 동시 요청 합치기, staleTime 안의 반복 요청 생략,
@@ -47,7 +48,7 @@ export function startBackfillPoll(opts: { userId: string; load: () => Promise<nu
     refetchInterval: (query) => {
       const count = query.state.data;
       if (stopped || typeof count !== 'number' || count <= 0 || now() - changedAt >= BACKFILL_IDLE_MS) return false;
-      return backfillDelay(query.state.dataUpdateCount);
+      return Math.max(backfillDelay(query.state.dataUpdateCount), restriction.remainingMs());   // 요청 제한(402) 중에는 풀릴 때까지 기다린다
     },
   });
   const unsubscribe = observer.subscribe(() => {});
