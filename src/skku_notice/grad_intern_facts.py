@@ -326,7 +326,7 @@ TASK_LABEL = re.compile(r"(?:\[?\s*담당\s*업무\s*\]?|모집\s*직무|주요\
 TASK_SECTION = re.compile(r"(?:\[?\s*담당\s*업무\s*\]?|모집\s*직무|주요\s*업무|하는\s*일)\s*[:：]?\s*(.{20,900}?)(?=\n\s*\n\s*\n|\[\s*(?:접수|자격|우대|근무|복리|채용|지원)|자격\s*요건|우대\s*(?:사항|조건)|$)", re.S)
 SW_WORDS: dict[str, re.Pattern[str]] = {
     "application_embedded": re.compile(r"UI\s*/?\s*UX|\bUI\s*(?:디자인|디자이너)|웹\s*디자인|UX\s*리서치|프로덕트\s*디자인|앱\s*디자인|소프트웨어\s*개발|SW\s*개발|프로그래밍|프론트\s*엔드|백\s*엔드|웹\s*개발|앱\s*개발|모바일\s*앱|임베디드|펌웨어|게임\s*개발|클라이언트\s*개발|서버\s*개발|Android|iOS|React|Spring|\bJava\b|Python|C\+\+|JavaScript|TypeScript|Kotlin|Swift|\bSQL\b|코딩|알고리즘|프로그램\s*(?:개발|제작)|(?:앱|웹|서비스|플랫폼|시스템|서버|API|SW|S/W|소프트웨어|게임|AI|데이터)\s*개발|개발자|프로그래머|\bdeveloper\b|software engineer", re.I),
-    "data_ai": re.compile(r"데이터\s*(?:라벨링|레이블링|어노테이션)|\bannotation\b|학습\s*데이터|모델\s*학습|\bML\b|데이터\s*품질\s*(?:검증|관리|개선)|데이터\s*분석|데이터\s*엔지니어|데이터\s*사이언|통계\s*분석|데이터\s*베이스|\bDBA\b|머신\s*러닝|딥\s*러닝|AI\s*모델|인공지능\s*(?:모델|개발)|LLM|MLOps|data\s*(?:scientist|engineer|analyst)", re.I),
+    "data_ai": re.compile(r"(?<![A-Za-z])AX(?![A-Za-z])|(?<![A-Za-z])AI\s*(?:신규\s*사업\s*)?(?:PM\b|PO\b|기획|컨설턴트|Consultant|전환|도입)|데이터\s*(?:라벨링|레이블링|어노테이션)|\bannotation\b|학습\s*데이터|모델\s*학습|\bML\b|데이터\s*품질\s*(?:검증|관리|개선)|데이터\s*분석|데이터\s*엔지니어|데이터\s*사이언|통계\s*분석|데이터\s*베이스|\bDBA\b|머신\s*러닝|딥\s*러닝|AI\s*모델|인공지능\s*(?:모델|개발)|LLM|MLOps|data\s*(?:scientist|engineer|analyst)", re.I),
     "cloud_platform": re.compile(r"클라우드|인프라|DevOps|Kubernetes|\bAWS\b|\bGCP\b|Azure", re.I),
     "system_network": re.compile(r"시스템\s*(?:운영|엔지니어|관리)|IT\s*(?:인프라|운영)|네트워크\s*(?:운영|엔지니어|구축)|서버\s*(?:운영|관리)"),
     "security": re.compile(r"정보\s*보호|보안\s*(?:관제|운영|엔지니어|점검)|침투\s*테스트|사이버\s*보안", re.I),
@@ -353,7 +353,12 @@ IT_TRACK = re.compile(r"디지털\s*[·ㆍ・,/]?\s*IT\s*(?:\(\s*\d+\s*명|관�
 # "AI 활용 능력 우수자", "컴퓨터 활용", "IT 자격증 우대" 같은 자격·우대 말과 회사 소개의 "디지털 전환"은 업무가 아니므로 잡지 않는다.
 IT_DEPT = re.compile(
     r"전산\s*(?:팀|실|부서)|정보\s*시스템\s*(?:팀|실)|(?<![A-Za-z])IT\s*(?:팀|운영\s*팀|기획|업무\s*지원|부서)|(?<![A-Za-z])DX\s*(?:팀|추진)"
-    r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어", re.I)
+    r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어"
+    # 여러 직무를 나열한 공고 속 IT 직무 이름("AX Product Manager", "AI 기획 담당자"). 상품기획·MD처럼 IT와 무관한 기획·PM은 AX·AI·DX·디지털·앱·서비스 같은 말이 붙을 때만 잡는다.
+    r"|(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입)"
+    r"|(?<![A-Za-z])AI\s*(?:신규\s*사업|사업|서비스)\s*(?:PM\b|PO\b|기획|담당)|(?<![A-Za-z])AX(?![A-Za-z])"
+    r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
+    r"|데이터\s*(?:엔지니어|사이언티스트|분석가|분석\s*담당)", re.I)
 
 
 # 표로 된 공고(그림 글자 포함)는 "모집분야 | 일반사무 | 26명"처럼 이름표와 값이 다른 줄에 흩어져 "담당 업무: ..." 한 줄 형태로 읽히지 않는다.
@@ -556,8 +561,8 @@ SYSTEM = (
     "회사 소개나 홍보 문구의 기술 단어가 아니라 모집 직무의 담당 업무로 task_category를 정하세요: 응용·임베디드·앱·UI/UX "
     "개발·디자인·리서치(웹 디자인 포함)는 application_embedded, 클라우드·인프라는 cloud_platform, 데이터 분석·인공지능·머신러닝 학습 데이터 라벨링·데이터 품질 검증은 data_ai, 시스템·네트워크는 "
     "system_network, 보안은 security, 소프트웨어 테스트·품질 보증은 software_qa, 소프트웨어와 무관한 업무(영업, 회계, 행정, "
-    "기계 점검 등)는 non_software, 그 밖이거나 업무가 안 적혀 있으면 unknown입니다. 모집 직무가 여러 개이면 가장 먼저 나온 "
-    "직무만 보세요. 날짜는 근무(실습) 기간이며 모집 마감일이 아닙니다. YYYY-MM-DD로 쓰세요. duration_months는 "
+    "기계 점검 등)는 non_software, 그 밖이거나 업무가 안 적혀 있으면 unknown입니다. AI·AX(기획·PM·컨설턴트·엔지니어·전환·도입)와 IT·전산·DX·디지털·데이터 직무는 소프트웨어 업무입니다(data_ai 등). 모집 직무가 여러 개이면 "
+    "첫 직무만 보지 말고 나열된 모든 직무를 보세요. 그중 AI·AX·IT 직무가 있으면 영업 같은 다른 직무가 먼저 나와도 non_software로 답하지 말고 그 직무를 tasks에 넣으세요. 날짜는 근무(실습) 기간이며 모집 마감일이 아닙니다. YYYY-MM-DD로 쓰세요. duration_months는 "
     "시작·종료일 없이 \"5개월\"처럼 기간만 적힌 경우의 개월 수입니다. 공고 본문과 \"그림에서 읽은 글\"(이미지 글자)에 모두 근무 기간, 회사 이름, 직무가 있을 수 있으니 둘 다 보세요. explicitly_stated_hours는 "
     "공고에 총 근무 시간이 적힌 경우만 쓰세요. 1일·주당 근무시간을 총 시간 칸에 쓰지 마세요. academic_credit은 학점이 적힌 경우만 쓰세요. 값을 쓴 항목마다 공고 원문에서 "
     "그대로 옮긴 짧은 근거 문장을 evidence에 넣으세요. 공고에는 본문, \"요약:\" 줄(이 학생의 Gemini가 만든 요약), 그림에서 읽은 글(잡음이 많음)이 "
@@ -778,6 +783,8 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
     if values.get("task_category") == "non_software" and (dept := IT_DEPT.search(text)):
         values["task_category"] = "mixed_it"
         evidence.append({"field": "tasks", "quote": dept.group(0)})
+        # 판정 문구가 첫 직무(영업 등)가 아니라 이 IT 직무 이름을 적도록 직무 목록 맨 앞에 둔다
+        tasks.insert(0, dept.group(0))
 
     verdict, reason = judgment or (None, None)
     from_judgment = False

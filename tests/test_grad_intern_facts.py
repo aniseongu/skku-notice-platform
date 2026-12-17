@@ -716,3 +716,40 @@ def test_daily_and_weekly_totals_do_not_count_as_full_internship_hours():
     assert "explicitly_stated_hours" not in gf.static_facts("인턴 모집", "주당 총 40시간")
     assert "explicitly_stated_hours" not in gf.static_facts("Intern", "Total 40 hours per week")
     assert gf.static_facts("인턴 모집", "8주 총 200시간")["explicitly_stated_hours"] == 200
+
+
+# ---- 여러 직무 공고 속 AI·AX·IT 직무 (GC녹십자 사례) ----
+GC_TITLE = "[GC녹십자] 2027년 상반기 채용전제형 인턴 및 1Q 경력 채용"
+GC_BODY = (
+    "[모집분야]\n채용전제형 인턴\n국내사업(ETC 전문의약품 영업(병/의원), OTC 일반의약품 영업(약국)), 해외사업(Global 사업 기획 담당자), "
+    "생산(생산기획 담당자), STAFF(AX Product Manager, 전략기획 담당자, 경영기획 담당자)\n경력\nR&D(신약 연구원)\n"
+)
+
+
+def test_multi_role_posting_with_ax_role_is_mixed_it_and_named():
+    ai = {"task_category": "non_software", "tasks": ["ETC 전문의약품 영업(병/의원)"],
+          "evidence": [{"field": "tasks", "quote": "ETC 전문의약품 영업(병/의원)"}]}
+    for reply in (None, ai):
+        extracted = gf.build_facts(GC_TITLE, GC_BODY, reply)
+        assert extracted.facts.task_category == "mixed_it"
+        work = _work(extracted)
+        assert work.result == "pass"
+        assert "AX Product Manager" in work.note
+        assert "영업" not in work.note
+        assert assess_department(PROFILE, extracted.facts).status != NOT_ELIGIBLE
+
+
+def test_single_role_ax_consultant_is_software():
+    category = gf.static_task_category("[예시] AX Consultant 전환형 인턴", "[담당업무]\nAX Consultant로서 고객사 AI 도입을 지원합니다")
+    assert category is not None and category[0] != "non_software"
+    extracted = gf.build_facts("[예시] AX Consultant 전환형 인턴", "[담당업무]\nAX Consultant로서 고객사 AI 도입을 지원합니다", None)
+    assert extracted.facts.task_category not in ("non_software", "unknown")
+    assert _work(extracted).result == "pass"
+
+
+def test_pure_sales_multi_role_stays_non_software():
+    body = "[모집분야]\n국내사업(ETC 전문의약품 영업(병/의원)), 생산(생산기획 담당자), STAFF(전략기획 담당자, 경영기획 담당자, 상품기획 MD)\n"
+    ai = {"task_category": "non_software", "tasks": ["ETC 전문의약품 영업(병/의원)"],
+          "evidence": [{"field": "tasks", "quote": "ETC 전문의약품 영업(병/의원)"}]}
+    extracted = gf.build_facts("[예시제약] 채용전제형 인턴", body, ai)
+    assert extracted.facts.task_category == "non_software"
