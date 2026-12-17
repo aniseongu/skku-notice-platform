@@ -40,6 +40,9 @@ grant execute on function public.notice_feed_signature() to authenticated, servi
 -- 1) 판정·졸업요건 updated_at ----------------------------------------------------
 alter table public.user_notice_judgments add column if not exists updated_at timestamptz not null default now();
 alter table public.user_notice_graduation_assessments add column if not exists updated_at timestamptz not null default now();
+-- 열 추가는 now()(STABLE, 표를 다시 쓰지 않음)로 하고, 새 행 기본값은 실제 시각으로 바꿔 긴 트랜잭션이 넣은 행도 커서 겹침 안에 들게 한다.
+alter table public.user_notice_judgments alter column updated_at set default clock_timestamp();
+alter table public.user_notice_graduation_assessments alter column updated_at set default clock_timestamp();
 -- 기존 행의 updated_at은 add column의 기본값(now())이 채운다(행을 다시 쓰지 않는다).
 
 create or replace function public.touch_updated_at() returns trigger
