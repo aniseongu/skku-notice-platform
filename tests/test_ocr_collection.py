@@ -225,6 +225,8 @@ def test_discovery_only_enqueues_public_image_strings_without_resetting_status()
     requests = []
 
     def respond(request):
+        if request.method == "POST" and "/rpc/" in request.url.path:
+            return httpx.Response(404, json={})   # DB 함수가 없는 환경: 예전 조회로 같은 결과를 낸다
         requests.append(request)
         if request.method == "GET" and "fetched_at" in request.url.params:
             return httpx.Response(200, json=[{
@@ -576,6 +578,8 @@ def test_discovery_reads_school_pictures_before_internship_posting_pictures():
     sent = []
 
     def respond(request):
+        if request.method == "POST" and "/rpc/" in request.url.path:
+            return httpx.Response(404, json={})
         if request.method == "GET" and request.url.path.endswith("platform_sources"):
             return httpx.Response(200, json=[{"id": "linkareer"}])
         if request.method == "GET" and "fetched_at" in request.url.params:

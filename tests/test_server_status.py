@@ -130,3 +130,25 @@ def test_main_probes_even_when_save_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(server_status.WorkerRun, "record", lambda self, store: None)
     assert server_status.main() == 1
     assert server_status.load_state(str(tmp_path))["failures"] == 1
+
+
+def test_402_probe_sends_plan_restriction_mail(monkeypatch, tmp_path):
+    mail = _Mail(monkeypatch)
+    _run(monkeypatch, tmp_path, ["restricted"] * 3)
+    assert [m["subject"] for m in mail.sent] == ["[성공] Supabase 요금제 제한(402)"]
+    assert "다음 결제 주기" in mail.sent[0]["text"]
+
+
+def test_probe_db_classifies_402_separately():
+    class C:
+        def __init__(self, code): self.code = code
+        def get(self, *a, **k):
+            return type("R", (), {"status_code": self.code, "is_success": self.code < 300})()
+
+    store = type("S", (), {})()
+    store.client = C(402)
+    assert server_status.probe_db(store) == "restricted"
+    store.client = C(500)
+    assert server_status.probe_db(store) is False
+    store.client = C(200)
+    assert server_status.probe_db(store) is True

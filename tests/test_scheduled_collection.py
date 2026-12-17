@@ -587,7 +587,9 @@ def test_recheck_pool_applies_separate_limits_for_regular_and_recovery_candidate
     reads = []
     recovery = {"id": "school/500", "source_gone_at": (NOW - timedelta(days=8)).isoformat()}
 
-    def request(method, table, *, params):
+    def request(method, table, *, params=None, **kwargs):
+        if table.startswith("rpc/"):   # DB 함수가 없는 환경: 옛 조회로 되돌린다
+            raise job.StoreError("missing", missing_function=True)
         assert method == "GET"
         if table != "platform_notices":
             return SimpleNamespace(json=lambda: [{"notice_id": key} for key in older])
@@ -724,6 +726,8 @@ def test_collection_targets_use_the_dormant_snapshot_when_available(snapshot_fai
             if snapshot_fails:
                 raise job.StoreError("private request details")
             return SimpleNamespace(json=lambda: ["dormant"])
+        if path == "rpc/subscribed_source_ids":
+            raise job.StoreError("function missing", missing_function=True)   # 함수가 없는 환경
         assert path == "user_source_subscriptions"
         assert kwargs["params"]["order"] == "user_id,source_id"
         offset = int(kwargs["params"]["offset"])

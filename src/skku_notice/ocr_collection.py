@@ -30,7 +30,7 @@ from skku_notice.ocr import (
     read_until_complete,
 )
 from skku_notice.parse import tollgate_embedded_image
-from skku_notice.scheduled_collection import NoticeStore, StoreError
+from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
 
 _LETTERS = re.compile(r"[0-9A-Za-z가-힣]")
 
@@ -128,6 +128,27 @@ def skips_as_duplicate(store: "OCRStore", notice: dict) -> bool:
 
 
 class OCRStore(NoticeStore):
+    _external_ids: set[str] | None = None
+
+    def duplicate_losers(self, notice_ids: list[str]) -> set[str]:
+        """dup_loser가 참인 글 번호를 한 번에(글마다 호출하지 않는다). 함수가 없으면 하나씩 묻는다."""
+        ids = sorted(set(notice_ids))
+        if not ids:
+            return set()
+        try:
+            found: set[str] = set()
+            for offset in range(0, len(ids), 200):
+                found |= set(self._request(
+                    "POST", "rpc/dup_losers", json={"p_ids": ids[offset:offset + 200]}).json())
+            return found
+        except StoreError as exc:
+            # 함수가 없는 환경만 하나씩 묻는다. 일시 오류·402는 그대로 올린다.
+            if not exc.missing_function:
+                raise
+            return {i for i in ids if self.is_duplicate_loser(i)}
+        except (ValueError, TypeError):
+            return {i for i in ids if self.is_duplicate_loser(i)}
+
     def is_duplicate_loser(self, notice_id: str) -> bool:
         """DB 함수 dup_loser. 함수가 아직 없는 환경이면 건너뛰지 않는다."""
         try:
@@ -135,20 +156,25 @@ class OCRStore(NoticeStore):
         except StoreError:
             return False
 
-    def discover(self, *, deadline: float | None = None) -> None:
-        check_deadline(deadline)
+    def _discover_notices(self, deadline: float | None) -> list[dict]:
+        """그림을 읽을 후보 공지(본문 제외). 본문에 읽을 글자가 있는지는 DB가 `readable`로 알려 준다."""
+        try:
+            rows = self._request("POST", "rpc/ocr_discover_notices", json={"p_limit": 100}).json()
+            if isinstance(rows, list):
+                return [row for row in rows if isinstance(row, dict)]
+        except StoreError as exc:
+            # 함수가 없는 환경만 예전 조회로 되돌린다. 시간 초과·5xx·402는 이 실행에서 그대로 실패시킨다.
+            if not exc.missing_function:
+                raise
+        except ValueError:
+            pass
+        # DB 함수가 아직 없으면 예전처럼 본문째 읽는다.
         columns = "id,source_id,title,images,body,first_seen"
         notices = self._request(
             "GET",
             "platform_notices",
-            params={
-                "select": columns,
-                "order": "posted_on.desc,id.desc",
-                "limit": "100",
-            },
+            params={"select": columns, "order": "posted_on.desc,id.desc", "limit": "100"},
         ).json()
-        # A newly subscribed board can contain older posts outside the 100
-        # newest by posting date. Include recently fetched image notices too.
         check_deadline(deadline)
         try:
             recently_fetched = self._request("GET", "platform_notices", params={
@@ -158,14 +184,62 @@ class OCRStore(NoticeStore):
             by_id = {notice["id"]: notice for notice in notices}
             by_id.update({notice["id"]: notice for notice in recently_fetched})
             notices = list(by_id.values())
+        except SupabaseRestricted:
+            raise
         except StoreError:
             pass
+        for notice in notices:
+            notice["readable"] = has_readable_text(notice.get("body"))
+            notice["_body_loaded"] = True
+        return notices
+
+    def _bodies(self, notice_ids: list[str]) -> dict[str, str | None]:
+        bodies: dict[str, str | None] = {}
+        for offset in range(0, len(notice_ids), 100):
+            ids = ",".join(f'"{i}"' for i in notice_ids[offset:offset + 100])
+            rows = self._request("GET", "platform_notices",
+                                 params={"id": f"in.({ids})", "select": "id,body"}).json()
+            bodies.update({row["id"]: row.get("body") for row in rows})
+        return bodies
+
+    def discover(self, *, deadline: float | None = None) -> None:
+        check_deadline(deadline)
+        # A newly subscribed board can contain older posts outside the 100
+        # newest by posting date. The DB function includes recently fetched image notices too.
+        notices = self._discover_notices(deadline)
         check_deadline(deadline)
         external_ids = self.external_source_ids()
-        rows = []
+        # 본문에 읽을 글자가 없으면 그림을 읽는다. 글자가 있어도 인턴 공고만 본문을 봐야 한다.
+        # 본문은 그런 인턴 공고에 한해서만 읽는다.
+        need_body = [
+            n["id"] for n in notices
+            if n.get("readable") and not n.get("_body_loaded") and (
+                n.get("source_id") in external_ids or INTERN_TITLE.search(str(n.get("title") or "")))
+        ]
+        if need_body:
+            check_deadline(deadline)
+            bodies = self._bodies(need_body)
+            gone = {i for i in need_body if i not in bodies}   # 읽는 사이 지워진 글
+            notices = [n for n in notices if n["id"] not in gone]
+            for notice in notices:
+                if notice["id"] in bodies:
+                    notice["body"] = bodies[notice["id"]]
+        for notice in notices:
+            if not notice.get("_body_loaded") and "body" not in notice:
+                # 읽을 글자가 있는 인턴 아닌 공지는 판단에 본문이 필요 없다(항상 그림을 읽지 않는다).
+                # 글자가 없는 공지는 그림을 읽는다. 둘 다 has_readable_text만 쓰는 자리표시자로 채운다.
+                notice["body"] = "읽을 글자 있음" if notice.get("readable") else None
+        wanting = []
         for notice in notices:
             check_deadline(deadline)
-            if not wants_image_text(notice, external_ids) or skips_as_duplicate(self, notice):
+            if wants_image_text(notice, external_ids):
+                wanting.append(notice)
+        losers = self.duplicate_losers(
+            [n["id"] for n in wanting if has_readable_text(n.get("body"))])
+        rows = []
+        for notice in wanting:
+            check_deadline(deadline)
+            if notice["id"] in losers:
                 continue
             images = notice.get("images")
             if not isinstance(images, list):
@@ -206,8 +280,13 @@ class OCRStore(NoticeStore):
         return rows[0] if rows else None
 
     def external_source_ids(self) -> set[str]:
-        rows = self._request("GET", "platform_sources", params={"select": "id", "external": "eq.true"}).json()
-        return {row["id"] for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)}
+        # 한 실행 안에서 바뀌지 않으므로 한 번만 읽는다.
+        if self._external_ids is None:
+            rows = self._request(
+                "GET", "platform_sources", params={"select": "id", "external": "eq.true"}).json()
+            self._external_ids = {
+                row["id"] for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)}
+        return self._external_ids
 
     def current_image(self, notice_id: str, image_url: str) -> bool:
         rows = self._request(
@@ -496,6 +575,7 @@ def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5
 
 
 def main() -> int:
+    store = None
     try:
         settings = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))
         store = OCRStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
@@ -504,8 +584,12 @@ def main() -> int:
         finally:
             store.close()
     except Exception as exc:
+        if store is not None and getattr(store, "restricted", False):
+            return RESTRICTED_EXIT   # 402: 실패(75)로 끝내 OnSuccess 연쇄를 멈춘다
         print(f"OCR worker failed: {type(exc).__name__}", flush=True)
         return 1
+    if getattr(store, "restricted", False):
+        return RESTRICTED_EXIT
     # Safety rejections (size/encoding) are intentional skips, not transport failures.
     # 일시 실패(시간 초과·연결·5xx)만 세고 3건 이상이 모두 실패했을 때만 장애로 본다.
     # 한두 건은 거짓 경고가 된다.

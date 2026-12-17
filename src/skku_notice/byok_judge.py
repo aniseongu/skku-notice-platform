@@ -21,7 +21,7 @@ from skku_notice.gemini_client import gemini_client
 from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
 from skku_notice.intern_ai import BATCH, FACTS_BATCH, judge_internships
-from skku_notice.scheduled_collection import NoticeStore, StoreError
+from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
 from skku_notice.school_ai import judge_school_notices
 from skku_notice.translate import translate_notice
 
@@ -76,8 +76,34 @@ def build_judge_profile(row: dict) -> dict:
 REJECTED_CODES = {400, 401, 403}
 
 
+class _Failed:
+    """조회 실패 표지: 대체 값은 이번 호출에만 쓰고 실행 캐시에는 넣지 않는다."""
+
+    def __init__(self, value):
+        self.value = value
+
+
 class JudgeStore(NoticeStore):
     dormant_users: frozenset[str] = frozenset()
+
+    @property
+    def _memo(self) -> dict:
+        # 한 실행 안에서 같은 사용자의 키·설정·프로필을 다시 읽지 않는다(키를 고치면 그 사용자 것을 비운다).
+        return self.__dict__.setdefault("_memo_rows", {})
+
+    def _memoized(self, kind: str, user_id: str, load):
+        """한 실행 안의 캐시. load가 _Failed를 주면(조회 실패) 그 값만 쓰고 저장하지 않는다."""
+        slot = (kind, user_id)
+        if slot not in self._memo:
+            value = load()
+            if isinstance(value, _Failed):
+                return value.value
+            self._memo[slot] = value
+        return self._memo[slot]
+
+    def _forget_keys(self, user_id: str) -> None:
+        for kind in ("key", "ai_keys"):
+            self._memo.pop((kind, user_id), None)
 
     def load_dormant_users(self) -> None:
         """Replace the previous run's snapshot, including the empty fallback on lookup failure."""
@@ -109,30 +135,41 @@ class JudgeStore(NoticeStore):
         return list(dict.fromkeys(r["user_id"] for r in rows))
 
     def ai_keys_for(self, user_id: str) -> list[dict]:
-        try:
-            return self._request("GET", "user_ai_keys", params={
-                "user_id": f"eq.{user_id}",
-                "select": "provider,ciphertext,model,disabled_at,used_on,used_today,last_error,error_at",
-            }).json()
-        except StoreError:
-            return []
+        def load():
+            try:
+                return self._request("GET", "user_ai_keys", params={
+                    "user_id": f"eq.{user_id}",
+                    "select": "provider,ciphertext,model,disabled_at,used_on,used_today,last_error,error_at",
+                }).json()
+            except SupabaseRestricted:
+                raise
+            except StoreError:
+                return _Failed([])
+        return self._memoized("ai_keys", user_id, load)
 
     def preferences(self, user_id: str) -> dict | None:
-        try:
-            rows = self._request("GET", "user_ai_preferences", params={
-                "user_id": f"eq.{user_id}", "select": "ai_enabled,routing_mode,manual_provider"}).json()
-        except StoreError:
-            return None
-        return rows[0] if rows else None
+        def load():
+            try:
+                rows = self._request("GET", "user_ai_preferences", params={
+                    "user_id": f"eq.{user_id}", "select": "ai_enabled,routing_mode,manual_provider"}).json()
+            except SupabaseRestricted:
+                raise
+            except StoreError:
+                return _Failed(None)
+            return rows[0] if rows else None
+        return self._memoized("prefs", user_id, load)
 
     def update_ai_key(self, user_id: str, provider: str, fields: dict) -> None:
         params = {"user_id": f"eq.{user_id}", "provider": f"eq.{provider}"}
         self._request("PATCH", "user_ai_keys", params=params, json=fields)
+        self._forget_keys(user_id)
 
     def profile(self, user_id: str) -> dict:
-        params = {"user_id": f"eq.{user_id}", "select": ",".join(PROFILE_COLUMNS)}
-        rows = self._request("GET", "user_profiles", params=params).json()
-        return build_judge_profile(rows[0] if rows else {})
+        def load():
+            params = {"user_id": f"eq.{user_id}", "select": ",".join(PROFILE_COLUMNS)}
+            rows = self._request("GET", "user_profiles", params=params).json()
+            return build_judge_profile(rows[0] if rows else {})
+        return self._memoized("profile", user_id, load)
 
     def _queue_rpc(self, name: str, limit: int, **params):
         return self._request("POST", f"rpc/{name}", json={
@@ -182,10 +219,12 @@ class JudgeStore(NoticeStore):
         return self._queue_rpc("list_graduation_requests", limit)
 
     def key_for(self, user_id: str) -> dict | None:
-        rows = self._request("GET", "user_byok_keys", params={
-            "user_id": f"eq.{user_id}",
-            "select": "ciphertext,model,disabled_at,used_on,used_today,last_error,error_at"}).json()
-        return rows[0] if rows else None
+        def load():
+            rows = self._request("GET", "user_byok_keys", params={
+                "user_id": f"eq.{user_id}",
+                "select": "ciphertext,model,disabled_at,used_on,used_today,last_error,error_at"}).json()
+            return rows[0] if rows else None
+        return self._memoized("key", user_id, load)
 
     def assessment(self, user_id: str, notice_id: str) -> dict | None:
         rows = self._request("GET", "user_notice_graduation_assessments", params={
@@ -273,6 +312,7 @@ class JudgeStore(NoticeStore):
 
     def update_key(self, user_id: str, fields: dict) -> None:
         self._request("PATCH", "user_byok_keys", params={"user_id": f"eq.{user_id}"}, json=fields)
+        self._forget_keys(user_id)
 
 
 # 고른 모델이 과부하(500·503·504)일 때만 차례로 시도하는 대체 모델. 키 거부는 대체하지 않는다.
@@ -345,7 +385,7 @@ def run_judging(
         except StoreError:  # 함수가 아직 없거나 실패해도 판정은 계속한다
             print("사본 AI 결과 재사용을 건너뛰었어요", file=sys.stderr, flush=True)
     for user_id, gemini_row in _users(store):
-        if clock() - started > RUN_BUDGET_SECONDS:
+        if clock() - started > RUN_BUDGET_SECONDS or getattr(store, "restricted", False):
             break
         rows = gather_rows(store, user_id, gemini_row)
         if rows and all(used_today(r, today) >= cap_for(name, DAILY_CALLS) for name, r in rows.items()):
@@ -536,6 +576,7 @@ def _users(store) -> list[tuple[str, dict | None]]:
 
 def main() -> int:
     master_key = os.environ.get("BYOK_MASTER_KEY", "")
+    store = None
     try:
         store = JudgeStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
         try:
@@ -550,9 +591,13 @@ def main() -> int:
         finally:
             store.close()
     except (ValueError, StoreError):
+        if store is not None and getattr(store, "restricted", False):
+            return RESTRICTED_EXIT   # 402: 실패(75)로 끝내 OnSuccess 연쇄를 멈춘다
         # Never include exception text: it may carry request details.
         print("BYOK worker configuration or store error", flush=True)
         return 1
+    if getattr(store, "restricted", False):
+        return RESTRICTED_EXIT
     print("BYOK worker: " + " ".join(f"{k}={v}" for k, v in counts.items()), flush=True)
     return 0
 

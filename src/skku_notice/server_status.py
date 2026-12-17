@@ -161,12 +161,14 @@ RESEND_URL = "https://api.resend.com/emails"
 STATE_FILE = "db-probe.json"
 
 
-def probe_db(store: NoticeStore) -> bool:
+def probe_db(store: NoticeStore) -> bool | str:
     """DB REST가 응답하는지 싼 요청 하나로 본다(10초 제한). 저장 성공 여부와 따로 본다."""
     try:
         response = store.client.get(
             "platform_sources", params={"select": "id", "limit": "1"}, timeout=10,
         )
+        if response.status_code == 402:
+            return "restricted"   # 요금제(사용량) 제한: 장애가 아니라 다음 결제 주기에 풀린다
         return response.status_code < 500 and response.status_code != 429 and response.is_success
     except httpx.HTTPError:
         return False
@@ -187,7 +189,10 @@ def load_state(directory: str | None) -> dict[str, Any]:
             return fresh
         if since is not None:
             datetime.fromisoformat(since)
-        return {"failures": failures, "emailed": data["emailed"], "since": since}
+        loaded: dict[str, Any] = {"failures": failures, "emailed": data["emailed"], "since": since}
+        if data.get("restricted") is True:
+            loaded["restricted"] = True
+        return loaded
     except (OSError, ValueError, KeyError, TypeError):
         return fresh
 
@@ -226,7 +231,16 @@ def _kst(iso: str | None) -> str:
     return moment.astimezone(timezone(timedelta(hours=9))).strftime("%m월 %d일 %H:%M(한국 시간)")
 
 
-def outage_mail(kind: str, since: str | None, now: datetime) -> dict[str, str]:
+def outage_mail(kind: str, since: str | None, now: datetime, restricted: bool = False) -> dict[str, str]:
+    if kind == "down" and restricted:
+        return {
+            "subject": "[성공] Supabase 요금제 제한(402)",
+            "text": (
+                f"{_kst(since)}부터 Supabase가 HTTP 402(사용량 한도 제한)로 응답하고 있어요.\n"
+                "서버 장애가 아니라 요금제 사용량 제한이에요. 다음 결제 주기가 시작되면 풀려요.\n"
+                "그동안 수집·판정·푸시 워커는 요청을 멈추고 실패로 표시돼요."
+            ),
+        }
     if kind == "down":
         return {
             "subject": "[성공] DB 응답 없음",
@@ -275,9 +289,15 @@ def watch_db(store: NoticeStore, directory: str | None, now: datetime | None = N
     """DB 점검 결과를 상태 파일에 쌓고, 장애가 이어지면 메일을 한 번, 복구되면 한 번 보낸다."""
     now = now or datetime.now(UTC)
     state = load_state(directory)
-    new_state, action = advance(state, probe_db(store), now)
+    probe = probe_db(store)
+    new_state, action = advance(state, probe is True, now)
+    restricted = probe == "restricted"
+    if restricted:
+        new_state["restricted"] = True
     if action:
-        if send_mail(outage_mail(action, state["since"] if action == "up" else new_state["since"], now)):
+        restricted = restricted and action == "down"
+        since = state["since"] if action == "up" else new_state["since"]
+        if send_mail(outage_mail(action, since, now, restricted)):
             pass
         elif action == "down":
             new_state["emailed"] = False  # 못 보냈으면 다음 점검에서 다시 시도한다

@@ -14,7 +14,7 @@ from py_vapid import Vapid
 
 from skku_notice import aibootcamp, med, pharm, platform_push
 from skku_notice.deadline import KST
-from skku_notice.scheduled_collection import NoticeStore, WorkerRun
+from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, WorkerRun
 
 
 class PushStore(NoticeStore):
@@ -720,6 +720,7 @@ def main() -> int:
     private_key = os.environ.get("VAPID_PRIVATE_KEY", "")
     subject = os.environ.get("VAPID_SUBJECT", "")
     ops = WorkerRun("push")
+    store = None
     try:
         store = PushStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
         store.ops = ops
@@ -800,9 +801,13 @@ def main() -> int:
             ops.record(store)
             store.close()
     except Exception:
+        if store is not None and getattr(store, "restricted", False):
+            return RESTRICTED_EXIT   # 402: 실패(75)로 끝내 OnSuccess 연쇄를 멈춘다
         # Never include exception text: third-party failures may contain keys or endpoint URLs.
         print("Push worker configuration or store error", flush=True)
         return 1
+    if getattr(store, "restricted", False):
+        return RESTRICTED_EXIT
     print(
         f"Push worker: sent={counts['sent']} expired={counts['expired']} retry={counts['retry']} "
         f"deferred_sent={deferred['sent']} deferred_expired={deferred['expired']} "

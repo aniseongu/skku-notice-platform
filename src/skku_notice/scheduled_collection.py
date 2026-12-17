@@ -43,9 +43,63 @@ from skku_notice.parse import ParseError, parse_detail, parse_list
 class StoreError(RuntimeError):
     """A public notice store operation failed without exposing credentials."""
 
-    def __init__(self, message: str, sqlstate: str | None = None):
+    def __init__(self, message: str, sqlstate: str | None = None, *, missing_function: bool = False):
         super().__init__(message)
         self.sqlstate = sqlstate if isinstance(sqlstate, str) and sqlstate in SQLSTATES else None
+        # DB 함수(rpc)가 없어서 난 오류(404, PGRST202, 42883). 옛 조회로 되돌릴 때만 쓴다.
+        self.missing_function = missing_function
+
+
+RESTRICTED_EXIT = 75   # EX_TEMPFAIL: 402 뒤에는 실패로 끝내 OnSuccess 연쇄를 멈추고 유닛을 failed로 보인다.
+
+
+class SupabaseRestricted(StoreError):
+    """Supabase answered 402 (plan restriction). Further requests are pointless until it is lifted."""
+
+
+# 본문 없이 비교·고르기만 할 때 읽는 열(공지 한 행이 본문·HTML·첨부·그림 때문에 크다).
+LIGHT_NOTICE_COLUMNS = (
+    "id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,fetched_at,"
+    "changed_at,change_kind,previous_title"
+)
+HEAVY_NOTICE_COLUMNS = ("body", "body_html", "attachments", "images")
+UNFETCHED_COLUMNS = ",".join((
+    "id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
+    "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
+    "change_kind", "previous_title",
+))
+
+
+def fill_bodies(store, rows: list[dict], previous: dict, skip: set[str] = frozenset()) -> set[str]:
+    """저장돼 있던 글을 다시 쓸 때만, 가벼운 조회로 빠진 본문·HTML·첨부·그림을 그 글에 한해 채운다."""
+    loader = getattr(store, "notice_bodies", None)
+    need = [r["id"] for r in rows if r["id"] in previous and r["id"] not in skip]
+    if loader is None or not need:
+        return set()
+    heavy = loader(need)
+    for row in rows:
+        if row["id"] in heavy:
+            row.update(heavy[row["id"]])
+    # 읽는 사이 지워진 글(조회에 없음)은 본문 None으로 다시 쓰지 않도록 알려 준다.
+    return {i for i in need if i not in heavy}
+
+
+def _same_instant(old: object, new: object) -> bool:
+    """timestamptz로 저장된 마감과 수집한 마감이 같은 시각인지(표기가 달라도 같다). 모르면 다르다고 본다."""
+    if old is None or new is None:
+        return old is None and new is None
+    try:
+        a, b = datetime.fromisoformat(str(old)), datetime.fromisoformat(str(new))
+    except ValueError:
+        return False
+    a = a if a.tzinfo else a.replace(tzinfo=UTC)
+    b = b if b.tzinfo else b.replace(tzinfo=UTC)
+    return a == b
+
+
+def _chunks(items: list, size: int):
+    for offset in range(0, len(items), size):
+        yield items[offset:offset + size]
 
 
 SQLSTATES = {"22023", "23503", "23505", "25006", "40001", "40P01", "42501", "53300", "55P03",
@@ -62,6 +116,19 @@ def error_kind(error: Exception) -> str:
     if isinstance(error, StoreError) and isinstance(cause, httpx.RequestError):
         return "StoreTimeout" if isinstance(cause, httpx.TimeoutException) else "StoreTransportError"
     return next((kind for cls, kind in ERROR_KINDS.items() if isinstance(error, cls)), "OtherError")
+
+
+def rpc_missing(error: httpx.HTTPError) -> bool:
+    """HTTP 404이거나 PostgREST가 함수를 못 찾았다(PGRST202, 42883)고 답한 경우만 참."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return False
+    if error.response.status_code == 404:
+        return True
+    try:
+        data = error.response.json()
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("code") in ("PGRST202", "42883")
 
 
 def store_sqlstate(error: httpx.HTTPError) -> str | None:
@@ -140,6 +207,13 @@ def detail_failure(notice_id: str, action: str, error: Exception) -> int | None:
 
 
 class NoticeStore:
+    restricted = False   # Supabase가 402(요금제 제한)로 답한 뒤에는 True
+
+    @property
+    def _source_cache(self) -> dict:
+        # 한 실행 안에서 같은 게시판 행을 다시 읽지 않는 캐시(쓰면 비운다). 값이 몇 개뿐이라 dict로 충분하다.
+        return self.__dict__.setdefault("_source_rows", {})
+
     def __init__(self, url: str, key: str):
         parsed = urlsplit(url)
         if (
@@ -163,20 +237,37 @@ class NoticeStore:
         self.ops_ai_limits: dict[tuple[str, str], dict[str, int]] = {}
 
     def _request(self, method: str, path: str, **kwargs):
+        if self.restricted:
+            # 402 뒤에는 요청을 보내지 않는다(재시도 폭주 방지). 호출한 쪽은 평소 저장소 오류처럼 처리한다.
+            raise SupabaseRestricted("supabase plan restriction (402)")
         try:
             result = self.client.request(method, path, **kwargs)
             result.raise_for_status()
             return result
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 402:
+                self.restricted = True
+                print("Supabase 요금제 제한(402)", flush=True)
+                raise SupabaseRestricted(
+                    "supabase plan restriction (402)", store_sqlstate(exc)) from exc
+            raise StoreError(
+                f"notice store request failed: {type(exc).__name__}", store_sqlstate(exc),
+                missing_function=rpc_missing(exc),
+            ) from exc
         except httpx.HTTPError as exc:
             raise StoreError(
                 f"notice store request failed: {type(exc).__name__}", store_sqlstate(exc),
             ) from exc
 
     def source(self, source_id: str) -> dict | None:
+        if source_id in self._source_cache:
+            return self._source_cache[source_id]
         rows = self._request(
             "GET", "platform_sources", params={"id": f"eq.{source_id}", "select": "*"}
         ).json()
-        return rows[0] if rows else None
+        row = rows[0] if rows else None
+        self._source_cache[source_id] = row
+        return row
 
     def notices(self, source_id: str, article_numbers: list[str]) -> dict[str, dict]:
         if not article_numbers:
@@ -187,8 +278,20 @@ class NoticeStore:
         ):
             raise ValueError("invalid notice id")
         ids = ",".join(f'"{source_id}/{n}"' for n in article_numbers)
-        rows = self._request("GET", "platform_notices", params={"id": f"in.({ids})", "select": "*"}).json()
+        # 비교와 고르기에는 본문이 필요 없다. 본문류는 실제로 다시 쓸 글만 notice_bodies로 따로 읽는다.
+        rows = self._request(
+            "GET", "platform_notices", params={"id": f"in.({ids})", "select": LIGHT_NOTICE_COLUMNS}).json()
         return {row["id"]: row for row in rows}
+
+    def notice_bodies(self, notice_ids: list[str]) -> dict[str, dict]:
+        """다시 써야 하는 몇 건의 본문·HTML·첨부·그림(그 밖의 글은 읽지 않는다)."""
+        found: dict[str, dict] = {}
+        for chunk in _chunks(sorted(set(notice_ids)), 100):
+            ids = ",".join(f'"{i}"' for i in chunk)
+            rows = self._request("GET", "platform_notices", params={
+                "id": f"in.({ids})", "select": "id," + ",".join(HEAVY_NOTICE_COLUMNS)}).json()
+            found.update({row["id"]: {k: row.get(k) for k in HEAVY_NOTICE_COLUMNS} for row in rows})
+        return found
 
     def deleted_numbers(self, source_id: str, article_numbers: list[str]) -> set[str]:
         """보관 기간이 지나 지운 글(platform_notice_tombstones)의 번호. 다시 저장되지 않는 글이다."""
@@ -208,7 +311,7 @@ class NoticeStore:
         if not re.fullmatch(r"[a-z0-9-]+", source_id):
             raise ValueError("invalid source id")
         return self._request("GET", "platform_notices", params={
-            "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": "*",
+            "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": UNFETCHED_COLUMNS,
             "order": "first_seen.desc", "limit": str(limit)}).json()
 
     def fetched_external_numbers(self, source_id: str, limit: int = 300) -> list[str]:
@@ -221,19 +324,15 @@ class NoticeStore:
         return [str(row["article_no"]) for row in rows]
 
     def recheck_pool(self, source_ids: list[str], now: datetime) -> tuple[list[dict], set[str]]:
-        """다시 읽을 후보 글과 "중요한 글" 번호(누군가 저장했거나 AI 판정이 관련 있음·확인 필요인 글)."""
+        """다시 읽을 후보 글(본문 없는 가벼운 열)과 "중요한 글" 번호(저장했거나 관련 있음·확인 필요 판정).
+
+        본문류는 고른 몇 건만 run_recheck에서 읽는다. 중요한 글은 후보 번호를 DB에 물어 확인한다
+        (저장·판정 표 전체를 매번 내려받지 않는다). 함수가 아직 없으면 예전 방식으로 읽는다."""
         now = now.astimezone(UTC)
         cols = ("id,source_id,url,pinned,deadline,first_seen,fetched_at,"
-                "body,body_html,attachments,images,source_gone_at,recheck_failed_at,"
+                "source_gone_at,recheck_failed_at,"
                 "recheck_404_since,recheck_5xx_since,recheck_5xx_count")
         eligible = {"fetched_at": "not.is.null", "source_gone_at": "is.null", "select": cols}
-        important = set()
-        for table, params in (
-            ("user_notice_states", {"is_saved": "eq.true", "select": "notice_id", "limit": "5000"}),
-            ("user_notice_judgments",
-             {"verdict": "in.(relevant,maybe)", "select": "notice_id", "limit": "5000"}),
-        ):
-            important |= {row["notice_id"] for row in self._request("GET", table, params=params).json()}
         sources = ",".join(source_ids)
         rows = self._request("GET", "platform_notices", params={
             **eligible, "source_id": f"in.({sources})",
@@ -244,17 +343,32 @@ class NoticeStore:
         have = {row["id"] for row in rows}
         rows += [row for row in pinned if row["id"] not in have]
         have = {row["id"] for row in rows}
-        wanted = sorted(i for i in important if i not in have and i.split("/")[0] in source_ids)
-        old_left = 200
-        # Rows filtered out by PostgREST must not use up the older important notices' quota.
-        for offset in range(0, len(wanted), 200):
-            ids = ",".join(f'"{i}"' for i in wanted[offset:offset + 200])
-            found = self._request("GET", "platform_notices", params={
-                **eligible, "id": f"in.({ids})", "limit": str(old_left)}).json()
-            rows.extend(found)
-            old_left -= len(found)
-            if not old_left:
-                break
+        important: set[str] = set()
+        try:
+            for chunk in _chunks(sorted(have), 500):
+                important |= set(self._request(
+                    "POST", "rpc/recheck_important_ids", json={"p_ids": chunk}).json())
+            # 오래된 중요한 글: 가장 오래 안 본 것부터 최대 200건(후보 선택이 어차피 그 순서로 고른다).
+            # 이미 가진 글은 SQL에서 빼고 받는다(그래야 한도 200건이 새 글로 채워진다).
+            due = self._request("POST", "rpc/recheck_important_due", json={
+                "p_source_ids": source_ids, "p_now": now.isoformat(), "p_limit": 200,
+                "p_exclude": sorted(have)}).json()
+            wanted = [i for i in due if i not in have and i.split("/")[0] in source_ids]
+            important |= set(wanted)
+            old_left = 200
+            for chunk in _chunks(wanted, 200):
+                ids = ",".join(f'"{i}"' for i in chunk)
+                found = self._request("GET", "platform_notices", params={
+                    **eligible, "id": f"in.({ids})", "limit": str(old_left)}).json()
+                rows.extend(found)
+                old_left -= len(found)
+                if not old_left:
+                    break
+        except (StoreError, ValueError, TypeError) as exc:
+            # 함수가 없는 환경만 옛 무거운 조회로 되돌린다. 시간 초과·5xx 같은 일시 오류는 그대로 올린다.
+            if not (isinstance(exc, StoreError) and exc.missing_function):
+                raise
+            rows, important = self._recheck_pool_legacy(source_ids, now, eligible, rows, pinned)
         # 조회 한도를 따로 두어 오래된 제외 글도 복구 확인을 받고 일반 후보에는 영향을 주지 않는다.
         recovery = self._request("GET", "platform_notices", params={
             **eligible, "source_id": f"in.({sources})", "source_gone_at": "not.is.null",
@@ -264,6 +378,29 @@ class NoticeStore:
             "order": "recheck_failed_at.asc,id.asc", "limit": str(RECHECK_RECOVERY_POOL),
         }).json()
         return rows + recovery, important
+
+    def _recheck_pool_legacy(self, source_ids, now, eligible, rows, pinned):
+        """DB 함수가 없는 환경용: 저장·판정 표에서 번호를 읽어(최대 5000) 번호순으로 고른다."""
+        important = set()
+        for table, params in (
+            ("user_notice_states", {"is_saved": "eq.true", "select": "notice_id", "limit": "5000"}),
+            ("user_notice_judgments",
+             {"verdict": "in.(relevant,maybe)", "select": "notice_id", "limit": "5000"}),
+        ):
+            important |= {row["notice_id"] for row in self._request("GET", table, params=params).json()}
+        have = {row["id"] for row in rows}
+        wanted = sorted(i for i in important if i not in have and i.split("/")[0] in source_ids)
+        old_left = 200
+        rows = list(rows)
+        for chunk in _chunks(wanted, 200):
+            ids = ",".join(f'"{i}"' for i in chunk)
+            found = self._request("GET", "platform_notices", params={
+                **eligible, "id": f"in.({ids})", "limit": str(old_left)}).json()
+            rows.extend(found)
+            old_left -= len(found)
+            if not old_left:
+                break
+        return rows, important
 
     def update_recheck(self, row: dict, values: dict) -> bool:
         """Apply a recheck only while the fetched body and last attempt match our snapshot."""
@@ -297,6 +434,17 @@ class NoticeStore:
     def subscribed_source_ids(self) -> set[str]:
         """Boards followed by at least one non-dormant user."""
         dormant_users = self.dormant_user_ids()
+        try:
+            # 구독 표 전체(사용자×게시판)를 내려받지 않고 게시판 번호만 받는다.
+            ids = self._request("POST", "rpc/subscribed_source_ids",
+                                json={"p_dormant_users": sorted(dormant_users)}).json()
+            if isinstance(ids, list):
+                return {str(i) for i in ids}
+        except StoreError as exc:
+            if not exc.missing_function:
+                raise   # 시간 초과·5xx·402는 구독 전체를 내려받는 무거운 조회로 바꾸지 않는다
+        except ValueError:
+            pass  # 함수가 아직 없으면 예전 방식으로 읽는다
         rows = self._paged_rows("user_source_subscriptions", {
             "select": "user_id,source_id", "order": "user_id,source_id",
         })
@@ -329,6 +477,7 @@ class NoticeStore:
     def register_sources(self, rows: list[dict]) -> None:
         """Make catalog boards subscribable without touching boards that already have a collection history."""
         if rows:
+            self._source_cache.clear()
             self._request(
                 "POST",
                 "platform_sources",
@@ -338,6 +487,8 @@ class NoticeStore:
             )
 
     def upsert(self, table: str, rows: list[dict]) -> None:
+        if table == "platform_sources":
+            self._source_cache.clear()
         if rows:
             self._request(
                 "POST",
@@ -349,6 +500,7 @@ class NoticeStore:
 
     def mark_on_demand(self, sources: list[dict]) -> None:
         """설정이 바뀐 게시판의 늦음 경고 기준을 양방향으로 맞춘다."""
+        self._source_cache.clear()
         for on_demand in (True, False):
             source_ids = [s["id"] for s in sources if bool(s.get("on_demand")) == on_demand]
             if source_ids:
@@ -368,6 +520,7 @@ class NoticeStore:
         모든 사용자에게 "새 공지를 못 가져왔어요"가 뜬다(비운 값은 계산에서 빠진다).
         나중에 누가 구독하면 다시 수집되고 시각이 채워진다."""
         if source_ids:
+            self._source_cache.clear()
             self._request(
                 "PATCH", "platform_sources",
                 params={"id": f"in.({','.join(source_ids)})", "last_success_at": "not.is.null"},
@@ -472,6 +625,8 @@ def run_collection(
         last_request = time.monotonic()
 
     for source in sources:
+        if getattr(store, "restricted", False):
+            break   # 402 뒤에는 학교 사이트도 더 읽지 않고 멈춘다
         health = board_health[source["id"]]
         try:
             source_details = body_left.get(source["id"])
@@ -501,6 +656,7 @@ def run_collection(
                 source_row["shared_board"] = True
             store.upsert("platform_sources", [source_row])
             updates = []
+            detailed: set[str] = set()
             if source_details is not None:
                 # 본문 한도가 있는 게시판은 아직 저장하지 않은 글을 먼저, 그 안에서 최신 글부터 본문을 받는다.
                 # 본문이 계속 실패하는 저장된 글이 한도를 다 쓰지 않게 하고, 같은 날짜는 목록 순서를 지킨다.
@@ -595,6 +751,7 @@ def run_collection(
                                 "fetched_at": stamp,
                             }
                         )
+                        detailed.add(notice_id)
                     except (FetchError, ParseError, ValueError) as exc:
                         health.details_failed.add(notice_id)
                         count_notice_failure(detail_failures, source["id"])
@@ -606,6 +763,9 @@ def run_collection(
                 updates.append(row)
             if source_details is not None:
                 body_left[source["id"]] = source_details
+            missing = fill_bodies(store, updates, previous, detailed)
+            # 읽는 사이 지워진 글은 본문 없이 다시 만들지 않는다(새 본문을 받은 글은 그대로 쓴다).
+            updates = [r for r in updates if r["id"] not in missing or r["id"] in detailed]
             store.upsert("platform_notices", updates)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             health.list_ok = True
@@ -759,7 +919,14 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     source_by_id = {source["id"]: source for source in sources}
     if board_health is None:
         board_health = {source_id: BoardHealth() for source_id in school}
-    for row in recheck_candidates(rows, important, now, body_left):
+    chosen = recheck_candidates(rows, important, now, body_left)
+    loader = getattr(store, "notice_bodies", None)
+    if loader is not None and chosen:
+        # 후보 조회는 본문 없이 가볍게 했다. 실제로 다시 읽을 몇 건만 본문을 받아 바뀌었는지 비교한다.
+        heavy = loader([row["id"] for row in chosen])
+        for row in chosen:
+            row.update(heavy.get(row["id"], {}))
+    for row in chosen:
         health = board_health[row["source_id"]]
         is_recovery = bool(row.get("source_gone_at"))
         if row.get("source_id") in body_left:
@@ -861,6 +1028,8 @@ def run_external_collection(
         last_request = time.monotonic()
 
     for source in sources:
+        if getattr(store, "restricted", False):
+            break
         source_id = source["id"]
         try:
             previous_source = store.source(source_id) or {}
@@ -895,10 +1064,18 @@ def run_external_collection(
             }
             store.upsert("platform_sources", [source_row])
             rows = []
+            unchanged: set[str] = set()   # 저장된 글과 목록 정보가 모두 같아 다시 쓸 필요가 없는 글
             for notice, deadline in postings:
                 notice_id = f"{source_id}/{notice.article_no}"
                 old = previous.get(notice_id, {})
                 title_changed = bool(old) and old.get("title") != notice.title
+                posted = _first_posted_on(old, notice.posted_on).isoformat()
+                if old and not title_changed and _same_instant(old.get("deadline"), deadline) and all(
+                    old.get(key) == value for key, value in (
+                        ("source_id", source_id), ("article_no", notice.article_no),
+                        ("category", notice.category), ("url", notice.url),
+                        ("posted_on", posted), ("pinned", False))):
+                    unchanged.add(notice_id)
                 rows.append(
                     {
                         "id": notice_id,
@@ -937,6 +1114,10 @@ def run_external_collection(
             rows.extend(stale)
             waiting = waiting + stale
             relayed_ok = 0
+            # 다시 쓰는 글(바뀌었거나 본문을 받는 글)만 저장된 본문류를 그 글에 한해 읽어 채운다.
+            waiting_ids = {r["id"] for r in waiting}
+            written = [r for r in rows if r["id"] not in unchanged or r["id"] in waiting_ids]
+            missing = fill_bodies(store, written, previous, {r["id"] for r in stale})
             for row in waiting:
                 try:
                     pace()
@@ -965,7 +1146,8 @@ def run_external_collection(
                     detail_failure(row["id"], "본문", exc)
             if source["kind"] == "jasoseol" and uses_relay(source) and waiting and not relayed_ok:
                 print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
-            store.upsert("platform_notices", rows)
+            written = [r for r in written if r["id"] not in missing or r.get("fetched_at") == stamp]
+            store.upsert("platform_notices", written)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             total += len(rows)
             print(f"{source_id}: 외부 목록 {len(rows)}건, 본문 {len(waiting)}건 시도", flush=True)
@@ -1063,6 +1245,7 @@ def main(argv: list[str] | None = None) -> int:
     only = "--jasoseol-only" in (argv if argv is not None else sys.argv[1:])
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", "")
     ops = WorkerRun("jasoseol" if only else "crawl")
+    store = None
     board_failures: dict[str, str] = {}
     detail_failures: dict[str, int] = {}
     recheck_failures: dict[str, int] = {}
@@ -1082,6 +1265,8 @@ def main(argv: list[str] | None = None) -> int:
                     settings, store, now, jasoseol="only",
                     failures=board_failures, detail_failures=detail_failures,
                 )
+                if getattr(store, "restricted", False):
+                    return RESTRICTED_EXIT
                 if failed:
                     ops.fail("BoardFailures")
                 print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
@@ -1150,8 +1335,12 @@ def main(argv: list[str] | None = None) -> int:
             ops.record(store)
             store.close()
     except (OSError, ValueError, yaml.YAMLError, StoreError) as exc:
+        if store is not None and getattr(store, "restricted", False):
+            return RESTRICTED_EXIT   # 402: 실패(75)로 끝내 OnSuccess 연쇄를 멈춘다
         print(f"수집 설정 오류: {type(exc).__name__}", flush=True)
         return 1
+    if getattr(store, "restricted", False):
+        return RESTRICTED_EXIT
     print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
     return int(failed > 0)
 
