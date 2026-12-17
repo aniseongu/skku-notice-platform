@@ -366,47 +366,71 @@ IT_ROLE_TOKEN = re.compile(
     r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
     r"|데이터\s*(?:엔지니어|사이언티스트|분석가)|Data\s*(?:Scientist|Analyst|Engineer)|(?<![A-Za-z])(?:AI|ML)\s*Engineer|MLOps|AI\s*Researcher", re.I)
 ROLE_LABEL = re.compile(r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|직무(?!\s*(?:기술서|설명|내용|소개))|Position)\s*\]?[ \t]*[:：|]?[ \t]*", re.I)
-_NOT_VALUE_LINE = re.compile(r"^\s*(?:[-•·※▪*✅◦○●■□]|\d+[.)]|(?:담당\s*업무|주요\s*업무|자격|우대|지원|근무|모집\s*(?:기간|인원|분야|직무|부문))|\[)")
-_ROLE_SPLIT = re.compile(r"[/,·()\[\]_|]|\s-\s")
+_NOT_VALUE_LINE = re.compile(r"^\s*(?:[-•·※*✅◦○●□◼■]|\d+[.)]|(?:담당\s*업무|주요\s*업무|자격|우대|지원|근무|전형|모집\s*(?:기간|인원|분야|직무|부문))|\[)")
+_ROLE_VALUE_END = re.compile(r"[◼■]|(?:담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|우대\s*사항|전형\s*절차)")
+_ROLE_SPLIT = re.compile(r"[/,·()\[\]_|▪]|\s-\s")
 
 
 def _role_lines(body: str) -> list[str]:
     lines: list[str] = []
     for label in ROLE_LABEL.finditer(body or ""):
         rest_end = body.find("\n", label.end())
-        rest = body[label.end():rest_end if rest_end >= 0 else len(body)].strip()
-        if rest:
+        rest = body[label.end():rest_end if rest_end >= 0 else len(body)]
+        if end := _ROLE_VALUE_END.search(rest):
+            rest = rest[:end.start()]  # 한 줄로 이어 붙은 글에서 다음 이름표 앞까지만 본다
+        rest = rest.strip()
+        if rest.strip("▪ \t"):
             lines.append(rest)  # 이름표 줄에 값이 있으면 그 줄만 본다
             continue
-        following = body[label.end():].split("\n")[1:6] if rest_end >= 0 else []
+        following = body[label.end():].split("\n")[1:8] if rest_end >= 0 else []
         taken = 0
         for line in following:
             if not line.strip():
                 continue
-            if _NOT_VALUE_LINE.search(line) or taken >= 2:
+            marked = line.lstrip().startswith("▪")  # 학교 CMS는 값 줄을 ▪로 시작한다(값이 없는 이름표 뒤의 ▪는 값이다)
+            if (not marked and _NOT_VALUE_LINE.search(line)) or (marked and _NOT_VALUE_LINE.search(line.lstrip()[1:])) or taken >= (4 if marked else 2):
                 break
-            lines.append(line.strip())
+            value = _ROLE_VALUE_END.split(line)[0].strip()
+            if value:
+                lines.append(value)
             taken += 1
     return lines
+
+
+_ROLE_TAIL_WORD = re.compile(r"(?:인턴|업무|담당|팀|직무|파트|기획|PM|PO|Product)")
 
 
 def _role_name(token: str, match: re.Match[str]) -> str:
     before = token[:match.start()].split()
     prefix = f"{before[-1]} " if before and re.fullmatch(r"[A-Za-z&]{2,10}", before[-1]) else ""
-    return (prefix + match.group(0)).strip()
+    name = prefix + match.group(0)
+    if match.group(0).upper() in ("AX", "DX"):
+        # 단독 AX/DX는 뒤의 직무 낱말까지 이름으로 쓴다("AX Node 팀", "Ads AX 인턴")
+        words, taken = token[match.end():].split(), []
+        for word in words[:4]:
+            taken.append(word)
+            if _ROLE_TAIL_WORD.match(word):
+                break
+        else:
+            taken = []
+        if taken:
+            name += " " + " ".join(taken)
+    return name.strip()
 
 
 def it_role_hit(title: str, body: str, *, with_mix: bool = False):
     """직무 이름에서 찾은 AI·AX·IT 직무 이름(없으면 None). with_mix면 (이름, 이름표 줄에서 찾았나, 비SW 직무도 함께 있나)."""
     lines = _role_lines(squeeze(body)[:MAX_TEXT])
-    from_label = bool(lines)
-    tokens = [t.strip() for line in (lines or [title or ""]) for t in _ROLE_SPLIT.split(line) if t.strip()]
+    split = lambda line: [t.strip() for t in _ROLE_SPLIT.split(line) if t.strip()]  # noqa: E731
+    label_tokens, title_tokens = [t for line in lines for t in split(line)], split(title or "")
+    tokens = label_tokens + title_tokens  # 제목 조각은 엄격한 직무 이름 규칙을 통과할 때만 직무로 센다
     name: str | None = None
     others = False
     for token in tokens:
         match = IT_ROLE_TOKEN.search(token)
         if match and name is None:
             name = _role_name(token, match)
+            from_label = token in label_tokens
         elif not match and NON_SW_WORDS.search(SW_DESIGN.sub(" ", token)):
             others = True
     if with_mix:

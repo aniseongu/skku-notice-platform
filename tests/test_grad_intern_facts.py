@@ -816,3 +816,27 @@ def test_role_name_is_full_token_in_evidence():
     assert "AX Product Manager" in [e["quote"] for e in extracted.evidence]
     assert len(extracted.facts.roles) <= 5
     assert gf.it_role_hit("[LG전자] 채용브랜딩 / HR AX", "") == "HR AX"
+
+
+GC_ROLES = ("채용전제형 인턴 국내사업(ETC 전문의약품 영업(병/의원), OTC 일반의약품 영업(약국)), 해외사업(Global 사업 기획 담당자), "
+            "생산(생산기획 담당자), STAFF(AX Product Manager, 전략기획 담당자, 경영기획 담당자)")
+
+
+def test_school_cms_marked_role_lines_newline_and_collapsed():
+    newline = f"◼ 모집분야\n▪ {GC_ROLES}\n▪ 경력 R&D(신약 연구원)\n◼ 담당업무\n▪ 영업 지원\n▪ AI 기획 및 도입 지원 보고서"
+    collapsed = f"◼ 모집분야 ▪ {GC_ROLES} ▪ 경력 R&D(신약 연구원) ◼ 담당업무 ▪ 영업 지원 ▪ AI 기획 및 도입 지원 보고서"
+    for body in (newline, collapsed):
+        assert gf.it_role_hit(GC_TITLE, body) == "AX Product Manager"
+        extracted = gf.build_facts(GC_TITLE, body, None)
+        assert extracted.facts.task_category == "mixed_it"
+        assert "AX Product Manager" in _work(extracted).note
+    # 담당업무 칸의 말은 직무가 아니다
+    assert gf.it_role_hit("[예시] 영업 인턴", "◼ 모집분야\n▪ 영업\n◼ 담당업무\n▪ AX Product Manager 협업") is None
+
+
+def test_title_role_fragment_counts_even_with_role_label_and_full_phrase():
+    nexon = "[넥슨네트웍스] 인사운영 및 HR AX/DX 업무 담당 - 채용연계형 인턴 (근무지: 판교센터)"
+    assert gf.it_role_hit(nexon, "모집분야: 인사운영\n근무지: 판교") == "HR AX"
+    assert gf.it_role_hit("[삼일회계법인] AX Node 팀 프로젝트 인턴 채용", "회사 소개") == "AX Node 팀"
+    assert gf.it_role_hit("[NNT] Ads AX 인턴 채용공고 추가 게시", "") == "Ads AX 인턴"
+    assert gf.it_role_hit("[DX Lab] 인턴 모집", "모집분야: 회계") is None
