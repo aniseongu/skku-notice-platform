@@ -840,3 +840,17 @@ def test_title_role_fragment_counts_even_with_role_label_and_full_phrase():
     assert gf.it_role_hit("[삼일회계법인] AX Node 팀 프로젝트 인턴 채용", "회사 소개") == "AX Node 팀"
     assert gf.it_role_hit("[NNT] Ads AX 인턴 채용공고 추가 게시", "") == "Ads AX 인턴"
     assert gf.it_role_hit("[DX Lab] 인턴 모집", "모집분야: 회계") is None
+
+
+def test_role_label_does_not_swallow_the_next_line_and_ignores_inline_jikmu():
+    # 실제 운영 본문 형태(2026-12-17): 이름표 다음 줄이 "▪ 채용전제형 인턴", 직무 목록은 그다음 기호 없는 줄에 있다.
+    body = (
+        "◼ 모집기간 및 지원방법\n▪ 모집기간 : 2026년 12월 17일(목) ~ 2027년 1월 3일(일)\n\n◼ 모집분야\n▪ 채용전제형 인턴\n"
+        "국내사업(ETC 전문의약품 영업(병/의원), OTC 일반의약품 영업(약국)), 해외사업(Global 사업 기획 담당자), "
+        "생산(생산기획 담당자), STAFF(AX Product Manager, 전략기획 담당자, 경영기획 담당자)\n\n▪ 경력\nR&D(R&D 비임상 약리 연구원)\n"
+        "*세부 직무별 직무내용/지원자격이 상이하오니 공고문 및 채용 홈페이지 참고바랍니다.\n"
+        "◼ 전형안내\n서류전형 > 직무 Fit 면접 > Culture Fit 면접\n"
+    )
+    assert gf.it_role_hit("[GC녹십자] 2027년 상반기 채용전제형 인턴 및 1Q 경력 채용 (~1/3)", body) == "AX Product Manager"
+    # "세부 직무별", "직무 Fit 면접"은 이름표가 아니다
+    assert not any("Fit" in line or "직무내용" in line for line in gf._role_lines(body))

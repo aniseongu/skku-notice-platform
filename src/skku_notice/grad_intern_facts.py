@@ -365,7 +365,11 @@ IT_ROLE_TOKEN = re.compile(
     r"|(?<![A-Za-z])(?:AX|DX)(?![A-Za-z])(?=\s*$|\s*" + _IT_TAIL + r"|\s+\S+\s*팀)"
     r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
     r"|데이터\s*(?:엔지니어|사이언티스트|분석가)|Data\s*(?:Scientist|Analyst|Engineer)|(?<![A-Za-z])(?:AI|ML)\s*Engineer|MLOps|AI\s*Researcher", re.I)
-ROLE_LABEL = re.compile(r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|직무(?!\s*(?:기술서|설명|내용|소개))|Position)\s*\]?[ \t]*[:：|]?[ \t]*", re.I)
+# 이름표 뒤 공백은 줄바꿈을 넘지 않는다(넘으면 다음 줄 "▪ 채용전제형 인턴"을 이름표 줄 값으로 읽고 실제 직무 목록 줄을 놓친다).
+# 단독 "직무"는 "직무:"나 줄 끝일 때만 이름표다("세부 직무별", "직무 Fit 면접", "직무상담회"는 이름표가 아니다).
+ROLE_LABEL = re.compile(
+    r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|Position|(?<![가-힣])직무(?=[ \t]*(?:[:：|]|$)))[ \t]*\]?[ \t]*[:：|]?[ \t]*",
+    re.I | re.M)
 _NOT_VALUE_LINE = re.compile(r"^\s*(?:[-•·※*✅◦○●□◼■]|\d+[.)]|(?:담당\s*업무|주요\s*업무|자격|우대|지원|근무|전형|모집\s*(?:기간|인원|분야|직무|부문))|\[)")
 _ROLE_VALUE_END = re.compile(r"[◼■]|(?:담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|우대\s*사항|전형\s*절차)")
 _ROLE_SPLIT = re.compile(r"[/,·()\[\]_|▪]|\s-\s")
