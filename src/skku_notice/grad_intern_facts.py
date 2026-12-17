@@ -326,7 +326,7 @@ TASK_LABEL = re.compile(r"(?:\[?\s*담당\s*업무\s*\]?|모집\s*직무|주요\
 TASK_SECTION = re.compile(r"(?:\[?\s*담당\s*업무\s*\]?|모집\s*직무|주요\s*업무|하는\s*일)\s*[:：]?\s*(.{20,900}?)(?=\n\s*\n\s*\n|\[\s*(?:접수|자격|우대|근무|복리|채용|지원)|자격\s*요건|우대\s*(?:사항|조건)|$)", re.S)
 SW_WORDS: dict[str, re.Pattern[str]] = {
     "application_embedded": re.compile(r"UI\s*/?\s*UX|\bUI\s*(?:디자인|디자이너)|웹\s*디자인|UX\s*리서치|프로덕트\s*디자인|앱\s*디자인|소프트웨어\s*개발|SW\s*개발|프로그래밍|프론트\s*엔드|백\s*엔드|웹\s*개발|앱\s*개발|모바일\s*앱|임베디드|펌웨어|게임\s*개발|클라이언트\s*개발|서버\s*개발|Android|iOS|React|Spring|\bJava\b|Python|C\+\+|JavaScript|TypeScript|Kotlin|Swift|\bSQL\b|코딩|알고리즘|프로그램\s*(?:개발|제작)|(?:앱|웹|서비스|플랫폼|시스템|서버|API|SW|S/W|소프트웨어|게임|AI|데이터)\s*개발|개발자|프로그래머|\bdeveloper\b|software engineer", re.I),
-    "data_ai": re.compile(r"(?<![A-Za-z])AX(?![A-Za-z])|(?<![A-Za-z])AI\s*(?:신규\s*사업\s*)?(?:PM\b|PO\b|기획|컨설턴트|Consultant|전환|도입)|데이터\s*(?:라벨링|레이블링|어노테이션)|\bannotation\b|학습\s*데이터|모델\s*학습|\bML\b|데이터\s*품질\s*(?:검증|관리|개선)|데이터\s*분석|데이터\s*엔지니어|데이터\s*사이언|통계\s*분석|데이터\s*베이스|\bDBA\b|머신\s*러닝|딥\s*러닝|AI\s*모델|인공지능\s*(?:모델|개발)|LLM|MLOps|data\s*(?:scientist|engineer|analyst)", re.I),
+    "data_ai": re.compile(r"데이터\s*(?:라벨링|레이블링|어노테이션)|\bannotation\b|학습\s*데이터|모델\s*학습|\bML\b|데이터\s*품질\s*(?:검증|관리|개선)|데이터\s*분석|데이터\s*엔지니어|데이터\s*사이언|통계\s*분석|데이터\s*베이스|\bDBA\b|머신\s*러닝|딥\s*러닝|AI\s*모델|인공지능\s*(?:모델|개발)|LLM|MLOps|data\s*(?:scientist|engineer|analyst)", re.I),
     "cloud_platform": re.compile(r"클라우드|인프라|DevOps|Kubernetes|\bAWS\b|\bGCP\b|Azure", re.I),
     "system_network": re.compile(r"시스템\s*(?:운영|엔지니어|관리)|IT\s*(?:인프라|운영)|네트워크\s*(?:운영|엔지니어|구축)|서버\s*(?:운영|관리)"),
     "security": re.compile(r"정보\s*보호|보안\s*(?:관제|운영|엔지니어|점검)|침투\s*테스트|사이버\s*보안", re.I),
@@ -353,12 +353,31 @@ IT_TRACK = re.compile(r"디지털\s*[·ㆍ・,/]?\s*IT\s*(?:\(\s*\d+\s*명|관�
 # "AI 활용 능력 우수자", "컴퓨터 활용", "IT 자격증 우대" 같은 자격·우대 말과 회사 소개의 "디지털 전환"은 업무가 아니므로 잡지 않는다.
 IT_DEPT = re.compile(
     r"전산\s*(?:팀|실|부서)|정보\s*시스템\s*(?:팀|실)|(?<![A-Za-z])IT\s*(?:팀|운영\s*팀|기획|업무\s*지원|부서)|(?<![A-Za-z])DX\s*(?:팀|추진)"
-    r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어"
-    # 여러 직무를 나열한 공고 속 IT 직무 이름("AX Product Manager", "AI 기획 담당자"). 상품기획·MD처럼 IT와 무관한 기획·PM은 AX·AI·DX·디지털·앱·서비스 같은 말이 붙을 때만 잡는다.
-    r"|(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입)"
-    r"|(?<![A-Za-z])AI\s*(?:신규\s*사업|사업|서비스)\s*(?:PM\b|PO\b|기획|담당)|(?<![A-Za-z])AX(?![A-Za-z])"
+    r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어", re.I)
+
+
+# 직무 이름에서만 찾는 AI·AX·IT 직무(제목, "모집분야"류 이름표 줄, 괄호 속 직무 목록). 회사·팀 소개, 담당 업무 문장, 고객사 목록은 보지 않는다.
+IT_ROLE = re.compile(
+    r"(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입)"
+    r"|(?<![A-Za-z])AI\s*(?:신규\s*사업|사업|서비스)\s*(?:PM\b|PO\b|기획|담당)|(?<![A-Za-z])(?:AX|DX)(?![A-Za-z])"
     r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
-    r"|데이터\s*(?:엔지니어|사이언티스트|분석가|분석\s*담당)", re.I)
+    r"|데이터\s*(?:엔지니어|사이언티스트|분석가)", re.I)
+ROLE_LABEL = re.compile(r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|직무|Position)\s*\]?\s*[:：|]?[ \t]*", re.I)
+
+
+def role_segments(title: str, body: str) -> list[str]:
+    """직무 이름이 적힌 곳만 모은다: 제목, 그리고 이름표 줄과 그 뒤 두 줄(300자까지)."""
+    parts = [title or ""]
+    for label in ROLE_LABEL.finditer(body or ""):
+        parts.append("\n".join((body[label.end():label.end() + 300]).split("\n")[:3]))
+    return parts
+
+
+def it_role_hit(title: str, body: str) -> str | None:
+    for part in role_segments(title, squeeze(body)[:MAX_TEXT]):
+        if match := IT_ROLE.search(part):
+            return match.group(0)
+    return None
 
 
 # 표로 된 공고(그림 글자 포함)는 "모집분야 | 일반사무 | 26명"처럼 이름표와 값이 다른 줄에 흩어져 "담당 업무: ..." 한 줄 형태로 읽히지 않는다.
@@ -376,6 +395,10 @@ IT_ROLE_MARK = re.compile(r"(?:개발|전산|정보\s*통신|IT|디지털|데이
 def static_task_category(title: str, body: str) -> tuple[str, str] | None:
     """(분야, 근거 문장) 또는 None. 코드만으로 뚜렷하게 정할 수 있을 때만 답한다."""
     body = squeeze(body)[:MAX_TEXT]
+    if hit := it_role_hit(title, body):
+        # 직무 이름에 AI·AX·IT가 있다. 다른 비SW 직무도 함께 나열됐으면 일부 직무만 해당(mixed_it), 아니면 그 직무 분야로 본다.
+        others = SW_DESIGN.sub(" ", "\n".join(role_segments(title, body))).replace(hit, " ")
+        return ("mixed_it", hit) if NON_SW_WORDS.search(others) else ("data_ai", hit)
     # 뚜렷한 직무 표기("일반사무 26명")가 가장 믿을 만한 근거다. 우대·가점 자격증 목록의 단어("데이터분석전문가")에 흔들리지 않게 먼저 본다.
     role = ROLE_HEADCOUNT.search(body) or ROLE_AFTER_LABEL.search(body) or ROLE_AFTER_HEADER.search(body) or ROLE_OWN_LINE.search(body)
     if role and not IT_TRACK.search(body) and not IT_ROLE_MARK.search(body) and not IT_DEPT.search(body):
@@ -780,11 +803,13 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
             tasks = [t.strip()[:120] for t in raw_tasks if isinstance(t, str) and quote_in_text(t, text)][:5]
 
     # 여러 부문을 모집하는 공고에서 정규식·AI가 비SW로만 읽었어도(AI는 "첫 직무만" 본다) 본문에 IT 부서·직무 이름이 있으면 그 부서로 지원할 수 있다.
-    if values.get("task_category") == "non_software" and (dept := IT_DEPT.search(text)):
+    dept = IT_DEPT.search(text) if values.get("task_category") == "non_software" else None
+    dept_name = dept.group(0) if dept else (it_role_hit(title, body) if values.get("task_category") == "non_software" else None)
+    if dept_name:
         values["task_category"] = "mixed_it"
-        evidence.append({"field": "tasks", "quote": dept.group(0)})
+        evidence.append({"field": "tasks", "quote": dept_name})
         # 판정 문구가 첫 직무(영업 등)가 아니라 이 IT 직무 이름을 적도록 직무 목록 맨 앞에 둔다
-        tasks.insert(0, dept.group(0))
+        tasks.insert(0, dept_name)
 
     verdict, reason = judgment or (None, None)
     from_judgment = False

@@ -753,3 +753,37 @@ def test_pure_sales_multi_role_stays_non_software():
           "evidence": [{"field": "tasks", "quote": "ETC 전문의약품 영업(병/의원)"}]}
     extracted = gf.build_facts("[예시제약] 채용전제형 인턴", body, ai)
     assert extracted.facts.task_category == "non_software"
+
+
+def _category(title: str, body: str, ai="non_software") -> str:
+    reply = {"task_category": ai, "tasks": [title], "evidence": [{"field": "tasks", "quote": title}]} if ai else None
+    return gf.build_facts(title, body, reply).facts.task_category
+
+
+def test_ai_ax_role_in_title_or_role_list_flips_to_software():
+    cases = [
+        (GC_TITLE, GC_BODY),
+        ("[LG전자] [CHO부문] 체험형 대학생 인턴 _ 채용브랜딩 / HR AX", "[담당업무]\n채용 브랜딩 콘텐츠 기획 및 운영"),
+        ("[넥슨네트웍스] 인사운영 및 HR AX/DX 업무 담당 - 채용연계형 인턴", "[담당업무]\n인사 운영 지원"),
+        ("[NNT] Ads AX 인턴 채용공고 추가 게시", "[담당업무]\n광고 운영 지원"),
+        ("[삼일회계법인] AX Node 팀 프로젝트 인턴 채용", "[담당업무]\n회계 감사 보조"),
+    ]
+    for title, body in cases:
+        assert _category(title, body) in ("mixed_it", "data_ai"), title
+        assert _category(title, body, None) in ("mixed_it", "data_ai"), title
+
+
+def test_ai_ax_mentions_outside_roles_stay_non_software():
+    cases = [
+        ("[굿워크랩] F&B 인플루언서 마케팅 캠페인 AE", "[담당업무]\n캠페인 운영\n데이터와 AI(AX) 기반 성과 분석"),
+        ("[플렉스] Sales Intern", "회사 소개: 인사·조직(HR/AX) 고민을 파악합니다.\n'Relations Driven AX'를 지향합니다.\n[담당업무]\n영업 지원"),
+        ("[컷백] Growth Marketer 인턴", "회사 소개: OpenAI가 개최한 스타트업 AI 개발 지원 프로그램에 선정되었습니다.\n[담당업무]\n마케팅 운영"),
+        ("[패러닷] B2B 사업개발 매니저(인턴)", "고객사: 기업 고객사 캐럿AI 도입\n[담당업무]\n영업 및 사업개발"),
+        ("[SK머티리얼즈] HR 직무 전환형 인턴", "AX Culture담당 People DevOps팀을 소개합니다.\n[담당업무]\n인사 운영 지원"),
+        ("[대학내일] 마케팅(AE) 인턴", "[담당업무]\n✅AX(AI 전환) 프로젝트 지원\n마케팅 캠페인 운영"),
+        ("[인터엑스] 전략기획 인턴", "[담당업무]\n전략 업무 프로세스 기반 AX 개선 포인트 도출\n영업 전략 수립"),
+        ("[리나우] 사업운영 매니저", "[담당업무]\n업무 자동화(AX): 반복되는 운영 업무 발굴\n운영 지원"),
+    ]
+    for title, body in cases:
+        assert _category(title, body) == "non_software", title
+        assert _category(title, body, None) != "mixed_it", title
