@@ -40,7 +40,7 @@ test('refreshMine stores the server set, falls back to null when the function fa
   const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
   let result = new Set(['x']);
   const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
-    loadGraduationStatuses: async () => new Map(), loadMyAiWaiting: async () => result });
+    loadGraduationStatuses: async () => new Map(), loadMyAiWaiting: async () => result, setTimeout: () => 0, isRestricted: () => false });
   const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, aiWaiting: null, liveListFields: new Set(), opportunitiesStatus: 'ok' });
   await app.refreshMine('u', 1);
   assert.deepEqual([...app.aiWaiting], ['x']);
@@ -51,6 +51,25 @@ test('refreshMine stores the server set, falls back to null when the function fa
   await app.refreshMine('other', 1);                                           // 계정이 바뀐 응답은 버린다
   await app.refreshMine('u', 2);
   assert.deepEqual([...app.aiWaiting], ['x']);
+});
+
+test('refreshMine: a first visit where one field failed retries only that field once and re-saves the list cache', async () => {
+  const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
+  const timers = []; const calls = { judgments: 0, graduation: 0 }; let graduationOk = false;
+  const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => { calls.judgments += 1; return new Map(); }, loadMyInterests: async () => new Map(),
+    loadGraduationStatuses: async () => { calls.graduation += 1; if (!graduationOk) throw new Error('402'); return new Map([['a/1', { period: 'x' }]]); }, loadMyAiWaiting: async () => new Set(),
+    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false });
+  let saved = 0;
+  const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, liveListFields: new Set(), opportunitiesStatus: 'ok', graduationStatuses: new Map(), saveCurrentListCache: () => { saved += 1; } });
+  await app.refreshMine('u', 1);
+  assert.equal(timers.length, 1);
+  assert.equal(app.graduationStatuses.size, 0);
+  graduationOk = true;
+  timers.shift()(); await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(calls, { judgments: 1, graduation: 2 }, 'only the failed field was read again');
+  assert.equal(app.graduationStatuses.size, 1);
+  assert.equal(saved, 1, 'cache re-saved with the badges');
+  await app.refreshMine('u', 1); assert.equal(timers.length, 0, 'no second retry');
 });
 
 test('loadMyAiWaiting returns ids, and null when the rpc is missing or fails', async () => {

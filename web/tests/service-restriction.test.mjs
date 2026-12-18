@@ -187,3 +187,94 @@ test('4: the resume hook runs once, after the latch lapses and before the first 
   await f('https://x/rest/v1/c');
   assert.equal(hooks, 1, 'cleared: no more hook');
 });
+
+test('5: after the latch lapses exactly one REST read goes out as the probe; the rest stay local until its outcome', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let calls = 0, mode = 'bad', release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const f = r.wrap(async () => { calls += 1; if (mode === 'slow') { await gate; return ok(); } return restricted(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); mode = 'slow'; calls = 0;
+  const results = await Promise.all([
+    (async () => { const p = f('https://x/rest/v1/a'); await Promise.resolve(); return p; })(),
+    f('https://x/rest/v1/b'), f('https://x/rest/v1/rpc/set_notice_read', { method: 'POST', body: '{}' }), f('https://x/rest/v1/c', { method: 'PATCH', body: '{}' }),
+    (async () => { await new Promise((resolve) => setTimeout(resolve, 5)); now.advance(PROBE_WINDOW_MS * 3); release(); return null; })(),
+  ]);
+  assert.equal(calls, 1, 'one probe only');
+  assert.deepEqual(results.slice(0, 4).map((x) => x.status), [200, 402, 402, 402]);
+  assert.equal(r.active(), false, 'a slow (4s+) successful probe still clears the latch');
+  assert.equal(r.remainingMs(), 0);
+});
+
+test('5b: a 402 on the designated probe re-arms; a probe that fails with a network error frees the slot', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let mode = 'bad', calls = 0;
+  const f = r.wrap(async () => { calls += 1; if (mode === 'net') throw new TypeError('Failed to fetch'); return mode === 'bad' ? restricted() : ok(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); mode = 'net';
+  await assert.rejects(f('https://x/rest/v1/a'), TypeError);
+  assert.equal(r.active(), false);                                  // still lapsed, still latched
+  mode = 'bad'; await f('https://x/rest/v1/a');
+  assert.equal(r.remainingMs(), 30 * MIN);
+  assert.equal(calls, 3);
+});
+
+test('6: a 402 on the resume auth request re-latches and the queued REST read is not sent', async () => {
+  const now = clock(); const r = createRestriction(now);
+  const sent = [];
+  const f = r.wrap(async (url) => { sent.push(String(url)); return restricted(); });
+  r.onResume(async () => { await f('https://x/auth/v1/token?grant_type=refresh_token', { method: 'POST' }); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); sent.length = 0;
+  const res = await f('https://x/rest/v1/b');
+  assert.equal(res.status, 402);
+  assert.deepEqual(sent, ['https://x/auth/v1/token?grant_type=refresh_token']);
+  assert.equal(r.active(), true);
+});
+
+test('7: logout/account switch while waiting on the resume hook drops the already-built request (never sent)', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let sent = 0, release;
+  const f = r.wrap(async () => { sent += 1; return restricted(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); sent = 0;
+  r.onResume(() => new Promise((resolve) => { release = resolve; }));
+  const pending = f('https://x/rest/v1/a', { headers: { authorization: 'Bearer account-A' } });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  r.invalidate(); release();
+  assert.equal((await pending).status, 402);
+  assert.equal(sent, 0);
+});
+
+test('8: a resume hook that cannot restore the session keeps requests from going out as anonymous', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let sent = 0;
+  const f = r.wrap(async () => { sent += 1; return restricted(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); sent = 0;
+  r.onResume(async () => { throw new Error('session refresh pending'); });
+  assert.equal((await f('https://x/rest/v1/a')).status, 402);
+  assert.equal(sent, 0);
+});
+
+test('9: a backfill count that fails (local 402) keeps the last value and is re-read later', async () => {
+  const { startBackfillPoll, accountQueries } = await import('../src/account-queries.ts');
+  const seen = []; let mode = 'ok', loads = 0;
+  const poll = startBackfillPoll({ userId: 'u-poll', load: async () => { loads += 1; if (mode === 'bad') throw Object.assign(new Error('x'), { status: 402 }); return 7; }, onCount: (n) => seen.push(n), onDecrease: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(seen, [7]);
+  mode = 'bad'; poll.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(seen, [7], 'failure did not record 0');
+  mode = 'ok'; poll.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(seen, [7, 7]);
+  poll.stop(); accountQueries.clear();
+
+  // a first read that fails is also retried by refetch (the old count>0 guard skipped it forever)
+  const seen2 = []; mode = 'bad';
+  const poll2 = startBackfillPoll({ userId: 'u-poll2', load: async () => { if (mode === 'bad') throw Object.assign(new Error('x'), { status: 402 }); return 3; }, onCount: (n) => seen2.push(n), onDecrease: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(seen2, []);
+  mode = 'ok'; poll2.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(seen2, [3]);
+  poll2.stop(); accountQueries.clear();
+});

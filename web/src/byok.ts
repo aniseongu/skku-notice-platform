@@ -159,10 +159,11 @@ export async function loadByokStatus(client: SupabaseClient, userId: string): Pr
   return { keyHint: data.key_hint, model: data.model, disabled: !!data.disabled_at, lastError: data.last_error, usedToday: data.used_today };
 }
 
-/** 내 키로 아직 판정하지 못한, 마감이 지나지 않은 공지 수. 값을 못 읽으면 0으로 보고 화면에 아무것도 띄우지 않는다. */
+/** 내 키로 아직 판정하지 못한, 마감이 지나지 않은 공지 수. 읽지 못하면(요청 제한 402 포함) 오류를 던져, 호출한 쪽이 마지막으로 읽은 값을 그대로 두게 한다. */
 export async function loadByokBackfillCount(client: SupabaseClient): Promise<number> {
-  const { data, error } = await client.rpc('my_byok_backfill_count');
-  return !error && typeof data === 'number' && data > 0 ? Math.trunc(data) : 0;
+  const { data, error, status } = await client.rpc('my_byok_backfill_count');
+  if (error) throw Object.assign(new Error('backfill count unavailable'), { status });
+  return typeof data === 'number' && data > 0 ? Math.trunc(data) : 0;
 }
 
 /** 키 상태 아래에 보일 안내. 키가 꺼져 있거나 남은 공지가 없으면 null. */

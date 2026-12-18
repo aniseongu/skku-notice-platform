@@ -24,6 +24,8 @@ export interface Restriction {
   clear(): void;
   /** 쉬는 시간이 끝나거나 시험 요청이 나가기 전에 한 번 부르는 함수(만료된 로그인 토큰을 미리 갱신한다). */
   onResume(fn: () => Promise<unknown>): void;
+  /** 계정이 바뀌거나 로그아웃했다. 기다리던 요청이 이전 계정의 인증 머리글로 나가지 않게 버린다. */
+  invalidate(): void;
   /** 요청 함수를 감싼다. */
   wrap(base: FetchLike): FetchLike;
 }
@@ -36,15 +38,32 @@ const isRestUrl = (input: RequestInfo | URL): boolean => {
   try { return new URL(input instanceof Request ? input.url : String(input), 'https://x.invalid').pathname.startsWith('/rest/v1/'); } catch { return false; }
 };
 
+const isReadRequest = (input: RequestInfo | URL, init?: RequestInit): boolean => {
+  const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  return (method === 'GET' || method === 'HEAD') && isRestUrl(input);
+};
+
+export const TRIAL_MAX_MS = 15_000;
+export const RESUME_RETRY_MS = 30_000;
+
 export function createRestriction(now: () => number = Date.now): Restriction {
-  let until = 0, level = 0, probeUntil = 0, resumeHook: (() => Promise<unknown>) | null = null, resuming: Promise<void> | null = null;
+  let until = 0, level = 0, probeUntil = 0, resumeHook: (() => Promise<unknown>) | null = null, resuming: Promise<boolean> | null = null;
+  let trial: number | null = null, trialAt = 0, trialSeq = 0, hits = 0, generation = 0;
   const duration = () => Math.min(RESTRICT_FIRST_MS * 2 ** level, RESTRICT_MAX_MS);
+  const lapsed = () => now() >= until || now() < probeUntil;   // 요청을 시험 삼아 내보낼 수 있는 때
+  const trialBusy = () => trial !== null && now() - trialAt < TRIAL_MAX_MS;
+  const startResume = (): Promise<boolean> => {
+    if (!resumeHook) return Promise.resolve(true);
+    resuming ??= Promise.resolve().then(resumeHook).then(() => true, () => false);
+    return resuming;
+  };
+  const localRestricted = () => new Response(JSON.stringify({ message: 'Service restricted', code: '402' }), { status: 402, headers: { 'content-type': 'application/json', 'x-client-restricted': '1' } });
   const self: Restriction = {
     active: () => now() < until && now() >= probeUntil,
     remainingMs: () => Math.max(0, until - now()),
     hit() {
       // 같은 쉬는 시간 안에 한꺼번에 돌아온 여러 402는 한 번으로 센다.
-      resuming = null;
+      resuming = null; hits += 1;
       if (now() < until && now() >= probeUntil) return;
       // 직접 새로고침의 시험 요청이 또 402면 같은 길이로 다시 쉰다(연타해도 단계가 오르지 않는다).
       const probing = now() < until && now() < probeUntil;
@@ -52,25 +71,48 @@ export function createRestriction(now: () => number = Date.now): Restriction {
       until = now() + duration(); probeUntil = 0;
     },
     onResume(fn) { resumeHook = fn; },
-    probe() { if (now() < until) probeUntil = now() + PROBE_WINDOW_MS; },
-    clear() { until = 0; level = 0; probeUntil = 0; resuming = null; },
+    probe() {
+      if (now() >= until) return;
+      probeUntil = now() + PROBE_WINDOW_MS;
+      void startResume();   // 시험 요청이 만들어지기 전에 만료된 로그인 토큰을 먼저 갱신한다
+    },
+    clear() { until = 0; level = 0; probeUntil = 0; resuming = null; trial = null; },
+    invalidate() { generation += 1; resuming = null; trial = null; },
     wrap(base) {
       return async (input, init) => {
         const auth = isAuthUrl(input);
-        if (self.active()) {
+        if (until === 0) {
+          const response = await base(input, init);
+          if (response.status === 402) { self.hit(); if (auth) throw new TypeError('Failed to fetch'); }
+          return response;
+        }
+        if (!lapsed()) {
           if (auth) throw new TypeError('Failed to fetch');   // 재시도 가능한 오류로 보이게(세션을 지우지 않는다)
-          return new Response(JSON.stringify({ message: 'Service restricted', code: '402' }), { status: 402, headers: { 'content-type': 'application/json', 'x-client-restricted': '1' } });
+          return localRestricted();
         }
-        if (!auth && resumeHook && until !== 0) {
-          const hook = resumeHook;
-          resuming ??= Promise.resolve().then(hook).then(() => undefined, () => undefined);
-          await resuming;
+        let mine: number | null = null;
+        if (!auth) {
+          // 쉬는 시간이 끝났거나 직접 새로고침한 뒤에는 읽기 요청 하나만 시험으로 보낸다. 나머지는 그 결과가 나올 때까지 쉰다.
+          if (trialBusy() || !isReadRequest(input, init)) return localRestricted();
+          mine = trial = ++trialSeq; trialAt = now();
+          const gen = generation, before = hits;
+          const ready = await startResume();
+          // 기다리는 사이 계정이 바뀌었거나(로그아웃·전환) 로그인 토큰 갱신이 막혔으면 이 요청은 보내지 않는다.
+          if (trial !== mine || gen !== generation) return localRestricted();
+          if (!ready || hits !== before) {
+            trial = null;
+            if (!ready && hits === before) { until = now() + RESUME_RETRY_MS; probeUntil = 0; }
+            return localRestricted();
+          }
         }
-        const response = await base(input, init);
+        let response: Response;
+        try { response = await base(input, init); } catch (error) { if (mine !== null && trial === mine) trial = null; throw error; }
+        const own = mine !== null && trial === mine;
+        if (own) trial = null;
         if (response.status === 402) {
           self.hit();
           if (auth) throw new TypeError('Failed to fetch');
-        } else if (until !== 0 && response.ok && isRestUrl(input) && (now() >= until || now() < probeUntil)) self.clear();   // 쉬는 시간이 끝났거나 시험 요청이 통과했다
+        } else if (own && response.ok) self.clear();   // 시험으로 보낸 읽기 요청이 통과했다: 제한이 풀렸다
         return response;
       };
     },
@@ -91,4 +133,14 @@ export function isRestrictedError(error: unknown): boolean {
 /** 네트워크 실패·재시도 가능한 로그인 오류(요청 제한 중 로그아웃 등). */
 export function isRetryableAuthError(error: unknown): boolean {
   return error instanceof TypeError || (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
+}
+
+/** supabase-js가 기기에 남겨 둔 로그인 기록의 사용자. 만료된 토큰을 갱신하지 못해도(요청 제한·오프라인) 재시도 가능한 오류면 기록은 남는다. */
+export function storedSessionUserId(url: string | undefined = (import.meta as { env?: { VITE_SUPABASE_URL?: string } }).env?.VITE_SUPABASE_URL): string | null {
+  try {
+    if (!url) return null;
+    const raw = localStorage.getItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`);
+    const id = (JSON.parse(raw ?? 'null') as { user?: { id?: unknown } } | null)?.user?.id;
+    return typeof id === 'string' && id ? id : null;
+  } catch { return null; }
 }
