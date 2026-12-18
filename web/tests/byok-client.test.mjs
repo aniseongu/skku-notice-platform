@@ -131,9 +131,10 @@ test('backfill note appears only while notices are waiting and the key works', (
   assert.equal(backfillNote(5, true), null);
 });
 
-test('backfill count throws on errors (so the last good value is kept) and is zero for odd values', async () => {
+test('backfill count is zero on ordinary errors and odd values, and throws only on a 402', async () => {
   const client = (result) => ({ rpc: async () => result });
   assert.equal(await loadByokBackfillCount(client({ data: 7, error: null })), 7);
-  await assert.rejects(loadByokBackfillCount(client({ data: null, error: new Error('x'), status: 402 })), (e) => e.status === 402);
+  assert.equal(await loadByokBackfillCount(client({ data: null, error: new Error('x'), status: 404 })), 0);   // 평소 실패는 전처럼 0
+  await assert.rejects(loadByokBackfillCount(client({ data: null, error: new Error('x'), status: 402 })), (e) => e.status === 402);   // 요청 제한만 던진다
   assert.equal(await loadByokBackfillCount(client({ data: 'many', error: null })), 0);
 });

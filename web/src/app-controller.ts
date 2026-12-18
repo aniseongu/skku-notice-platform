@@ -2,7 +2,7 @@ import { preloadSavedReorder } from './lazy-screens';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
-import { isRestricted, isRetryableAuthError, restriction, storedSessionUserId } from './service-restriction.ts';
+import { isRestricted, isRetryableAuthError, restriction, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
 import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
@@ -673,12 +673,20 @@ export class AppController extends Reactive {
 
   /** 로그인 기록만 있던 상태(sessionPending)에서 세션이 돌아왔다: 막혀 못 읽던 계정 데이터를 다시 읽는다. */
   private sessionPending = false;
-  private recoverAccount(userId: string): void {
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private async recoverAccount(userId: string): Promise<void> {
     const epoch = this.subscriptionsEpoch;
+    if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = null; }
     if (!this.isCurrentAccount(userId, epoch)) return;
+    // 첫 읽기 하나가 시험 요청이 된다(나머지는 그 결과가 나올 때까지 막혀 다시 시도되지 않으므로 먼저 기다린다).
+    await this.refreshSubscriptions(userId, epoch);
+    if (!this.isCurrentAccount(userId, epoch)) return;
+    if (restriction.blocked()) {   // 아직 풀리지 않았다: 쉬는 시간이 끝난 뒤 다시 한다
+      this.recoveryTimer = setTimeout(() => { void this.recoverAccount(userId); }, Math.max(restriction.remainingMs(), 30_000) + 1000);
+      return;
+    }
     void this.refresh(true);
     void this.refreshMine(userId, epoch, true);
-    void this.refreshSubscriptions(userId, epoch);
     void this.refreshPreferences(userId, epoch);
     if (this.profileStatus !== 'ready') void this.refreshProfile(userId, epoch);
     void this.syncStates();
@@ -700,7 +708,7 @@ export class AppController extends Reactive {
       const onAuth = (event: string, session: Session | null) => {
         // 앱을 다시 열었는데 토큰이 만료돼 있고 갱신이 막혔다(요청 제한 402·오프라인): supabase-js는 기록을 남기지만 세션 없이 시작을 알린다.
         // 기기에 로그인 기록이 있으면 그 사용자의 기기 캐시를 읽기 전용으로 보여 주고, 갱신이 되면(세션이 오면) 이어서 다시 읽는다.
-        const pending = !session && event === 'INITIAL_SESSION' ? storedSessionUserId() : null;
+        const pending = !session && event === 'INITIAL_SESSION' && restriction.observed() ? storedSessionUserId() : null;   // 실제로 402를 받았을 때만(그냥 오프라인·시간 초과는 전과 같다)
         const userId = session?.user.id ?? pending;
         const recovered = !!session && this.sessionPending && userId === this.authUserId && this.authReady;
         if (session || event !== 'TOKEN_REFRESHED') this.sessionPending = !!pending;
@@ -832,10 +840,10 @@ export class AppController extends Reactive {
         else if (recovered && userId) this.recoverAccount(userId);
       };
       this.authSubscription = authClient.auth.onAuthStateChange(onAuth).data.subscription;
-      // supabase-js는 만료된 토큰의 갱신이 막히면 실패를 재시도하며 시작 알림을 수십 초 늦춘다. 제한(402)·오프라인이 확인되면 기록된 사용자로 먼저 연다.
+      // supabase-js는 만료된 토큰의 갱신이 막히면 실패를 재시도하며 시작 알림을 수십 초 늦춘다. 실제로 제한(402)을 받았으면 기록된 사용자로 먼저 연다.
       const early = window.setInterval(() => {
         if (this.authReady) { window.clearInterval(early); return; }
-        if ((isRestricted() || navigator.onLine === false) && storedSessionUserId()) { window.clearInterval(early); onAuth('INITIAL_SESSION', null); }
+        if (restriction.observed() && storedSessionUserId()) { window.clearInterval(early); onAuth('INITIAL_SESSION', null); }
       }, 300);
     } else {
       this.restoreReloadScreen(reloadScreen);
@@ -951,7 +959,7 @@ export class AppController extends Reactive {
       }
       remember('has-coop', this.hasCoop() ? '1' : '0');
       if (userId && !initial) {
-        this.byokPoll?.refetch();   // 판정 채우기 남은 수는 공지 새로고침 때마다 한 번 더 읽는다(수만 읽는 작은 요청)
+        if (this.byokBackfill > 0) this.byokPoll?.refetch();   // 판정 채우기 남은 수는 공지 새로고침 때마다 한 번 더 읽는다(수만 읽는 작은 요청)
         void this.refreshMyDeadlines(userId, epoch);
         this.mineSync = this.refreshMine(userId, epoch);
         void this.refreshMyTranslations(userId, epoch);
@@ -1176,6 +1184,7 @@ export class AppController extends Reactive {
       }
       if (!isCurrent()) return;
       const { error } = await authClient.auth.signOut({ scope: 'local' });
+      clearStoredSession();   // 제한 중에는 서버 응답이 없어 기록이 남을 수 있다: 남겨 두면 다시 열 때 이 계정의 캐시가 열린다
       // 요청 제한(402) 중에는 서버 응답을 못 받아 재시도 오류가 나지만 이 기기의 세션은 이미 지워졌으므로 로그아웃은 끝난 것으로 본다.
       if (error && !isRetryableAuthError(error)) throw error;
       // 다시 로그인하면 설정이 아니라 공지 목록에서 시작하게 주소를 첫 화면으로 돌려놓는다.
@@ -1196,6 +1205,7 @@ export class AppController extends Reactive {
     const keywords = this.keywords, boardOrder = this.boardOrder;
     const cached = await loadListCache(userId);
     if (!cached || !this.isCurrentAccount(userId, epoch)) return;
+    (this.cachedUsers ??= new Set()).add(userId);
     if (!this.liveFeedReady) {
       const bySource = new Map(cached.sources.map((source) => [source.id, source]));
       this.sources = cached.sources;
@@ -1899,7 +1909,7 @@ export class AppController extends Reactive {
 
 
   /** 내 판정과 관심 키워드를 다시 읽는다. 로그인할 때와 공지를 새로 불러올 때 부른다. */
-  async refreshMine(userId: string, epoch: number, force = false, onlyFailed: ReadonlySet<string> | null = null): Promise<void> {
+  async refreshMine(userId: string, epoch: number, force = false, onlyFailed: ReadonlySet<string> | null = null, snapshot: Record<string, number> | null = null): Promise<void> {
     if (!authClient) return;
     if (!onlyFailed && this.opportunitiesStatus === 'failed') void this.refreshOpportunities(userId, epoch);
     const want = (name: string) => !onlyFailed || onlyFailed.has(name);
@@ -1908,27 +1918,30 @@ export class AppController extends Reactive {
       want('judgments') ? loadMyJudgments(authClient, userId, force).catch(() => null) : none, want('interests') ? loadMyInterests(authClient).catch(() => null) : none,
       want('graduation') ? loadGraduationStatuses(authClient, userId, force).catch(() => null) : none, want('aiWaiting') ? loadMyAiWaiting(authClient).catch(() => null) : none]);
     if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId) return;
-    if (waiting) { this.liveListFields.add('aiWaiting'); this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
-    if (judgments) { this.liveListFields.add('judgments'); this.myJudgments = judgments; }
-    if (interests) { this.liveListFields.add('interests'); this.myInterests = interests; }
-    if (statuses) { this.liveListFields.add('graduation'); this.graduationStatuses = statuses; }
-    // 처음 방문(기기 캐시 없음)에서 일부만 실패하면 그대로 캐시에 저장돼 졸업요건 표지 등이 계속 빠진다. 첫 화면 뒤 실패한 것만 한 번 더 읽고 캐시를 고친다.
-    const failed = new Set<string>();
-    if (want('judgments') && !judgments) failed.add('judgments');
-    if (want('interests') && !interests) failed.add('interests');
-    if (want('graduation') && !statuses) failed.add('graduation');
-    if (want('aiWaiting') && !waiting) failed.add('aiWaiting');
+    const stale = (name: string) => !!snapshot && (this.mineVer?.[name] ?? 0) !== (snapshot[name] ?? 0);   // 다시 읽는 동안 다른 조회가 먼저 끝났으면 그 값을 덮지 않는다
+    if (waiting && !stale('aiWaiting')) { this.liveListFields.add('aiWaiting'); this.aiWaiting = waiting; this.aiWaitingAt = Date.now(); }   // 실패하면 직전 집합을 유지한다
+    if (judgments && !stale('judgments')) { this.liveListFields.add('judgments'); this.myJudgments = judgments; }
+    if (interests && !stale('interests')) { this.liveListFields.add('interests'); this.myInterests = interests; }
+    if (statuses && !stale('graduation')) { this.liveListFields.add('graduation'); this.graduationStatuses = statuses; }
+    const loaded: Record<string, unknown> = { judgments, interests, graduation: statuses, aiWaiting: waiting };
+    const versions = this.mineVer ??= {};
+    for (const name of Object.keys(loaded)) if (loaded[name] && !stale(name)) versions[name] = (versions[name] ?? 0) + 1;
+    const failed = new Set(Object.keys(loaded).filter((name) => want(name) && !loaded[name]));
     if (onlyFailed) { if (failed.size < onlyFailed.size) this.saveCurrentListCache(userId, epoch); return; }
+    // 처음 방문(기기 캐시 없음)에서 일부만 실패하면 그대로 캐시에 저장돼 졸업요건 표지 등이 계속 빠진다. 실패한 것만 한 번 더 읽고 캐시를 고친다.
     this.mineRetried ??= new Set();
-    if (failed.size && !this.mineRetried.has(userId)) {
+    if (failed.size && !this.mineRetried.has(userId) && !this.cachedUsers?.has(userId)) {
       this.mineRetried.add(userId);
+      const taken = { ...versions };
       setTimeout(() => {
-        if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId || isRestricted()) { this.mineRetried?.delete(userId); return; }
-        void this.refreshMine(userId, epoch, true, failed);
+        if (epoch !== this.subscriptionsEpoch || userId !== this.authUserId || isRestricted() || this.cachedUsers?.has(userId)) return;
+        void this.refreshMine(userId, epoch, true, failed, taken);
       }, 3000);
     }
   }
   private mineRetried?: Set<string>;
+  private cachedUsers?: Set<string>;
+  private mineVer?: Record<string, number>;
 
   /** 내 졸업요건 판정 요약(공지 번호별). 목록 표지와 "인턴십 충족만"에 쓴다. */
   graduationStatuses = new Map<string, GraduationStatuses>();
@@ -3160,6 +3173,7 @@ export class AppController extends Reactive {
       await this.releasePush(userId, isCurrent);
       if (!isCurrent()) return;
       await authClient.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      clearStoredSession();
       this.showToast('계정과 저장된 정보를 모두 지웠어요');
     } catch (error) {
       this.accountError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.';

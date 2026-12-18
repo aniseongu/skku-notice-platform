@@ -8,7 +8,7 @@ const session = (id: string, expiresInSec = 36000) => ({
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: '2026-01-01T00:00:00Z' },
 });
 
-type State = { serverRead: Map<string, number>; user?: string; restricted: boolean; hits: number; rejected: number; reads: number; refreshes: number };
+type State = { readAttempts: number; serverRead: Map<string, number>; user?: string; restricted: boolean; hits: number; rejected: number; reads: number; refreshes: number };
 async function mock(page: Page, state: State) {
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
@@ -17,6 +17,7 @@ async function mock(page: Page, state: State) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors, body: '' });
     state.hits += 1;
     if (url.pathname.startsWith('/auth/v1/token')) state.refreshes += 1;
+    if (url.pathname.endsWith('/rest/v1/rpc/set_notice_read_v2')) state.readAttempts += 1;   // 제한 중이어도 네트워크에 닿은 시도는 모두 센다
     if (state.restricted) { state.rejected += 1; return route.fulfill({ status: 402, headers: cors, contentType: 'application/json', body: JSON.stringify({ message: 'Service restricted' }) }); }
     if (url.pathname.endsWith('/rest/v1/rpc/set_notice_read_v2')) {
       state.reads += 1;
@@ -37,7 +38,7 @@ async function mock(page: Page, state: State) {
 
 test('402 from Supabase: cached list stays, requests stop, session survives, read writes stay queued', async ({ page }) => {
   test.setTimeout(60000);
-  const state: State = { serverRead: new Map(), restricted: false, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: false, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
   await mock(page, state);
   await page.addInitScript(([key, value]) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, value);
@@ -77,7 +78,7 @@ test('402 from Supabase: cached list stays, requests stop, session survives, rea
 
 test('402 + expired access token on reopen: cached list shows (not the login screen), queued read is sent once after recovery', async ({ page }) => {
   test.setTimeout(90000);
-  const state: State = { serverRead: new Map(), user: 'expired-user', restricted: false, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  const state: State = { readAttempts: 0, serverRead: new Map(), user: 'expired-user', restricted: false, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
   await mock(page, state);
   await page.addInitScript(([key, value]) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, value);
@@ -104,7 +105,10 @@ test('402 + expired access token on reopen: cached list shows (not the login scr
   // 읽음은 기기에 남는다.
   await rows.first().click();
   await page.waitForTimeout(1500);
-  expect(state.reads).toBe(0);
+  const queueKey = 'platform:user:expired-user:read-queue';
+  const queued = await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k) ?? '{}')), queueKey);
+  expect(queued.length).toBe(1);   // 누른 공지의 읽음이 기기에 남았다
+  expect(state.readAttempts).toBe(0);   // 제한 중에는 네트워크에 한 번도 닿지 않았다
 
   // 제한이 풀렸다: 직접 새로고침에 해당하는 시험 창을 열고, 읽기 요청 하나가 통과하면 대기 중이던 읽음이 한 번만 올라간다.
   state.restricted = false;
@@ -119,6 +123,9 @@ test('402 + expired access token on reopen: cached list shows (not the login scr
   }
   await expect.poll(() => state.reads, { timeout: 20000 }).toBeGreaterThanOrEqual(1);
   await page.waitForTimeout(4000);
+  expect(state.readAttempts).toBe(1);
   expect(state.reads).toBe(1);
+  expect([...state.serverRead.keys()]).toEqual(queued);   // 누른 그 공지가 올라갔다
+  expect(await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k) ?? '{}')), queueKey)).toEqual([]);   // 올라간 뒤 대기열에서 빠졌다
   await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
 });

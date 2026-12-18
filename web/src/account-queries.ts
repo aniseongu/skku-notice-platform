@@ -34,13 +34,13 @@ export const backfillDelay = (updates: number): number => Math.min(BACKFILL_FIRS
  * (공지 목록 새로고침 때 부른다), 수가 달라졌으면 다시 간격 확인이 이어진다. 수가 줄었을 때만 onDecrease(판정 변경분 받기)를 부른다. 탭이 백그라운드면 쉰다. */
 export function startBackfillPoll(opts: { userId: string; load: () => Promise<number>; onCount: (count: number) => void; onDecrease: () => void; now?: () => number }): { stop: () => void; refetch: () => void } {
   const now = opts.now ?? Date.now;
-  let last: number | null = null, changedAt = now(), stopped = false;
+  let last: number | null = null, changedAt = now(), stopped = false, restrictedFailure = false;
   const observer = new QueryObserver<number>(accountQueries, {
     queryKey: ['backfill', opts.userId], staleTime: 0, gcTime: 0, retry: (failures, error) => failures < 1 && !isRestrictedError(error),
     queryFn: async () => {
       let count: number;
       // 읽기에 실패하면(요청 제한 포함) 마지막으로 읽은 값을 그대로 두고, 풀린 뒤 다시 읽는다. 실패 동안은 "수가 그대로" 시간으로 세지 않는다.
-      try { count = await opts.load(); } catch (error) { changedAt = now(); throw error; }
+      try { count = await opts.load(); restrictedFailure = false; } catch (error) { changedAt = now(); restrictedFailure = isRestrictedError(error); throw error; }
       if (last === null || count !== last) changedAt = now();
       const decreased = last !== null && count < last;
       last = count;
@@ -49,12 +49,12 @@ export function startBackfillPoll(opts: { userId: string; load: () => Promise<nu
     },
     refetchInterval: (query) => {
       const count = query.state.data;
-      // 아직 한 번도 못 읽었거나 마지막 읽기가 실패했으면 제한이 풀린 뒤(없으면 간격만큼 뒤) 다시 읽는다. 제한이 아닌 실패는 6번까지만 반복한다.
-      if (!stopped && query.state.status === 'error' && (restriction.active() || query.state.errorUpdateCount < 6)) return Math.max(backfillDelay(Math.max(query.state.dataUpdateCount, 1)), restriction.remainingMs());
+      // 마지막 읽기가 요청 제한(402)으로 실패했으면 제한이 풀린 뒤 다시 읽는다. 그 밖의 실패는 전과 같다(0으로 보고 멈춘다).
+      if (!stopped && query.state.status === 'error' && restrictedFailure) return Math.max(backfillDelay(Math.max(query.state.dataUpdateCount, 1)), restriction.remainingMs());
       if (stopped || typeof count !== 'number' || count <= 0 || now() - changedAt >= BACKFILL_IDLE_MS) return false;
       return Math.max(backfillDelay(query.state.dataUpdateCount), restriction.remainingMs());   // 요청 제한(402) 중에는 풀릴 때까지 기다린다
     },
   });
   const unsubscribe = observer.subscribe(() => {});
-  return { stop: () => { stopped = true; unsubscribe(); }, refetch: () => { if (!stopped && (last === null || last > 0)) void observer.refetch().catch(() => undefined); } };
+  return { stop: () => { stopped = true; unsubscribe(); }, refetch: () => { if (!stopped && (restrictedFailure || (last !== null && last > 0))) void observer.refetch().catch(() => undefined); } };
 }

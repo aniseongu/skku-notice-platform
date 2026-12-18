@@ -14,6 +14,10 @@ type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respo
 export interface Restriction {
   /** 지금 쉬는 중인가. */
   active(): boolean;
+  /** 제한이 걸려 있는 상태인가(쉬는 시간이 끝났어도 시험이 통과하기 전까지 true). */
+  blocked(): boolean;
+  /** 이 페이지 세션에서 402를 실제로 받은 적이 있는가. */
+  observed(): boolean;
   /** 쉬는 시간이 끝날 때까지 남은 ms(쉬지 않으면 0). */
   remainingMs(): number;
   /** 402를 봤다고 알린다. 쉬는 시간이 시작되거나 늘어난다. */
@@ -45,25 +49,44 @@ const isReadRequest = (input: RequestInfo | URL, init?: RequestInit): boolean =>
 
 export const TRIAL_MAX_MS = 15_000;
 export const RESUME_RETRY_MS = 30_000;
+export const RESUME_TIMEOUT_MS = 10_000;
 
-export function createRestriction(now: () => number = Date.now): Restriction {
+const PROBE_PATH = '/rest/v1/user_notice_states?select=notice_id&limit=1';   // 내 행만 읽히는 아주 작은 읽기(쓰기만 기다릴 때의 시험 요청)
+
+export function createRestriction(now: () => number = Date.now, trialMaxMs: number = TRIAL_MAX_MS): Restriction {
   let until = 0, level = 0, probeUntil = 0, resumeHook: (() => Promise<unknown>) | null = null, resuming: Promise<boolean> | null = null;
-  let trial: number | null = null, trialAt = 0, trialSeq = 0, hits = 0, generation = 0;
+  let trial: number | null = null, trialAt = 0, trialSeq = 0, trialAbort: AbortController | null = null;
+  let latchGen = 0, generation = 0, sawHit = false;
   const duration = () => Math.min(RESTRICT_FIRST_MS * 2 ** level, RESTRICT_MAX_MS);
   const lapsed = () => now() >= until || now() < probeUntil;   // 요청을 시험 삼아 내보낼 수 있는 때
-  const trialBusy = () => trial !== null && now() - trialAt < TRIAL_MAX_MS;
+  const trialBusy = () => trial !== null && now() - trialAt < trialMaxMs;
+  // 만료된 로그인 토큰 갱신. 실패하거나 시간이 지나면 그 결과를 남기지 않아 다음 시험에서 다시 시도한다.
   const startResume = (): Promise<boolean> => {
     if (!resumeHook) return Promise.resolve(true);
-    resuming ??= Promise.resolve().then(resumeHook).then(() => true, () => false);
+    if (!resuming) {
+      const hook = resumeHook;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), RESUME_TIMEOUT_MS); (timer as { unref?: () => void }).unref?.(); });
+      const mine: Promise<boolean> = resuming = Promise.race([Promise.resolve().then(hook).then(() => true, () => false), timeout]).then((ok) => {
+        clearTimeout(timer);
+        if (!ok && resuming === mine) resuming = null;
+        return ok;
+      });
+    }
     return resuming;
   };
   const localRestricted = () => new Response(JSON.stringify({ message: 'Service restricted', code: '402' }), { status: 402, headers: { 'content-type': 'application/json', 'x-client-restricted': '1' } });
+  const originOf = (input: RequestInfo | URL): string | null => {
+    try { return new URL(input instanceof Request ? input.url : String(input)).origin; } catch { return null; }
+  };
   const self: Restriction = {
     active: () => now() < until && now() >= probeUntil,
+    blocked: () => until !== 0,
+    observed: () => sawHit,
     remainingMs: () => Math.max(0, until - now()),
     hit() {
       // 같은 쉬는 시간 안에 한꺼번에 돌아온 여러 402는 한 번으로 센다.
-      resuming = null; hits += 1;
+      resuming = null; latchGen += 1; sawHit = true;
       if (now() < until && now() >= probeUntil) return;
       // 직접 새로고침의 시험 요청이 또 402면 같은 길이로 다시 쉰다(연타해도 단계가 오르지 않는다).
       const probing = now() < until && now() < probeUntil;
@@ -76,12 +99,13 @@ export function createRestriction(now: () => number = Date.now): Restriction {
       probeUntil = now() + PROBE_WINDOW_MS;
       void startResume();   // 시험 요청이 만들어지기 전에 만료된 로그인 토큰을 먼저 갱신한다
     },
-    clear() { until = 0; level = 0; probeUntil = 0; resuming = null; trial = null; },
-    invalidate() { generation += 1; resuming = null; trial = null; },
+    clear() { until = 0; level = 0; probeUntil = 0; resuming = null; trial = null; latchGen += 1; },
+    invalidate() { generation += 1; resuming = null; trial = null; trialAbort?.abort(); trialAbort = null; },
     wrap(base) {
       return async (input, init) => {
         const auth = isAuthUrl(input);
         if (until === 0) {
+          // 제한이 없을 때는 아무것도 더하지 않고 그대로 보낸다.
           const response = await base(input, init);
           if (response.status === 402) { self.hit(); if (auth) throw new TypeError('Failed to fetch'); }
           return response;
@@ -90,29 +114,59 @@ export function createRestriction(now: () => number = Date.now): Restriction {
           if (auth) throw new TypeError('Failed to fetch');   // 재시도 가능한 오류로 보이게(세션을 지우지 않는다)
           return localRestricted();
         }
-        let mine: number | null = null;
-        if (!auth) {
-          // 쉬는 시간이 끝났거나 직접 새로고침한 뒤에는 읽기 요청 하나만 시험으로 보낸다. 나머지는 그 결과가 나올 때까지 쉰다.
-          if (trialBusy() || !isReadRequest(input, init)) return localRestricted();
-          mine = trial = ++trialSeq; trialAt = now();
-          const gen = generation, before = hits;
-          const ready = await startResume();
-          // 기다리는 사이 계정이 바뀌었거나(로그아웃·전환) 로그인 토큰 갱신이 막혔으면 이 요청은 보내지 않는다.
-          if (trial !== mine || gen !== generation) return localRestricted();
-          if (!ready || hits !== before) {
-            trial = null;
-            if (!ready && hits === before) { until = now() + RESUME_RETRY_MS; probeUntil = 0; }
-            return localRestricted();
-          }
+        if (auth) {
+          const response = await base(input, init);
+          if (response.status === 402) { self.hit(); throw new TypeError('Failed to fetch'); }
+          return response;
         }
-        let response: Response;
-        try { response = await base(input, init); } catch (error) { if (mine !== null && trial === mine) trial = null; throw error; }
-        const own = mine !== null && trial === mine;
-        if (own) trial = null;
-        if (response.status === 402) {
-          self.hit();
-          if (auth) throw new TypeError('Failed to fetch');
-        } else if (own && response.ok) self.clear();   // 시험으로 보낸 읽기 요청이 통과했다: 제한이 풀렸다
+        // 쉬는 시간이 끝났거나 직접 새로고침한 뒤에는 시험 요청 하나만 내보낸다. 나머지는 그 결과가 나올 때까지 쉰다.
+        // 읽기 요청이면 그 요청이 시험이고, 쓰기만 기다리고 있으면 아주 작은 읽기를 대신 보낸다.
+        if (trialBusy()) return localRestricted();
+        const read = isReadRequest(input, init);
+        const origin = read ? null : originOf(input);
+        if (!read && !origin) return localRestricted();
+        const mine = trial = ++trialSeq; trialAt = now();
+        const gen = generation;
+        const ready = await startResume();
+        if (trial !== mine || gen !== generation) return localRestricted();   // 기다리는 사이 계정이 바뀌었다
+        if (!ready) {
+          trial = null; until = now() + RESUME_RETRY_MS; probeUntil = 0;   // 토큰 갱신이 막혔다: 익명으로 나가지 않는다
+          return localRestricted();
+        }
+        const startedGen = latchGen;
+        const ctrl = trialAbort = new AbortController();
+        const timer = setTimeout(() => { if (trial === mine) { trial = null; ctrl.abort(); } }, trialMaxMs);
+        (timer as { unref?: () => void }).unref?.();
+        const outer = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        if (outer) { if (outer.aborted) ctrl.abort(); else outer.addEventListener('abort', () => ctrl.abort(), { once: true }); }
+        const settle = (): boolean => {   // 결과를 반영해도 되는가(계정과 제한 상태가 시작 때와 같다)
+          clearTimeout(timer);
+          if (trialAbort === ctrl) trialAbort = null;
+          const fresh = trial === mine && gen === generation && startedGen === latchGen;
+          if (trial === mine) trial = null;
+          return fresh;
+        };
+        const send = async (req: RequestInfo | URL, reqInit?: RequestInit): Promise<Response> => {
+          try { return await base(req, { ...reqInit, signal: ctrl.signal }); } catch (error) { settle(); throw error; }
+        };
+        if (!read) {
+          const source = init?.headers ?? (input instanceof Request ? input.headers : undefined);
+          const headers = new Headers();
+          const from = new Headers(source);
+          for (const name of ['apikey', 'authorization']) { const value = from.get(name); if (value) headers.set(name, value); }
+          const probe = await send(`${origin}${PROBE_PATH}`, { method: 'GET', headers });
+          const fresh = settle();
+          if (probe.status === 402) { if (fresh) self.hit(); return localRestricted(); }
+          if (!fresh || !probe.ok) return localRestricted();
+          self.clear();   // 제한이 풀렸다: 기다리던 이 쓰기 요청부터 보낸다
+          const response = await base(input, init);
+          if (response.status === 402) self.hit();
+          return response;
+        }
+        const response = await send(input, init);
+        const fresh = settle();
+        if (response.status === 402) { if (fresh) self.hit(); }
+        else if (fresh && response.ok) self.clear();   // 시험으로 보낸 읽기 요청이 통과했다: 제한이 풀렸다
         return response;
       };
     },
@@ -143,4 +197,9 @@ export function storedSessionUserId(url: string | undefined = (import.meta as { 
     const id = (JSON.parse(raw ?? 'null') as { user?: { id?: unknown } } | null)?.user?.id;
     return typeof id === 'string' && id ? id : null;
   } catch { return null; }
+}
+
+/** 로그아웃·계정 삭제 때 기기에 남은 로그인 기록을 지운다(제한 중 로그아웃은 서버 응답을 못 받아 supabase-js가 기록을 남길 수 있다). */
+export function clearStoredSession(url: string | undefined = (import.meta as { env?: { VITE_SUPABASE_URL?: string } }).env?.VITE_SUPABASE_URL): void {
+  try { if (url) localStorage.removeItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`); } catch { /* 저장소를 못 쓰면 그대로 둔다 */ }
 }

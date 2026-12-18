@@ -162,7 +162,10 @@ export async function loadByokStatus(client: SupabaseClient, userId: string): Pr
 /** 내 키로 아직 판정하지 못한, 마감이 지나지 않은 공지 수. 읽지 못하면(요청 제한 402 포함) 오류를 던져, 호출한 쪽이 마지막으로 읽은 값을 그대로 두게 한다. */
 export async function loadByokBackfillCount(client: SupabaseClient): Promise<number> {
   const { data, error, status } = await client.rpc('my_byok_backfill_count');
-  if (error) throw Object.assign(new Error('backfill count unavailable'), { status });
+  if (error) {
+    if (status === 402) throw Object.assign(new Error('backfill count restricted'), { status });   // 요청 제한: 마지막으로 읽은 값을 두고 풀린 뒤 다시 읽는다
+    return 0;
+  }
   return typeof data === 'number' && data > 0 ? Math.trunc(data) : 0;
 }
 

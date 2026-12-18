@@ -89,3 +89,23 @@ test('notices first seen after the server set use the estimate, and the estimate
   assert.equal(app.judgePending({ id: 'new', first_seen: hours(0.1) }), true);            // 집합 이후의 새 글은 추정
   assert.equal(app.judgePending({ id: 'b', first_seen: hours(1) }), true);
 });
+
+test('refreshMine retry: not scheduled on a cached revisit; dropped when a newer load of that field finished', async () => {
+  const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
+  const timers = []; let calls = 0;
+  const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
+    loadGraduationStatuses: async () => { calls += 1; if (calls === 1) throw new Error('x'); return new Map([['old', {}]]); }, loadMyAiWaiting: async () => new Set(),
+    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false });
+  const base = { authUserId: 'u', subscriptionsEpoch: 1, liveListFields: new Set(), opportunitiesStatus: 'ok', graduationStatuses: new Map(), saveCurrentListCache: () => {} };
+  const cached = Object.assign(new Cls(), base, { cachedUsers: new Set(['u']) });
+  await cached.refreshMine('u', 1);
+  assert.equal(timers.length, 0, 'cached revisit: no retry');
+  calls = 0;
+  const app = Object.assign(new Cls(), base);
+  await app.refreshMine('u', 1);                       // first visit: graduation failed → retry scheduled
+  assert.equal(timers.length, 1);
+  app.mineVer.graduation = (app.mineVer.graduation ?? 0) + 1;   // a newer load of that field finished meanwhile
+  app.graduationStatuses = new Map([['new', {}]]);
+  timers.shift()(); await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([...app.graduationStatuses.keys()], ['new'], 'late retry did not overwrite newer data');
+});

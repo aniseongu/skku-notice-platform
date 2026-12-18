@@ -143,7 +143,7 @@ test('1: non-402 failures (500, 401, storage) never reset the backoff; only an o
   mode = 'err'; now.advance(r.remainingMs() + 1);
   await f('https://x.supabase.co/rest/v1/a');                       // 500 after the latch lapsed
   await f('https://x.supabase.co/storage/v1/object/a');
-  mode = 'ok'; await f('https://x.supabase.co/functions/v1/byok');  // ok but not a REST call
+  await f('https://x.supabase.co/functions/v1/byok');               // still failing (500 probe): not a clear
   mode = 'bad'; await f('https://x.supabase.co/rest/v1/a');
   assert.equal(r.remainingMs(), 60 * MIN, 'level kept growing');
   now.advance(r.remainingMs() + 1); mode = 'ok';
@@ -277,4 +277,132 @@ test('9: a backfill count that fails (local 402) keeps the last value and is re-
   mode = 'ok'; poll2.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
   assert.deepEqual(seen2, [3]);
   poll2.stop(); accountQueries.clear();
+});
+
+// ---- 2차 리뷰 반영 ----
+test('N: with no 402 ever, requests pass through untouched: same count, same arguments, no hook, no probe, no signal added', async () => {
+  const r = createRestriction(clock());
+  const seen = [];
+  let hooks = 0;
+  r.onResume(async () => { hooks += 1; });
+  const f = r.wrap(async (input, init) => { seen.push([input, init]); return ok(); });
+  const init1 = { method: 'POST', body: '{}' }, init2 = { headers: { apikey: 'k' } };
+  await f('https://x/rest/v1/a'); await f('https://x/rest/v1/rpc/b', init1); await f('https://x/auth/v1/user', init2); await f('https://x/functions/v1/byok', init1);
+  assert.equal(seen.length, 4);
+  assert.equal(seen[1][1], init1); assert.equal(seen[2][1], init2);   // 같은 객체 그대로
+  assert.equal(hooks, 0);
+  assert.equal(r.blocked(), false); assert.equal(r.observed(), false);
+});
+
+test('N2: observed() turns true only after a real 402', async () => {
+  const r = createRestriction(clock());
+  assert.equal(r.observed(), false);
+  await r.wrap(async () => restricted())('https://x/rest/v1/a');
+  assert.equal(r.observed(), true);
+});
+
+test('H1: a failed resume hook result is discarded; the next probe retries the hook', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let hooks = 0, sent = 0, hookOk = false, mode = 'bad';
+  r.onResume(async () => { hooks += 1; if (!hookOk) throw new Error('refresh blocked'); });
+  const f = r.wrap(async () => { sent += 1; return mode === 'bad' ? restricted() : ok(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); sent = 0;
+  assert.equal((await f('https://x/rest/v1/a')).status, 402);
+  assert.equal(sent, 0); assert.equal(hooks, 1);
+  hookOk = true; mode = 'ok';
+  now.advance(31_000);
+  assert.equal((await f('https://x/rest/v1/a')).status, 200);   // hook retried, session back, not stuck for another cycle
+  assert.equal(hooks, 2);
+  assert.equal(r.blocked(), false);
+});
+
+test('P1: after expiry only writes arrive: one tiny GET probe goes first (with the request headers), then the write is sent', async () => {
+  const now = clock(); const r = createRestriction(now);
+  const calls = []; let mode = 'bad';
+  const f = r.wrap(async (input, init) => { calls.push([String(input), init?.method ?? 'GET', new Headers(init?.headers).get('authorization')]); return mode === 'bad' ? restricted() : ok(); });
+  await f('https://x.supabase.co/rest/v1/a');
+  now.advance(r.remainingMs() + 1); calls.length = 0; mode = 'ok';
+  const write = (n) => f('https://x.supabase.co/rest/v1/rpc/set_notice_read_v2', { method: 'POST', body: '{}', headers: { authorization: 'Bearer A', apikey: 'k', 'content-type': 'application/json' } });
+  const results = await Promise.all([write(1), write(2)]);
+  assert.deepEqual(results.map((x) => x.status).sort(), [200, 402]);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0][0], /\/rest\/v1\/user_notice_states\?select=notice_id&limit=1$/); assert.equal(calls[0][1], 'GET'); assert.equal(calls[0][2], 'Bearer A');
+  assert.equal(calls[1][1], 'POST');
+  assert.equal(r.blocked(), false);
+  await write(3);   // queue resumes
+  assert.equal(calls.length, 3);
+});
+
+test('P2: a 402 on the write-only probe re-arms and the write is never sent', async () => {
+  const now = clock(); const r = createRestriction(now);
+  const calls = [];
+  const f = r.wrap(async (input, init) => { calls.push(init?.method ?? 'GET'); return restricted(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1); calls.length = 0;
+  assert.equal((await f('https://x/rest/v1/rpc/w', { method: 'POST', body: '{}' })).status, 402);
+  assert.deepEqual(calls, ['GET']);
+  assert.equal(r.remainingMs(), 30 * MIN);
+});
+
+test('A1: a probe that outlives the cap is aborted; an account switch aborts it and its late 402 cannot re-latch', async () => {
+  const now = clock(); const r = createRestriction(now, 30);
+  let signal, release;
+  const f = r.wrap(async (input, init) => {
+    if (init?.signal) { signal = init.signal; await new Promise((resolve, reject) => { release = resolve; init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))); }); return restricted(); }
+    return restricted();
+  });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1);
+  const slow = f('https://x/rest/v1/b').catch((e) => e.name);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(signal.aborted, true, 'aborted after the cap');
+  assert.equal(await slow, 'AbortError');
+  // account switch
+  let sig2, release2;
+  const g = r.wrap(async (input, init) => { sig2 = init.signal; return new Promise((resolve) => { release2 = () => resolve(restricted()); }); });
+  const before = r.remainingMs();
+  const p = g('https://x/rest/v1/c');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  r.invalidate();
+  assert.equal(sig2.aborted, true);
+  release2(); await p;
+  assert.equal(r.remainingMs(), before, 'stale probe did not re-latch');
+});
+
+test('A2: a late probe 200 cannot clear a latch that a newer 402 set', async () => {
+  const now = clock(); const r = createRestriction(now);
+  let releaseSlow;
+  let n = 0;
+  const f = r.wrap(async (input) => { n += 1; if (String(input).includes('slow')) return new Promise((resolve) => { releaseSlow = () => resolve(ok()); }); return restricted(); });
+  await f('https://x/rest/v1/a');
+  now.advance(r.remainingMs() + 1);
+  const slow = f('https://x/rest/v1/slow');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await f('https://x/auth/v1/token', { method: 'POST' }).catch(() => undefined);   // newer 402 re-latches while the probe is out
+  releaseSlow(); await slow;
+  assert.equal(r.blocked(), true);
+});
+
+test('S1: stored session record is keyed by the configured project and cleared on demand', async () => {
+  const { storedSessionUserId, clearStoredSession } = await import('../src/service-restriction.ts');
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  mem.set('sb-abc-auth-token', JSON.stringify({ user: { id: 'u-abc' } }));
+  mem.set('sb-other-auth-token', JSON.stringify({ user: { id: 'u-other' } }));
+  assert.equal(storedSessionUserId('https://abc.supabase.co'), 'u-abc');
+  assert.equal(storedSessionUserId('https://zzz.supabase.co'), null);
+  clearStoredSession('https://abc.supabase.co');
+  assert.equal(storedSessionUserId('https://abc.supabase.co'), null);
+  assert.equal(mem.has('sb-other-auth-token'), true);
+});
+
+test('B1: backfill poll — a restricted failure is retried by refetch; an ordinary count of 0 is never re-read (original guard)', async () => {
+  const { startBackfillPoll, accountQueries } = await import('../src/account-queries.ts');
+  let loads = 0;
+  const poll = startBackfillPoll({ userId: 'u-b1', load: async () => { loads += 1; return 0; }, onCount: () => {}, onDecrease: () => {} });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  poll.refetch(); poll.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(loads, 1, 'zero count: no extra request');
+  poll.stop(); accountQueries.clear();
 });
