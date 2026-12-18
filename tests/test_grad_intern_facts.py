@@ -1,6 +1,9 @@
 # ruff: noqa: E501
 import json
 from datetime import date
+from time import perf_counter
+
+import pytest
 
 from skku_notice import grad_intern_facts as gf
 from skku_notice.grad_intern_rules import CONDITIONAL, LIKELY, NOT_ELIGIBLE, GradProfile, assess_department
@@ -854,3 +857,94 @@ def test_role_label_does_not_swallow_the_next_line_and_ignores_inline_jikmu():
     assert gf.it_role_hit("[GC녹십자] 2027년 상반기 채용전제형 인턴 및 1Q 경력 채용 (~1/3)", body) == "AX Product Manager"
     # "세부 직무별", "직무 Fit 면접"은 이름표가 아니다
     assert not any("Fit" in line or "직무내용" in line for line in gf._role_lines(body))
+
+
+@pytest.mark.parametrize("section", ["경력", "경력직", "정규직", "신입", "전문연구", "전문연구요원"])
+@pytest.mark.parametrize("value_separator", [": ", "\n"])
+def test_only_intern_roles_count_in_mixed_hiring_sections(section, value_separator):
+    title = "[예시] 인턴 및 경력 채용"
+    body = f"◼ 모집분야\n▪ 체험형 인턴: 해외영업\n▪ {section}{value_separator}AX Product Manager"
+    assert gf.it_role_hit(title, body) is None
+    for reply in (None, "non_software"):
+        assert _category(title, body, reply) == "non_software"
+
+
+@pytest.mark.parametrize("section", ["인턴", "체험형", "채용전제형", "채용연계형"])
+def test_intern_subsection_keeps_roles_after_a_non_intern_section(section):
+    title = "[예시] 인턴 및 경력 채용"
+    body = f"◼ 모집분야 ▪ 경력직: AI Engineer ▪ {section}: 영업, AX Product Manager ◼ 담당업무 ▪ 영업 지원"
+    assert gf.it_role_hit(title, body) == "AX Product Manager"
+    assert _category(title, body) == "mixed_it"
+
+
+def test_career_duties_do_not_supply_a_static_software_category_for_interns():
+    body = "모집분야\n▪ 경력: 연구원\n◼ 담당업무: AI 개발 및 서버 개발\n◼ 인턴\n추후 안내"
+    assert _category("인턴 및 경력 모집", body, None) == "unknown"
+
+
+@pytest.mark.parametrize(("title", "body"), [
+    ("회계 인턴", "회사 소개: 채용 분야별 AX 기획 전문가와 협업"),
+    ("회계 인턴", "채용 분야별 AX 기획 전문가와 협업"),
+    ("[AI 개발 연구소] 회계 인턴", ""),
+    ("회계 인턴 [AI 개발 연구소]", ""),
+    ("회계 인턴", "모집분야: 회계\n▪ AX 기획팀과 협업해 제안서 작성"),
+    ("회계 인턴", "모집분야: 회계\n- AX 기획팀과 협업해 제안서를 작성합니다"),
+    ("회계 인턴", "모집분야: 회계\n- AX 기획 및 운영을 담당합니다"),
+    ("회계 인턴", "모집분야: 회계\n고객사: 전산팀, AI Engineer 팀"),
+    ("회계 인턴", "모집분야\n▪ 회계\n▪ AX 고객사: 삼성, LG"),
+    ("회계 인턴", "모집분야: 회계\n제품명: AI 기획 플랫폼"),
+    ("회계 인턴", "모집분야: 회계\n담당업무\n- IT운영팀과 협업"),
+    ("회계 인턴", "모집분야: 회계 [담당업무] AX Product Manager 지원"),
+    ("회계 인턴", "모집분야: 회계 담당업무: 고객사 AI 기획"),
+    ("회계 인턴", "모집분야: 회계\n고객사\n- AX 기획팀"),
+    ("회계 인턴", "회사 소개: 전산팀과 함께 AI 개발을 지원합니다"),
+])
+def test_non_role_mentions_do_not_change_software_classification(title, body):
+    assert gf.it_role_hit(title, body) is None
+    for reply in (None, "non_software"):
+        assert _category(title, body, reply) == "non_software"
+
+
+@pytest.mark.parametrize(("body", "category", "role"), [
+    ("[직무]\nAX 컨설턴트", "data_ai", "AX 컨설턴트"),
+    ("▪ [직무] AI Engineer", "data_ai", "AI Engineer"),
+    ("모집분야: 영업\n- AI 기획", "mixed_it", "AI 기획"),
+    ("모집분야: 영업, IT, AI", "mixed_it", "IT"),
+    ("모집분야: 영업, AI", "mixed_it", "AI"),
+    ("모집분야: 일반사무, IT", "mixed_it", "IT"),
+])
+def test_role_label_variants_name_the_qualifying_role(body, category, role):
+    title = "인턴 모집"
+    for ai in (None, {"task_category": "non_software", "evidence": [{"field": "tasks", "quote": title}]}):
+        extracted = gf.build_facts(title, body, ai)
+        assert extracted.facts.task_category == category
+        assert _work(extracted).result == "pass"
+        assert f"‘{role}’" in _work(extracted).note
+
+
+def test_single_ai_role_keeps_its_static_category_and_note_after_llm_override():
+    title = "AI Engineer 인턴"
+    body = "모집분야: AI Engineer\n담당업무: 제품 요구사항 정리"
+    ai = {"task_category": "non_software", "tasks": ["제품 요구사항 정리"],
+          "evidence": [{"field": "tasks", "quote": "제품 요구사항 정리"}]}
+    assert gf.static_task_category(title, body) == ("data_ai", "AI Engineer")
+    extracted = gf.build_facts(title, body, ai)
+    assert extracted.facts.task_category == "data_ai"
+    assert "‘AI Engineer’" in _work(extracted).note
+    assert "여러 직무 중" not in _work(extracted).note
+
+
+def test_mixed_note_uses_the_software_role_when_llm_lists_only_sales():
+    body = "모집분야: 해외영업, AX Product Manager"
+    ai = {"task_category": "unknown", "tasks": ["해외영업"]}
+    extracted = gf.build_facts("인턴 모집", body, ai)
+    assert extracted.facts.task_category == "mixed_it"
+    assert "‘AX Product Manager’" in _work(extracted).note
+
+
+def test_role_detection_scans_repeated_ocr_labels_under_100_ms():
+    body = "포지션 " * 1500
+    assert len(body) == 6000
+    start = perf_counter()
+    assert gf.it_role_hit("인턴 모집", body) is None
+    assert perf_counter() - start < 0.1

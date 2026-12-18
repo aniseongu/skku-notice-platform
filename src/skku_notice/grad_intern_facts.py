@@ -16,7 +16,14 @@ from dataclasses import dataclass
 from datetime import date
 from difflib import SequenceMatcher
 
-from skku_notice.grad_intern_rules import ORG_TYPES, TASK_CATEGORIES, WORK_MODES, InternFacts, clean_role
+from skku_notice.grad_intern_rules import (
+    ORG_TYPES,
+    SW_CATEGORIES,
+    TASK_CATEGORIES,
+    WORK_MODES,
+    InternFacts,
+    clean_role,
+)
 
 MAX_TEXT = 6000
 
@@ -356,8 +363,7 @@ IT_DEPT = re.compile(
     r"|디지털\s*전환\s*(?:팀|추진|부서)|정보\s*보안\s*(?:팀|실)|(?<![A-Za-z])(?:Software|Backend|Back-end|Frontend|Front-end|Mobile|ML|AI|Data)\s*Engineer|소프트웨어\s*엔지니어", re.I)
 
 
-# 직무 이름에서만 찾는 AI·AX·IT 직무. 직무 이름표("모집분야", "포지션" 등)가 있으면 그 줄의 직무 이름만, 이름표가 없을 때만 제목을 본다.
-# 회사·팀 소개, 담당 업무 문장·글머리 줄, 고객사 목록은 보지 않는다. 직무 이름은 / , · ( ) 로 나눈 조각 단위로 판단한다.
+# AI·AX·IT 직무는 제목의 직무 조각과 모집분야·포지션 같은 이름표 아래의 직무 목록에서 찾는다.
 _IT_TAIL = r"(?:인턴|업무|담당|팀|직무|파트|기획|PM|PO|Product)"
 IT_ROLE_TOKEN = re.compile(
     r"(?<![A-Za-z])(?:AX|AI|DX)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획|담당자?|엔지니어|개발자?|전문가|Developer|Consultant|컨설턴트|전환|도입|인턴|업무|팀|직무|파트)"
@@ -365,40 +371,86 @@ IT_ROLE_TOKEN = re.compile(
     r"|(?<![A-Za-z])(?:AX|DX)(?![A-Za-z])(?=\s*$|\s*" + _IT_TAIL + r"|\s+\S+\s*팀)"
     r"|(?<![가-힣A-Za-z])(?:디지털|IT|앱|웹|서비스|플랫폼)\s*(?:Product\s*(?:Manager|Owner)|PM\b|PO\b|기획\s*담당|개발\s*(?:담당|자))"
     r"|데이터\s*(?:엔지니어|사이언티스트|분석가)|Data\s*(?:Scientist|Analyst|Engineer)|(?<![A-Za-z])(?:AI|ML)\s*Engineer|MLOps|AI\s*Researcher", re.I)
-# 이름표 뒤 공백은 줄바꿈을 넘지 않는다(넘으면 다음 줄 "▪ 채용전제형 인턴"을 이름표 줄 값으로 읽고 실제 직무 목록 줄을 놓친다).
-# 단독 "직무"는 "직무:"나 줄 끝일 때만 이름표다("세부 직무별", "직무 Fit 면접", "직무상담회"는 이름표가 아니다).
 ROLE_LABEL = re.compile(
-    r"(?:모집\s*(?:분야|직무|부문)|채용\s*(?:분야|직무)|포지션|Position|(?<![가-힣])직무(?=[ \t]*(?:[:：|]|$)))[ \t]*\]?[ \t]*[:：|]?[ \t]*",
-    re.I | re.M)
-_NOT_VALUE_LINE = re.compile(r"^\s*(?:[-•·※*✅◦○●□◼■]|\d+[.)]|(?:담당\s*업무|주요\s*업무|자격|우대|지원|근무|전형|모집\s*(?:기간|인원|분야|직무|부문))|\[)")
-_ROLE_VALUE_END = re.compile(r"[◼■]|(?:담당\s*업무|주요\s*업무|자격\s*요건|지원\s*자격|우대\s*사항|전형\s*절차)")
-_ROLE_SPLIT = re.compile(r"[/,·()\[\]_|▪]|\s-\s")
+    r"\[?(?:(?:모집|채용)\s*(?:분야|직무|부문)|포지션|Position|직무(?=\s*(?:[\]:：|]|$)))"
+    r"(?=\s|[\]:：|]|$)\s*\]?\s*[:：|]?\s*", re.I)
+_ROLE_ROW = re.compile(r"(^|[◼■▪])([^◼■▪\n]*)", re.M)
+_ROLE_BULLET = re.compile(r"(?:[-•·◦○●□*]|\d+[.)])\s*")
+_ROLE_DETAILS_LABELS = (
+    r"담당\s*업무|주요\s*업무|업무\s*내용|직무\s*내용|자격\s*요건|지원\s*(?:자격|방법|기간)|"
+    r"우대\s*(?:사항|조건)|전형\s*(?:절차|안내)|근무\s*(?:조건|기간|형태|지|부서)|모집\s*(?:인원|기간)|복리후생")
+_ROLE_INFO_LABELS = r"회사\s*(?:소개|개요|명)|고객사(?:\s*목록)?|제품\s*(?:명|소개)|서비스\s*소개"
+_LABEL_BOUNDARY = r"(?=\s|[\]:：|]|$)"
+_ROLE_SECTION_END = re.compile(r"\[?(?:" + _ROLE_DETAILS_LABELS + "|" + _ROLE_INFO_LABELS + ")" + _LABEL_BOUNDARY + r"|[^:：]{1,20}[:：]")
+_INLINE_ROLE_END = re.compile(r"(?:\[(?:" + _ROLE_DETAILS_LABELS + "|" + _ROLE_INFO_LABELS + r")|\s+(?:" + _ROLE_DETAILS_LABELS + "))" + _LABEL_BOUNDARY)
+_INTERN_TYPE = r"(?:채용\s*(?:전제|연계|전환)형|체험형|전환형)(?:\s*(?:청년\s*)?인턴(?:십)?)?|(?:청년\s*)?인턴(?:십)?"
+_HIRING_SECTION = re.compile(
+    r"\[?(?:(?P<intern>" + _INTERN_TYPE + r")|경력직?|정규직|신입|전문연구(?:요원)?)"
+    r"(?=\s|[\]:：|]|$)\s*\]?\s*[:：|]?\s*")
+_INTERN_TITLE = re.compile(r"인턴|체험형|채용\s*(?:전제|연계|전환)형|\bintern(?:ship)?\b", re.I)
+_ROLE_SPLIT = re.compile(r"[/,，·()\[\]_|]|\s-\s")
+_TITLE_BRACKETS = re.compile(r"\[[^\]]*\]|【[^】]*】|［[^］]*］")
+_IT_TRACK_ROW = re.compile(r"디지털\s*[·ㆍ・,/]?\s*IT\s*\(\s*\d+\s*명\s*\)")
+_ROLE_TASK = re.compile(
+    r"(?:과|와)\s*(?:함께|협업|연계)|(?:을|를)\s+(?:통해|위해|담당|지원|수행)|"
+    r"(?:작성|협업|수행|정산|도출|보고서|(?<!업무)지원|지원\s*업무|[가-힣]니다|[가-힣]해요)[.!。\s]*$")
+_ROLE_REFERENCE = re.compile(r"(?:고객사|협력사|제품명|회사\s*소개|연구소|솔루션|플랫폼|서비스)\s*[:：]|(?:연구소|솔루션|플랫폼|제품)\s*$")
+_ROLE_PRODUCT_TAIL = re.compile(r"\s+(?:연구소|솔루션|플랫폼|제품)(?=\s|$)")
 
 
-def _role_lines(body: str) -> list[str]:
-    lines: list[str] = []
-    for label in ROLE_LABEL.finditer(body or ""):
-        rest_end = body.find("\n", label.end())
-        rest = body[label.end():rest_end if rest_end >= 0 else len(body)]
-        if end := _ROLE_VALUE_END.search(rest):
-            rest = rest[:end.start()]  # 한 줄로 이어 붙은 글에서 다음 이름표 앞까지만 본다
-        rest = rest.strip()
-        if rest.strip("▪ \t"):
-            lines.append(rest)  # 이름표 줄에 값이 있으면 그 줄만 본다
+def _role_scope(body: str, *, internship: bool) -> tuple[list[str], str]:
+    rows: list[tuple[str, bool]] = []
+    kept_body: list[str] = []
+    kept_start = 0
+    reading = inline_value = other_hiring = False
+    for row in _ROLE_ROW.finditer(body):
+        marker, value = row.groups()
+        value = value.strip()
+        if marker in ("◼", "■"):
+            reading = False
+        bullet = _ROLE_BULLET.match(value)
+        if bullet:
+            value = value[bullet.end():]
+        if label := ROLE_LABEL.match(value):
+            value = value[label.end():]
+            reading, inline_value = True, bool(value)
+        if section := _HIRING_SECTION.match(value):
+            if section["intern"] is not None:
+                internship = True
+                if other_hiring:
+                    kept_start = row.start()
+                other_hiring = False
+            elif not other_hiring:
+                kept_body.append(body[kept_start:row.start()])
+                other_hiring = True
+            value = value[section.end():]
+            reading, inline_value = True, False
+        if not value:
             continue
-        following = body[label.end():].split("\n")[1:8] if rest_end >= 0 else []
-        taken = 0
-        for line in following:
-            if not line.strip():
-                continue
-            marked = line.lstrip().startswith("▪")  # 학교 CMS는 값 줄을 ▪로 시작한다(값이 없는 이름표 뒤의 ▪는 값이다)
-            if (not marked and _NOT_VALUE_LINE.search(line)) or (marked and _NOT_VALUE_LINE.search(line.lstrip()[1:])) or taken >= (4 if marked else 2):
-                break
-            value = _ROLE_VALUE_END.split(line)[0].strip()
-            if value:
-                lines.append(value)
-            taken += 1
-    return lines
+        end = _INLINE_ROLE_END.search(value) if reading else None
+        if end:
+            value = value[:end.start()].rstrip()
+        if _ROLE_SECTION_END.match(value) or value.startswith(("[", "※")):
+            reading = False
+        elif reading and (not inline_value or label or marker or bullet):
+            if value and not _ROLE_TASK.search(value) and not _ROLE_REFERENCE.search(value):
+                rows.append((value, other_hiring))
+        elif track := _IT_TRACK_ROW.match(value):
+            # 은행 공고처럼 직무와 인원을 같은 셀에 표기한 경우.
+            rows.append((track[0], other_hiring))
+        else:
+            reading = False
+        if end:
+            reading = False
+    if internship and kept_body:
+        if not other_hiring:
+            kept_body.append(body[kept_start:])
+        body = "\n".join(kept_body)
+    return [value for value, other in rows if not (internship and other)], body
+
+
+def _role_lines(body: str, *, internship: bool = False) -> list[str]:
+    return _role_scope(body, internship=internship)[0]
 
 
 _ROLE_TAIL_WORD = re.compile(r"(?:인턴|업무|담당|팀|직무|파트|기획|PM|PO|Product)")
@@ -422,24 +474,49 @@ def _role_name(token: str, match: re.Match[str]) -> str:
     return name.strip()
 
 
+def _it_role_hit(title: str, lines: list[str]) -> tuple[str, bool, bool] | None:
+    internship = bool(_INTERN_TITLE.search(title))
+    tokens: list[tuple[str, bool]] = []
+    tracks: list[str] = []
+    for line in lines:
+        if track := _IT_TRACK_ROW.match(line) or IT_TRACK.match(line):
+            tracks.append(track[0])
+        else:
+            tokens.extend((t.strip(), True) for t in _ROLE_SPLIT.split(line))
+    tokens.extend((t.strip(), False) for t in _ROLE_SPLIT.split(title))
+    name: str | None = None
+    from_label = others = bool(tracks)
+    for token, labeled in tokens:
+        section = _HIRING_SECTION.match(token)
+        if (internship and section and section["intern"] is None) or _ROLE_REFERENCE.search(token):
+            continue
+        non = NON_SW_WORDS.search(SW_DESIGN.sub(" ", token))
+        match = IT_ROLE_TOKEN.search(token) or (IT_DEPT.search(token) if not non else None)
+        if match and _ROLE_PRODUCT_TAIL.match(token, match.end()):
+            match = None
+        bare = labeled and token.upper() in ("IT", "AI")
+        if (match or bare) and name is None:
+            name, from_label = (_role_name(token, match) if match else token), labeled
+        elif not (match or bare) and (non or ROLE_OWN_LINE.fullmatch(clean_role(token))):
+            others = True
+    if not name and tracks:
+        name = tracks[0]
+    return (name, from_label, others) if name else None
+
+
 def it_role_hit(title: str, body: str, *, with_mix: bool = False):
     """직무 이름에서 찾은 AI·AX·IT 직무 이름(없으면 None). with_mix면 (이름, 이름표 줄에서 찾았나, 비SW 직무도 함께 있나)."""
-    lines = _role_lines(squeeze(body)[:MAX_TEXT])
-    split = lambda line: [t.strip() for t in _ROLE_SPLIT.split(line) if t.strip()]  # noqa: E731
-    label_tokens, title_tokens = [t for line in lines for t in split(line)], split(title or "")
-    tokens = label_tokens + title_tokens  # 제목 조각은 엄격한 직무 이름 규칙을 통과할 때만 직무로 센다
-    name: str | None = None
-    others = False
-    for token in tokens:
-        match = IT_ROLE_TOKEN.search(token)
-        if match and name is None:
-            name = _role_name(token, match)
-            from_label = token in label_tokens
-        elif not match and NON_SW_WORDS.search(SW_DESIGN.sub(" ", token)):
-            others = True
-    if with_mix:
-        return (name, from_label, others) if name else None
-    return name
+    title = _TITLE_BRACKETS.sub(" ", title or "")
+    lines = _role_lines(squeeze(body)[:MAX_TEXT], internship=bool(_INTERN_TITLE.search(title)))
+    found = _it_role_hit(title, lines)
+    return found if with_mix or found is None else found[0]
+
+
+def _it_role_category(found: tuple[str, bool, bool] | None) -> tuple[str, str] | None:
+    if found:
+        name, _, mixed = found
+        category = next((key for key, pattern in SW_WORDS.items() if pattern.search(name)), "data_ai")
+        return ("mixed_it" if mixed else category), name
 
 
 # 표로 된 공고(그림 글자 포함)는 "모집분야 | 일반사무 | 26명"처럼 이름표와 값이 다른 줄에 흩어져 "담당 업무: ..." 한 줄 형태로 읽히지 않는다.
@@ -457,24 +534,30 @@ IT_ROLE_MARK = re.compile(r"(?:개발|전산|정보\s*통신|IT|디지털|데이
 def static_task_category(title: str, body: str) -> tuple[str, str] | None:
     """(분야, 근거 문장) 또는 None. 코드만으로 뚜렷하게 정할 수 있을 때만 답한다."""
     body = squeeze(body)[:MAX_TEXT]
+    title = _TITLE_BRACKETS.sub(" ", title)
+    role_lines, body = _role_scope(body, internship=bool(_INTERN_TITLE.search(title)))
+    if category := _it_role_category(_it_role_hit(title, role_lines)):
+        return category
     # 뚜렷한 직무 표기("일반사무 26명")가 가장 믿을 만한 근거다. 우대·가점 자격증 목록의 단어("데이터분석전문가")에 흔들리지 않게 먼저 본다.
     role = ROLE_HEADCOUNT.search(body) or ROLE_AFTER_LABEL.search(body) or ROLE_AFTER_HEADER.search(body) or ROLE_OWN_LINE.search(body)
-    found = it_role_hit(title, body, with_mix=True)
-    if found and (found[1] or not role):
-        # 직무 이름에 AI·AX·IT가 있다. 다른 비SW 직무도 함께 나열됐으면 일부 직무만 해당(mixed_it), 아니면 그 직무 분야로 본다.
-        return ("mixed_it" if found[2] else "data_ai", found[0])
-    if role and not IT_TRACK.search(body) and not IT_ROLE_MARK.search(body) and not IT_DEPT.search(body):
+    if role and not any(IT_ROLE_MARK.search(line) for line in role_lines):
         quote = role.group(0)
         return "non_software", quote.split("\n")[-1].strip(" |\t") or quote.strip()   # 근거 문장은 원문에 있는 한 줄이어야 한다
+    named_scope = "\n".join([title, *role_lines])
+    named_non = NON_SW_WORDS.search(SW_DESIGN.sub(" ", named_scope))
     match = TASK_SECTION.search(body)
     if match is None and (label := TASK_LABEL.search(body)):
         # 담당 업무 목록이 900자를 넘어 끝 표시(빈 줄, 자격요건 등)를 못 찾은 공고: 이름표 뒤 900자를 업무 칸으로 읽는다
         match = label
         scope = body[label.end():label.end() + 900]
+    elif match:
+        scope = match.group(1)
     else:
-        scope = match.group(1) if match else f"{title}\n{body[:500]}"
+        scope = named_scope if role_lines or named_non else f"{title}\n{body[:500]}"
     sw = {name: len(pattern.findall(scope)) for name, pattern in SW_WORDS.items() if pattern.search(scope)}
     non = NON_SW_WORDS.search(SW_DESIGN.sub(" ", scope))
+    if named_non and not any(pattern.search(named_scope) for pattern in SW_WORDS.values()):
+        return "non_software", (non or named_non)[0]
     if sw and not non:
         name = max(sw, key=lambda k: sw[k])
         hit = SW_WORDS[name].search(scope)
@@ -482,15 +565,9 @@ def static_task_category(title: str, body: str) -> tuple[str, str] | None:
     if non and not sw:
         # 소프트웨어 말이 하나도 없고 비SW 말이 있으면 소프트웨어가 아니라고 본다. 담당 업무 칸이 없는 공고는 제목과 앞부분만 보므로,
         # 그때는 제목에 비SW 말이 있을 때만 단정한다(본문 앞부분의 회사 소개 문구로 단정하지 않는다).
-        dept = IT_DEPT.search(body)
-        if dept:  # 여러 부문 모집 속 IT 부서: 그 부서로 지원하면 해당될 수 있다
-            return "mixed_it", dept.group(0)
         # 제목이 UI/UX 디자이너·개발자처럼 SW 직무를 말하면 업무 칸의 "디자인" 같은 말로 비SW를 단정하지 않는다
         if (match or NON_SW_WORDS.search(title)) and not any(p.search(title) for p in SW_WORDS.values()):
             return "non_software", non.group(0)
-    track = IT_TRACK.search(squeeze(body)[:MAX_TEXT]) or IT_DEPT.search(squeeze(body)[:MAX_TEXT])
-    if track:
-        return "mixed_it", track.group(0)  # 여러 직무 중 디지털·IT 구분이 있다: 그 분야로 지원하면 해당될 수 있다
     return None
 
 
@@ -864,17 +941,11 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
         if isinstance(raw_tasks, list):
             tasks = [t.strip()[:120] for t in raw_tasks if isinstance(t, str) and quote_in_text(t, text)][:5]
 
-    # 여러 부문을 모집하는 공고에서 정규식·AI가 비SW로만 읽었어도(AI는 "첫 직무만" 본다) 본문에 IT 부서·직무 이름이 있으면 그 부서로 지원할 수 있다.
-    dept = IT_DEPT.search(text) if values.get("task_category") == "non_software" else None
-    dept_name = dept.group(0) if dept else (it_role_hit(title, body) if values.get("task_category") == "non_software" else None)
-    if dept_name:
-        values["task_category"] = "mixed_it"
-        evidence.append({"field": "tasks", "quote": dept_name})
-        # 판정 문구가 첫 직무(영업 등)가 아니라 이 IT 직무 이름을 적도록 직무 목록 맨 앞에 둔다
-        if dept_name in tasks:
-            tasks.remove(dept_name)
-        tasks.insert(0, dept_name)
-        del tasks[5:]
+    # 모델이 비SW로 읽었어도 정적 판정과 같은 직무 목록에서 분류와 근거를 가져온다.
+    role_match = _it_role_category(it_role_hit(title, body, with_mix=True))
+    if role_match and values.get("task_category") == "non_software":
+        values["task_category"] = role_match[0]
+        evidence.append({"field": "tasks", "quote": role_match[1]})
 
     verdict, reason = judgment or (None, None)
     from_judgment = False
@@ -923,6 +994,9 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
     role_quotes = [e["quote"] for e in evidence if e.get("field") == "tasks" and e.get("source") != "judgment"
                    and len(str(e.get("quote") or "").strip()) <= 20]
     roles = tuple(dict.fromkeys(r for r in (clean_role(x) for x in (tasks or role_quotes)) if r))[:5]
+    if role_match and values.get("task_category") in (*SW_CATEGORIES, "mixed_it"):
+        # 모델의 업무 설명을 별도 직무로 세지 않고 판정에 사용한 직무 이름을 표시한다.
+        roles = (clean_role(role_match[1]),)
     # 비SW 공고는 업무 조각("수업과 실습 일정 조율")보다 제목의 직무명("교육 운영기획 매니저")이 이유로 더 잘 읽힌다
     # 정규식이 잡은 낱말("재무", "영업")은 직무명이 아니라 비SW 문구에 이름으로 쓰지 않는다(일반 문구가 나온다).
     if values.get("task_category") == "non_software":
@@ -931,7 +1005,7 @@ def build_facts(title: str, body: str, ai: dict | None, judgment: tuple[str | No
     elif not roles and (from_title := title_role(title)):
         roles = (from_title,)  # AI 직무도 정규식 근거도 없으면 제목의 직무명을 쓴다(제목은 원문이다)
     sw_task = sw_task_phrase(title, body, values.get("task_category", "unknown"))
-    if sw_task and not tasks:
+    if sw_task and not tasks and not role_match:
         # 정규식이 잡은 SW 낱말 하나("AWS", "데이터 분석")는 업무 이름이 아니다: 공고 원문의 업무 구절을 대신 쓴다.
         roles = tuple(r for r in roles if not any(p.fullmatch(r) for p in SW_WORDS.values()))
     facts = InternFacts(
