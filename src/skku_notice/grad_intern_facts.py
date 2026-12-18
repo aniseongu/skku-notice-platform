@@ -384,12 +384,15 @@ _LABEL_BOUNDARY = r"(?=\s|[\]:：|]|$)"
 _ROLE_SECTION_END = re.compile(r"\[?(?:" + _ROLE_DETAILS_LABELS + "|" + _ROLE_INFO_LABELS + ")" + _LABEL_BOUNDARY + r"|[^:：]{1,20}[:：]")
 _INLINE_ROLE_END = re.compile(r"(?:\[(?:" + _ROLE_DETAILS_LABELS + "|" + _ROLE_INFO_LABELS + r")|\s+(?:" + _ROLE_DETAILS_LABELS + "))" + _LABEL_BOUNDARY)
 _INTERN_TYPE = r"(?:채용\s*(?:전제|연계|전환)형|체험형|전환형)(?:\s*(?:청년\s*)?인턴(?:십)?)?|(?:청년\s*)?인턴(?:십)?"
+_OTHER_HIRING = r"(?:경력직?|정규직|신입|전문연구(?:요원)?)"
 _HIRING_SECTION = re.compile(
-    r"\[?(?:(?P<intern>" + _INTERN_TYPE + r")|경력직?|정규직|신입|전문연구(?:요원)?)"
-    r"(?=\s|[\]:：|]|$)\s*\]?\s*[:：|]?\s*")
+    r"\[?(?:(?P<intern>(?:" + _OTHER_HIRING + r"(?:\s+및\s+|\s*[/·,&]\s*|\s+))?"
+    r"(?:" + _INTERN_TYPE + r"))|" + _OTHER_HIRING + r")" + _LABEL_BOUNDARY + r"\s*\]?\s*[:：|]?\s*")
 _INTERN_TITLE = re.compile(r"인턴|체험형|채용\s*(?:전제|연계|전환)형|\bintern(?:ship)?\b", re.I)
 _ROLE_SPLIT = re.compile(r"[/,，·()\[\]_|]|\s-\s")
 _TITLE_BRACKETS = re.compile(r"\[[^\]]*\]|【[^】]*】|［[^］]*］")
+_TITLE_TEAM_JOB = re.compile(r"팀\s+(?P<job>.+?)\s+인턴(?:십)?" + _LABEL_BOUNDARY)
+_TITLE_AI_INTERN = re.compile(r"(?:AI|AX)\s*인턴(?:십)?" + _LABEL_BOUNDARY, re.I)
 _IT_TRACK_ROW = re.compile(r"디지털\s*[·ㆍ・,/]?\s*IT\s*\(\s*\d+\s*명\s*\)")
 _ROLE_TASK = re.compile(
     r"(?:과|와)\s*(?:함께|협업|연계)|(?:을|를)\s+(?:통해|위해|담당|지원|수행)|"
@@ -398,11 +401,11 @@ _ROLE_REFERENCE = re.compile(r"(?:고객사|협력사|제품명|회사\s*소개|
 _ROLE_PRODUCT_TAIL = re.compile(r"\s+(?:연구소|솔루션|플랫폼|제품)(?=\s|$)")
 
 
-def _role_scope(body: str, *, internship: bool) -> tuple[list[str], str]:
+def _role_scope(body: str) -> tuple[list[str], str]:
     rows: list[tuple[str, bool]] = []
     kept_body: list[str] = []
     kept_start = 0
-    reading = inline_value = other_hiring = False
+    reading = inline_value = other_hiring = has_intern_section = False
     for row in _ROLE_ROW.finditer(body):
         marker, value = row.groups()
         value = value.strip()
@@ -416,7 +419,7 @@ def _role_scope(body: str, *, internship: bool) -> tuple[list[str], str]:
             reading, inline_value = True, bool(value)
         if section := _HIRING_SECTION.match(value):
             if section["intern"] is not None:
-                internship = True
+                has_intern_section = True
                 if other_hiring:
                     kept_start = row.start()
                 other_hiring = False
@@ -442,15 +445,15 @@ def _role_scope(body: str, *, internship: bool) -> tuple[list[str], str]:
             reading = False
         if end:
             reading = False
-    if internship and kept_body:
+    if has_intern_section and kept_body:
         if not other_hiring:
             kept_body.append(body[kept_start:])
         body = "\n".join(kept_body)
-    return [value for value, other in rows if not (internship and other)], body
+    return [value for value, other in rows if not (has_intern_section and other)], body
 
 
-def _role_lines(body: str, *, internship: bool = False) -> list[str]:
-    return _role_scope(body, internship=internship)[0]
+def _role_lines(body: str) -> list[str]:
+    return _role_scope(body)[0]
 
 
 _ROLE_TAIL_WORD = re.compile(r"(?:인턴|업무|담당|팀|직무|파트|기획|PM|PO|Product)")
@@ -474,6 +477,17 @@ def _role_name(token: str, match: re.Match[str]) -> str:
     return name.strip()
 
 
+def _modifies_non_sw_title_job(token: str, match: re.Match[str]) -> bool:
+    if team := _TITLE_TEAM_JOB.search(token, match.start()):
+        job = team["job"]
+        return bool(NON_SW_WORDS.search(job) and not IT_ROLE_TOKEN.search(job)
+                    and not any(pattern.search(job) for pattern in SW_WORDS.values()))
+    if _TITLE_AI_INTERN.match(token, match.start()):
+        job = token[:match.start()].strip()
+        return job == "콘텐츠" or bool(not job.isascii() and NON_SW_WORDS.fullmatch(job))
+    return False
+
+
 def _it_role_hit(title: str, lines: list[str]) -> tuple[str, bool, bool] | None:
     internship = bool(_INTERN_TITLE.search(title))
     tokens: list[tuple[str, bool]] = []
@@ -485,29 +499,40 @@ def _it_role_hit(title: str, lines: list[str]) -> tuple[str, bool, bool] | None:
             tokens.extend((t.strip(), True) for t in _ROLE_SPLIT.split(line))
     tokens.extend((t.strip(), False) for t in _ROLE_SPLIT.split(title))
     name: str | None = None
-    from_label = others = bool(tracks)
+    title_team: str | None = None
+    from_label, others = bool(tracks), False
     for token, labeled in tokens:
-        section = _HIRING_SECTION.match(token)
-        if (internship and section and section["intern"] is None) or _ROLE_REFERENCE.search(token):
+        section = _HIRING_SECTION.match(token) if internship and not labeled else None
+        if (section and section["intern"] is None) or _ROLE_REFERENCE.search(token):
             continue
         non = NON_SW_WORDS.search(SW_DESIGN.sub(" ", token))
         match = IT_ROLE_TOKEN.search(token) or (IT_DEPT.search(token) if not non else None)
         if match and _ROLE_PRODUCT_TAIL.match(token, match.end()):
             match = None
+        if match and not labeled:
+            if _modifies_non_sw_title_job(token, match):
+                others = True
+                continue
+            if token.endswith("팀"):
+                # 제목의 팀명만으로는 다른 비SW 직무와 함께 모집한다고 보지 않는다.
+                title_team = title_team or _role_name(token, match)
+                continue
         bare = labeled and token.upper() in ("IT", "AI")
         if (match or bare) and name is None:
             name, from_label = (_role_name(token, match) if match else token), labeled
         elif not (match or bare) and (non or ROLE_OWN_LINE.fullmatch(clean_role(token))):
             others = True
+    if name is None and title_team and not others:
+        name, from_label = title_team, False
     if not name and tracks:
         name = tracks[0]
-    return (name, from_label, others) if name else None
+    return (name, from_label, others or bool(tracks)) if name else None
 
 
 def it_role_hit(title: str, body: str, *, with_mix: bool = False):
     """직무 이름에서 찾은 AI·AX·IT 직무 이름(없으면 None). with_mix면 (이름, 이름표 줄에서 찾았나, 비SW 직무도 함께 있나)."""
     title = _TITLE_BRACKETS.sub(" ", title or "")
-    lines = _role_lines(squeeze(body)[:MAX_TEXT], internship=bool(_INTERN_TITLE.search(title)))
+    lines = _role_lines(squeeze(body)[:MAX_TEXT])
     found = _it_role_hit(title, lines)
     return found if with_mix or found is None else found[0]
 
@@ -535,7 +560,7 @@ def static_task_category(title: str, body: str) -> tuple[str, str] | None:
     """(분야, 근거 문장) 또는 None. 코드만으로 뚜렷하게 정할 수 있을 때만 답한다."""
     body = squeeze(body)[:MAX_TEXT]
     title = _TITLE_BRACKETS.sub(" ", title)
-    role_lines, body = _role_scope(body, internship=bool(_INTERN_TITLE.search(title)))
+    role_lines, body = _role_scope(body)
     if category := _it_role_category(_it_role_hit(title, role_lines)):
         return category
     # 뚜렷한 직무 표기("일반사무 26명")가 가장 믿을 만한 근거다. 우대·가점 자격증 목록의 단어("데이터분석전문가")에 흔들리지 않게 먼저 본다.

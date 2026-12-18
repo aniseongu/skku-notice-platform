@@ -842,7 +842,20 @@ def test_title_role_fragment_counts_even_with_role_label_and_full_phrase():
     assert gf.it_role_hit(nexon, "모집분야: 인사운영\n근무지: 판교") == "HR AX"
     assert gf.it_role_hit("[삼일회계법인] AX Node 팀 프로젝트 인턴 채용", "회사 소개") == "AX Node 팀"
     assert gf.it_role_hit("[NNT] Ads AX 인턴 채용공고 추가 게시", "") == "Ads AX 인턴"
+    assert gf.it_role_hit("[회사] AX팀 / 인턴 모집", "") == "AX팀"
     assert gf.it_role_hit("[DX Lab] 인턴 모집", "모집분야: 회계") is None
+
+
+@pytest.mark.parametrize(("title", "body", "role"), [
+    ("[회사] AX팀 영업 인턴", "모집분야: 영업", "영업"),
+    ("[회사] AX팀 / 영업 인턴", "모집분야: 영업", "영업"),
+    ("[회사] 콘텐츠 AI 인턴", "모집분야: 콘텐츠 제작", "콘텐츠 제작"),
+])
+def test_title_team_or_ai_modifier_does_not_turn_a_non_software_job_into_a_software_role(title, body, role):
+    assert gf.it_role_hit(title, "") is None
+    assert gf.it_role_hit(title, body) is None
+    assert gf.static_task_category(title, body) == ("non_software", role)
+    assert _category(title, body) == "non_software"
 
 
 def test_role_label_does_not_swallow_the_next_line_and_ignores_inline_jikmu():
@@ -857,6 +870,32 @@ def test_role_label_does_not_swallow_the_next_line_and_ignores_inline_jikmu():
     assert gf.it_role_hit("[GC녹십자] 2027년 상반기 채용전제형 인턴 및 1Q 경력 채용 (~1/3)", body) == "AX Product Manager"
     # "세부 직무별", "직무 Fit 면접"은 이름표가 아니다
     assert not any("Fit" in line or "직무내용" in line for line in gf._role_lines(body))
+
+
+@pytest.mark.parametrize(("header", "role"), [
+    ("정규직 전환형 인턴", "AX 기획"),
+    ("정규직 전환형", "AX 기획"),
+    ("신입 및 인턴", "AI 엔지니어"),
+])
+def test_intern_header_takes_precedence_over_other_hiring_markers(header, role):
+    title = "[회사] 인턴 채용"
+    body = f"◼ 모집분야\n▪ 경력\nAX 기획자\n▪ {header}\n{role}"
+    assert gf.it_role_hit(title, body, with_mix=True) == (role, True, False)
+    assert gf.static_task_category(title, body) == ("data_ai", role)
+
+
+def test_new_hire_roles_are_used_when_the_body_has_no_intern_header():
+    title = "[회사] 인턴 채용"
+    body = "▪ 신입\nAI 엔지니어"
+    assert gf.it_role_hit(title, body) == "AI 엔지니어"
+    assert gf.static_task_category(title, body) == ("data_ai", "AI 엔지니어")
+
+
+def test_inline_new_hire_role_is_excluded_when_the_body_has_an_intern_header():
+    title = "[회사] 인턴 채용"
+    body = "▪ 신입 : AI 엔지니어\n▪ 인턴 : 영업"
+    assert gf.it_role_hit(title, body) is None
+    assert gf.static_task_category(title, body) == ("non_software", "영업")
 
 
 @pytest.mark.parametrize("section", ["경력", "경력직", "정규직", "신입", "전문연구", "전문연구요원"])
