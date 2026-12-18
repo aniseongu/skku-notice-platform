@@ -11,6 +11,7 @@ const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n
 const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  judgePending(', '  private estimateWaiting(', '  async refreshMine('].map(method).join('\n')} })`)).runInNewContext({
   Date,
   authClient: {},
+  restriction: { observed: () => false },
 });
 const recent = new Date(Date.now() - 3600_000).toISOString();
 function make() {
@@ -40,7 +41,7 @@ test('refreshMine stores the server set, falls back to null when the function fa
   const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
   let result = new Set(['x']);
   const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
-    loadGraduationStatuses: async () => new Map(), loadMyAiWaiting: async () => result, setTimeout: () => 0, isRestricted: () => false });
+    loadGraduationStatuses: async () => new Map(), loadMyAiWaiting: async () => result, setTimeout: () => 0, isRestricted: () => false, restriction: { observed: () => true } });
   const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, aiWaiting: null, liveListFields: new Set(), opportunitiesStatus: 'ok' });
   await app.refreshMine('u', 1);
   assert.deepEqual([...app.aiWaiting], ['x']);
@@ -58,7 +59,7 @@ test('refreshMine: a first visit where one field failed retries only that field 
   const timers = []; const calls = { judgments: 0, graduation: 0 }; let graduationOk = false;
   const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => { calls.judgments += 1; return new Map(); }, loadMyInterests: async () => new Map(),
     loadGraduationStatuses: async () => { calls.graduation += 1; if (!graduationOk) throw new Error('402'); return new Map([['a/1', { period: 'x' }]]); }, loadMyAiWaiting: async () => new Set(),
-    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false });
+    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false, restriction: { observed: () => true } });
   let saved = 0;
   const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, liveListFields: new Set(), opportunitiesStatus: 'ok', graduationStatuses: new Map(), saveCurrentListCache: () => { saved += 1; } });
   await app.refreshMine('u', 1);
@@ -95,7 +96,7 @@ test('refreshMine retry: not scheduled on a cached revisit; dropped when a newer
   const timers = []; let calls = 0;
   const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
     loadGraduationStatuses: async () => { calls += 1; if (calls === 1) throw new Error('x'); return new Map([['old', {}]]); }, loadMyAiWaiting: async () => new Set(),
-    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false });
+    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false, restriction: { observed: () => true } });
   const base = { authUserId: 'u', subscriptionsEpoch: 1, liveListFields: new Set(), opportunitiesStatus: 'ok', graduationStatuses: new Map(), saveCurrentListCache: () => {} };
   const cached = Object.assign(new Cls(), base, { cachedUsers: new Set(['u']) });
   await cached.refreshMine('u', 1);
@@ -108,4 +109,17 @@ test('refreshMine retry: not scheduled on a cached revisit; dropped when a newer
   app.graduationStatuses = new Map([['new', {}]]);
   timers.shift()(); await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual([...app.graduationStatuses.keys()], ['new'], 'late retry did not overwrite newer data');
+});
+
+
+test('refreshMine retry: never scheduled when no 402 was seen (normal path keeps the old request count)', async () => {
+  const Ctl = new vm.Script(stripTypeScriptTypes(`(class { ${['  async refreshMine('].map(method).join('\n')} })`));
+  const timers = []; const calls = { graduation: 0 };
+  const Cls = Ctl.runInNewContext({ Date, authClient: {}, loadMyJudgments: async () => new Map(), loadMyInterests: async () => new Map(),
+    loadGraduationStatuses: async () => { calls.graduation += 1; throw new Error('404'); }, loadMyAiWaiting: async () => new Set(),
+    setTimeout: (fn) => { timers.push(fn); return 0; }, isRestricted: () => false, restriction: { observed: () => false } });
+  const app = Object.assign(new Cls(), { authUserId: 'u', subscriptionsEpoch: 1, liveListFields: new Set(), opportunitiesStatus: 'ok', graduationStatuses: new Map(), saveCurrentListCache() {} });
+  await app.refreshMine('u', 1);
+  assert.equal(timers.length, 0, 'no retry without an observed 402');
+  assert.equal(calls.graduation, 1);
 });

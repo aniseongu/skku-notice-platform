@@ -1184,7 +1184,8 @@ export class AppController extends Reactive {
       }
       if (!isCurrent()) return;
       const { error } = await authClient.auth.signOut({ scope: 'local' });
-      clearStoredSession();   // 제한 중에는 서버 응답이 없어 기록이 남을 수 있다: 남겨 두면 다시 열 때 이 계정의 캐시가 열린다
+      // 제한 중에는 서버 응답이 없어 기록이 남을 수 있다. 다른 탭이 그사이 다른 계정으로 로그인했을 수 있으니 로그아웃한 그 계정 기록일 때만 지운다.
+      if (userId && storedSessionUserId() === userId) clearStoredSession();
       // 요청 제한(402) 중에는 서버 응답을 못 받아 재시도 오류가 나지만 이 기기의 세션은 이미 지워졌으므로 로그아웃은 끝난 것으로 본다.
       if (error && !isRetryableAuthError(error)) throw error;
       // 다시 로그인하면 설정이 아니라 공지 목록에서 시작하게 주소를 첫 화면으로 돌려놓는다.
@@ -1930,7 +1931,8 @@ export class AppController extends Reactive {
     if (onlyFailed) { if (failed.size < onlyFailed.size) this.saveCurrentListCache(userId, epoch); return; }
     // 처음 방문(기기 캐시 없음)에서 일부만 실패하면 그대로 캐시에 저장돼 졸업요건 표지 등이 계속 빠진다. 실패한 것만 한 번 더 읽고 캐시를 고친다.
     this.mineRetried ??= new Set();
-    if (failed.size && !this.mineRetried.has(userId) && !this.cachedUsers?.has(userId)) {
+    // 실제 요청 제한(402)을 본 접속에서만 다시 읽는다: 평소(402 없음)에는 요청 수가 예전과 같아야 한다(egress 예산).
+    if (failed.size && restriction.observed() && !this.mineRetried.has(userId) && !this.cachedUsers?.has(userId)) {
       this.mineRetried.add(userId);
       const taken = { ...versions };
       setTimeout(() => {
@@ -3173,7 +3175,7 @@ export class AppController extends Reactive {
       await this.releasePush(userId, isCurrent);
       if (!isCurrent()) return;
       await authClient.auth.signOut({ scope: 'local' }).catch(() => undefined);
-      clearStoredSession();
+      if (storedSessionUserId() === userId) clearStoredSession();   // 지운 계정의 기록일 때만(다른 탭의 새 로그인은 건드리지 않는다)
       this.showToast('계정과 저장된 정보를 모두 지웠어요');
     } catch (error) {
       this.accountError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.';
