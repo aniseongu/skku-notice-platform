@@ -11,7 +11,8 @@ export const mineKey = (kind: string, userId: string) => ['mine', userId, kind] 
 
 /** kind('judgments' 등) 한 종류를 읽는다. staleTime 안이면 직전 결과를, 아니면 fn을 부른다. force면 항상 부른다. */
 export function fetchMine<T>(kind: string, userId: string, fn: () => Promise<T>, force = false): Promise<T> {
-  return accountQueries.fetchQuery({ queryKey: mineKey(kind, userId), queryFn: fn, staleTime: force ? 0 : MINE_STALE_MS });
+  // retry 0: 첫 화면(accountDataLoaded·목록 캐시 저장)이 이 조회들의 끝을 기다리므로 실패 재시도로 1.5초 늘리지 않는다. 다시 읽기는 다음 새로고침이 한다.
+  return accountQueries.fetchQuery({ queryKey: mineKey(kind, userId), queryFn: fn, staleTime: force ? 0 : MINE_STALE_MS, retry: 0 });
 }
 
 /** 로그아웃·계정 삭제·계정 바뀜: 이 계정의 조회 결과와 기기 캐시를 모두 지운다. */

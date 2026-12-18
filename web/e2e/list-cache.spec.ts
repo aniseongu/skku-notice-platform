@@ -3,13 +3,14 @@ import { test, expect } from '@playwright/test';
 test('cached list appears before the feed and stays isolated by account', async ({ page }) => {
   await page.route('**/src/auth.ts*', (route) => route.fulfill({ contentType: 'application/javascript', body: `
     const session = () => ({ user: { id: localStorage.getItem('test-user') || 'a', user_metadata: {} } });
+    const chain = (result) => { const q = new Proxy({}, { get(_, prop) { if (prop === 'then') return (resolve, reject) => Promise.resolve(result).then(resolve, reject); return () => q; } }); return q; };
     const query = (table) => {
       const result = () => table === 'user_profiles' ? {data: null, error: {message: 'unavailable'}} : table === 'user_source_subscriptions' ? {data: [{source_id: 'skku-notice01'}], error: null} : {data: [], error: null};
       const q = new Proxy({}, { get(_, prop) { if (prop === 'then') return (resolve) => resolve(result()); if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve(result()); return () => q; } });
       return q;
     };
     let authCallback;
-    export const authClient = { auth: { onAuthStateChange(cb) { authCallback = cb; setTimeout(() => cb('INITIAL_SESSION', session()), 0); return {data: {subscription: {unsubscribe() {}}}}; }, getSession: async () => ({data: {session: session()}}), signOut: async () => { authCallback('SIGNED_OUT', null); return {error: null}; } }, from: query, rpc: async () => ({data: [], error: null}), functions: {invoke: async () => ({data: null, error: null})} };
+    export const authClient = { auth: { onAuthStateChange(cb) { authCallback = cb; setTimeout(() => cb('INITIAL_SESSION', session()), 0); return {data: {subscription: {unsubscribe() {}}}}; }, getSession: async () => ({data: {session: session()}}), signOut: async () => { authCallback('SIGNED_OUT', null); return {error: null}; } }, from: query, rpc: () => chain({data: [], error: null}), functions: {invoke: async () => ({data: null, error: null})} };
   ` }));
   const feedPath = '**/sample/api/v1/notices.json';
   let feedGate: Promise<void> | undefined;

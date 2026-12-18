@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 async function mockAccount(page: import('@playwright/test').Page, waitingIds: string[]) {
   await page.route('**/src/auth.ts*', (route) => route.fulfill({ contentType: 'application/javascript', body: `
     const session = () => ({ user: { id: 'a', user_metadata: {} } });
+    const chain = (result) => { const q = new Proxy({}, { get(_, prop) { if (prop === 'then') return (resolve, reject) => Promise.resolve(result).then(resolve, reject); return () => q; } }); return q; };
     const query = (table) => {
       const result = () => table === 'user_profiles' ? {data: null, error: {message: 'unavailable'}} : table === 'user_source_subscriptions' ? {data: [{source_id: 'skku-notice01'}], error: null} : {data: [], error: null};
       const q = new Proxy({}, { get(_, prop) { if (prop === 'then') return (resolve) => resolve(result()); if (prop === 'maybeSingle' || prop === 'single') return () => Promise.resolve(result()); return () => q; } });
@@ -11,7 +12,7 @@ async function mockAccount(page: import('@playwright/test').Page, waitingIds: st
     };
     export const authClient = { auth: { onAuthStateChange(cb) { setTimeout(() => cb('INITIAL_SESSION', session()), 0); return {data: {subscription: {unsubscribe() {}}}}; }, getSession: async () => ({data: {session: session()}}), signOut: async () => ({error: null}) },
       from: query,
-      rpc: async (name) => { if (name === 'my_ai_waiting_notices') { const d = Number(localStorage.getItem('rpc-delay') || 0); if (d) await new Promise((r) => setTimeout(r, d)); return {data: ${JSON.stringify(waitingIds)}, error: null}; } return {data: [], error: null}; },
+      rpc: (name) => { if (name === 'my_ai_waiting_notices') return (async () => { const d = Number(localStorage.getItem('rpc-delay') || 0); if (d) await new Promise((r) => setTimeout(r, d)); return {data: ${JSON.stringify(waitingIds)}, error: null}; })(); return chain({data: [], error: null}); },
       functions: {invoke: async () => ({data: null, error: null})} };
   ` }));
 }
