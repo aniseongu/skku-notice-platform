@@ -520,6 +520,12 @@ sources:
     url: https://www.skku.edu/skku/international/globalComm/international01.do
     on_demand: true
 
+  - id: urp3-notice
+    name: 융합연구학점제 공지
+    kind: skku-cms
+    url: https://urp3.skku.edu/urp3/notice.do
+    on_demand: true
+
   - id: fabtech-notice
     name: 지능형팹테크융합전공 공지
     kind: skku-cms
