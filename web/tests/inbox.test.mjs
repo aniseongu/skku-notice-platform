@@ -187,3 +187,14 @@ test('an inbox item opens the question or team section only when it carries the 
   assert.equal(focusOfItem({ focus: 'team' }), 'team');
   for (const focus of [undefined, 'other', '', null]) assert.equal(focusOfItem({ focus }), null, String(focus));
 });
+
+test('알림함에서 창업지원단 원문 주소를 검증한다', () => {
+  const app = 'https://app.example';
+  const url = 'https://skkustartup.kr/notice_s/55518';
+  assert.equal(safeInboxUrl(url, app), url);
+  for (const bad of [url.replace('/notice_s/', '/news/'), url.replace('.kr/', '.kr.evil.skku.edu/'),
+    url.replace('.kr/', '.kr:443/'), url.replace('://', '://user@'), url + '?', url + '\n',
+    'https://skkustartup-s3.s3.ap-northeast-2.amazonaws.com/files/attach/images/post.png']) {
+    assert.equal(safeInboxUrl(bad, app), null, bad);
+  }
+});

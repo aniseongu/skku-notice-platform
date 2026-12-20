@@ -3,6 +3,7 @@
 // 소유자가 바뀌면 남의 항목은 지운다. 설계는 docs/design/2026-11-20_notification-inbox.md.
 import { get, update } from 'idb-keyval';
 import { isAiBootcampArticle } from './aibootcamp-url.ts';
+import { isStartupArticle, isStartupHost } from './startup-url.ts';
 import { isMedArticle } from './med-url.ts';
 import { isPharmArticle } from './pharm-url.ts';
 import { isNoticeId } from './deeplink.ts';
@@ -162,6 +163,7 @@ export function safeInboxUrl(value: string, appOrigin: string): string | null {
     const url = new URL(value);
     if (url.hostname.includes('pharm.skku.edu') && !isPharmArticle(value)) return null;
     if (url.hostname.includes('skkumed.ac.kr') && !isMedArticle(value)) return null;
+    if (isStartupHost(url.hostname)) return isStartupArticle(value) ? url.href : null;
     const internship = (url.hostname === 'linkareer.com' && /^\/activity\/\d+\/?$/.test(url.pathname)) || (url.hostname === 'jasoseol.com' && /^\/recruit\/\d+\/?$/.test(url.pathname));
     const allowed = url.origin === appOrigin || url.hostname === 'skku.edu' || url.hostname.endsWith('.skku.edu') || internship || isAiBootcampArticle(value) || isMedArticle(value);
     return url.protocol === 'https:' && !url.username && !url.password && !url.port && allowed ? url.href : null;

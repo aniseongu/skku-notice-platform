@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, jasoseol_relay
+from skku_notice import aibootcamp, jasoseol_relay, startup
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
@@ -569,7 +569,8 @@ def paused_sources(settings: dict) -> list[str]:
 
 def school_sources(settings: dict) -> list[dict]:
     sources = [s for s in settings["sources"]
-               if s.get("kind") in {"skku-cms", "gnuboard", "tollgate"} and not s.get("external")]
+               if s.get("kind") in {"skku-cms", "gnuboard", "tollgate", "xpressengine"}
+               and not s.get("external")]
     if not sources or len({s["id"] for s in sources}) != len(sources):
         raise ValueError("invalid school sources")
     return sources
@@ -637,7 +638,7 @@ def run_collection(
             pace()
             if source.get("shared"):
                 html = fetch_shared_page(source["url"], source["url"])
-            elif source.get("kind") in {"gnuboard", "tollgate"}:
+            elif source.get("kind") in {"gnuboard", "tollgate", "xpressengine"}:
                 html = fetch_list(source["url"], agent, timeout, strict=True)
             else:
                 html = fetch_list(source["url"], agent, timeout)
@@ -824,11 +825,13 @@ def recheck_candidates(rows: list[dict], important: set[str], now: datetime,
         fetched, seen = _when(row.get("fetched_at")), _when(row.get("first_seen"))
         deadline = _when(row.get("deadline"))
         try:
-            url = urlsplit(str(row.get("url") or ""))
+            value = str(row.get("url") or "")
+            url = urlsplit(value)
             school = (url.hostname or "").endswith(".skku.edu")
         except ValueError:
             continue
-        if fetched is None or not (school or aibootcamp.article_no(url)) or (deadline and deadline < now):
+        eligible_url = school or aibootcamp.article_no(url) or startup.article_no(value)
+        if fetched is None or not eligible_url or (deadline and deadline < now):
             continue
         last_attempt = max(fetched, _when(row.get("recheck_failed_at")) or fetched)
         if gone_at := _when(row.get("source_gone_at")):

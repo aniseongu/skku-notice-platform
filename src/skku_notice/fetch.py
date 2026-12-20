@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, tollgate
+from skku_notice import aibootcamp, med, pharm, startup, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -72,7 +72,7 @@ def _validate_notice_url(
         host = parsed.hostname
         safe_label = f"{parsed.scheme}://{host}" if host else "invalid URL"
         if list_page and not (aibootcamp.is_list(parsed) or pharm.is_list(parsed)
-                              or med.is_list(parsed) or tollgate.is_list(parsed)):
+                              or med.is_list(parsed) or tollgate.is_list(parsed) or startup.is_list(url)):
             raise UnsafeURL(safe_label)
         if med.HOST in url.lower() and re.search(r"[\x00-\x20\x7f]", url):
             raise UnsafeURL(safe_label)
@@ -84,6 +84,10 @@ def _validate_notice_url(
             raise UnsafeURL(safe_label)
         if not list_page and pharm.HOST in parsed.netloc.lower():
             permitted = pharm.is_image(parsed) if https_only else pharm.article_no(parsed)
+            if not permitted:
+                raise UnsafeURL(safe_label)
+        if not list_page and startup.related(parsed):
+            permitted = startup.is_image(url) if https_only else startup.article_no(url)
             if not permitted:
                 raise UnsafeURL(safe_label)
         if not list_page and host == aibootcamp.HOST:
@@ -141,7 +145,7 @@ LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처�
 def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
     """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터)."""
     strict = (strict or (urlsplit(url).hostname or "").lower() == pharm.HOST
-              or "skkumed.ac.kr" in url.lower())
+              or "skkumed.ac.kr" in url.lower() or startup.related(urlsplit(url)))
     session = _login_session_for(url)
     if session is not None:
         return session.get(url)
@@ -250,6 +254,8 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
 
     try:
         hosts = _source_hosts() - _external_source_hosts()
+        if startup.is_image(url):
+            hosts.add(startup.IMAGE_HOST)
         if allow_external:
             hosts.update(EXTERNAL_IMAGE_HOSTS)
         _validate_notice_url(url, allowed_hosts=hosts, https_only=True)

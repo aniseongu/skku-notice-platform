@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify';
 import { allowAiBootcampBodyUrl } from './aibootcamp-url.ts';
 import { allowMedBodyUrl } from './med-url.ts';
 import { allowPharmBodyUrl } from './pharm-url.ts';
+import { allowStartupBodyUrl } from './startup-url.ts';
 import { IMAGE_MISSING_CLASS } from './cls';
 
 const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
@@ -21,7 +22,8 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
   if ((attr.attrName === 'href' || attr.attrName === 'src')
     && (!allowAiBootcampBodyUrl(attr.attrValue, attr.attrName === 'src')
       || !allowMedBodyUrl(attr.attrValue, attr.attrName === 'src')
-      || !allowPharmBodyUrl(attr.attrValue, attr.attrName === 'src'))) attr.keepAttr = false;
+      || !allowPharmBodyUrl(attr.attrValue, attr.attrName === 'src')
+      || !allowStartupBodyUrl(attr.attrValue, attr.attrName === 'src'))) attr.keepAttr = false;
 });
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {

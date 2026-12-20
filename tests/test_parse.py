@@ -327,3 +327,58 @@ def test_tollgate_repeated_data_image_does_not_grow_the_body_past_the_limit(monk
     monkeypatch.setattr(tollgate, "DATA_IMAGES_TOTAL_CHARS", len(data) * 2)
     html = '<div class="v_wrap"><div class="txt_wrap">' + f'<img src="{data}">' * 5 + "</div></div>"
     assert parse_detail(html, url).body_html.count(data) == 2
+
+
+STARTUP = "https://skkustartup.kr/notice_s"
+STARTUP_IMAGE = (
+    "https://skkustartup-s3.s3.ap-northeast-2.amazonaws.com/files/attach/images/"
+    "19256/550/055/10f1125300c44ff3674e2746eaeaf96f.png"
+)
+
+
+def test_startup_list_deduplicates_pins_and_preserves_date_and_status():
+    html = Path("tests/fixtures/startup_notice_list_2026-12-21.html").read_text(encoding="utf-8")
+    notices = parse_list(html, "startup-notice", STARTUP)
+    pinned, regular = notices[:2]
+    assert len(notices) == len({n.article_no for n in notices}) == 20
+    assert (pinned.article_no, pinned.url, pinned.posted_on, pinned.pinned) == (
+        "55518", f"{STARTUP}/55518", date(2026, 12, 11), True,
+    )
+    assert pinned.title == "[2026 SKKU Startup School 참가자 모집 안내]"
+    assert pinned.category == "진행중"
+    assert regular.category == "종료" and not regular.pinned
+    page = "https://skkustartup.kr/index.php?mid=notice_s&page=2"
+    assert parse_list(html, "startup-notice", page) == notices
+
+
+@pytest.mark.parametrize("article", [
+    "http://skkustartup.kr/notice_s/55518",
+    "https://skkustartup.kr.evil.example/notice_s/55518",
+    "https://skkustartup.kr:443/notice_s/55518",
+    "https://skkustartup.kr/news/55518",
+    f"{STARTUP}/55518?mid=news",
+    f"{STARTUP}/abc",
+])
+def test_startup_list_and_detail_reject_invalid_article_urls(article):
+    html = Path("tests/fixtures/startup_notice_list_2026-12-21.html").read_text(encoding="utf-8")
+    with pytest.raises(ParseError, match="valid article URL"):
+        parse_list(html.replace(f"{STARTUP}/55518", article, 1), "startup-notice", STARTUP)
+    detail = Path("tests/fixtures/startup_notice_detail_2026-12-21.html").read_text(encoding="utf-8")
+    with pytest.raises(ParseError, match="invalid Startup article URL"):
+        parse_detail(detail, article)
+
+
+def test_startup_detail_reads_xpressengine_text_and_only_approved_images():
+    html = Path("tests/fixtures/startup_notice_detail_2026-12-21.html").read_text(encoding="utf-8")
+    article = f"{STARTUP}/55518"
+    detail = parse_detail(html, article)
+    assert "Startup School" in detail.body_text
+    assert detail.images == (STARTUP_IMAGE,)
+    assert STARTUP_IMAGE in detail.body_html
+    for bad in (STARTUP_IMAGE.replace("amazonaws.com/", "amazonaws.com.evil.example/"),
+                STARTUP_IMAGE.replace("https:", "http:"),
+                STARTUP_IMAGE.replace("/files/attach/", "/files/archive/"),
+                STARTUP_IMAGE.replace("/images/", "/../"),
+                "https://www.skku.edu/poster.png"):
+        rejected = parse_detail(html.replace(STARTUP_IMAGE, bad), article)
+        assert not rejected.images and "<img" not in rejected.body_html

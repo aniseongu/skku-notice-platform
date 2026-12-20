@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import nh3
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from skku_notice import aibootcamp, med, pharm, tollgate
+from skku_notice import aibootcamp, med, pharm, startup, tollgate
 from skku_notice.model import Notice
 
 ROW_SELECTOR = "ul.board-list-wrap > li"
@@ -106,6 +106,10 @@ def _parse_row(row: LexborNode, source_id: str, board_url: str) -> Notice:
 
 def parse_list(html: str, source_id: str, board_url: str) -> list[Notice]:
     tree = LexborHTMLParser(html)
+    if source_id == "startup-notice" or startup.related(urlsplit(board_url)):
+        if not startup.is_list(board_url):
+            raise ParseError("invalid Startup list URL")
+        return _parse_startup_list(tree, source_id)
     if aibootcamp.is_list(urlsplit(board_url)):
         return _parse_gnuboard_list(tree, source_id, board_url)
     if pharm.is_list(urlsplit(board_url)):
@@ -143,6 +147,34 @@ def parse_list(html: str, source_id: str, board_url: str) -> list[Notice]:
     if not rows:
         raise ParseError("board list has no articles")
     return [_parse_row(row, source_id, board_url) for row in rows]
+
+
+def _parse_startup_list(tree: LexborHTMLParser, source_id: str) -> list[Notice]:
+    notices: dict[str, Notice] = {}
+    for row in tree.css("table.list_table.notice_list tbody tr"):
+        cells = row.css("td")
+        click = re.fullmatch(r"""location\.href\s*=\s*([`'"])(.*?)\1;?""", row.attrs.get("onclick") or "")
+        url = click[2] if click else ""
+        number = startup.article_no(url)
+        if len(cells) != 3 or number is None:
+            raise ParseError("Startup row without valid article URL or cells")
+        status = cells[1].css_first("span.board_category_text")
+        category = _clean(status) if status is not None else None
+        if status is not None:
+            status.decompose()
+        title = _clean(cells[1])
+        if not title:
+            raise ParseError("Startup row without title")
+        try:
+            posted_on = date.fromisoformat(_clean(cells[2]).replace(".", "-"))
+        except ValueError as exc:
+            raise ParseError("Startup row with invalid date") from exc
+        pinned = _clean(cells[0]) == "공지"
+        if pinned or number not in notices:
+            notices[number] = Notice(source_id, number, title, category or None, url, posted_on, pinned)
+    if not notices:
+        raise ParseError("Startup list has no articles")
+    return list(notices.values())
 
 
 def _gnuboard_date(text: str, today: date | None = None) -> date:
@@ -233,6 +265,7 @@ def _image_url(src: str, base_url: str) -> str | None:
     if (parsed.scheme not in {"http", "https"}
             or ((aibootcamp.is_origin(urlsplit(base_url)) or parsed.hostname == aibootcamp.HOST)
                 and not aibootcamp.is_image(parsed))
+            or ((startup.article_no(base_url) or startup.related(parsed)) and not startup.is_image(src))
             or ((med.is_origin(urlsplit(base_url)) or med.HOST in parsed.netloc.lower())
                 and not med.is_image(parsed))
             or ((pharm.is_origin(urlsplit(base_url)) or pharm.HOST in parsed.netloc.lower())
@@ -304,9 +337,11 @@ def _html_body(body: LexborNode, base_url: str) -> str:
         parsed = urlsplit(url)
         bootcamp_link = node.tag == "a" and aibootcamp.HOST in parsed.netloc.lower()
         medical_link = node.tag == "a" and med.HOST in parsed.netloc.lower()
+        startup_link = node.tag == "a" and startup.related(parsed)
         pharmacy_link = node.tag == "a" and pharm.HOST in parsed.netloc.lower()
         if (parsed.scheme not in {"http", "https", "mailto"}
                 or (node.tag == "img" and _image_url(raw, base_url) is None)
+                or (startup_link and not startup.article_no(raw if urlsplit(raw).scheme else url))
                 or (medical_link and not med.article_no(parsed))
                 or (pharmacy_link and not pharm.article_no(parsed))
                 or (bootcamp_link and not aibootcamp.article_no(parsed))):
@@ -345,7 +380,11 @@ def parse_detail(html: str, base_url: str) -> Detail:
     number = aibootcamp.article_no(urlsplit(base_url))
     pharmacy_number = pharm.article_no(urlsplit(base_url))
     tollgate_view = tollgate.is_view(urlsplit(base_url))
-    selectors = (("#bo_v_con",) if number or pharmacy_number
+    startup_number = startup.article_no(base_url)
+    if startup.related(urlsplit(base_url)) and startup_number is None:
+        raise ParseError("invalid Startup article URL")
+    selectors = (("article.notice_detail_content .content .xe_content",) if startup_number
+                 else ("#bo_v_con",) if number or pharmacy_number
                  else (".v_wrap .txt_wrap",) if tollgate_view else DETAIL_SELECTORS)
     body = next((tree.css_first(selector) for selector in selectors if tree.css_first(selector)), None)
     if body is None:
@@ -369,6 +408,8 @@ def parse_detail(html: str, base_url: str) -> Detail:
         if _clean(link)
     )
     image_nodes = body.css("img[src]")
+    if startup_number:
+        attachments = ()
     if pharmacy_number:
         # Keep downloads in the original page; never collect GnuBoard download endpoints.
         attachments = tuple(

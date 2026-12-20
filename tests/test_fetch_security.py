@@ -273,3 +273,70 @@ def test_unencoded_image_still_loads(monkeypatch, encoding):
     _mock_image_client(monkeypatch, lambda request: httpx.Response(
         200, stream=httpx.ByteStream(b"png"), headers=headers))
     assert fetch.fetch_image(PORTAL_URL, "agent").data == b"png"
+
+
+STARTUP_ORIGIN = "https://skkustartup.kr"
+STARTUP_IMAGE_HOST = "skkustartup-s3.s3.ap-northeast-2.amazonaws.com"
+STARTUP_POSTER = f"https://{STARTUP_IMAGE_HOST}/files/attach/images/19256/post.png"
+
+
+@pytest.mark.parametrize("url", [
+    f"{STARTUP_ORIGIN}/notice_s/55518?",
+    f"{STARTUP_ORIGIN}/notice_s/55518\n",
+    f"{STARTUP_ORIGIN}/notice_s/55518#top",
+    f"{STARTUP_ORIGIN}/index.php?mid=notice_s&page=2",
+    "https://skkustartup.kr.evil.skku.edu/notice_s/55518",
+    "https://user@skkustartup.kr/notice_s/55518",
+    "https://skkustartup.kr:443/notice_s/55518",
+    "http://skkustartup.kr/notice_s/55518",
+    STARTUP_POSTER,
+])
+def test_startup_rejects_invalid_detail_urls_before_dns(monkeypatch, url):
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: pytest.fail("DNS queried"))
+    with pytest.raises(UnsafeURL):
+        fetch.fetch_detail(url, "agent", 10)
+    assert not safe_notice_url(url)
+
+
+def test_startup_validates_details_and_allows_s3_only_for_board_images(monkeypatch):
+    article = f"{STARTUP_ORIGIN}/notice_s/55518"
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"8.8.8.8"})
+    fetch._validate_notice_url(article)
+    assert safe_notice_url(article)
+    assert allowed_image_url(STARTUP_POSTER, shared=False)
+    assert not allowed_image_url(STARTUP_POSTER, shared=True)
+    _mock_image_client(monkeypatch, lambda request: httpx.Response(
+        200, content=b"png", headers={"Content-Type": "image/png"}))
+    assert fetch.fetch_image(STARTUP_POSTER, "agent").data == b"png"
+    for bad in (article, STARTUP_POSTER.replace("/attach/", "/archive/"),
+                STARTUP_POSTER.replace("/images/", "/%2e%2e/"),
+                STARTUP_POSTER.replace(".com/", ".com.evil.skku.edu/"),
+                STARTUP_POSTER.replace(".com/", ".com:443/"),
+                STARTUP_POSTER.replace("https:", "http:"), STARTUP_POSTER + "?x=1"):
+        assert not allowed_image_url(bad, shared=False)
+        fail = []
+        assert fetch.fetch_image(bad, "agent", allow_external=True, failure=fail) is None
+        assert fail == ["unsafe-url"]
+
+
+def test_startup_list_validates_pagination_and_does_not_follow_redirects(monkeypatch):
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda host: {"8.8.8.8"})
+    requests = []
+
+    def respond(request):
+        requests.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://evil.example/"})
+
+    transport = httpx.MockTransport(respond)
+    client = httpx.Client
+    monkeypatch.setattr(fetch.httpx, "Client", lambda **kwargs: client(transport=transport, **kwargs))
+    for valid in (f"{STARTUP_ORIGIN}/notice_s", f"{STARTUP_ORIGIN}/index.php?mid=notice_s&page=2"):
+        with pytest.raises(fetch.FetchError, match="HTTP 302"):
+            fetch.fetch_list(valid, "agent", 10)
+    assert len(requests) == 2
+    for invalid in (f"{STARTUP_ORIGIN}/index.php?mid=other&page=2",
+                    f"{STARTUP_ORIGIN}/notice_s/55518", f"{STARTUP_ORIGIN}/notice_s?",
+                    "https://skkustartup.kr.evil.example/notice_s"):
+        with pytest.raises(UnsafeURL):
+            fetch.fetch_list(invalid, "agent", 10)
+    assert len(requests) == 2

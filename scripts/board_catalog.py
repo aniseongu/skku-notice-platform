@@ -141,6 +141,7 @@ DEPARTMENT_BOARD = {
 OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("futurecar-notice", "부트캠프", "수강 모집과 행사 안내", ()),
     ("aibootcamp-news", "부트캠프", "교육생 모집과 특강 안내", ()),
+    ("startup-notice", "창업", "창업 교육·경진대회·지원사업 안내", ()),
     ("aiuniv-notice", "사업단", "AI 교육, 챌린지 안내", ("소프트웨어융합대학",)),
     ("skku-exchange-notice", "국제교류", "교환학생 선발·설명회·장학 안내", ()),
     ("tollgate-notice", "현장실습", "현장실습 모집과 신청 안내", ()),
@@ -162,6 +163,7 @@ EXISTING = {
     "skku-notice01": "성균관대 공지", "cse-notice": "소프트웨어학과 공지", "sw-notice": "소프트웨어융합대학 공지",
     "futurecar-notice": "미래차 부트캠프 공지",
     "aibootcamp-news": "인공지능 부트캠프 공지",
+    "startup-notice": "창업지원단 공지",
     "pharm-notice": "약학대학 공지",
     "med-notice": "의과대학 공지",
     "tollgate-notice": "현장실습지원센터 공지",

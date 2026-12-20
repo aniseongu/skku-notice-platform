@@ -540,3 +540,20 @@ test('medical push validates the exact original before opening its app notice', 
     assert.equal(w.opened.at(-1), w.scope, bad);
   }
 });
+
+test('창업지원단 원문을 검증하고 앱의 해당 공지로 연결한다', async () => {
+  const w = worker();
+  const url = 'https://skkustartup.kr/notice_s/55518';
+  await w.push({ url, tag: 'notice:startup-notice/55518' });
+  assert.equal(w.notifications.at(-1).data.url, url);
+  await w.click(w.notifications.at(-1));
+  assert.equal(w.opened.at(-1), w.scope + '?notice=startup-notice%2F55518&push=1');
+  for (const bad of [url.replace('/notice_s/', '/news/'), url.replace('.kr/', '.kr.evil.skku.edu/'),
+    url.replace('.kr/', '.kr:443/'), url.replace('://', '://user@'), url + '?', url + '\n',
+    'https://skkustartup-s3.s3.ap-northeast-2.amazonaws.com/files/attach/images/post.png']) {
+    await w.push({ url: bad });
+    assert.equal(w.notifications.at(-1).data.url, w.scope, bad);
+    await w.click({ tag: 'old', data: { url: bad } });
+    assert.equal(w.opened.at(-1), w.scope, bad);
+  }
+});

@@ -138,6 +138,11 @@ function checkedTarget(value) {
     const medical = /^https:\/\/www\.skkumed\.ac\.kr\/community_notice_w\.asp\?bcode=nt&number=[0-9]+$/.test(value)
       && !/[\x00-\x20\x7f]/.test(value);
     if (candidate.hostname.includes('skkumed.ac.kr') && !medical) return self.registration.scope;
+    if (candidate.hostname.includes('skkustartup.kr')
+      || candidate.hostname.includes('skkustartup-s3.s3.ap-northeast-2.amazonaws.com')) {
+      return /^https:\/\/skkustartup\.kr\/notice_s\/[0-9]+$/.test(value) && !/[\x00-\x20\x7f]/.test(value)
+        ? candidate.href : self.registration.scope;
+    }
     const internship = (candidate.hostname === 'linkareer.com' && /^\/activity\/\d+\/?$/.test(candidate.pathname))
       || (candidate.hostname === 'jasoseol.com' && /^\/recruit\/\d+\/?$/.test(candidate.pathname));
     const bootcamp = /^https:\/\/aibootcamp-skku\.co\.kr\/news\/[0-9]+$/i.test(value)

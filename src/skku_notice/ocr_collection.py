@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, tollgate
+from skku_notice import aibootcamp, med, pharm, startup, tollgate
 from skku_notice.board_probe import BoardProbeError, fetch_shared_image
 from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
@@ -107,6 +107,8 @@ def allowed_image_url(url: str, *, shared: bool) -> bool:
             return not shared and med.is_image(parsed) and not re.search(r"[\x00-\x20\x7f]", url)
         if pharm.HOST in parsed.netloc.lower():
             return not shared and pharm.is_image(parsed) and not re.search(r"[\x00-\x20\x7f]", url)
+        if startup.related(parsed):
+            return not shared and startup.is_image(url)
         if host == aibootcamp.HOST:
             return not shared and aibootcamp.is_image(parsed)
         if host == tollgate.HOST:

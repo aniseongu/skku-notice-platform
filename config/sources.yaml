@@ -34,6 +34,12 @@ sources:
     url: https://aibootcamp-skku.co.kr/news
     on_demand: true
 
+  - id: startup-notice
+    name: 창업지원단 공지
+    kind: xpressengine
+    url: https://skkustartup.kr/notice_s
+    on_demand: true
+
   - id: pharm-notice
     name: 약학대학 공지
     kind: gnuboard
