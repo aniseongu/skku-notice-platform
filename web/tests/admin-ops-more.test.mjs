@@ -189,9 +189,13 @@ test('stale sources require an active subscriber for school boards and remain ad
       ('external', 'External', 'https://example.test/external', true, false, null),
       ('coop', 'Co-op', 'https://example.test/coop', true, true, null);
     update public.platform_sources set on_demand = true where id in ('dormant-only', 'mixed', 'unsubscribed');
-    insert into public.user_source_subscriptions(user_id, source_id) values
-      ('${dormant}', 'dormant-only'), ('${dormant}', 'mixed'), ('${dormant}', 'always-on'),
-      ('${member}', 'mixed'), ('${member}', 'fresh');
+    insert into public.platform_sources(id, name, url, external, coop, last_success_at, on_demand) values
+      ('just-subscribed', 'Just subscribed', 'https://example.test/new', false, false, null, true);
+    insert into public.user_source_subscriptions(user_id, source_id, created_at) values
+      ('${dormant}', 'dormant-only', now() - interval '2 days'), ('${dormant}', 'mixed', now() - interval '2 days'),
+      ('${dormant}', 'always-on', now() - interval '2 days'),
+      ('${member}', 'mixed', now() - interval '2 days'), ('${member}', 'fresh', now() - interval '2 days'),
+      ('${member}', 'just-subscribed', now() - interval '3 minutes');
   `);
   const metadata = (await db.query(`select prosecdef, proconfig from pg_proc
     where oid = 'public.admin_ops_status()'::regprocedure`)).rows[0];
@@ -226,6 +230,18 @@ test('stale sources require an active subscriber for school boards and remain ad
       language plpgsql as $$ begin raise query_canceled; end $$;`);
   await asAdmin(db);
   assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
+
+  // 방금 구독해 첫 정기 수집 전인 게시판은 1시간이 지나도 수집되지 않았을 때만 경고한다.
+  await db.exec(`reset role; drop function public.dormant_user_ids(integer);
+    alter function public.dormant_user_ids_real(integer) rename to dormant_user_ids;
+    update public.user_source_subscriptions set created_at = now() - interval '61 minutes' where source_id = 'just-subscribed';`);
+  await asAdmin(db);
+  assert.ok((await readSourceIds()).includes('just-subscribed'));
+
+  // 이미 수집하던 게시판은 다시 구독해 created_at이 새로 바뀌어도 늦으면 바로 경고한다.
+  await db.exec(`reset role; update public.user_source_subscriptions set created_at = now() where source_id = 'mixed';`);
+  await asAdmin(db);
+  assert.ok((await readSourceIds()).includes('mixed'));
 });
 
 test('publishing shared boards sets on_demand in the publication transaction', async (t) => {
