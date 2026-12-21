@@ -37,7 +37,7 @@ BOARDS: list[tuple[str, str, str]] = [
     ("russian-notice", "러시아어문학과 공지", "https://russian.skku.edu/russian/deptnews.do"),
     ("klcc-notice", "한문학과 공지", "https://skb.skku.edu/klcc/community/under_notice.do"),
     ("history-notice", "사학과 공지", "https://history.skku.edu/history/community/under_notice.do"),
-    ("philosophy-notice", "철학과 공지", "https://skb.skku.edu/philosophy/community/under_notice.do"),
+    ("philosophy-notice", "철학과 공지", "https://skb.skku.edu/philosophy/under_notice.do"),
     ("lis-notice", "문헌정보학과 공지", "https://lis.skku.edu/lis/community/under_notice.do"),
     ("psd-notice", "정치외교학과 공지", "https://skb.skku.edu/psd/notice.do"),
     ("mediacomm-notice", "미디어커뮤니케이션학과 공지", "https://mediacomm.skku.edu/mediacomm/community/notice.do"),
