@@ -25,7 +25,7 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'russian-notice', name: '러시아어문학과 공지', url: 'https://russian.skku.edu/russian/deptnews.do' },
   { id: 'klcc-notice', name: '한문학과 공지', url: 'https://skb.skku.edu/klcc/community/under_notice.do' },
   { id: 'history-notice', name: '사학과 공지', url: 'https://history.skku.edu/history/community/under_notice.do' },
-  { id: 'philosophy-notice', name: '철학과 공지', url: 'https://skb.skku.edu/philosophy/community/under_notice.do' },
+  { id: 'philosophy-notice', name: '철학과 공지', url: 'https://skb.skku.edu/philosophy/under_notice.do' },
   { id: 'lis-notice', name: '문헌정보학과 공지', url: 'https://lis.skku.edu/lis/community/under_notice.do' },
   { id: 'psd-notice', name: '정치외교학과 공지', url: 'https://skb.skku.edu/psd/notice.do' },
   { id: 'mediacomm-notice', name: '미디어커뮤니케이션학과 공지', url: 'https://mediacomm.skku.edu/mediacomm/community/notice.do' },

@@ -221,7 +221,7 @@ sources:
   - id: philosophy-notice
     name: 철학과 공지
     kind: skku-cms
-    url: https://skb.skku.edu/philosophy/community/under_notice.do
+    url: https://skb.skku.edu/philosophy/under_notice.do
     on_demand: true
 
   - id: lis-notice
