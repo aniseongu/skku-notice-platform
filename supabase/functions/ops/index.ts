@@ -29,7 +29,7 @@ Deno.serve((req) => handle(req, {
     if (error) throw error;
     return data === true;
   },
-  validateEverytime: (cookies) => validateSession(cookies),
+  validateEverytime: (cookies, userAgent) => validateSession(cookies, userAgent),
   async saveSecret(name, ciphertext, userId) {
     const { error } = await service.from('ops_secrets').upsert({ name, ciphertext, updated_at: new Date().toISOString(), updated_by: userId }, { onConflict: 'name' });
     if (error) throw error;

@@ -414,3 +414,167 @@ def test_store_ops_secret_and_failure_requests_over_mock_http():
     assert post.url.path.endswith("/club_collection_state") and post.url.params["on_conflict"] == "key"
     assert json.loads(post.content) == [{"key": "everytime-club-failure", "last_success_at": "2026-12-22T12:00:00+09:00", "detail": "session"}]
     assert "merge-duplicates" in post.headers["prefer"]
+
+
+# ── 쿠키 교체(Set-Cookie)·브라우저 UA·되저장 ──
+import io  # noqa: E402
+import json  # noqa: E402
+import urllib.response  # noqa: E402
+from email.message import Message  # noqa: E402
+from urllib.request import HTTPSHandler  # noqa: E402
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0 TestBrowser"
+
+
+class FakeHttps(HTTPSHandler):
+    """api.everytime.kr 대신 응답하고, 받은 요청 머리글을 기록한다. set_cookie가 있으면 Set-Cookie로 돌려준다."""
+
+    def __init__(self, body=None, set_cookie=()):
+        super().__init__()
+        self.body, self.set_cookie, self.seen = body or xml(art(1, "[패거리] 모집 ~12/30")), list(set_cookie), []
+
+    def https_open(self, req):
+        self.seen.append(dict(req.header_items()))
+        headers = Message()
+        for line in self.set_cookie:
+            headers["Set-Cookie"] = line
+        response = urllib.response.addinfourl(io.BytesIO(self.body), headers, req.full_url, 200)
+        response.msg = "OK"
+        return response
+
+
+def make_client(payload, handler):
+    return et.client_from_secret(payload, (handler,))
+
+
+def test_session_payload_ua_is_sent_with_language_and_cookie_header():
+    handler = FakeHttps()
+    client = make_client(et.session_payload("SID1", "DEV1", UA), handler)
+    client.board("418760")
+    sent = {k.lower(): v for k, v in handler.seen[0].items()}
+    assert sent["user-agent"] == UA and sent["accept-language"] == "ko-KR,ko;q=0.9"
+    assert sent["origin"] == "https://everytime.kr" and sent["referer"] == "https://everytime.kr/418760"
+    assert set(sent["cookie"].split("; ")) == {"etsid=SID1", "x-et-device=DEV1"}
+
+
+def test_legacy_cookie_header_payload_still_works_with_default_ua():
+    handler = FakeHttps()
+    client = make_client("etsid=OLD; x-et-device=OLDDEV", handler)
+    client.board("418760")
+    sent = {k.lower(): v for k, v in handler.seen[0].items()}
+    assert sent["user-agent"] == et.USER_AGENT and "etsid=OLD" in sent["cookie"]
+    assert client.rotated_payload() is None
+    assert et.client_from_secret('{"nope":1}') is None and et.client_from_secret("{broken") is None
+
+
+def test_rotated_etsid_is_followed_and_reported_only_when_changed():
+    handler = FakeHttps(set_cookie=["etsid=NEWSID; Domain=.everytime.kr; Path=/; Secure; HttpOnly"])
+    client = make_client(et.session_payload("SID1", "DEV1", UA), handler)
+    assert client.rotated_payload() is None            # 요청 전: 바뀐 것 없음
+    client.board("418760")
+    payload = json.loads(client.rotated_payload())
+    assert payload["etsid"] == "NEWSID" and payload["x_et_device"] == "DEV1" and payload["ua"] == UA
+    client.board("375129")                              # 두 번째 요청은 새 값을 보낸다
+    assert "etsid=NEWSID" in {k.lower(): v for k, v in handler.seen[1].items()}["cookie"]
+
+
+def test_unchanged_values_and_small_expiry_moves_do_not_trigger_write_back():
+    same = FakeHttps(set_cookie=["etsid=SID1; Domain=.everytime.kr; Path=/"])
+    client = make_client(et.session_payload("SID1", "DEV1", UA), same)
+    client.board("418760")
+    assert client.rotated_payload() is None
+    import time as _time
+    far = int(_time.time()) + 30 * 86400
+    again = FakeHttps(set_cookie=[f"etsid=SID1; Domain=.everytime.kr; Path=/; Max-Age={30 * 86400}"])
+    client2 = make_client(et.session_payload("SID1", "DEV1", UA, {"etsid": far - 3600}), again)
+    client2.board("418760")                             # 만료가 1시간 늦춰졌을 뿐이면 저장하지 않는다
+    assert client2.rotated_payload() is None
+
+
+def test_later_expiry_of_legacy_payload_is_saved_once():
+    handler = FakeHttps(set_cookie=[f"etsid=SID1; Domain=.everytime.kr; Path=/; Max-Age={30 * 86400}"])
+    client = make_client("etsid=SID1; x-et-device=DEV1", handler)
+    client.board("418760")
+    data = json.loads(client.rotated_payload())
+    assert data["etsid"] == "SID1" and data["exp"]["etsid"] > 0
+
+
+def test_persist_rotation_encrypts_swaps_only_when_changed_and_never_logs(monkeypatch, capsys):
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    swaps = []
+
+    class Swap(SecretStore):
+        def swap_ops_secret(self, name, old, new):
+            swaps.append((name, old, new))
+            return True
+    handler = FakeHttps(set_cookie=["etsid=NEWSID; Domain=.everytime.kr; Path=/"])
+    stored = et.encrypt_session(SESSION_KEY, et.session_payload("SID1", "DEV1", UA))
+    client = make_client(et.session_payload("SID1", "DEV1", UA), handler)
+    client.stored_ciphertext = stored
+    store = Swap(stored)
+    job.persist_everytime_rotation(store, client)
+    assert swaps == []                                   # 요청 전에는 바뀐 게 없다
+    client.board("418760")
+    job.persist_everytime_rotation(store, client)
+    (name, old, new), = swaps
+    assert name == "everytime" and old == stored and "NEWSID" not in new
+    assert json.loads(et.decrypt_session(SESSION_KEY, new))["etsid"] == "NEWSID"
+    out = capsys.readouterr().out
+    assert "NEWSID" not in out and "SID1" not in out and UA not in out
+
+
+def test_persist_rotation_failure_is_quiet_and_needs_session_key(monkeypatch, capsys):
+    handler = FakeHttps(set_cookie=["etsid=NEWSID; Domain=.everytime.kr; Path=/"])
+    client = make_client(et.session_payload("SID1", None, None), handler)
+    client.board("418760")
+
+    class Boom(SecretStore):
+        def swap_ops_secret(self, name, old, new):
+            raise job.StoreError("x")
+    monkeypatch.delenv(et.SESSION_KEY_ENV, raising=False)
+    store = Boom()
+    job.persist_everytime_rotation(store, client)       # 키가 없으면 아무것도 하지 않는다
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    job.persist_everytime_rotation(store, client)       # 저장 실패는 조용히 넘어간다
+    out = capsys.readouterr().out
+    assert "저장 실패" in out and "NEWSID" not in out
+
+
+def test_resolve_client_reads_json_payload_ua_and_keeps_ciphertext(monkeypatch):
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    stored = et.encrypt_session(SESSION_KEY, et.session_payload("SID9", "DEV9", UA))
+    client = job.resolve_everytime_client(SecretStore(stored))
+    assert client.user_agent == UA and client.stored_ciphertext == stored
+
+
+def test_store_swap_ops_secret_is_compare_and_swap_over_mock_http():
+    import httpx
+    store = job.NoticeStore("https://example.supabase.co", "sb_secret_test")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=[{"name": "everytime"}] if request.method == "PATCH" else [])
+    store.client._transport = httpx.MockTransport(handler)
+    try:
+        assert store.swap_ops_secret("everytime", "OLD", "NEW") is True
+        assert store.swap_ops_secret("everytime", None, "NEW") is True
+    finally:
+        store.close()
+    patch, post = calls
+    assert patch.method == "PATCH" and patch.url.params["ciphertext"] == "eq.OLD" and patch.url.params["name"] == "eq.everytime"
+    assert json.loads(patch.content)["ciphertext"] == "NEW"
+    assert post.method == "POST" and "ignore-duplicates" in post.headers["prefer"]
+
+
+def test_hourly_list_request_runs_even_when_nothing_is_new(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+    from datetime import timedelta
+    store = ClubStore()
+    client = FakeClient({"418760": xml(), "375129": xml()})
+    job.run_club_collection(SETTINGS, store, NOW, everytime_client=client)
+    first = len(client.calls)
+    job.run_club_collection(SETTINGS, store, NOW + timedelta(minutes=30), everytime_client=client)
+    assert len(client.calls) == first                    # 30분 뒤에는 다시 요청하지 않는다
+    job.run_club_collection(SETTINGS, store, NOW + timedelta(hours=1), everytime_client=client)
+    assert len(client.calls) == first * 2                # 1시간 뒤에는 새 글이 없어도 목록을 다시 불러 활동을 갱신한다

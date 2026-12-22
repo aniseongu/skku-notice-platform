@@ -60,6 +60,19 @@ export function fromFields(etsid: unknown, device: unknown): EverytimeCookies | 
   return { etsid: etsid.trim(), device: okValue(device) ? device.trim() : null };
 }
 
+/** 연결한 브라우저의 User-Agent(300자 이하, 인쇄 가능한 ASCII). 없으면 null, 형식이 틀리면 false. */
+export function cleanUserAgent(value: unknown): string | null | false {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string') return false;
+  const ua = value.trim();
+  return ua.length >= 1 && ua.length <= 300 && /^[\x20-\x7e]+$/.test(ua) ? ua : false;
+}
+
+/** 암호화해 저장하는 글. 수집 워커(everytime.py client_from_secret)가 같은 형식을 읽는다. */
+export function sessionPayload(cookies: EverytimeCookies, userAgent: string | null): string {
+  return JSON.stringify({ etsid: cookies.etsid, ...(cookies.device ? { x_et_device: cookies.device } : {}), ...(userAgent ? { ua: userAgent } : {}) });
+}
+
 export function cookieHeader(cookies: EverytimeCookies): string {
   return `${ETSID}=${cookies.etsid}` + (cookies.device ? `; ${DEVICE}=${cookies.device}` : '');
 }
@@ -67,11 +80,11 @@ export function cookieHeader(cookies: EverytimeCookies): string {
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
 /** 게시판 목록을 한 번만 불러 세션이 살아 있는지 본다. 오류 코드 0·-100·-300·-400, 이동(3xx), 401·403은 invalid. */
-export async function validateSession(cookies: EverytimeCookies, fetcher: typeof fetch = fetch): Promise<'valid' | 'invalid' | 'unavailable'> {
+export async function validateSession(cookies: EverytimeCookies, userAgent: string | null = null, fetcher: typeof fetch = fetch): Promise<'valid' | 'invalid' | 'unavailable'> {
   try {
     const response = await fetcher('https://api.everytime.kr/find/board/article/list', {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.8', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+      headers: { 'User-Agent': userAgent ?? USER_AGENT, 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.8', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
         Origin: 'https://everytime.kr', Referer: 'https://everytime.kr/', Cookie: cookieHeader(cookies) },
       body: new URLSearchParams({ id: '418760', limit_num: '1', start_num: '0' }).toString(),
     });

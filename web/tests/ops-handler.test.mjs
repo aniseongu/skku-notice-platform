@@ -47,13 +47,15 @@ const reply = (status, body = '', extra = {}) => ({ ok: status >= 200 && status 
 
 test('validateSession: one request with the right shape; success and failure kinds', async () => {
   const seen = [];
-  const run = async (res) => validateSession({ etsid: SID, device: DEV }, async (url, init) => { seen.push([url, init]); if (res instanceof Error) throw res; return res; });
+  const run = async (res) => validateSession({ etsid: SID, device: DEV }, 'Mozilla/5.0 TestBrowser', async (url, init) => { seen.push([url, init]); if (res instanceof Error) throw res; return res; });
   assert.equal(await run(reply(200, xmlOk)), 'valid');
   const [url, init] = seen[0];
   assert.equal(url, 'https://api.everytime.kr/find/board/article/list');
   assert.equal(init.redirect, 'manual');
   assert.equal(init.headers.Origin, 'https://everytime.kr');
   assert.equal(init.headers.Referer, 'https://everytime.kr/');
+  assert.equal(init.headers['User-Agent'], 'Mozilla/5.0 TestBrowser');
+  assert.equal(init.headers['Accept-Language'], 'ko-KR,ko;q=0.9');
   assert.equal(init.headers.Cookie, `etsid=${SID}; x-et-device=${DEV}`);
   assert.equal(init.body, 'id=418760&limit_num=1&start_num=0');
   for (const code of ['0', '-100', '-300', '-400']) assert.equal(await run(reply(200, `<response>${code}</response>`)), 'invalid', code);
@@ -67,12 +69,12 @@ test('validateSession: one request with the right shape; success and failure kin
 
 async function setup({ user = 'admin-1', admin = true, verdict = 'valid', allowed = true, saveError = false } = {}) {
   const sessionKey = await importSessionKey(SECRET);
-  const calls = { saved: [], cleared: 0, validated: [], rate: [] };
+  const calls = { saved: [], cleared: 0, validated: [], rate: [], uas: [] };
   const deps = { sessionKey,
     userFromAuthorization: async (a) => (a === 'Bearer good' ? user : null),
     isAdmin: async () => admin,
     rateLimit: async (u, action, limit) => { calls.rate.push([u, action, limit]); return allowed; },
-    validateEverytime: async (c) => { calls.validated.push(c); return verdict; },
+    validateEverytime: async (c, ua) => { calls.validated.push(c); calls.uas.push(ua); return verdict; },
     saveSecret: async (name, ciphertext, by) => { if (saveError) throw new Error(`boom ${SID}`); calls.saved.push({ name, ciphertext, by }); },
     clearBackoff: async () => { calls.cleared += 1; },
     now: () => new Date('2026-12-22T03:00:00Z') };
@@ -91,7 +93,7 @@ test('admin stores an encrypted session, backoff is cleared, response has no sec
   assert.equal(t.calls.saved[0].name, 'everytime');
   assert.equal(t.calls.saved[0].by, 'admin-1');
   assert.equal(t.calls.saved[0].ciphertext.includes(SID), false);
-  assert.equal(await decryptSecret(t.sessionKey, SESSION_AAD, t.calls.saved[0].ciphertext), `etsid=${SID}; x-et-device=${DEV}`);
+  assert.equal(await decryptSecret(t.sessionKey, SESSION_AAD, t.calls.saved[0].ciphertext), JSON.stringify({ etsid: SID, x_et_device: DEV }));
   await assert.rejects(decryptSecret(t.sessionKey, 'other-aad', t.calls.saved[0].ciphertext));
   assert.equal(t.calls.cleared, 1);
   assert.deepEqual(t.calls.rate[0], ['admin-1', 'everytime_session', 10]);
@@ -152,4 +154,21 @@ test('secret values never appear in any response or logged output, even when sto
     for (const r of responses) { const text = await r.text(); assert.equal(text.includes(SID) || text.includes(DEV), false); }
   } finally { [console.log, console.error, console.warn] = originals; }
   assert.equal(logs.join('\n').includes(SID), false);
+});
+
+test('userAgent is validated, forwarded to validation and stored inside the encrypted payload', async () => {
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36';
+  const t = await setup();
+  const res = await t.call({ action: 'everytime_session', text: netscape, userAgent: UA });
+  assert.equal(res.status, 200);
+  assert.equal(t.calls.uas[0], UA);
+  const plain = JSON.parse(await decryptSecret(t.sessionKey, SESSION_AAD, t.calls.saved[0].ciphertext));
+  assert.deepEqual(plain, { etsid: SID, x_et_device: DEV, ua: UA });
+  assert.equal((await t.call({ action: 'everytime_session', text: netscape })).status, 200);
+  assert.equal(t.calls.uas[1], null);
+  const before = t.calls.validated.length;
+  for (const bad of ['x'.repeat(301), 'a\r\nX-Evil: 1', 123, '한글']) {
+    assert.equal((await t.call({ action: 'everytime_session', text: netscape, userAgent: bad })).status, 400);
+  }
+  assert.equal(t.calls.validated.length, before);
 });

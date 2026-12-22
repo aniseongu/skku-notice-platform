@@ -17,19 +17,21 @@
 - 로그인 풀림(오류 코드 0·-100·-300·-400, account.everytime.kr로 이동, 401·403)은 재시도 없이 EverytimeSessionError로 멈춘다.
 """
 
+import json
 import os
 import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from http.cookiejar import Cookie, CookieJar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 from skku_notice import club_recruit
-from skku_notice.byok_crypto import decrypt_api_key
+from skku_notice.byok_crypto import decrypt_api_key, encrypt_api_key
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import FetchError
 
@@ -105,17 +107,68 @@ def parse_body(payload: bytes) -> str:
     return (node.attrib.get("text") or "") if node is not None else ""
 
 
+TRACKED = ("etsid", "x-et-device")
+ACCEPT_LANGUAGE = "ko-KR,ko;q=0.9"
+EXPIRY_STEP = 86400   # 만료가 이만큼(1일) 이상 늦춰질 때만 저장해 매시간 쓰지 않는다
+
+
+def _parse_header(raw: str) -> dict[str, str]:
+    pairs = {}
+    for part in raw.split(";"):
+        name, sep, value = part.strip().partition("=")
+        if sep and name:
+            pairs[name] = value
+    return pairs
+
+
 class Client:
-    def __init__(self, cookie_header: str) -> None:
+    """에브리타임 요청 클라이언트. 쿠키 항아리(CookieJar)로 서버가 돌려주는 Set-Cookie(etsid 교체·만료 연장)를 따라간다.
+    값은 로그·예외 어디에도 쓰지 않는다."""
+
+    def __init__(self, cookie_header: str, user_agent: str | None = None, expiries: dict | None = None,
+                 extra_handlers: tuple = ()) -> None:
         self.cookie_header = cookie_header
-        self.opener = build_opener(NoRedirect())
+        self.user_agent = user_agent or USER_AGENT
+        self.stored_ua = user_agent
+        self.stored_ciphertext: str | None = None   # 복호화한 저장 행(비교 후 교체에 쓴다)
+        self.jar = CookieJar()
+        for name, value in _parse_header(cookie_header).items():
+            self.jar.set_cookie(Cookie(
+                0, name, value, None, False, ".everytime.kr", True, True, "/", True, True, None, True,
+                None, None, {}))
+        self.initial = {n: (v, (expiries or {}).get(n)) for n, (v, _) in self._current().items()}
+        self.opener = build_opener(NoRedirect(), HTTPCookieProcessor(self.jar), *extra_handlers)
+
+    def _current(self) -> dict[str, tuple[str, int | None]]:
+        found: dict[str, tuple[str, int | None]] = {}
+        for cookie in self.jar:
+            if cookie.name in TRACKED and cookie.value is not None and cookie.domain.endswith("everytime.kr"):
+                found[cookie.name] = (cookie.value, cookie.expires)
+        return found
+
+    def rotated_payload(self) -> str | None:
+        """쿠키 값이 바뀌었거나 만료가 하루 이상 늦춰졌으면 저장할 JSON 글, 아니면 None."""
+        now = self._current()
+        changed = False
+        for name, (value, expires) in now.items():
+            old_value, old_expires = self.initial.get(name, (None, None))
+            if value != old_value:
+                changed = True
+            elif expires is not None and (old_expires is None or expires - old_expires >= EXPIRY_STEP):
+                changed = True
+        if not changed or "etsid" not in now:
+            return None
+        return session_payload(
+            now["etsid"][0], now.get("x-et-device", (None, None))[0], self.stored_ua,
+            {n: e for n, (_, e) in now.items() if e is not None})
 
     def post(self, path: str, params: dict, *, referer: str) -> bytes:
         request = Request(API + path, data=urlencode(params).encode(), headers={
-            "User-Agent": USER_AGENT,
+            "User-Agent": self.user_agent,
             "Accept": "application/xml,text/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": ACCEPT_LANGUAGE,
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-            "Origin": PUBLIC_URL, "Referer": referer, "Cookie": self.cookie_header,
+            "Origin": PUBLIC_URL, "Referer": referer,
         })
         try:
             with self.opener.open(request, timeout=20) as response:
@@ -139,17 +192,53 @@ class Client:
         return parse_body(self.post("/find/board/comment/list", data, referer=referer))
 
 
-def client_from_cookie(raw: str) -> Client | None:
+def client_from_cookie(raw: str, extra_handlers: tuple = ()) -> Client | None:
     """"etsid=...; x-et-device=..." 글에서 클라이언트를 만든다. etsid가 없으면 None. 값은 어디에도 쓰지 않는다."""
     raw = (raw or "").strip()
     if not raw or "etsid=" not in raw:
         return None
-    return Client(raw)
+    return Client(raw, extra_handlers=extra_handlers)
 
 
 def client_from_env() -> Client | None:
     """환경변수가 없거나 etsid가 없으면 None(조용히 건너뛴다)."""
     return client_from_cookie(os.environ.get(COOKIE_ENV, ""))
+
+
+def session_payload(etsid: str, device: str | None, ua: str | None, expiries: dict | None = None) -> str:
+    """관리자 함수(ops)와 같은 JSON 형식: {etsid, x_et_device, ua, exp}. 빈 값은 넣지 않는다."""
+    data: dict = {"etsid": etsid}
+    if device:
+        data["x_et_device"] = device
+    if ua:
+        data["ua"] = ua
+    if expiries:
+        data["exp"] = {k: int(v) for k, v in expiries.items()}
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def client_from_secret(plaintext: str, extra_handlers: tuple = ()) -> Client | None:
+    """저장된 세션 글에서 클라이언트를 만든다. JSON({etsid,...})과 예전 쿠키 머리글 형식("etsid=...; ...")을 모두 읽는다."""
+    text = (plaintext or "").strip()
+    if not text.startswith("{"):
+        return client_from_cookie(text, extra_handlers)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("etsid"), str) or not data["etsid"]:
+        return None
+    header = f"etsid={data['etsid']}"
+    device = data.get("x_et_device")
+    if isinstance(device, str) and device:
+        header += f"; x-et-device={device}"
+    ua = data.get("ua")
+    exp = data.get("exp") if isinstance(data.get("exp"), dict) else None
+    return Client(header, ua if isinstance(ua, str) and ua else None, exp, extra_handlers)
+
+
+def encrypt_session(session_key: str, payload: str) -> str:
+    return encrypt_api_key(session_key, SESSION_AAD, payload, os.urandom(12))
 
 
 def decrypt_session(session_key: str, stored: str) -> str:

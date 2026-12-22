@@ -560,6 +560,21 @@ class NoticeStore:
                       json=[{"key": "everytime-club-failure", "last_success_at": stamp, "detail": kind}],
                       headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
+    def swap_ops_secret(self, name: str, old: str | None, new: str) -> bool:
+        """저장된 세션을 바뀐 값으로 교체한다. 읽은 뒤 관리자가 새로 연결했다면 건드리지 않는다.
+        행이 없었으면(old=None) 이미 생겼을 때는 덮어쓰지 않고 넣는다."""
+        now = datetime.now(UTC).isoformat()
+        if old is None:
+            self._request("POST", "ops_secrets", params={"on_conflict": "name"},
+                          json=[{"name": name, "ciphertext": new, "updated_at": now}],
+                          headers={"Prefer": "resolution=ignore-duplicates,return=minimal"})
+            return True
+        rows = self._request(
+            "PATCH", "ops_secrets",
+            params={"name": f"eq.{name}", "ciphertext": f"eq.{old}", "select": "name"},
+            json={"ciphertext": new, "updated_at": now}, headers={"Prefer": "return=representation"}).json()
+        return bool(rows)
+
     def ops_secret(self, name: str) -> str | None:
         """관리자 화면이 저장한 암호문 한 건(service_role 전용). 수집 시각이 됐을 때만 읽는다."""
         rows = self._request("GET", "ops_secrets",
@@ -1308,13 +1323,28 @@ def resolve_everytime_client(store) -> "everytime.Client | None":
             stored = None
         if stored:
             try:
-                client = everytime.client_from_cookie(everytime.decrypt_session(key, stored))
+                client = everytime.client_from_secret(everytime.decrypt_session(key, stored))
             except ByokCryptoError:
                 print("에브리타임 저장된 세션을 읽지 못해 환경변수 쿠키로 대신해요", flush=True)
             else:
                 if client is not None:
+                    client.stored_ciphertext = stored
                     return client
     return everytime.client_from_env()
+
+
+def persist_everytime_rotation(store, client) -> None:
+    """서버가 etsid를 바꿨거나 만료를 늦췄으면 암호화해 되저장한다(바뀐 때만 요청 1번)."""
+    key = os.environ.get(everytime.SESSION_KEY_ENV, "").strip()
+    payload = getattr(client, "rotated_payload", lambda: None)()
+    if not key or not payload or getattr(store, "restricted", False):
+        return
+    try:
+        sealed = everytime.encrypt_session(key, payload)
+        store.swap_ops_secret(everytime.SECRET_NAME, client.stored_ciphertext, sealed)
+        print("에브리타임 세션 갱신 저장", flush=True)
+    except (StoreError, ByokCryptoError, ValueError):
+        print("에브리타임 세션 갱신 저장 실패", flush=True)
 
 
 def run_club_collection(
@@ -1385,6 +1415,7 @@ def run_club_collection(
                 else:
                     rows.extend(everytime.collect(et_client, store, now, et_config["boards"], names or []))
                     everytime_stamped = True
+                    persist_everytime_rotation(store, et_client)
         except everytime.EverytimeSessionError as exc:
             failed += 1
             board_failed(failures, "everytime-club", exc)
