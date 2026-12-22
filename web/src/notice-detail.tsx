@@ -41,7 +41,7 @@ export interface NoticeDetailModel {
   /** 톨게이트 현장실습 공고(원문이 학교 로그인이 필요한 페이지). */
   coop?: boolean;
   /** 동아리·학회 모집 글. 상시 모집이면 마감 자리에 "상시 모집"을 적는다. */
-  club?: { alwaysOpen: boolean };
+  club?: { alwaysOpen: boolean; origin: string | null; hasApply: boolean };
   /** 원문이 학교 로그인이 필요한 학과 게시판(예: 반도체융합공학과). */
   loginOnly?: boolean;
   retry: () => void;
@@ -232,6 +232,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     {hasReason ? <p className="detail-reason mt-[10px] text-[14px] leading-[21px] text-ink-2"><Reason interests={interests} ai={ai} rule={model.rule} pending={model.pending} /></p> : null}
     {closed ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold text-ink-3">마감</p> : notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold tabular-nums">{notice.deadline_kind ?? '마감'} {deadlineDetail(notice.deadline)} <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} ml-[6px] text-[14px] leading-[18px] tabular-nums ${passed ? 'font-medium' : 'font-bold'} ${urgent ? 'text-danger' : passed ? 'text-ink-3' : ''}`}>{deadlineText(notice.deadline, model.today)}</span></p> : null}
     {notice.changed_at ? <p className="detail-change mt-[4px] text-[13px] leading-[19px] text-ink-2">{koreanDate(notice.changed_at.slice(0, 10))}에 원문 {notice.change_kind === '제목' ? '제목이' : '본문이'} 바뀌었어요</p> : null}
+    {model.club?.hasApply && model.club.origin ? <a className={`${TEXT_BUTTON} -ml-[8px] mt-[4px] inline-flex items-center no-underline min-[1080px]:hidden`} href={model.club.origin} target="_blank" rel="noopener noreferrer">에브리타임에서 보기</a> : null}
     {model.club?.alwaysOpen && !closed && !notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold">상시 모집</p> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있어요</LockedDetailLine>
       : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>

@@ -42,6 +42,8 @@ const DESKTOP_AREAS_NO_REASON = 'min-[720px]:[grid-template-areas:"meta_title_dd
 // 메타(게시판·분류)는 보조 정보라 Regular(400)·연한 색(토스 목록 규칙). 읽은 공지 제목(400)보다 굵으면 위계가 뒤집힌다.
 const META = '[grid-area:meta] flex min-w-0 flex-wrap gap-[6px] text-[13px] leading-[18px] font-normal text-ink-3 min-[720px]:flex-col min-[720px]:flex-nowrap min-[720px]:gap-0 min-[720px]:pt-[2px]';
 const META_SPAN = 'min-w-0 max-w-full [overflow-wrap:anywhere] min-[720px]:overflow-hidden min-[720px]:text-ellipsis min-[720px]:whitespace-nowrap';
+// 동아리·학회 분류는 글자 색으로 구분한다(위치는 다른 탭과 같다). 이름이 정확히 같을 때만 적용한다.
+const CLUB_TONE: Record<string, string> = { '학회': 'text-accent font-medium', '중앙동아리': 'text-ink font-medium', '단과대 동아리': 'text-ink-2 font-medium', '연합 동아리': 'text-ink-2 font-medium' };
 const SAVED_META_SPAN = 'max-[719px]:truncate';
 export const REORDER_META = 'mb-[2px] flex min-w-0 items-center gap-x-[6px] text-[13px] leading-[18px] font-normal text-ink-3';
 export const REORDER_META_SPAN = 'min-w-0 truncate';
@@ -58,7 +60,7 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
     const tags = [n.category, n.pinned ? '고정' : '', n.changed_at ? '수정됨' : '', !model.savedView && row.saved ? '저장함' : ''].filter(Boolean).join(', ');
     const metaSpan = model.savedView ? `${META_SPAN} ${SAVED_META_SPAN}` : META_SPAN;
     const board = row.source ? <span className={`board ${metaSpan} ${row.read ? '' : 'min-[720px]:text-ink-2 min-[720px]:font-semibold'}`}>{row.source}</span> : null;
-    const category = tags ? <span className={`cat ${metaSpan}`} title={tags}>{tags}</span> : null;
+    const category = tags ? <span className={`cat ${metaSpan} ${CLUB_TONE[n.category ?? ''] ?? ''}`} title={tags}>{tags}</span> : null;
     const closed = recruitmentClosed(n.title);
     const passed = closed || (!!n.deadline && deadlinePassed(n.deadline));
     const urgent = !!n.deadline && !passed && daysLeft(n.deadline, model.today) <= 3;

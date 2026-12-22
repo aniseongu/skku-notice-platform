@@ -13,13 +13,14 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, GHOST_BUTTON, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
+import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
 import { Empty } from './empty';
+import { SegmentedChoice } from './segmented-choice';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
 import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
@@ -305,7 +306,7 @@ function OpenActions({ app, notice, wide = false }: { app: AppController; notice
   const origin = safeEverytimeUrl(notice.url);
   return <>
     {apply ? <a className={SOLID_BUTTON} href={apply} target="_blank" rel="noopener noreferrer">지원하기</a> : null}
-    {origin ? <a className={apply ? GHOST_BUTTON : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
+    {origin && (wide || !apply) ? <a className={apply ? `${TEXT_BUTTON} inline-flex items-center justify-center no-underline` : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
   </>;
 }
 
@@ -447,7 +448,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   }
   if (!list.length) {
     // 저장 탭의 게시판 고르기는 위쪽 옵션 줄에 있다(같은 id가 두 번 생기지 않게 여기서는 두지 않는다).
-    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]"><span></span><BoardSelect app={app} /></div>;
+    const picker = app.tab() === 'club' ? <ClubKindRow app={app} /> : ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]"><span></span><BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const note = (() => {
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
@@ -497,7 +498,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   }
   const closedGroup = groups.get('마감 지난 글');
   if (closedGroup) { groups.delete('마감 지난 글'); groups.set('마감 지난 글', closedGroup); }
-  return <>{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
+  return <>{app.tab() === 'club' ? <ClubKindRow app={app} /> : null}{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
     <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' ? 'max-[719px]:hidden!' : ''}`}><h2 className={`text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && app.view !== 'saved' ? <BoardSelect app={app} /> : null}</div>
     {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
     <notice-rows-screen model={{
@@ -669,7 +670,16 @@ function StatusSelect({ app }: { app: AppController }) {
 }
 
 /** `toolbar`: 저장 탭 휴대폰의 옵션 줄 왼쪽에 놓는 모양. 왼쪽 끝에 붙고, 폭이 모자라면 이름만 줄여 보이며(낭독 이름은 그대로), 목록은 왼쪽에서 펼친다. */
+/** 휴대폰의 동아리·학회 분류 고르기. 드롭다운 대신 설정과 같은 선택 칸을 목록 위에 둔다(PC는 왼쪽 메뉴). */
+function ClubKindRow({ app }: { app: AppController }) {
+  const options = [['all', '전체'], ...app.clubKinds().map((kind) => [kind, kind])] as [string, string][];
+  return <div className="club-kinds mx-[var(--gutter)] mt-[8px] mb-[4px] min-[720px]:hidden">
+    <SegmentedChoice label="분류" options={options} value={app.activeClubKind()} onPick={(id) => app.setClubKind(id)} grid columns={4} touchHeight />
+  </div>;
+}
+
 function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: boolean }) {
+  if (app.tab() === 'club') return null;
   const boards = boardChoices(app);
   const current = boards.find((b) => b.id === activeChoice(app))?.label ?? boards[0].label;
   const aria = app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판';
@@ -714,7 +724,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
-    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always }; })() : undefined,
+    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always, origin: safeEverytimeUrl(notice.url), hasApply: !!meta && meta !== 'loading' && !!meta.apply }; })() : undefined,
     loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),
     retry: () => app.retryBody(notice),

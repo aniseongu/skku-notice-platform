@@ -84,9 +84,8 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows.first()).toContainText('중앙동아리');   // 분류가 메타 글자로 보인다
   // 2. 분류 학회
   if (mobile) {
-    await page.getByRole('button', { name: /^분류: / }).click();
-    await expect(page.getByRole('button', { name: '연합 동아리', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '학회', exact: true }).click();
+    await expect(page.getByRole('radio', { name: '연합 동아리', exact: true })).toHaveCount(0);
+    await page.getByRole('radio', { name: '학회', exact: true }).click();
   } else {
     await expect(page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true })).toHaveCount(0);
     await page.locator('.sidebar').getByRole('button', { name: '학회', exact: true }).click();
@@ -96,11 +95,12 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await patchApp(page, { clubMeta: { 'club-campus/9103': { apply: 'https://forms.gle/club9103', always: false } } });
   await rows.first().click();
   const detail = mobile ? '.read-actions' : '.detail-pane';
+  if (mobile) await expect(page.locator('.reading').getByRole('link', { name: '에브리타임에서 보기' })).toBeVisible();   // 휴대폰은 보조 링크가 본문(마감 아래)에 있다
   const apply = page.locator(detail).getByRole('link', { name: '지원하기' });
   await expect(apply).toBeVisible();
   await expect(apply).toHaveAttribute('href', APPLY);
   await expect(apply).toHaveAttribute('rel', /noreferrer/);
-  await expect(page.locator(detail).getByRole('link', { name: '에브리타임에서 보기' })).toHaveAttribute('href', 'https://everytime.kr/418760/v/9103');
+  await expect(page.locator(mobile ? '.reading' : detail).getByRole('link', { name: '에브리타임에서 보기' })).toHaveAttribute('href', 'https://everytime.kr/418760/v/9103');
   await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toHaveCount(0);
   // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
   await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
@@ -114,9 +114,11 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
   await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openTab(tab: string): void }).openTab('club'));
   await expect(rows).toHaveCount(4);
+  // 메뉴 숫자와 목록 줄 수가 같다(연합 동아리를 구독한 뒤에도).
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { tabCount(tab: string): number }).tabCount('club'))).toBe(4);
+  await expect(rows.filter({ hasText: '학회' }).locator('.cat')).toHaveCSS('font-weight', '500');
   if (mobile) {
-    await page.getByRole('button', { name: /^분류: / }).click();
-    await page.getByRole('button', { name: '연합 동아리', exact: true }).click();
+    await page.getByRole('radio', { name: '연합 동아리', exact: true }).click();
   } else await page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true }).click();
   await expect(rows).toHaveCount(1);
 });
