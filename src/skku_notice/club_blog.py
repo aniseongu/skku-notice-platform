@@ -266,7 +266,8 @@ def fetch_feed(url: str, timeout: float = 15.0) -> bytes:
 def feed_targets(clubs: list[dict]) -> list[tuple[dict, Feed]]:
     seen, targets = set(), []
     for club in sorted(clubs, key=lambda c: c.get("id") or 0):
-        for link in club.get("links") or []:
+        # 운영진이 고른 블로그(op_links)를 학교 목록의 링크보다 먼저 본다.
+        for link in [*(club.get("op_links") or []), *(club.get("links") or [])]:
             feed = blog_feed(link.get("url", "") if isinstance(link, dict) else "")
             if feed and feed.url not in seen:
                 seen.add(feed.url)

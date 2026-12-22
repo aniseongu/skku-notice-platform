@@ -125,6 +125,9 @@ class Store:
         self.posts.append(rows)
         return len(rows)
 
+    def club_sweep(self):
+        return {}
+
     def touch_club_sources(self, stamp):
         pass
 
@@ -164,3 +167,10 @@ def test_cross_blog_and_other_host_links_dropped():
         ["https://other.tistory.com/1", "https://myclub.tistory.com.evil.com/1", "https://myclub.tistory.com:444/1", "http://myclub.tistory.com/1", "https://myclub.tistory.com/"]) + "</channel></rss>"
     assert cb.parse_feed(txml.encode(), tfeed) == []
     assert cb.allowed_apply_url("https://forms.gle:443/a") is False and cb.allowed_apply_url("https://forms.gle/a") is True
+
+
+def test_operator_blog_link_is_a_feed_target_and_comes_first():
+    club = {"id": 3, "name": "운영 동아리", "links": [{"type": "homepage", "url": "https://old.tistory.com"}],
+            "op_links": [{"type": "blog", "url": "https://blog.naver.com/opblog"}, {"type": "instagram", "url": "https://www.instagram.com/x/"}]}
+    [(found, feed)] = cb.feed_targets([club])
+    assert found is club and feed.url == "https://rss.blog.naver.com/opblog.xml"

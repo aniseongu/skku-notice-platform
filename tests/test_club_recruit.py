@@ -147,6 +147,9 @@ class ClubStore:
         self.recruitments.append(rows)
         return len(rows)
 
+    def club_sweep(self):
+        return {}
+
     def touch_club_sources(self, stamp):
         self.touched = stamp
 

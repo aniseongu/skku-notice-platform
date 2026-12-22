@@ -553,7 +553,7 @@ class NoticeStore:
 
     def club_names(self) -> list[dict]:
         """이름 맞추기용 동아리 목록(id·name·org만, 약 2백 행)."""
-        params = {"removed_at": "is.null", "select": "id,name,org,kind,flagged,links"}
+        params = {"removed_at": "is.null", "select": "id,name,org,kind,flagged,links,op_links"}
         return self._request("GET", "clubs", params=params).json()
 
     def club_sync_directory(self, source_url: str, rows: list[dict]) -> int:
@@ -567,6 +567,11 @@ class NoticeStore:
             return 0
         data = self._request("POST", "rpc/club_upsert_posts", json={"p_rows": rows}).json()
         return data if isinstance(data, int) else 0
+
+    def club_sweep(self) -> dict:
+        """상시 모집 정리(60일 넘게 확인 없으면 닫기, 30일이면 운영진 확인 요청). 하루 한 번."""
+        data = self._request("POST", "rpc/club_sweep_open_posts", json={}).json()
+        return data if isinstance(data, dict) else {}
 
     def touch_club_sources(self, stamp: str) -> None:
         """동아리 출처 세 개의 마지막 확인 시각(관리자 화면의 '늦음' 경고가 거짓으로 뜨지 않게)."""
@@ -1310,6 +1315,18 @@ def run_club_collection(
             print(f"{page['id']}: 동아리 목록 실패 ({type(exc).__name__})", flush=True)
 
     rows: list[dict] = []
+    try:
+        if due("open-sweep", CLUB_DIRECTORY_INTERVAL):
+            sweep = store.club_sweep()
+            store.set_club_state("open-sweep", stamp)
+            if sweep.get("closed") or sweep.get("asked"):
+                print(f"상시 모집 정리: 닫음 {sweep.get('closed', 0)}건, "
+                      f"확인 요청 {sweep.get('asked', 0)}건", flush=True)
+    except (StoreError, ValueError, TypeError) as exc:
+        if not (isinstance(exc, StoreError) and exc.missing_function):
+            failed += 1
+            board_failed(failures, "club-open-sweep", exc)
+            print(f"상시 모집 정리 실패 ({type(exc).__name__})", flush=True)
     blog_stamped = False
     if config.get("blog_feeds") and not getattr(store, "restricted", False):
         try:
