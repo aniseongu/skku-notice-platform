@@ -28,7 +28,7 @@ from skku_notice.parse import ParseError
 USER_AGENT = "skku-notice-platform/1.0 (+club blog RSS reader; one request per feed per day)"
 MAX_FEEDS_PER_DAY = 30
 MIN_GAP_SECONDS = 1.0
-MAX_BYTES = 2_000_000
+MAX_BYTES = 1_000_000
 MAX_ITEMS = 15
 TEXT_LIMIT = 600
 STALE_DAYS = 45
@@ -67,7 +67,7 @@ def blog_feed(url: str) -> Feed | None:
     except ValueError:
         return None
     host = (parts.hostname or "").lower()
-    if parts.scheme not in {"http", "https"} or parts.username or parts.password:
+    if parts.scheme not in {"http", "https"} or parts.username or parts.password or parts.port is not None:
         return None
     if host in NAVER_HOSTS:
         segments = [s for s in parts.path.split("/") if s]
@@ -94,7 +94,7 @@ def _item_link(raw: str, feed: Feed) -> str | None:
     except ValueError:
         return None
     host = (parts.hostname or "").lower()
-    if parts.scheme not in {"http", "https"} or parts.username or parts.password:
+    if parts.scheme != "https" or parts.username or parts.password or parts.port is not None:
         return None
     if feed.kind == "naver":
         segments = [s for s in parts.path.split("/") if s]
@@ -130,7 +130,11 @@ def _plain(raw: str | None) -> str:
 
 def parse_feed(payload: bytes, feed: Feed) -> list[Item]:
     """RSS 2.0 또는 Atom을 표준 라이브러리로 읽는다. 외부 엔티티·DTD는 받지 않는다."""
-    if re.search(rb"<!\s*(?:DOCTYPE|ENTITY)", payload[:4096] + payload[-512:], re.I):
+    if len(payload) > MAX_BYTES:
+        raise ParseError("피드가 너무 커요")
+    if b"\x00" in payload or payload[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        raise ParseError("UTF-8이 아닌 피드는 읽지 않아요")
+    if re.search(rb"<!\s*(?:DOCTYPE|ENTITY)", payload, re.I):
         raise ParseError("피드에 DTD가 있어 읽지 않아요")
     try:
         root = ElementTree.fromstring(payload)
@@ -235,7 +239,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def fetch_feed(url: str, timeout: float = 15.0) -> bytes:
-    """피드 한 건을 받는다. 같은 호스트로 가는 리디렉션 한 번만 따라가고, 크기는 2MB까지다."""
+    """피드 한 건을 받는다. 같은 호스트로 가는 리디렉션 한 번만 따라가고, 크기는 1MB까지다."""
     opener = build_opener(_NoRedirect)
     current = url
     for _ in range(2):

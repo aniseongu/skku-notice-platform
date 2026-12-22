@@ -141,3 +141,26 @@ def test_run_club_collection_uses_daily_gate_and_never_calls_everytime():
     job.run_club_collection(settings, store, NOW.replace(hour=11), blog_fetch=fetch)
     assert len(calls) == 1
     assert not hasattr(job, "everytime")
+
+
+def test_billion_laughs_doctype_and_oversize_rejected():
+    feed = cb.blog_feed("https://blog.naver.com/paggeori")
+    laughs = b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]><rss><channel><item><title>&lol2;</title></item></channel></rss>'
+    for bad in (laughs, b"<rss>" + b" " * 5000 + b"<!doctype x></rss>", b"<rss><channel>" + b"x" * 5000 + b"<!ENTITY a 'b'></channel></rss>",
+                b"<rss><channel></channel></rss>" + b"\n" * (cb.MAX_BYTES + 1), "<rss/>".encode("utf-16")):
+        with pytest.raises(ParseError):
+            cb.parse_feed(bad, feed)
+
+
+def test_cross_blog_and_other_host_links_dropped():
+    feed = cb.blog_feed("https://blog.naver.com/paggeori")
+    links = ["https://blog.naver.com/other/223000001", "https://blog.naver.com.evil.com/paggeori/1", "http://blog.naver.com/paggeori/1",
+             "https://blog.naver.com:8443/paggeori/1", "https://u@blog.naver.com/paggeori/1", "https://blog.naver.com/paggeori/abc",
+             "https://evil.com/paggeori/1"]
+    xml = "<rss><channel>" + "".join(f"<item><title>모집</title><link>{u}</link></item>" for u in links) + "</channel></rss>"
+    assert cb.parse_feed(xml.encode(), feed) == []
+    tfeed = cb.blog_feed("https://myclub.tistory.com/")
+    txml = "<rss><channel>" + "".join(f"<item><title>모집</title><link>{u}</link></item>" for u in
+        ["https://other.tistory.com/1", "https://myclub.tistory.com.evil.com/1", "https://myclub.tistory.com:444/1", "http://myclub.tistory.com/1", "https://myclub.tistory.com/"]) + "</channel></rss>"
+    assert cb.parse_feed(txml.encode(), tfeed) == []
+    assert cb.allowed_apply_url("https://forms.gle:443/a") is False and cb.allowed_apply_url("https://forms.gle/a") is True

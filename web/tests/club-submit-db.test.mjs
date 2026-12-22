@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 const migration = '20261222100000_club_recruit.sql';
 const fixes = ['20261222110000_club_campus_default.sql', '20261222120000_club_review_fixes.sql', '20261222130000_club_dedupe.sql', '20261222140000_club_security_fixes.sql', '20261222150000_everytime_session.sql', '20261222160000_everytime_rotated_at.sql'];
 const compliant = '20261222170000_club_compliant.sql';
+const hardening = '20261222180000_club_submit_hardening.sql';
 const dir = new URL('../../supabase/migrations/', import.meta.url);
 const [u1, u2] = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'];
 const english = 'Internship program announcement for software engineers. Please apply before the deadline. '.repeat(3);
@@ -48,6 +49,7 @@ async function build() {
   await db.exec(`insert into public.clubs(name,kind,source_url) values ('패거리','central','https://x'),('열정 연구회','academic','https://x'),('기독 동아리','central','https://x')`);
   await db.exec(`insert into public.platform_notices(id,source_id,article_no,title,category,url,posted_on,first_seen,fetched_at,body) values ('club-campus/1','club-campus','1','에타 글','동아리','https://everytime.kr/1','2026-12-20',now(),now(),'x'); insert into public.notice_club_meta(notice_id,origin,origin_post_id) values ('club-campus/1','everytime','1')`);
   await db.exec(await readFile(new URL(compliant, dir), 'utf8'));
+  await db.exec(await readFile(new URL(hardening, dir), 'utf8'));
   return db;
 }
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
@@ -125,8 +127,13 @@ test('club_submit_recruitment: dedupe, flagging, rate limit, report and withdraw
   try {
     const first = await submit(db, u1, { name: '코딩 모임' });
     await t.test('same club and deadline day returns the existing notice', async () => {
-      assert.equal(await submit(db, u2, { name: '코딩  모임', apply: 'https://tally.so/r/zzz' }), first);
+      assert.equal(await submit(db, u1, { name: '코딩  모임', apply: 'https://tally.so/r/zzz' }), first);
       assert.equal((await rows(db, "select count(*)::int n from public.platform_notices where title like '코딩 모임%'"))[0].n, 1);
+      // 다른 사람이 같은 동아리·마감으로 올리면 합치지 않고 별도 공지가 된다(자리 차지 방지).
+      const second = await submit(db, u2, { name: '코딩 모임', apply: 'https://tally.so/r/real' });
+      assert.notEqual(second, first);
+      assert.equal((await rows(db, 'select apply_url from public.notice_club_meta where notice_id=$1', [first]))[0].apply_url, FORM);
+      assert.equal((await rows(db, 'select apply_url from public.notice_club_meta where notice_id=$1', [second]))[0].apply_url, 'https://tally.so/r/real');
       const other = await submit(db, u2, { name: '코딩 모임', deadline: new Date(Date.now() + 40 * 86400e3).toISOString() });
       assert.notEqual(other, first);
     });
@@ -175,5 +182,20 @@ test('club_submit_recruitment: dedupe, flagging, rate limit, report and withdraw
       // 철회한 모집은 열린 모집이 아니므로 같은 마감으로 다시 올릴 수 있다
       assert.notEqual(await submit(db, u1, { name: '철회 동아리' }), id);
     });
+  } finally { await db.close(); }
+});
+
+test('submission never overrides a blog-origin post of the same club and deadline', async () => {
+  const db = await build();
+  try {
+    const dl = soon();
+    const clubId = (await rows(db, "select id from public.clubs where name='패거리'"))[0].id;
+    await asService(db, () => db.query('select public.club_upsert_posts($1::jsonb)', [JSON.stringify([{ origin: 'blog', origin_post_id: '555', article_no: '555',
+      title: '패거리 신입 부원 모집', url: 'https://blog.naver.com/paggeori/1', posted_on: '2026-12-20', deadline: dl, always_open: false,
+      club_id: clubId, category: 'central', flagged: null, apply_url: 'https://forms.gle/own', body: '모집' }])]));
+    const mine = await submit(db, u1, { name: '패거리', deadline: dl, apply: 'https://forms.gle/fake' });
+    assert.notEqual(mine, 'club-campus/555');
+    assert.equal((await rows(db, "select apply_url from public.notice_club_meta where notice_id='club-campus/555'"))[0].apply_url, 'https://forms.gle/own');
+    assert.equal((await rows(db, "select title from public.platform_notices where id='club-campus/555'"))[0].title, '패거리 신입 부원 모집');
   } finally { await db.close(); }
 });
