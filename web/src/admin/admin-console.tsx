@@ -3,11 +3,13 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, SOLID_BUTTON, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
+import { authClient } from '../auth';
+import { needsLogin, postEverytimeSession, type EverytimeInput, type EverytimeStatus } from './everytime-connect';
 import { Chart } from './admin-chart';
 import { openAdminStore, peekAdminStore } from './admin-cache';
 import { clearAdminCache, onAdminCleared } from './admin-cache-clear';
@@ -150,9 +152,10 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const more = useAdminCustom<More>('admin_ops_more', { enabled: false, retry: 1 });
   const errors = useAdminCustom<ClientError[]>('admin_list_client_errors', { enabled: false, retry: 1, payload: { p_hours: ERROR_HOURS, p_limit: 50 } });
   const traffic = useAdminCustom<Traffic>('admin_traffic', { enabled: false, retry: 1 });
+  const everytime = useAdminCustom<EverytimeStatus[]>('admin_everytime_status', { enabled: false, retry: 1 });
   const charts = useRef<(() => Promise<unknown>) | null>(null);
-  const latest = useRef({ overview, status, more, errors, traffic });
-  latest.current = { overview, status, more, errors, traffic };
+  const latest = useRef({ overview, status, more, errors, traffic, everytime });
+  latest.current = { overview, status, more, errors, traffic, everytime };
   const refresh = useCallback(() => flow.cycle([
     () => latest.current.status.query.refetch(),
     () => latest.current.overview.query.refetch(),
@@ -160,6 +163,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
     () => latest.current.errors.query.refetch(),
     () => charts.current?.() ?? Promise.resolve(),
     () => latest.current.traffic.query.refetch(),
+    () => latest.current.everytime.query.refetch(),
   ]), [flow]);
   useEffect(() => {
     if (!ops) return;
@@ -173,7 +177,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} traffic={traffic.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} traffic={traffic.query} everytime={everytime.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
     </div>
   </>;
 }
@@ -277,7 +281,7 @@ function TrafficSection({ query }: { query: Query<Traffic | null> }) {
   </Section>;
 }
 
-function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; errors: Query<ClientError[]>; traffic: Query<Traffic | null>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
+function OpsPage({ onOpen, overview, ops, more, errors, traffic, everytime, refresh, flow, charts }: { onOpen: (tab: Tab) => void; overview: Query<Overview>; ops: Query<Ops>; more: Query<More>; errors: Query<ClientError[]>; traffic: Query<Traffic | null>; everytime: Query<EverytimeStatus[]>; refresh: () => void; flow: Flow; charts: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const o = overview.data?.data;
   const s = ops.data?.data;
   const rawMore = more.data?.data;
@@ -289,7 +293,10 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const errorsMissing = errors.isError && !errorRows && /could not find the function|function not found|PGRST202/i.test((errors.error as Error | null)?.message ?? '');
   const busy = overview.isFetching || ops.isFetching || more.isFetching || errors.isFetching;
   const refetch = refresh;
-  const items = attention(o, s, m, Date.now(), errorRows);
+  // 에브리타임 연결 상태(함수가 아직 없거나 못 읽으면 이 구역은 숨긴다).
+  const rawEt = everytime.data?.data;
+  const et: EverytimeStatus | null = (Array.isArray(rawEt) ? rawEt[0] : (rawEt as EverytimeStatus | null | undefined)) ?? null;
+  const items = attention(o, s, m, Date.now(), errorRows, et);
   // 받는 중(가려 둔 동안)에는 일부만 온 값으로 '확인 필요' 표시가 DOM에 먼저 생기지 않게, 다 받은 뒤에만 센다.
   const flagged = (key: SectionKey) => ready && items.some((item) => item.section === key);
   const go = (item: Item) => { if (item.section === 'reports') onOpen('reports'); else if (item.section === 'requests') onOpen('requests'); else scrollToSection(item.section); };
@@ -359,7 +366,10 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const part_db = <Fragment key="db">
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section> : null}
   </Fragment>;
-  const parts: Record<string, ReactNode> = { errors: part_errors, server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
+  const part_everytime = <Fragment key="everytime">
+    {et ? <EverytimeSection status={et} flag={flagged('everytime')} onDone={() => { void everytime.refetch(); }} /> : null}
+  </Fragment>;
+  const parts: Record<string, ReactNode> = { everytime: part_everytime, errors: part_errors, server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
   const hot = new Set(ready ? items.map((item) => item.section) : []);
   // 숫자 현황(서버·처리 대기·저장 공간)은 늘 펼쳐 둔다. 워커·알림·수집 늦음·실패 게시판은 문제가 없으면 접힌 한 줄 카드 하나로 합친다.
   const settled: Record<string, string | null> = {
@@ -367,8 +377,8 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
     stale: s ? `늦은 게시판 ${s.stale_sources.length}` : null, boards: m ? `실패 게시판 ${openBoards(m).length}` : null,
   };
   const foldKeys = ready ? FOLDABLE.filter((key) => !hot.has(key) && settled[key] !== null) : [];
-  const problemOrder: SectionKey[] = ['errors', 'workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
-  const numberOrder: SectionKey[] = ['server', 'queue', 'db'];
+  const problemOrder: SectionKey[] = ['everytime', 'errors', 'workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
+  const numberOrder: SectionKey[] = ['server', 'queue', 'db', 'everytime'];
   const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
   const foldText = `${foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
   return <>
@@ -439,6 +449,55 @@ function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | 
 }
 
 /** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. "켜진 지"는 제목 오른쪽 보조 정보로 둔다(타일 수를 짝수로). */
+/** 에브리타임 연결. 상태 한 줄 + 쿠키 붙여넣기 한 칸(주 동작은 "연결하기" 하나). 쿠키 글은 보낸 직후 비우고 어디에도 기록하지 않는다. */
+function EverytimeSection({ status, flag, onDone }: { status: EverytimeStatus; flag: boolean; onDone: () => void }) {
+  const [text, setText] = useState('');
+  const [manual, setManual] = useState(false);
+  const [etsid, setEtsid] = useState('');
+  const [device, setDevice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const bad = needsLogin(status);
+  const input: EverytimeInput | null = manual ? (etsid.trim() && device.trim() ? { etsid, xEtDevice: device } : null) : (text.trim() ? { text } : null);
+  const submit = async () => {
+    if (!input || busy || !authClient) return;
+    setBusy(true); setMessage(null);
+    const { data } = await authClient.auth.getSession();
+    const token = data.session?.access_token;
+    const result = token
+      ? await postEverytimeSession(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ops`, token, input, navigator.userAgent)
+      : { ok: false as const, message: '로그인이 필요해요.' };
+    setText(''); setEtsid(''); setDevice('');   // 쿠키는 결과와 상관없이 바로 지운다
+    setBusy(false);
+    setMessage(result.ok ? { ok: true, text: '연결됐어요' } : { ok: false, text: result.message });
+    if (result.ok) onDone();
+  };
+  const side = bad ? '다시 로그인 필요' : '연결됨';
+  const detail = [status.last_success_at ? `${ago(status.last_success_at)} 마지막 수집 성공` : '아직 수집 성공 없음', status.backoff_until ? `${until(status.backoff_until)} 다시 시도` : null].filter(Boolean).join(' · ');
+  return <Section id="everytime" flag={flag} title="에브리타임 연결">
+    <div className={BOX}>
+      <div className={ROW}>
+        <div className={ROW_MAIN}><p className={ROW_TITLE}>에브리타임</p><p className={ROW_META}>{detail}</p></div>
+        <p className={`m-0 mt-[2px] text-[14px] leading-[20px] font-medium ${ROW_SIDE} ${bad ? TONE.bad : 'text-ink-2'}`}>{side}</p>
+      </div>
+      <div className={`${ROW} flex-col items-stretch`}>
+        <ol className="m-0 list-decimal pl-[20px] text-[14px] leading-[22px] text-ink-2">
+          <li>에브리타임에서 '로그인 유지'를 체크하고 로그인해요</li>
+          <li><a className="text-accent underline underline-offset-4" href="https://github.com/kairi003/Get-cookies.txt-LOCALLY" target="_blank" rel="noopener noreferrer">Get cookies.txt LOCALLY<span className="visually-hidden"> (새 창으로 열려요)</span></a> 확장 프로그램으로 everytime.kr 쿠키를 내보내요</li>
+          <li>붙여 넣고 연결하기를 눌러요</li>
+        </ol>
+        {manual ? <div className="flex flex-col gap-[8px]">
+          <input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} aria-label="etsid" placeholder="etsid" value={etsid} onChange={(event) => setEtsid(event.currentTarget.value)} />
+          <input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} aria-label="x-et-device" placeholder="x-et-device" value={device} onChange={(event) => setDevice(event.currentTarget.value)} />
+        </div> : <textarea className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y`} aria-label="내보낸 쿠키 붙여넣기" placeholder="내보낸 쿠키 붙여넣기" autoComplete="off" spellCheck={false} value={text} onChange={(event) => setText(event.currentTarget.value)} />}
+        <button type="button" className={`${TEXT_BUTTON} -ml-[8px] w-fit`} aria-expanded={manual} onClick={() => setManual(!manual)}>{manual ? '붙여넣기로 입력' : '직접 입력'}</button>
+        <button type="button" className={SOLID_BUTTON} disabled={!input || busy} onClick={() => { void submit(); }}>연결하기</button>
+        {message ? <p role={message.ok ? 'status' : 'alert'} className={`m-0 text-[14px] leading-[20px] ${message.ok ? 'text-accent' : 'text-danger'}`}>{message.text}</p> : null}
+      </div>
+    </div>
+  </Section>;
+}
+
 function ServerSection({ server, flag }: { server: Ops['server'] | undefined; flag: boolean }) {
   if (server === undefined) return <Section title="서버"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section>;
   const snap: NonNullable<Ops['server']>['snapshot'] = server?.snapshot ?? {};

@@ -140,3 +140,10 @@ test('trafficSummary groups visits by Korean day and compares like with like', a
   assert.equal(changeText(5, 0), null);
   assert.equal(changeText(null, 5), null);
 });
+
+test('에브리타임 로그인이 풀리면 확인 항목이 맨 앞 구역으로 올라온다', () => {
+  const down = { connected: true, updated_at: '2026-12-20T00:00:00Z', last_success_at: null, last_failure_at: '2026-12-21T00:00:00Z', last_failure_kind: 'session', backoff_until: null };
+  const items = attention(undefined, undefined, undefined, Date.now(), undefined, down);
+  assert.deepEqual(items.map((i) => [i.section, i.tone]), [['everytime', 'bad']]);
+  assert.deepEqual(attention(undefined, undefined, undefined, Date.now(), undefined, { ...down, last_failure_kind: null }), []);
+});

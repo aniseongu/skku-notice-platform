@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const ADMIN_SPEC = /(admin-settings|service-restriction)\.spec\.ts/;
+const ADMIN_SPEC = /(admin-settings|service-restriction|admin-everytime)\.spec\.ts/;
 const ADMIN_URL = 'http://127.0.0.1:5191';
 
 export default defineConfig({
