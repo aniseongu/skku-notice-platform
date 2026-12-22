@@ -55,7 +55,7 @@ test('reports on official and blog posts need admin review instead of auto-hidin
     assert.ok(listed.every((r) => r.club_name === '패거리' && !('reporter_id' in r)));
 
     await as(db, admin, async () => assert.rejects(db.query("select public.admin_resolve_club_report($1,'delete')", [official]), /club_invalid_input/));
-    await as(db, admin, () => db.query("select public.admin_resolve_club_report($1,'keep')", ['club-campus/9']));
+    await as(db, admin, () => db.query("select public.admin_resolve_club_report($1,'dismiss')", ['club-campus/9']));
     assert.deepEqual(await rows(db, "select needs_review from public.club_report_review where notice_id='club-campus/9'"), [{ needs_review: false }]);
     assert.equal((await rows(db, "select count(*)::int n from public.club_reports where notice_id='club-campus/9'"))[0].n, 3); // 신고 행은 남긴다
     await as(db, admin, () => db.query("select public.admin_resolve_club_report($1,'hide')", [official]));
@@ -63,7 +63,7 @@ test('reports on official and blog posts need admin review instead of auto-hidin
     assert.deepEqual(await rows(db, 'select closed_via from public.notice_club_meta where notice_id=$1', [official]), [{ closed_via: 'admin' }]);
     await as(db, r1, async () => assert.equal((await rows(db, 'select count(*)::int n from public.platform_notices where id=$1', [official]))[0].n, 0));
     const log = (await as(db, admin, () => rows(db, 'select action, notice_id from public.admin_list_club_audit(50)'))).map((r) => r.action);
-    assert.ok(log.includes('report_keep') && log.includes('report_hide'), JSON.stringify(log));
+    assert.ok(log.includes('report_dismiss') && log.includes('report_hide'), JSON.stringify(log));
     // 종교·정치 표시로 숨기면 'flag'로 남는다
     await as(db, op, () => db.query("select public.club_update_profile($1,'선교 모임이에요','[]')", [club]));
     assert.deepEqual(await rows(db, "select closed_via from public.notice_club_meta where notice_id='club-campus/9'"), [{ closed_via: 'flag' }]);

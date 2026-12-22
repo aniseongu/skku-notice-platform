@@ -67,11 +67,11 @@ test('always-open posts: needs_confirm at 30 days, one request per 30 days, conf
     const sub = await as(db, u2, async () => (await db.query("select public.club_submit_recruitment('학생 제보 동아리',null,null,true,$1,null,null) id", [FORM])).rows[0].id);
     const age = (nid, days) => db.exec(`update public.platform_notices set first_seen = now() - interval '${days} days' where id = '${nid}'`);
     const sweep = () => asService(db, async () => (await db.query('select public.club_sweep_open_posts() r')).rows[0].r);
-    assert.deepEqual(await sweep(), { closed: 0, asked: 0, hidden: 0 });
+    assert.deepEqual(await sweep(), { closed: 0, asked: 0 });
     await age(id, 31);
     assert.equal((await status(db, id)).needs_confirm, true);
-    assert.deepEqual(await sweep(), { closed: 0, asked: 1, hidden: 0 });
-    assert.deepEqual(await sweep(), { closed: 0, asked: 0, hidden: 0 }); // 30일에 한 번
+    assert.deepEqual(await sweep(), { closed: 0, asked: 1 });
+    assert.deepEqual(await sweep(), { closed: 0, asked: 0 }); // 30일에 한 번
     await as(db, u1, async () => assert.deepEqual((await rows(db, 'select notice_id from public.club_pending_confirms()')).map((r) => r.notice_id), [id]));
     await as(db, u2, async () => assert.deepEqual(await rows(db, 'select * from public.club_pending_confirms()'), []));
     await as(db, u2, async () => assert.rejects(db.query('select public.club_confirm_open($1)', [id]), /club_operator_only/));
@@ -81,7 +81,7 @@ test('always-open posts: needs_confirm at 30 days, one request per 30 days, conf
     // 확인 없이 60일: 공식·제보 모두 자동 마감
     await age(sub, 61);
     await db.exec(`update public.notice_club_meta set confirmed_at = now() - interval '61 days' where notice_id = '${id}'`);
-    assert.deepEqual(await sweep(), { closed: 2, asked: 0, hidden: 0 });
+    assert.deepEqual(await sweep(), { closed: 2, asked: 0 });
     for (const n of [id, sub]) assert.deepEqual(await rows(db, 'select closed_via from public.notice_club_meta where notice_id=$1', [n]), [{ closed_via: 'deadline' }]);
     assert.equal((await status(db, id)).status, 'closed');
     await db.exec('set role authenticated'); await db.exec(`set request.jwt.claim.sub='${u1}'`);
