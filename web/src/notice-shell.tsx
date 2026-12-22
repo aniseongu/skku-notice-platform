@@ -20,6 +20,7 @@ import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
 import { ClubSubmitSheet } from './club-submit-form';
+import { ClubDetailSheet, ClubDirectory, ClubModeToggle } from './club-directory';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
 import { summarize } from './explore-map';
@@ -141,6 +142,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const counts = Object.fromEntries(TABS.map((t) => [t.id, ready ? app.tabCount(t.id) : null]));
   const list = app.visible();
   const settings = app.view === 'settings';
+  const dirMode = app.tab() === 'club' && app.clubMode === 'directory';
   const settingsSection = settings ? app.settingsSection : null;
   const settingsPending = settings && settingsSection !== 'explore' && !app.settingsReady();
   const sidebarTab = settingsSection === 'explore' ? 'saved' : settings ? null : app.tab();
@@ -214,9 +216,9 @@ export function NoticeShell({ app }: { app: AppController }) {
               </div>
               {settings ? null : <>
                 <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3 wide-only max-[719px]:hidden min-[720px]:flex min-[720px]:h-[36px] min-[720px]:min-w-[120px] min-[720px]:w-[260px] min-[720px]:flex-[0_1_260px] min-[720px]:px-[12px] min-[720px]:py-0"><Icon name="search" />
-                  <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" aria-keyshortcuts="/" value={app.query}
-                    onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
-                  {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>
+                  <input type="search" placeholder={dirMode ? '동아리 찾기' : '공지 찾기'} autoComplete="off" aria-label={dirMode ? '동아리 검색' : '공지 검색'} aria-keyshortcuts="/" value={dirMode ? app.clubDir.query : app.query}
+                    onChange={(event) => { if (dirMode) { app.setClubDirQuery(event.currentTarget.value); return; } app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
+                  {(dirMode ? app.clubDir.query : app.query) ? null : <Kbd keys={['/']} className="ml-auto" />}</label>
                 {app.detailOpen ? null : <button type="button" className={`${!selected ? 'invisible ' : ''}${HEADER_ICON_BUTTON} wide-only max-[719px]:hidden min-[720px]:flex`} aria-label="상세 칸 열기" title="상세 칸 열기"
                   onClick={() => app.setDetail(true)}><Icon name="panel" /></button>}
                 <button type="button" className={HEADER_ICON_BUTTON} aria-label="공지 다시 가져오기" title="공지 다시 가져오기 (R)" aria-keyshortcuts="r"
@@ -234,18 +236,18 @@ export function NoticeShell({ app }: { app: AppController }) {
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3"><Icon name="search" />
-                <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" value={app.query}
-                  onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} /></label>
-              <div className={CHIPS} role="group" aria-label="관심 키워드">
+                <input type="search" placeholder={dirMode ? '동아리 찾기' : '공지 찾기'} autoComplete="off" aria-label={dirMode ? '동아리 검색' : '공지 검색'} value={dirMode ? app.clubDir.query : app.query}
+                  onChange={(event) => { if (dirMode) { app.setClubDirQuery(event.currentTarget.value); return; } app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} /></label>
+              {dirMode ? null : <div className={CHIPS} role="group" aria-label="관심 키워드">
                 {app.keywords.length ? <button type="button" className={CHIP} aria-pressed={!app.keyword} onClick={() => app.setKeyword(null)}>모두</button> : null}
                 {app.keywords.map((word) => <button type="button" className={CHIP} key={word} aria-pressed={app.keyword === word}
                   aria-label={`${word}, 공지 ${keywordTotals.counts[word]}개`}
                   onClick={() => app.setKeyword(app.keyword === word ? null : word)}>{word}{ready ? ` ${keywordTotals.counts[word]}` : ''}</button>)}
                 <button type="button" className={CHIP_ADD} onClick={() => app.openSettings('keywords')}><Icon name="plus" />키워드 추가하기</button>
-              </div>
+              </div>}
             </div>
-            <ViewFilters app={app} />
-            <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
+            {dirMode ? null : <ViewFilters app={app} />}
+            <div className="list" aria-live="polite" aria-busy={app.loading}>{dirMode ? <ClubDirectory app={app} /> : <ListBody app={app} list={list} />}</div>
           </>}
         </div> : null}
       </main>
@@ -279,6 +281,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     {app.inboxOpen && !settings && !mobileReading && !onboarding ? <OverlaySheet title="알림함" trigger={inboxTrigger} onClose={app.closeInbox}>
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
+    {app.clubDir.detailId != null ? <ClubDetailSheet app={app} /> : null}
     {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} onSubmit={(form) => app.submitClub(form)} onClose={() => { app.clubFormOpen = false; }} /> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
@@ -677,6 +680,7 @@ function ClubKindRow({ app }: { app: AppController }) {
   const SHORT: Record<string, string> = { '중앙동아리': '중앙', '단과대 동아리': '단과대', '연합 동아리': '연합' };   // 휴대폰 한 줄에 들어가게 줄여 쓴다(목록·PC 메뉴는 전체 이름)
   const options = [['all', '전체'], ...app.clubKinds().map((kind) => [kind, SHORT[kind] ?? kind])] as [string, string][];
   return <>
+    <ClubModeToggle app={app} />
     <div className="club-post mx-[var(--gutter)] mt-[4px] flex justify-end min-[720px]:mx-[24px]">
       <button type="button" className={`${TEXT_BUTTON} -mr-[8px]`} onClick={() => app.openClubForm()}>모집 공고 올리기</button>
     </div>
@@ -732,7 +736,10 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
-    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always, origin: safeOriginUrl(notice.url), hasApply: !!meta && meta !== 'loading' && !!meta.apply, menu: app.authUserId ? { mine: app.clubMine.has(notice.id), onWithdraw: () => { void app.withdrawClub(notice.id); }, onReport: () => { void app.reportClub(notice.id); } } : undefined }; })() : undefined,
+    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id), ready = meta && meta !== 'loading' ? meta : null; return { alwaysOpen: !!ready && ready.always, origin: safeOriginUrl(notice.url), hasApply: !!ready && !!ready.apply,
+      official: ready ? ready.official === true : undefined, status: ready?.status ?? null, instagram: ready?.instagram ?? null,
+      operator: ready && ready.official === true && ready.clubId != null && app.clubDir.opClubs.has(ready.clubId) ? { needsConfirm: ready.needsConfirm === true && ready.status !== 'closed',
+        onClose: () => { void app.closeClubPost(notice.id); }, onCopy: (channel: 'everytime' | 'instagram') => { void app.copyClubPromo(channel, notice, ready); }, onConfirmOpen: () => { void app.confirmClubOpen(notice.id); } } : undefined, menu: app.authUserId ? { mine: app.clubMine.has(notice.id), onWithdraw: () => { void app.withdrawClub(notice.id); }, onReport: () => { void app.reportClub(notice.id); } } : undefined }; })() : undefined,
     loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),
     retry: () => app.retryBody(notice),

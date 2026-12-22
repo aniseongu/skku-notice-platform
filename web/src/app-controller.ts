@@ -61,11 +61,14 @@ import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
-import { clubErrorMessage, deadlineIso as clubDeadlineIso, safeApplyUrl, type ClubForm } from './club-apply';
+import { clubErrorMessage, deadlineIso as clubDeadlineIso, safeApplyUrl, safeInstagramUrl, type ClubForm } from './club-apply';
+import { makeClubApi } from './club-api';
+import { clubOpError, emptyClubDir, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
 const coopKindOf = (notice: { category: string | null }) => notice.category || '기타 기관';
+export interface ClubNoticeMeta { apply: string | null; always: boolean; official: boolean; clubId: number | null; instagram: string | null; status: ClubStatus | null; needsConfirm: boolean }
 export type Tab = 'all' | 'intern' | 'coop' | 'club' | 'saved';
 /** 동아리·학회 분류 표시(platform_notices.category). 연합 동아리는 club-federation을 구독했을 때만 고를 수 있다. */
 const CLUB_KIND_ORDER = ['중앙동아리', '단과대 동아리', '학회', '연합 동아리'];
@@ -261,7 +264,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubMode: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -760,7 +763,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubMeta = new Map(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null;
+          this.clubNotify = {}; this.clubMeta = new Map(); this.clubMode = 'posts'; this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null;
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -3502,20 +3505,129 @@ export class AppController extends Reactive {
 
   isClubNotice = (notice: Notice): boolean => this.kindOf(notice) === 'club';
 
-  /** 열어 본 동아리·학회 글의 지원 링크와 상시 모집 표시. 열린 글 한 건만 읽고 계정이 바뀌면 비운다. */
-  clubMeta = new Map<string, { apply: string | null; always: boolean } | 'loading'>();
+  /** 열어 본 동아리·학회 글의 지원 링크·공식 여부·상태. 열린 글 한 건만 읽고 계정이 바뀌면 비운다. */
+  clubMeta = new Map<string, ClubNoticeMeta | 'loading'>();
   loadClubMeta(notice: Notice): void {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.clubMeta.has(notice.id)) return;
     this.clubMeta = new Map(this.clubMeta).set(notice.id, 'loading');
+    void this.loadClubOperator();
     void (async () => {
-      let meta: { apply: string | null; always: boolean } = { apply: null, always: false };
+      let meta: ClubNoticeMeta = { apply: null, always: false, official: false, clubId: null, instagram: null, status: null, needsConfirm: false };
       try {
-        const { data } = await authClient!.from('notice_club_meta').select('apply_url, always_open').eq('notice_id', notice.id).maybeSingle();
-        meta = { apply: safeApplyUrl(data?.apply_url), always: data?.always_open === true };
+        const [row, status] = await Promise.all([
+          authClient!.from('notice_club_meta').select('apply_url, always_open, official, club_id, instagram_url').eq('notice_id', notice.id).maybeSingle(),
+          this.clubApi.noticeStatus(notice.id).catch(() => null),
+        ]);
+        const data = row.data as { apply_url?: string; always_open?: boolean; official?: boolean; club_id?: number | null; instagram_url?: string } | null;
+        meta = { apply: safeApplyUrl(data?.apply_url), always: data?.always_open === true, official: data?.official === true, clubId: data?.club_id == null ? null : Number(data.club_id),
+          instagram: safeInstagramUrl(data?.instagram_url), status: status?.status ?? null, needsConfirm: status?.needsConfirm === true };
       } catch { /* 못 읽으면 원문 링크만 보인다 */ }
       if (this.isCurrentAccount(userId, epoch)) this.clubMeta = new Map(this.clubMeta).set(notice.id, meta);
     })();
+  }
+
+  /** 동아리 찾기. 동아리 목록·내 관심·모집 중 글은 세션에 한 번만 읽고(최대 400행) 따로 폴링하지 않는다. 서버 호출은 clubApi로만 한다. */
+  clubApi = makeClubApi(() => authClient);
+  clubMode: 'posts' | 'directory' = 'posts';
+  clubDir: ClubDirState = emptyClubDir();
+  setClubMode(mode: 'posts' | 'directory'): void {
+    if (this.clubMode === mode) return;
+    this.clubMode = mode; this.selectedReads = [];
+    if (mode === 'directory') void this.loadClubDirectory();
+  }
+  setClubDirQuery(query: string): void { this.clubDir = { ...this.clubDir, query }; }
+  setClubDirKind(kind: string): void { this.clubDir = { ...this.clubDir, kind }; }
+  async loadClubDirectory(force = false): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId || this.clubDir.status === 'loading' || (this.clubDir.status === 'ready' && !force)) return;
+    this.clubDir = { ...this.clubDir, status: 'loading' };
+    void this.loadClubOperator();
+    try {
+      const ids = this.notices.filter((notice) => this.kindOf(notice) === 'club').map((notice) => notice.id);
+      const [clubs, follows, open] = await Promise.all([this.clubApi.loadClubs(), this.clubApi.loadFollows(), this.clubApi.loadOpen(ids).catch(() => new Map())]);
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'ready', clubs, follows: new Set(follows), open };
+    } catch {
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'error' };
+    }
+  }
+  /** 내가 운영진인 동아리와 내 신청 상태. 한 번만 읽고, 신청한 뒤에만 다시 읽는다. */
+  async loadClubOperator(force = false): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId || (this.clubDir.opReady && !force)) return;
+    this.clubDir = { ...this.clubDir, opReady: true };
+    try {
+      const [clubs, requests] = await Promise.all([this.clubApi.myOperatorClubs(), this.clubApi.myOperatorRequests().catch(() => [])]);
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, opClubs: new Set(clubs), requests };
+    } catch {
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, opReady: false };
+    }
+  }
+  async toggleClubFollow(clubId: number, next: boolean): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId || this.clubDir.followBusy.has(clubId) || this.clubDir.follows.has(clubId) === next) return;
+    const patch = (follow: boolean, busy: boolean) => {
+      const follows = new Set(this.clubDir.follows), busyIds = new Set(this.clubDir.followBusy);
+      if (follow) follows.add(clubId); else follows.delete(clubId);
+      if (busy) busyIds.add(clubId); else busyIds.delete(clubId);
+      this.clubDir = { ...this.clubDir, follows, followBusy: busyIds };
+    };
+    patch(next, true);
+    try {
+      if (next) await this.clubApi.follow(userId, clubId); else await this.clubApi.unfollow(userId, clubId);
+      if (this.isCurrentAccount(userId, epoch)) patch(next, false);
+    } catch (error) {
+      if (!this.isCurrentAccount(userId, epoch)) return;
+      if ((error as { code?: string } | null)?.code === '23505') { patch(true, false); return; }
+      patch(!next, false);
+      this.showToast(clubOpError(error as { message?: string }));
+    }
+  }
+  openClubDetail(id: number): void { this.clubDir = { ...this.clubDir, detailId: id }; }
+  closeClubDetail(): void { this.clubDir = { ...this.clubDir, detailId: null }; }
+  /** 동아리 상세의 모집 글을 눌러 모집 공고 목록의 그 글로 간다. */
+  openClubNotice(noticeId: string): void {
+    const notice = this.notices.find((item) => item.id === noticeId);
+    this.closeClubDetail();
+    if (!notice) return;
+    this.clubMode = 'posts';
+    if (this.isWide && this.detailOpen && this.shownId === noticeId) return;
+    this.onRow({ ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {} } as unknown as MouseEvent, notice);
+  }
+  async requestClubOperator(clubId: number | null, newName: string | null, message: string): Promise<{ ok: true } | { ok: false; message: string }> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    try {
+      await this.clubApi.requestOperator(clubId, newName, message.trim());
+    } catch (error) { return { ok: false, message: clubOpError(error as { message?: string }) }; }
+    if (this.isCurrentAccount(userId, epoch)) { void this.loadClubOperator(true); this.showToast('신청했어요'); }
+    return { ok: true };
+  }
+  private patchClubMeta(noticeId: string, patch: Partial<ClubNoticeMeta>): void {
+    const current = this.clubMeta.get(noticeId);
+    if (current && current !== 'loading') this.clubMeta = new Map(this.clubMeta).set(noticeId, { ...current, ...patch });
+  }
+  async closeClubPost(noticeId: string): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return;
+    try { await this.clubApi.closeRecruitment(noticeId); } catch (error) { if (this.isCurrentAccount(userId, epoch)) this.showToast(clubOpError(error as { message?: string })); return; }
+    if (!this.isCurrentAccount(userId, epoch)) return;
+    this.patchClubMeta(noticeId, { status: 'closed' as ClubStatus, needsConfirm: false });
+    this.showToast('모집을 마감했어요');
+    void this.refresh();
+  }
+  async confirmClubOpen(noticeId: string): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return;
+    try { await this.clubApi.confirmOpen(noticeId); } catch (error) { if (this.isCurrentAccount(userId, epoch)) this.showToast(clubOpError(error as { message?: string })); return; }
+    if (this.isCurrentAccount(userId, epoch)) { this.patchClubMeta(noticeId, { needsConfirm: false }); this.showToast('계속 모집 중으로 표시했어요'); }
+  }
+  /** 홍보 문구(틀에 값만 채움)를 복사한다. 클립보드를 못 쓰면 알려 준다. */
+  async copyClubPromo(channel: 'everytime' | 'instagram', notice: { title: string; deadline: string | null }, meta: ClubNoticeMeta): Promise<void> {
+    let club = this.clubDir.clubs.find((row) => row.id === meta.clubId);
+    if (!club && meta.clubId != null) { await this.loadClubDirectory(); club = this.clubDir.clubs.find((row) => row.id === meta.clubId); }
+    const text = promoText({ channel, club: club?.name ?? notice.title, deadline: notice.deadline, always: meta.always, applyUrl: meta.apply, pageUrl: `${location.origin}/` });
+    try { await navigator.clipboard.writeText(text); this.showToast('복사했어요'); } catch { this.showToast('복사하지 못했어요. 다시 시도해 주세요'); }
   }
 
   /** 내가 올린 모집 글 번호(내리기 메뉴를 보일 글). 구독과 함께 한 번 읽는다. */

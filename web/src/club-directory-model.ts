@@ -1,0 +1,93 @@
+// 동아리 찾기의 순수 규칙: 링크 검사, 상태 이름, 홍보 문구 틀, 오류 문구. 서버(club_link_ok)와 같은 모양만 연다.
+export type ClubKind = 'central' | 'college' | 'academic' | 'federation';
+export type ClubStatus = 'upcoming' | 'open' | 'closing_soon' | 'closed';
+export interface ClubLink { type: string; url: string }
+export interface ClubRow {
+  id: number; name: string; kind: ClubKind; campus: string | null; org: string | null; summary: string;
+  links: ClubLink[]; op_summary: string | null; op_links: ClubLink[];
+}
+export interface ClubOpRequest { id: number; club_id: number | null; new_club_name: string | null; status: string; created_at: string; decided_at: string | null; reject_reason: string | null }
+export interface ClubOpen { noticeId: string; status: ClubStatus }
+
+export const CLUBS_COLUMNS = 'id, name, kind, campus, org, summary, links, op_summary, op_links';
+export const CLUB_KIND_LABEL: Record<ClubKind, string> = { central: '중앙', college: '단과대', academic: '학회', federation: '연합' };
+export const CLUB_FILTERS: readonly (readonly [string, string])[] = [['all', '전체'], ['central', '중앙'], ['college', '단과대'], ['academic', '학회'], ['federation', '연합']];
+export const LINK_LABEL: Record<string, string> = { instagram: '인스타그램', linktree: '링크트리', homepage: '홈페이지', blog: '블로그' };
+export const STATUS_LABEL: Record<ClubStatus, string> = { open: '모집 중', closing_soon: '마감 임박', closed: '마감', upcoming: '곧 시작' };
+export const STATUS_CLASS: Record<ClubStatus, string> = { open: 'text-accent', closing_soon: 'text-soon', closed: 'text-ink-3', upcoming: 'text-ink-2' };
+export const MESSAGE_MAX = 200;
+export const REJECT_MAX = 100;
+
+function https(value: unknown): URL | null {
+  if (typeof value !== 'string' || value.length > 300 || /[\s\\<>"]/.test(value)) return null;
+  let url: URL;
+  try { url = new URL(value); } catch { return null; }
+  return url.protocol === 'https:' && !url.username && !url.password && !url.port ? url : null;
+}
+
+/** 공식 채널 링크. 종류마다 정해진 호스트와 경로 모양일 때만 주소를 돌려준다(서버 검사와 같은 규칙). */
+export function safeClubLink(type: string, value: unknown): string | null {
+  const url = https(value);
+  if (!url || url.search || url.hash) return null;
+  const host = url.hostname.toLowerCase(), path = url.pathname;
+  if (type === 'instagram') return host === 'www.instagram.com' && /^\/[A-Za-z0-9._]{1,30}\/?$/.test(path) ? url.href : null;
+  if (type === 'linktree') return host === 'linktr.ee' && /^\/[A-Za-z0-9._-]{1,40}\/?$/.test(path) ? url.href : null;
+  if (type === 'blog') return (host === 'blog.naver.com' && /^\/[A-Za-z0-9_-]{2,30}\/?$/.test(path)) || (/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]\.tistory\.com$/.test(host) && /^\/?$/.test(path)) ? url.href : null;
+  if (type === 'homepage') return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? url.href : null;
+  return null;
+}
+
+/** 운영진이 쓴 링크(op_links)가 하나라도 열리면 그것을 먼저 보이고, 아니면 학교 목록의 링크를 쓴다. */
+export function clubLinks(row: Pick<ClubRow, 'links' | 'op_links'>): { type: string; label: string; href: string }[] {
+  const pick = (list: ClubLink[]) => (Array.isArray(list) ? list : []).flatMap((item) => {
+    const href = item && safeClubLink(item.type, item.url);
+    return href ? [{ type: item.type, label: LINK_LABEL[item.type] ?? '링크', href }] : [];
+  });
+  const own = pick(row.op_links);
+  return own.length ? own : pick(row.links);
+}
+
+export const clubSummary = (row: Pick<ClubRow, 'summary' | 'op_summary'>): string => (row.op_summary ?? row.summary ?? '').trim();
+
+export function matchClub(row: ClubRow, query: string, kind: string): boolean {
+  if (kind !== 'all' && row.kind !== kind) return false;
+  const q = query.trim().toLowerCase();
+  return !q || `${row.name} ${row.org ?? ''} ${clubSummary(row)}`.toLowerCase().includes(q);
+}
+
+export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
+
+export function clubOpError(error: { message?: string } | null | undefined): string {
+  const text = error?.message ?? '';
+  if (text.includes('club_follow_limit')) return '관심 동아리는 100개까지 고를 수 있어요. 다른 동아리를 빼 주세요';
+  if (text.includes('club_rate_limited')) return '잠시 뒤에 다시 시도해 주세요';
+  if (text.includes('club_already_operator')) return '이미 운영진으로 등록된 동아리예요';
+  if (text.includes('club_operator_only')) return '운영진만 쓸 수 있어요';
+  if (text.includes('club_invalid_input')) return '입력한 내용을 다시 확인해 주세요';
+  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있어요';
+  if (text.includes('club_not_available')) return '이미 처리됐거나 없는 항목이에요';
+  return '잠시 뒤 다시 시도해 주세요';
+}
+
+const fmtDay = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); return `${Number(m)}월 ${Number(d)}일`; };
+
+/** 에브리타임·인스타그램에 붙여 넣을 홍보 문구. 틀에 값만 채우고 AI·개인 정보는 쓰지 않는다. */
+export function promoText(input: { channel: 'everytime' | 'instagram'; club: string; deadline: string | null; always: boolean; applyUrl: string | null; pageUrl: string }): string {
+  const when = input.always ? '상시 모집' : input.deadline ? `~ ${fmtDay(input.deadline)}까지` : '';
+  const lines = [`[${input.club}] 신입 부원을 모집해요`];
+  if (when) lines.push(`모집 기간: ${when}`);
+  if (input.applyUrl) lines.push(`지원 링크: ${input.applyUrl}`);
+  lines.push(input.channel === 'everytime' ? `성공 앱에서 알림 받기: ${input.pageUrl}` : `성공 앱에서 알림 받기 (프로필 링크 확인): ${input.pageUrl}`);
+  if (input.channel === 'instagram') lines.push('#동아리 #신입부원모집 #성균관대');
+  return lines.join('\n');
+}
+
+export interface ClubDirState {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  clubs: ClubRow[]; follows: ReadonlySet<number>; followBusy: ReadonlySet<number>; open: ReadonlyMap<number, ClubOpen[]>;
+  opClubs: ReadonlySet<number>; opReady: boolean; requests: ClubOpRequest[];
+  detailId: number | null; query: string; kind: string;
+}
+export const emptyClubDir = (): ClubDirState => ({
+  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, query: '', kind: 'all',
+});

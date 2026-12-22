@@ -1,8 +1,8 @@
 import { Refine, useCustomMutation } from '@refinedev/core';
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { SegmentedChoice } from '../segmented-choice';
@@ -16,6 +16,9 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
+import { deadlineIso, safeInstagramUrl } from '../club-apply';
+import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
+import { FORM_ACTIONS, SOLID_BUTTON } from '../cls';
 import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
@@ -119,7 +122,7 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     {access === 'error' ? <><Tabs tab={tab} onPick={pick} /><Failed onRetry={() => setAttempt(attempt + 1)} /></>
       : own && access === 'yes' ? <Refine dataProvider={dataProvider} options={{ disableTelemetry: true, reactQuery: { clientConfig: queryClient } }}>
-        <StoreContext.Provider value={own}><Console tab={tab} onPick={pick} /></StoreContext.Provider>
+        <StoreContext.Provider value={own}><AdminClient.Provider value={client}><Console tab={tab} onPick={pick} /></AdminClient.Provider></StoreContext.Provider>
       </Refine> : <><Tabs tab={tab} onPick={pick} /><Loading rows={4} /></>}
   </div>;
 }
@@ -151,8 +154,10 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const errors = useAdminCustom<ClientError[]>('admin_list_client_errors', { enabled: false, retry: 1, payload: { p_hours: ERROR_HOURS, p_limit: 50 } });
   const traffic = useAdminCustom<Traffic>('admin_traffic', { enabled: false, retry: 1 });
   const charts = useRef<(() => Promise<unknown>) | null>(null);
-  const latest = useRef({ overview, status, more, errors, traffic });
-  latest.current = { overview, status, more, errors, traffic };
+  const operatorQuery = useOperatorRequests(!ops);
+  const clubReportQuery = useClubReports(!ops);
+  const latest = useRef({ overview, status, more, errors, traffic, operatorQuery, clubReportQuery });
+  latest.current = { overview, status, more, errors, traffic, operatorQuery, clubReportQuery };
   const refresh = useCallback(() => flow.cycle([
     () => latest.current.status.query.refetch(),
     () => latest.current.overview.query.refetch(),
@@ -160,6 +165,8 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
     () => latest.current.errors.query.refetch(),
     () => charts.current?.() ?? Promise.resolve(),
     () => latest.current.traffic.query.refetch(),
+    () => latest.current.operatorQuery.refetch(),
+    () => latest.current.clubReportQuery.refetch(),
   ]), [flow]);
   useEffect(() => {
     if (!ops) return;
@@ -169,7 +176,8 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   }, [ops, refresh]);
   const warmUsers = usePrefetchUsers(PAGE_SIZE);
   const o = overview.query.data?.data;
-  const counts = { reports: o?.reported_posts ?? 0, requests: (o?.board_requests_open ?? 0) + openFeedback(o) };
+  const operatorPending = operatorQuery.data?.length ?? 0;
+  const counts = { reports: (o?.reported_posts ?? 0) + (clubReportQuery.data?.length ?? 0), requests: (o?.board_requests_open ?? 0) + openFeedback(o) + operatorPending };
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
@@ -703,7 +711,9 @@ function ReportsPage() {
     void list.query.refetch();
   };
   const rows = list.query.data?.data ?? [];
-  return <Section title="신고된 글">
+  return <>
+  <ClubReportsSection />
+  <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <EmptyLoading />
@@ -720,7 +730,8 @@ function ReportsPage() {
             : <Confirm label="숨기기" question="이 글을 숨길까요?" disabled={mutation.isPending} onConfirm={() => { void set(row, true); }} />}
         </div>
       </div>)}</div>}
-  </Section>;
+  </Section>
+  </>;
 }
 
 interface BoardRequestRow { id: string; name: string; url: string; status: string; source_id: string | null; created_at: string; processed_at: string | null; requester_email: string | null }
@@ -817,6 +828,198 @@ function RequestsPage() {
   // 할 일(반영할 문의)이 있으면 문의가 위, 없으면 요청이 위.
   const todoFirst = openRows.length > 0;
   return <>
+    <OperatorRequestsSection />
     {todoFirst ? <>{feedbackSection}{requestSection}</> : <>{requestSection}{feedbackSection}</>}
+    <ClubQuickRegister />
   </>;
+}
+
+/* ── 동아리 운영진 신청과 빠른 등록 ── */
+const AdminClient = createContext<SupabaseClient | null>(null);
+interface OperatorRequestRow { id: number; club_id: number | null; club_name: string | null; new_club_name: string | null; user_id: string; email: string | null; message: string | null; status: string; created_at: string }
+const OP_KEY = ['admin', 'club-operator-requests'] as const;
+
+/** 대기 중인 운영진 신청. 요청·문의 탭 배지와 구역이 같은 조회를 나눠 쓴다(함수가 아직 없으면 빈 목록).
+ *  운영 탭에서는 다른 숫자 조회가 모두 끝난 뒤 흐름의 맨 끝에서만 받는다(`enabled: false`로 두고 흐름이 refetch). */
+function useOperatorRequests(enabled = true) {
+  const client = useContext(AdminClient);
+  return useQuery({
+    queryKey: OP_KEY, enabled: !!client && enabled, retry: false, staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await client!.rpc('admin_list_operator_requests', { p_status: 'pending' });
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []) as OperatorRequestRow[];
+    },
+  });
+}
+const usePendingOperatorRequests = (): OperatorRequestRow[] => useOperatorRequests().data ?? [];
+
+interface ClubChoice { id: number; name: string; kind: ClubKind }
+function useClubChoices(): ClubChoice[] {
+  const client = useContext(AdminClient);
+  const query = useQuery({
+    queryKey: ['admin', 'club-choices'], enabled: !!client, retry: false, staleTime: Infinity,
+    queryFn: async () => {
+      const { data, error } = await client!.from('clubs').select('id, name, kind').is('removed_at', null).order('name').limit(400);
+      if (error) throw error;
+      return ((data ?? []) as ClubChoice[]).map((row) => ({ ...row, id: Number(row.id) }));
+    },
+  });
+  return query.data ?? [];
+}
+
+function OperatorRequestsSection() {
+  const rows = usePendingOperatorRequests();
+  return <Section title="동아리 운영진 신청" action={rows.length ? <span className={SIDE_INFO}>대기 {rows.length}건</span> : undefined}>
+    {rows.length === 0 ? <Empty>대기 중인 신청이 없어요</Empty>
+      : <div className={BOX}>{rows.map((row) => <OperatorRequestItem key={row.id} row={row} />)}</div>}
+  </Section>;
+}
+
+function OperatorRequestItem({ row }: { row: OperatorRequestRow }) {
+  const client = useContext(AdminClient);
+  const queryClient = useQueryClient();
+  const clubs = useClubChoices();
+  const [mode, setMode] = useState<'approve' | 'reject' | null>(null);
+  const [clubId, setClubId] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const fresh = row.club_id == null;
+  const decide = async (approve: boolean) => {
+    if (busy || !client) return;
+    if (approve && fresh && !clubId) { setError('연결할 동아리를 골라 주세요'); return; }
+    setBusy(true); setError('');
+    const { error: failed } = await client.rpc('admin_decide_operator_request', { p_id: row.id, p_approve: approve, p_club_id: approve && fresh ? Number(clubId) : null, p_reason: approve ? null : reason.trim() || null });
+    setBusy(false);
+    if (failed) { setError(clubOpError(failed)); return; }
+    void queryClient.invalidateQueries({ queryKey: OP_KEY });
+  };
+  return <div className={`${ROW} min-[720px]:items-start`}>
+    <div className={ROW_MAIN}>
+      <p className={ROW_TITLE}>{row.club_name ?? row.new_club_name}{fresh ? <span className={`${BADGE} ml-[6px]`}>새 동아리</span> : null}</p>
+      <p className={ROW_META}>{[row.email, `${ago(row.created_at)} 신청`].filter(Boolean).join(' · ')}</p>
+      {row.message ? <p className={`${ROW_META} whitespace-pre-line`}>{row.message}</p> : null}
+      {mode === 'approve' && fresh ? <label className="mt-[8px] grid gap-[4px] text-[13px] font-medium text-ink-2">연결할 동아리
+        <select className={`${SETTINGS_INPUT} w-full`} value={clubId} onChange={(event) => setClubId(event.currentTarget.value)}>
+          <option value="">동아리 고르기</option>
+          {clubs.map((club) => <option key={club.id} value={club.id}>{club.name} ({CLUB_KIND_LABEL[club.kind]})</option>)}
+        </select></label> : null}
+      {mode === 'reject' ? <label className="mt-[8px] grid gap-[4px] text-[13px] font-medium text-ink-2">거절 이유 (선택)
+        <input className={`${SETTINGS_INPUT} w-full`} maxLength={REJECT_MAX} value={reason} onChange={(event) => setReason(event.currentTarget.value)} /></label> : null}
+      {error ? <p className={`${NOTE_TEXT} mt-[4px] text-danger`} role="alert">{error}</p> : null}
+    </div>
+    <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+      {mode === null ? <>
+        <button type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => { if (fresh) setMode('approve'); else void decide(true); }}>승인</button>
+        <button type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setMode('reject')}>거절</button>
+      </> : <>
+        <button type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => { void decide(mode === 'approve'); }}>{mode === 'approve' ? '승인하기' : '거절하기'}</button>
+        <button type="button" className={TEXT_BUTTON} disabled={busy} onClick={() => { setMode(null); setError(''); }}>취소</button>
+      </>}
+    </div>
+  </div>;
+}
+
+/** 인스타그램 게시물 주소와 동아리·마감만 받아 제보로 올린다(관리자도 제보 글로 올라가 "공식"이 아니다). */
+function ClubQuickRegister() {
+  const client = useContext(AdminClient);
+  const clubs = useClubChoices();
+  const [form, setForm] = useState({ clubId: '', url: '', deadline: '', always: false });
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const tomorrow = new Date(Date.now() + 9 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
+  const set = (patch: Partial<typeof form>) => { setForm((cur) => ({ ...cur, ...patch })); setError(''); setDone(false); };
+  const submit = async () => {
+    if (busy || !client) return;
+    const club = clubs.find((item) => String(item.id) === form.clubId);
+    const url = safeInstagramUrl(form.url.trim());
+    if (!club) { setError('동아리를 골라 주세요'); return; }
+    if (!url) { setError('인스타그램 게시물 주소(www.instagram.com/p/…)를 넣어 주세요'); return; }
+    if (!form.always && !(deadlineIso(form.deadline) && form.deadline >= tomorrow)) { setError('마감일은 내일부터 고를 수 있어요'); return; }
+    setBusy(true);
+    const { error: failed } = await client.rpc('club_submit_recruitment', {
+      p_club_name: club.name, p_category: club.kind, p_deadline: form.always ? null : deadlineIso(form.deadline), p_always_open: form.always,
+      p_apply_url: null, p_instagram_url: url, p_summary: null,
+    });
+    setBusy(false);
+    if (failed) { setError(clubOpError(failed)); return; }
+    setForm({ clubId: form.clubId, url: '', deadline: '', always: false }); setDone(true);
+  };
+  return <Section title="동아리 빠른 등록">
+    <form className={`${BOX} grid gap-[12px] py-[12px]`} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">동아리
+        <select className={`${SETTINGS_INPUT} w-full`} value={form.clubId} onChange={(event) => set({ clubId: event.currentTarget.value })}>
+          <option value="">동아리 고르기</option>
+          {clubs.map((club) => <option key={club.id} value={club.id}>{club.name} ({CLUB_KIND_LABEL[club.kind]})</option>)}
+        </select></label>
+      <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">인스타그램 게시물 주소
+        <input type="url" inputMode="url" className={`${SETTINGS_INPUT} w-full`} placeholder="https://www.instagram.com/p/…" autoComplete="off" value={form.url} onChange={(event) => set({ url: event.currentTarget.value })} /></label>
+      <label className="flex min-h-[44px] items-center gap-[8px] text-[15px]"><input type="checkbox" checked={form.always} onChange={(event) => set({ always: event.currentTarget.checked })} />상시 모집</label>
+      {form.always ? null : <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">마감일
+        <input type="date" className={`${SETTINGS_INPUT} w-full`} min={tomorrow} value={form.deadline} onChange={(event) => set({ deadline: event.currentTarget.value })} /></label>}
+      {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
+      {done ? <p className={NOTE_TEXT} role="status">제보로 올렸어요</p> : null}
+      <div className={FORM_ACTIONS}><span /><button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button></div>
+    </form>
+  </Section>;
+}
+
+/* ── 신고된 동아리 공고 ── */
+interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden?: boolean; source_id?: string | null }
+const isHiddenClubPost = (row: ClubReportRow) => row.hidden === true || row.source_id === 'club-flagged';
+const CLUB_REPORT_KEY = ['admin', 'club-reported-posts'] as const;
+function useClubReports(enabled = true) {
+  const client = useContext(AdminClient);
+  return useQuery({
+    queryKey: CLUB_REPORT_KEY, enabled: !!client && enabled, retry: false, staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await client!.rpc('admin_list_reported_club_posts');
+      if (error) throw error;
+      const rows = (Array.isArray(data) ? data : []) as ClubReportRow[];
+      return [...rows].sort((a, b) => Number(isHiddenClubPost(a)) - Number(isHiddenClubPost(b)) || Number(b.needs_review) - Number(a.needs_review) || b.report_count - a.report_count);
+    },
+  });
+}
+type ClubAction = 'dismiss' | 'close' | 'hide';
+const CLUB_ACTIONS: readonly (readonly [ClubAction, string, string])[] = [['dismiss', '문제없음', '문제없는 글로 보고 신고를 정리할까요?'], ['close', '마감', '이 모집을 마감할까요?'], ['hide', '숨기기', '이 글을 숨길까요?']];
+const CLUB_BOARDS: readonly (readonly ['club-campus' | 'club-federation', string])[] = [['club-campus', '동아리·학회'], ['club-federation', '외부 연합 동아리']];
+function ClubReportsSection() {
+  const client = useContext(AdminClient);
+  const queryClient = useQueryClient();
+  const rows = useClubReports().data ?? [];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const restore = async (row: ClubReportRow, sourceId: string) => {
+    if (busy || !client) return;
+    setBusy(true); setError('');
+    const { error: failed } = await client.rpc('admin_restore_club_post', { p_notice_id: row.notice_id, p_source_id: sourceId });
+    setBusy(false);
+    if (failed) { setError('처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    void queryClient.invalidateQueries({ queryKey: CLUB_REPORT_KEY });
+  };
+  const resolve = async (row: ClubReportRow, action: ClubAction) => {
+    if (busy || !client) return;
+    setBusy(true); setError('');
+    const { error: failed } = await client.rpc('admin_resolve_club_report', { p_notice_id: row.notice_id, p_action: action });
+    setBusy(false);
+    if (failed) { setError('처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    void queryClient.invalidateQueries({ queryKey: CLUB_REPORT_KEY });
+  };
+  return <Section title="신고된 동아리 공고" action={rows.length ? <span className={SIDE_INFO}>{rows.length}건</span> : undefined}>
+    {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
+    {rows.length === 0 ? <Empty>신고된 동아리 공고가 없어요</Empty>
+      : <div className={BOX}>{rows.map((row) => <div key={row.notice_id} className={`${ROW} min-[720px]:items-start`}>
+        <div className={ROW_MAIN}>
+          <p className={ROW_TITLE}>{row.title}{row.needs_review ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>확인 필요</span> : null}</p>
+          <p className={ROW_META}>{[row.club_name, row.official ? '공식' : '제보', row.origin, `신고 ${row.report_count}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+          {isHiddenClubPost(row)
+            ? <><span className={BADGE_TONE.danger}>숨김</span>{CLUB_BOARDS.map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void restore(row, id); }} />)}</>
+            : CLUB_ACTIONS.map(([action, label, question]) => <Confirm key={action} label={label} question={question} danger={action === 'hide'} disabled={busy} onConfirm={() => { void resolve(row, action); }} />)}
+        </div>
+      </div>)}</div>}
+  </Section>;
 }

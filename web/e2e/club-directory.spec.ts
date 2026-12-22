@@ -1,0 +1,160 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// 동아리 찾기: 모집 공고 | 동아리 전환, 관심 스위치, 운영진 신청, 운영진 공식 공고, 모집 중 확인. 서버 호출은 clubApi를 바꿔 기록한다.
+type AppHandle = Record<string, unknown>;
+const SOURCES = [{ id: 'club-campus', name: '동아리·학회', url: 'https://skku-notice-platform.pages.dev/?club=campus', club: true }];
+const NOTICE = { id: 'club-campus/9301', article_no: '9301', title: '[코딩동아리] 공식 신입부원 모집', category: '중앙동아리', deadline: '2099-12-31T14:59:00+00:00', source_id: 'club-campus',
+  url: 'https://www.instagram.com/p/Cabc123/', posted_on: '2026-12-20', pinned: false, first_seen: '2026-12-20T09:00:00+09:00' };
+const SCHOOL = ['skku-notice01', 'cse-notice'];
+
+async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } = {}) {
+  await page.route('**/notices.json', async (route) => {
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sources.push(...SOURCES);
+    data.notices.push(NOTICE);
+    await route.fulfill({ response: res, json: data });
+  });
+  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집해요', body_html: '<p>모집해요</p>', attachments: [] } }));
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(({ school, operator, fail }) => {
+    const app = document.querySelector('notice-app') as unknown as AppHandle & { calls: unknown[][] };
+    const w = window as unknown as { calls: unknown[][] };
+    w.calls = [];
+    const rec = (name: string, ...args: unknown[]) => { w.calls.push([name, ...args]); };
+    const clubs = [
+      { id: 1, name: '코딩 동아리', kind: 'central', campus: '자과', org: null, summary: '알고리즘 스터디', links: [{ type: 'instagram', url: 'https://www.instagram.com/coding_club/' }], op_summary: null, op_links: [] },
+      { id: 2, name: '독서 학회', kind: 'academic', campus: '인사', org: null, summary: '', links: [], op_summary: '매주 한 권을 읽어요', op_links: [] },
+    ];
+    let requests: unknown[] = [];
+    app.clubApi = {
+      loadClubs: async () => clubs, loadFollows: async () => [], loadOpen: async () => new Map([[1, [{ noticeId: 'club-campus/9301', status: 'open' }]]]),
+      follow: async (_u: string, id: number) => { rec('follow', id); if (fail.includes(String(id))) throw { message: 'club_follow_limit' }; },
+      unfollow: async (_u: string, id: number) => { rec('unfollow', id); },
+      myOperatorClubs: async () => operator ? [1] : [], myOperatorRequests: async () => requests,
+      requestOperator: async (clubId: number, _n: string | null, message: string) => { rec('request', clubId, message); requests = [{ id: 7, club_id: clubId, new_club_name: null, status: 'pending', created_at: new Date().toISOString(), decided_at: null, reject_reason: null }]; return 7; },
+      updateProfile: async (id: number, summary: string, links: unknown) => { rec('profile', id, summary, links); },
+      postOfficial: async (id: number, input: unknown) => { rec('post', id, input); return 'club-campus/9400'; },
+      lastPost: async () => ({ apply_url: 'https://forms.gle/last1', instagram_url: null, summary: '지난번 소개', always_open: false, posted_on: '2026-11-01' }),
+      followerCount: async () => 3,
+      closeRecruitment: async (id: string) => { rec('close', id); }, confirmOpen: async (id: string) => { rec('confirm', id); },
+      noticeStatus: async () => null,
+    };
+    Object.assign(app, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, subscriptions: [...school, 'club-campus'], subscriptionsLoading: false, subscriptionsError: '' });
+    if (operator) app.clubDir = { ...(app.clubDir as object), opClubs: new Set([1]), opReady: true };
+  }, { school: SCHOOL, operator: !!opts.operator, fail: opts.fail ?? [] });
+  await page.getByRole('button', { name: /^동아리·학회/ }).first().click();
+}
+const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
+const toDirectory = async (page: Page) => { await page.getByRole('radio', { name: '동아리', exact: true }).click(); await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible(); };
+
+test('동아리 목록: 전환 → 검색·분류 → 관심 스위치 켜고 끄기', async ({ page }) => {
+  await setup(page);
+  await toDirectory(page);
+  const list = page.getByRole('list', { name: '동아리 목록' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(list.getByRole('listitem').filter({ hasText: '코딩 동아리' })).toContainText('모집 중');
+  await expect(list.getByRole('listitem').filter({ hasText: '독서 학회' })).toContainText('매주 한 권을 읽어요');   // 운영진 소개가 먼저
+  await page.getByRole('radio', { name: '학회', exact: true }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('radio', { name: '전체', exact: true }).click();
+  await page.getByRole('searchbox', { name: '동아리 검색' }).first().fill('코딩');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  const sw = page.getByRole('switch', { name: '코딩 동아리 알림 받기' });
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  expect(await calls(page)).toEqual([['follow', 1], ['unfollow', 1]]);
+  // 모집 공고로 돌아오면 목록이 그대로 보인다.
+  await page.getByRole('radio', { name: '모집 공고', exact: true }).click();
+  await expect(page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' })).toBeVisible();
+});
+
+test('관심이 100개를 넘으면 스위치가 되돌아가고 이유를 알려 준다', async ({ page }) => {
+  await setup(page, { fail: ['2'] });
+  await toDirectory(page);
+  const sw = page.getByRole('switch', { name: '독서 학회 알림 받기' });
+  await sw.click();
+  await expect(page.locator('.toast')).toContainText('100개까지');
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+});
+
+test('운영진 신청: 상세 → 운영진이에요 → 메시지 → 신청 → 신청했어요', async ({ page }) => {
+  await setup(page);
+  await toDirectory(page);
+  await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: '코딩 동아리' });
+  await expect(sheet.getByRole('link', { name: '인스타그램' })).toHaveAttribute('href', 'https://www.instagram.com/coding_club/');
+  await expect(sheet.getByRole('button', { name: /코딩동아리\] 공식/ })).toBeVisible();   // 모집 글 목록
+  await expect(sheet.getByRole('heading', { name: '운영진' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: '이 동아리 운영진이에요' }).click();
+  await sheet.getByRole('button', { name: '신청하기' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('한 줄');
+  await sheet.getByLabel('운영진 확인 메시지').fill('이번 학기 회장이에요');
+  await sheet.getByRole('button', { name: '신청하기' }).click();
+  await expect(sheet.getByRole('status')).toContainText('신청했어요');
+  expect(await calls(page)).toEqual([['request', 1, '이번 학기 회장이에요']]);
+});
+
+test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인원', async ({ page }) => {
+  await setup(page, { operator: true });
+  await toDirectory(page);
+  await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: '코딩 동아리' });
+  await expect(sheet.getByRole('button', { name: '이 동아리 운영진이에요' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: '공식 공고 올리기' }).click();
+  await sheet.getByRole('button', { name: '지난 공고 불러오기' }).click();
+  await expect(sheet.getByLabel('지원 링크 (선택)')).toHaveValue('https://forms.gle/last1');
+  await expect(sheet.getByLabel('한 줄 소개 (선택)')).toHaveValue('지난번 소개');
+  await sheet.getByRole('button', { name: '올리기' }).click();
+  await expect(sheet.getByRole('alert').filter({ hasText: '마감일' })).toBeVisible();
+  await sheet.getByRole('switch', { name: '상시 모집' }).click();
+  await sheet.getByRole('button', { name: '올리기' }).click();
+  await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 가요');
+  const [[name, id, input]] = await calls(page) as [string, number, Record<string, unknown>][];
+  expect([name, id]).toEqual(['post', 1]);
+  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: '지난번 소개' });
+});
+
+test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중 확인, 모집 마감, 홍보 문구 복사', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await setup(page, { operator: true });
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
+    app.clubMeta = new Map([['club-campus/9301', { apply: null, always: true, official: true, clubId: 1, instagram: 'https://www.instagram.com/p/Cabc123/', status: 'open', needsConfirm: true }]]);
+  });
+  await page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' }).click();
+  const detail = page.locator('notice-detail-screen').first();
+  await expect(detail.getByText('공식', { exact: true })).toBeVisible();
+  await expect(detail.getByText('모집 중', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('link', { name: /인스타그램에서 보기/ })).toHaveAttribute('href', 'https://www.instagram.com/p/Cabc123/');
+  await detail.getByRole('button', { name: '모집 중이에요' }).click();
+  await expect(detail.getByText('아직 모집 중인가요?')).toHaveCount(0);
+  await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
+  await page.getByRole('button', { name: '에브리타임 홍보 문구 복사' }).click();
+  await expect(page.locator('.toast')).toContainText('복사했어요');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\[코딩 동아리\] 신입 부원을 모집해요[\s\S]*상시 모집/);
+  await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
+  await page.getByRole('button', { name: '모집 마감하기' }).click();
+  await page.getByRole('group', { name: /마감/ }).getByRole('button', { name: '마감하기' }).click();
+  expect((await calls(page)).map((c) => c[0])).toEqual(['confirm', 'close']);
+  await expect(page.locator('.toast')).toContainText('마감했어요');
+});
+
+test('일반 사용자의 공식 아닌 글에는 운영진 메뉴가 없다', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
+    app.clubMeta = new Map([['club-campus/9301', { apply: null, always: false, official: false, clubId: 1, instagram: null, status: 'closing_soon', needsConfirm: false }]]);
+  });
+  await page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' }).click();
+  const detail = page.locator('notice-detail-screen').first();
+  await expect(detail.getByText('제보', { exact: true })).toBeVisible();
+  await expect(detail.getByText('마감 임박', { exact: true })).toBeVisible();
+  await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
+  await expect(page.getByRole('button', { name: '모집 마감하기' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '신고하기' })).toBeVisible();
+});

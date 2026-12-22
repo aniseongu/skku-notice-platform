@@ -13,8 +13,9 @@ import type { GradPart } from './graduation-assessment';
 import { AiConnectHint } from './ai-connect-hint';
 import { GraduationNotes, GraduationSection, type GraduationModel } from './graduation-assessment-view';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, NOTE_MAX, type OpportunityStatus } from './opportunities';
-import { DETAIL_SECTION, IMAGE_MISSING_CLASS, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON } from './cls';
+import { BADGE, DETAIL_SECTION, IMAGE_MISSING_CLASS, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, TEXT_BUTTON } from './cls';
 import { MoreMenu } from './more-menu';
+import { STATUS_CLASS, STATUS_LABEL, type ClubStatus } from './club-directory-model';
 import { TeamSection, type TeamModel } from './team-section';
 import { QuestionsSection, type QuestionsModel } from './questions-section';
 import { cleanHtml, fileType, IMAGE_MISSING, replaceBrokenImage } from './rich';
@@ -41,7 +42,10 @@ export interface NoticeDetailModel {
   /** 톨게이트 현장실습 공고(원문이 학교 로그인이 필요한 페이지). */
   coop?: boolean;
   /** 동아리·학회 모집 글. 상시 모집이면 마감 자리에 "상시 모집"을 적는다. */
-  club?: { alwaysOpen: boolean; origin: string | null; hasApply: boolean; menu?: { mine: boolean; onWithdraw: () => void; onReport: () => void } };
+  club?: { alwaysOpen: boolean; origin: string | null; hasApply: boolean; official?: boolean; status?: ClubStatus | null; instagram?: string | null;
+    menu?: { mine: boolean; onWithdraw: () => void; onReport: () => void };
+    /** 이 동아리 운영진이 자기 공식 글을 볼 때만: 모집 마감, 홍보 문구 복사, "아직 모집 중인가요?" 확인. */
+    operator?: { needsConfirm: boolean; onClose: () => void; onCopy: (channel: 'everytime' | 'instagram') => void; onConfirmOpen: () => void } };
   /** 원문이 학교 로그인이 필요한 학과 게시판(예: 반도체융합공학과). */
   loginOnly?: boolean;
   retry: () => void;
@@ -228,16 +232,32 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     </div> : null}
     <div className="flex items-start gap-[4px]">
       <p className="meta flex min-w-0 flex-wrap gap-[6px] mb-[6px] min-w-0 flex-1 [&>span+span]:before:mr-[6px] [&>span+span]:before:content-['·'] text-[13px] leading-[18px] font-medium text-ink-3"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.source}</span>{guest ? <span><time dateTime={notice.posted_on}>{koreanDate(notice.posted_on)}</time></span> : null}{notice.category ? <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{notice.category}</span> : null}{model.saveCount ? <span>{model.saveCount}명이 저장했어요</span> : null}</p>
-    {model.club?.menu ? <MoreMenu className="-my-[10px] -mr-[8px]" actions={model.club.menu.mine
+    {model.club?.menu ? <MoreMenu className="-my-[10px] -mr-[8px]" actions={model.club.operator
+      ? [
+        ...(model.club.status === 'closed' ? [] : [{ label: '모집 마감하기', confirm: { question: '이 모집을 마감할까요? 되돌릴 수 없어요', label: '마감하기' }, run: model.club.operator.onClose }]),
+        { label: '에브리타임 홍보 문구 복사', run: () => model.club?.operator?.onCopy('everytime') },
+        { label: '인스타그램 홍보 문구 복사', run: () => model.club?.operator?.onCopy('instagram') },
+      ]
+      : model.club.menu.mine
       ? [{ label: '내리기', confirm: { question: '이 모집 공고를 내릴까요?', label: '내리기' }, run: model.club.menu.onWithdraw }]
       : [{ label: '신고하기', confirm: { question: '이 글을 신고할까요? 신고가 모이면 숨겨져요', label: '신고하기' }, run: model.club.menu.onReport }]} /> : null}
     </div>
+    {model.club && model.club.official !== undefined ? <p className="mb-[6px] flex flex-wrap gap-[6px]">
+      <span className={`${BADGE} ${model.club.official ? 'text-accent' : ''}`}>{model.club.official ? '공식' : '제보'}</span>
+      {model.club.status ? <span className={`${BADGE} ${STATUS_CLASS[model.club.status]}`}>{STATUS_LABEL[model.club.status]}</span> : null}
+    </p> : null}
     <h2 className="detail-title text-[20px] leading-[28px] font-bold tracking-[-0.02em]" title={title}>{title}</h2>
     {notice.title_ko ? <p className="detail-original mt-[4px] text-[13px] leading-[19px] text-ink-3" lang="en">{cleanTitle(notice.title)}</p> : null}
     {hasReason ? <p className="detail-reason mt-[10px] text-[14px] leading-[21px] text-ink-2"><Reason interests={interests} ai={ai} rule={model.rule} pending={model.pending} /></p> : null}
     {closed ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold text-ink-3">마감</p> : notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold tabular-nums">{notice.deadline_kind ?? '마감'} {deadlineDetail(notice.deadline)} <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} ml-[6px] text-[14px] leading-[18px] tabular-nums ${passed ? 'font-medium' : 'font-bold'} ${urgent ? 'text-danger' : passed ? 'text-ink-3' : ''}`}>{deadlineText(notice.deadline, model.today)}</span></p> : null}
     {notice.changed_at ? <p className="detail-change mt-[4px] text-[13px] leading-[19px] text-ink-2">{koreanDate(notice.changed_at.slice(0, 10))}에 원문 {notice.change_kind === '제목' ? '제목이' : '본문이'} 바뀌었어요</p> : null}
     {model.club?.hasApply && model.club.origin ? <a className="-ml-[8px] mt-[4px] inline-flex min-h-[44px] items-center rounded-sm px-[8px] text-[14px] font-medium text-accent underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover min-[1080px]:hidden" href={model.club.origin} target="_blank" rel="noopener noreferrer">원문 열기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
+    {model.club?.instagram ? <a className="-ml-[8px] mt-[4px] inline-flex min-h-[44px] items-center rounded-sm px-[8px] text-[14px] font-medium text-accent underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover" href={model.club.instagram} target="_blank" rel="noopener noreferrer">인스타그램에서 보기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
+    {model.club?.operator?.needsConfirm ? <div className="mt-[8px] flex flex-wrap items-center gap-[8px] rounded-md bg-sunken px-[12px] py-[4px]" role="group" aria-label="모집 확인">
+      <p className="m-0 min-w-0 flex-1 text-[14px] font-medium">아직 모집 중인가요?</p>
+      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onConfirmOpen}>모집 중이에요</button>
+      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onClose}>마감할게요</button>
+    </div> : null}
     {model.club?.alwaysOpen && !closed && !notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold">상시 모집</p> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있어요</LockedDetailLine>
       : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
