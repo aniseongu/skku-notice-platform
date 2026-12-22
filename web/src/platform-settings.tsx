@@ -100,6 +100,8 @@ export interface SettingsModel {
   loading: boolean;
   error: string;
   toggle: (id: string, enabled: boolean) => void;
+  /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
+  clubBoards?: { campusNotify: boolean; federation: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
   retry: () => void;
   // 키워드
   keywords: string[];
@@ -610,6 +612,15 @@ function Notifications({ model }: { model: SettingsModel }) {
         {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />
+    {model.userId && model.clubBoards ? <>
+      <Section id="s-club-campus" title="동아리·학회">
+        <SwitchRow label="동아리·학회 모집 알림" description="에브리타임에 올라온 교내 모집 글을 알려요. 끄면 목록에서만 볼 수 있어요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
+      </Section>
+      {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
+        <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체가 섞여 있을 수 있어요.</p>
+        <SwitchRow label="외부 연합 동아리 받기" description="켜면 동아리·학회 탭에 연합 동아리가 보여요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
+      </Section> : null}
+    </> : null}
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">
       {info.loadFailed
         ? <div className="flex flex-col items-start gap-[8px] py-[16px]">

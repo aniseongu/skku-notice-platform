@@ -1,6 +1,7 @@
 // 앱 화면. 상태와 동작은 AppController가 맡고, 이 파일은 구독해서 그리기만 한다.
 // 그림자 DOM을 쓰지 않아 전역 토큰과 글꼴을 그대로 받는다. 학교 글자는 React가 자동으로 이스케이프한다.
 import { LOGIN_REQUIRED_BOARDS } from './skku-boards';
+import { safeEverytimeUrl } from './club-apply';
 import { UpdateBar } from './update-bar';
 import { aiConnectModel } from './ai-connect-model';
 import { loadedSavedReorder, useScreenLoaded, warmScreens } from './lazy-screens';
@@ -12,7 +13,7 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
+import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, GHOST_BUTTON, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
@@ -21,7 +22,7 @@ import { OverlaySheet } from './overlay-sheet';
 import { Empty } from './empty';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
-import { type AppController, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
+import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
 import type { UserProfile } from './profile';
 import { Avatar } from './ui';
 import { InstallBanner, installBannerWanted } from './install-banner';
@@ -42,7 +43,7 @@ import './notice-detail';
 
 const SHORTCUTS: { group: string; items: [string, string[]][] }[] = [
   { group: '목록', items: [['다음 공지', ['J']], ['이전 공지', ['K']], ['원문 열기', ['Enter']], ['저장하기', ['S']], ['상세 칸 닫기', ['Esc']]] },
-  { group: '이동', items: [['성대 공지', ['1']], ['인턴 공고', ['2']], ['현장실습', ['3']], ['저장', ['4']], ['검색', ['/']]] },
+  { group: '이동', items: [['성대 공지', ['1']], ['인턴 공고', ['2']], ['현장실습', ['3']], ['저장', ['4']], ['동아리·학회', ['5']], ['검색', ['/']]] },
   { group: '그 밖', items: [['공지 다시 가져오기', ['R']], ['설정 닫기', ['Esc']], ['단축키 보기', ['?']]] },
 ];
 
@@ -183,7 +184,7 @@ export function NoticeShell({ app }: { app: AppController }) {
           <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('keywords')}>{app.keywords.length ? '키워드 관리하기' : '키워드 추가하기'}</button>
         </SideGroup>
         {/* 현장실습은 출처가 톨게이트 하나라 기관 구분(대기업, 중소기업, 스타트업 등)으로 고른다. */}
-        <SideGroup app={app} id="boards" title={app.tab() === 'intern' ? '인턴 공고 사이트' : app.tab() === 'coop' ? '기관 구분' : '게시판'} count={app.tab() === 'coop' ? app.coopKinds().length : app.tabSources().length}>
+        <SideGroup app={app} id="boards" title={app.tab() === 'intern' ? '인턴 공고 사이트' : app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판'} count={app.tab() === 'coop' ? app.coopKinds().length : app.tab() === 'club' ? app.clubKinds().length : app.tabSources().length}>
           {boardChoices(app).map((b) => <SideItem key={b.id} label={b.label} count={null} active={!settings && activeChoice(app) === b.id}
             onClick={() => { pickChoice(app, b.id); if (settings) app.leaveSettings(); }} />)}
           {app.tab() === 'all' ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('notifications')}>게시판 더 고르기</button> : null}
@@ -253,7 +254,7 @@ export function NoticeShell({ app }: { app: AppController }) {
         <div className="detail-actions flex min-w-0 gap-[8px]">
           <SaveButton app={app} notice={selected} />
           <ShareButton app={app} notice={selected} />
-          <a className={SOLID_BUTTON} href={safeUrl(selected.url)} target="_blank" rel="noopener" aria-keyshortcuts="Enter">{openLabel(app, selected)}<Kbd keys={['Enter']} className="ml-[8px] max-[1079px]:hidden" onSolid /></a>
+          <OpenActions app={app} notice={selected} wide />
         </div>
       </> : null}>
         {usesDetailPane ? missing : null}
@@ -290,15 +291,33 @@ function BottomSheets({ app, blocked }: { app: AppController; blocked: boolean }
 }
 
 /** 원문 링크 글자. 현장실습은 톨게이트 로그인이 필요한 페이지라서 그 사실이 보이게 한다. */
-const openLabel = (app: AppController, notice: Notice) => app.kindOf(notice) === 'coop' ? '톨게이트에서 신청하기' : '원문 열기';
+const openLabel = (app: AppController, notice: Notice) => app.kindOf(notice) === 'coop' ? '톨게이트에서 신청하기' : app.kindOf(notice) === 'club' ? '에브리타임에서 보기' : '원문 열기';
+
+/** 상세의 원문 열기. 동아리·학회 글은 지원서가 있으면 "지원하기"를 앞에 두고 에브리타임 원글은 보조로 둔다(링크는 검사를 통과한 것만). */
+function OpenActions({ app, notice, wide = false }: { app: AppController; notice: Notice; wide?: boolean }) {
+  const club = app.kindOf(notice) === 'club';
+  useEffect(() => { if (club) app.loadClubMeta(notice); }, [club, notice.id]);
+  const kbd = wide ? <Kbd keys={['Enter']} className="ml-[8px] max-[1079px]:hidden" onSolid /> : null;
+  const editing = '[.list-pane:has([data-qe-editing])_&]:bg-sunken [.list-pane:has([data-qe-editing])_&]:text-ink [.list-pane:has([data-qe-editing])_&]:active:bg-hover';
+  if (!club) return <a className={wide ? SOLID_BUTTON : `${SOLID_BUTTON} ${editing}`} href={safeUrl(notice.url)} target="_blank" rel="noopener" aria-keyshortcuts={wide ? 'Enter' : undefined}>{openLabel(app, notice)}{kbd}</a>;
+  const meta = app.clubMeta.get(notice.id);
+  const apply = meta && meta !== 'loading' ? meta.apply : null;
+  const origin = safeEverytimeUrl(notice.url);
+  return <>
+    {apply ? <a className={SOLID_BUTTON} href={apply} target="_blank" rel="noopener noreferrer">지원하기</a> : null}
+    {origin ? <a className={apply ? GHOST_BUTTON : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
+  </>;
+}
 
 const TOAST_ACTION = '[@media(hover:hover)]:hover:opacity-80 active:opacity-80 inline-flex min-h-[44px] items-center text-inherit [font:inherit]';
 const boardChoices = (app: AppController) => app.tab() === 'coop'
   ? [{ id: 'all', label: '모든 기관' }, ...app.coopKinds().map((kind) => ({ id: kind, label: kind }))]
+  : app.tab() === 'club'
+    ? [{ id: 'all', label: '전체' }, ...app.clubKinds().map((kind) => ({ id: kind, label: kind }))]
   : [{ id: 'all', label: app.tab() === 'intern' ? '모든 사이트' : '모든 게시판' },
     ...app.tabSources().map((s) => ({ id: s.id, label: boardName(s, s.id) }))];
-const activeChoice = (app: AppController) => app.tab() === 'coop' ? app.activeCoopKind() : app.activeBoard();
-const pickChoice = (app: AppController, id: string) => app.tab() === 'coop' ? app.setCoopKind(id) : app.setBoard(id);
+const activeChoice = (app: AppController) => app.tab() === 'coop' ? app.activeCoopKind() : app.tab() === 'club' ? app.activeClubKind() : app.activeBoard();
+const pickChoice = (app: AppController, id: string) => app.tab() === 'coop' ? app.setCoopKind(id) : app.tab() === 'club' ? app.setClubKind(id) : app.setBoard(id);
 
 function exploreModel(app: AppController): ExploreModel {
   const status = app.exploreStatus();
@@ -337,11 +356,15 @@ function settingsModel(app: AppController, pending: boolean) {
     pending, section: app.settingsSection, openSection: (section: string | null) => app.openSettingsSection(section),
     theme: app.theme, setTheme: (theme: 'auto' | 'light' | 'dark') => app.setTheme(theme),
     canInstall: !!app.install && !isStandalone(), manualInstall: ((mode) => (mode === 'prompt' || mode === 'none' ? null : mode))(installMode(navigator.userAgent, isStandalone(), !!app.install)), install: () => { void app.runInstall(); }, showShortcuts: () => { app.shortcutsOpen = true; },
-    sources: app.sources.filter((source) => !source.external).map((source) => ({ id: source.id, label: boardName(source, source.id), shared_board: source.shared_board })),
+    sources: app.sources.filter((source) => !source.external && !source.club).map((source) => ({ id: source.id, label: boardName(source, source.id), shared_board: source.shared_board })),
     boardOrder: { boards: applyBoardOrder(app.schoolSources(subscriptions), app.cachedSetting('boardOrder') ?? app.boardOrder).map((source) => ({ id: source.id, label: boardName(source, source.id) })),
       status: app.authUserId && app.boardOrderAccount ? app.boardOrderStatus : '' as const, move: (ids: string[]) => app.setBoardOrder(ids) },
     subscriptions: subscriptions ?? app.subscriptions, loading: app.subscriptionsLoading || (!!subscriptions && !app.subscriptionsError), error: app.subscriptionsError,
     toggle: (id: string, enabled: boolean) => { void app.toggleSubscription(id, enabled); },
+    clubBoards: app.sources.some((source) => source.club && source.id === 'club-campus') && app.subscriptions.includes('club-campus')
+      ? { campusNotify: app.clubNotify['club-campus'] === true, federation: app.subscriptions.includes(CLUB_FEDERATION), hasFederation: app.sources.some((source) => source.id === CLUB_FEDERATION),
+        setCampusNotify: (enabled: boolean) => { void app.setClubNotify('club-campus', enabled); },
+        setFederation: (enabled: boolean) => { void app.toggleSubscription(CLUB_FEDERATION, enabled); } } : undefined,
     retry: () => {
       if (app.authUserId) { app.subscriptionsLoading = true; app.subscriptionsError = ''; void app.refreshSubscriptions(app.authUserId, app.subscriptionsEpoch); }
     },
@@ -446,6 +469,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
         all: ['이 게시판에 공지가 없어요', '다른 게시판을 골라 보세요'],
         intern: ['이 사이트에 공고가 없어요', '다른 사이트를 골라 보세요'],
         coop: ['지금 신청할 수 있는 현장실습이 없어요', '새 공고가 올라오면 여기에 보여요'],
+        club: ['지금 모집 중인 동아리·학회가 없어요', '새 모집 글이 올라오면 여기에 보여요'],
         saved: ['저장한 공지가 없어요', '공지를 열어 저장하면 여기에 모여요'],
       }[app.tab()];
       return <Empty title={heading} body={body} />;
@@ -484,7 +508,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
         const cached = app.summaries.get(notice.id);
         const rowNotice = withMyDeadline(notice, cached && cached !== 'loading' ? cached : null);
         // 현장실습 탭에서는 모든 줄의 출처가 탭 이름과 같아 알려 주는 게 없으므로 보이지 않는다(저장 탭에서는 보인다).
-        const source = app.tab() === 'coop' ? '' : app.sourceName(notice);
+        const source = app.tab() === 'coop' || app.tab() === 'club' ? '' : app.sourceName(notice);
         return { notice: rowNotice, source,
           read: app.isRead(notice), saved: app.isSaved(notice), current: app.sharedDetail === notice.id || (app.isWide && app.detailOpen && app.shownId === notice.id),
           selected: app.selectedReads.includes(notice.id), dim: ai?.verdict === 'not_relevant' && !interests.length,
@@ -598,8 +622,9 @@ function SortSelect({ app }: { app: AppController }) {
           else if (option.id === 'custom') return;
           else if (app.view === 'intern') app.internSort = option.id;
           else if (app.view === 'coop') app.coopSort = option.id;
+          else if (app.view === 'club') app.clubSort = option.id;
           else app.sort = option.id;
-          remember(app.view === 'saved' ? 'saved-sort' : app.view === 'intern' ? 'intern-sort' : app.view === 'coop' ? 'coop-sort' : 'notice-sort', option.id);
+          remember(app.view === 'saved' ? 'saved-sort' : app.view === 'intern' ? 'intern-sort' : app.view === 'coop' ? 'coop-sort' : app.view === 'club' ? 'club-sort' : 'notice-sort', option.id);
           app.listChanged();
           app.sortMenuOpen = false;
           history.replaceState(null, '', `${location.pathname}?tab=${app.tab()}&sort=${option.id === 'custom' ? 'latest' : option.id}`);
@@ -647,7 +672,7 @@ function StatusSelect({ app }: { app: AppController }) {
 function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: boolean }) {
   const boards = boardChoices(app);
   const current = boards.find((b) => b.id === activeChoice(app))?.label ?? boards[0].label;
-  const aria = app.tab() === 'coop' ? '기관 구분' : '게시판';
+  const aria = app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판';
   return <div className={`board-picker narrow-only relative min-[720px]:hidden! ${toolbar ? 'min-w-[64px] flex-initial' : 'flex-none'}`} onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) app.boardMenuOpen = false;
   }}>
@@ -689,6 +714,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
+    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always }; })() : undefined,
     loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),
     retry: () => app.retryBody(notice),
@@ -715,7 +741,7 @@ function ReadingView({ app, notice }: { app: AppController; notice: Notice }) {
     <div className="read-actions glass fixed inset-x-0 bottom-0 z-[3] flex gap-[8px] border-t border-line px-[var(--gutter)] pt-[12px] pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1 [&>:is(.save-button,.share-button)]:flex-none">
       <SaveButton app={app} notice={notice} />
       <ShareButton app={app} notice={notice} />
-      <a className={`${SOLID_BUTTON} [.list-pane:has([data-qe-editing])_&]:bg-sunken [.list-pane:has([data-qe-editing])_&]:text-ink [.list-pane:has([data-qe-editing])_&]:active:bg-hover`} href={safeUrl(notice.url)} target="_blank" rel="noopener">{openLabel(app, notice)}</a>
+      <OpenActions app={app} notice={notice} />
     </div>
   </Fragment>;
 }

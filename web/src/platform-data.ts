@@ -34,7 +34,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: { value: Fee
   // external, coop 컬럼이 아직 없는 데이터베이스에서도 피드가 깨지지 않게 한 칸씩 줄여 다시 읽는다.
   const readSources = async () => {
     const read = (columns: string) => client.from('platform_sources').select(columns).order('id');
-    for (const columns of ['id,name,url,last_success_at,external,coop,shared_board', 'id,name,url,last_success_at,external,coop', 'id,name,url,last_success_at,external']) {
+    for (const columns of ['id,name,url,last_success_at,external,coop,shared_board,club', 'id,name,url,last_success_at,external,coop,shared_board', 'id,name,url,last_success_at,external,coop', 'id,name,url,last_success_at,external']) {
       const result = await read(columns);
       if (!result.error) return result;
     }
@@ -60,7 +60,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: { value: Fee
     ? [sourcesRead!, { data: known!.notices as unknown[], error: null as unknown }]
     : await Promise.all([sourcesRead ?? readSources(), readNotices()]);
   if (sourceResult.error || noticeResult.error || !sourceResult.data?.length || !noticeResult.data?.length) return null;
-  const sourceRows = sourceResult.data as unknown as { id: string; name: string; url: string; last_success_at: string | null; external?: boolean; coop?: boolean; shared_board?: boolean }[];
+  const sourceRows = sourceResult.data as unknown as { id: string; name: string; url: string; last_success_at: string | null; external?: boolean; coop?: boolean; club?: boolean; shared_board?: boolean }[];
   // 일시 중지한 게시판은 더 수집하지 않으니, 외부 중계 게시판(FRESHNESS_EXCLUDED)은 지연이 전체를 끌어내리지 않게 기준 시각에서 뺀다.
   const successes = sourceRows.filter((source) => !PAUSED_SOURCES.has(source.id) && !FRESHNESS_EXCLUDED.has(source.id))
     .map((source) => source.last_success_at).filter((v): v is string => Boolean(v));
@@ -70,7 +70,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: { value: Fee
   const notices = [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()];
   if (memo) memo.value = signature ? { signature, at: reuse ? known!.at : now, notices } : null;
   return { version: 1, generated_at: generatedAt,
-    sources: sourceRows.map(({ id, name, url, external, coop, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),
+    sources: sourceRows.map(({ id, name, url, external, coop, club, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(club === true ? { club: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),
     // 쪽 사이에 행이 끼어들어 경계 행이 두 번 올 수 있으니 id로 한 번만 남긴다(React key 중복 방지).
     notices };
 }

@@ -34,7 +34,7 @@ function setup({ owner = null, cached = null } = {}) {
   });
   const app = Object.assign(new Controller(), {
     authUserId: owner, bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, feedSeq: 0, generatedAt: 'old', board: 'all',
-    hasCoop: () => true, syncStates() {}, tab: () => 'saved', requestUpdate() {},
+    hasCoop: () => true, clubSourceIds: () => [], clubTabShown: () => false, syncStates() {}, tab: () => 'saved', requestUpdate() {},
   });
   return { app, requests, writes };
 }

@@ -54,7 +54,7 @@ export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = f
     <div className="pane-head brand min-[720px]:-mx-[12px] min-[720px]:mt-0 min-[720px]:mb-[12px] min-[720px]:flex min-[720px]:h-[var(--head-h)] min-[720px]:flex-none min-[720px]:items-center min-[720px]:gap-[8px] min-[720px]:border-b min-[720px]:border-line min-[720px]:px-[24px] min-[720px]:text-[17px] min-[720px]:font-bold min-[720px]:tracking-[-0.02em] min-[720px]:[&_.brand-mark]:text-accent min-[720px]:[&_.brand-mark]:size-[32px]"><BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" /></div>
     <nav className="side-group flex flex-col gap-[1px]" aria-label="보기">
       {tabs.map((tab) => <SideItem key={tab.id} label={tab.label} count={counts[tab.id] ?? null} active={active === tab.id}
-        onClick={() => onPick(tab.id)} shortcut={shortcuts ? String(TABS.indexOf(tab) + 1) : undefined} icon={tab.icon} />)}
+        onClick={() => onPick(tab.id)} shortcut={shortcuts ? ({ all: '1', intern: '2', coop: '3', saved: '4', club: '5' } as const)[tab.id] : undefined} icon={tab.icon} />)}
     </nav>
     {children}
   </aside>;
@@ -82,6 +82,8 @@ export function ReadingHeader({ onBack, actions, backLabel = '목록으로' }: {
 
 /** 공유 단추: 휴대폰은 기기의 공유 창(카카오톡·메시지 등), 공유 창이 없는 PC 브라우저는 링크 복사 */
 export function ShareButton({ app, notice }: { app: AppController; notice: Notice }) {
+  // 동아리·학회 글은 로그인 없이 볼 수 없어(에브리타임 글) 공유 링크가 미리보기를 약속하지 않게 공유 단추를 두지 않는다.
+  if (app.kindOf(notice) === 'club') return null;
   return <button type="button" className="icon-button share-button grid place-items-center flex-none size-[44px] rounded-md border border-line bg-surface text-ink active:bg-hover disabled:text-ink-3 min-[720px]:size-[36px] min-[720px]:rounded-sm [@media(hover:hover)]:[&:hover:not(:disabled)]:bg-hover"
     aria-label="공유하기" title="공유하기" onClick={() => { void app.share(notice); }}><Icon name={app.linkCopied ? 'check' : 'share'} /></button>;
 }

@@ -15,6 +15,7 @@ const reasons = {
   all: '로그인하면 내 게시판 공지를 모아 볼 수 있어요',
   intern: '로그인하면 인턴 공고를 한곳에서 볼 수 있어요',
   coop: '로그인하면 모집 중인 현장실습을 볼 수 있어요',
+  club: '로그인하면 모집 중인 동아리·학회를 볼 수 있어요',
   saved: '로그인하면 저장한 공지를 모아 볼 수 있어요',
 };
 
@@ -83,7 +84,7 @@ export function NoticePreview({ app }: { app: AppController }) {
   }} /> : <SharedNoticeEmpty guest failed={state.status === 'error'} onAction={state.status === 'error' ? () => { void app.loadPreview(); } : app.leavePreview} />;
 
   if (desktop) return <div className={`app notice-preview ${DESKTOP_GRID} ${THREE_COLUMNS} ${SHARED_COLUMNS}`}>
-    <NoticeSidebar tabs={TABS} active={tab} onPick={setPickedTab} />
+    <NoticeSidebar tabs={TABS.filter((item) => item.id !== 'club')} active={tab} onPick={setPickedTab} />
     <main className="list-pane min-h-0 overflow-y-auto border-r border-line bg-surface">
       <header className={TOPBAR}><h1 className="text-[21px] leading-[28px]">{TABS.find((item) => item.id === tab)?.label}</h1></header>
       <section aria-label="로그인 안내" className="mx-auto w-full max-w-[440px] p-[24px] min-[1080px]:pt-[40px]">

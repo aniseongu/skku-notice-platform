@@ -17,13 +17,17 @@ function earlier(a: Notice, b: Notice): boolean {
   return left !== right ? left < right : a.id < b.id;
 }
 
-export function dropDuplicates(list: readonly Notice[]): Notice[] {
+/** 동아리·학회 글(club)은 같은 종류끼리만 묶는다. 학교 공지를 옮긴 동아리 글이 학교 공지를 가리거나 가려지지 않게 한다. */
+export type ClubTest = (notice: Notice) => boolean;
+const group = (isClub: ClubTest | undefined, notice: Notice) => (isClub?.(notice) ? 'c' : 's');
+
+export function dropDuplicates(list: readonly Notice[], isClub?: ClubTest): Notice[] {
   // 열쇠(제목 열쇠, 그림 글자 열쇠)마다 글을 모은다. 두 열쇠 중 하나라도 같으면 같은 글이다.
   const groups = new Map<string, Notice[]>();
   const add = (key: string, notice: Notice) => { const group = groups.get(key); if (group) group.push(notice); else groups.set(key, [notice]); };
   for (const notice of list) {
-    if (notice.dup_key) add(`k:${notice.dup_key}`, notice);
-    if (notice.dup_text_key) add(`t:${notice.dup_text_key}`, notice);
+    if (notice.dup_key) add(`${group(isClub, notice)}k:${notice.dup_key}`, notice);
+    if (notice.dup_text_key) add(`${group(isClub, notice)}t:${notice.dup_text_key}`, notice);
   }
   const hidden = new Set<string>();
   for (const group of groups.values()) {
@@ -36,12 +40,12 @@ export function dropDuplicates(list: readonly Notice[]): Notice[] {
 }
 
 /** 같은 공지끼리 서로 찾는 색인(글 번호 → 같은 공지인 다른 글들). 읽음과 저장을 묶음 전체에 맞출 때 쓴다. 순서와 상관없이 서로 같은 글이다. */
-export function groupMates(list: readonly Notice[]): Map<string, Notice[]> {
+export function groupMates(list: readonly Notice[], isClub?: ClubTest): Map<string, Notice[]> {
   const groups = new Map<string, Notice[]>();
   const add = (key: string, notice: Notice) => { const group = groups.get(key); if (group) group.push(notice); else groups.set(key, [notice]); };
   for (const notice of list) {
-    if (notice.dup_key) add(`k:${notice.dup_key}`, notice);
-    if (notice.dup_text_key) add(`t:${notice.dup_text_key}`, notice);
+    if (notice.dup_key) add(`${group(isClub, notice)}k:${notice.dup_key}`, notice);
+    if (notice.dup_text_key) add(`${group(isClub, notice)}t:${notice.dup_text_key}`, notice);
   }
   const mates = new Map<string, Map<string, Notice>>();
   for (const group of groups.values()) {

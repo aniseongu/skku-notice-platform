@@ -24,7 +24,7 @@ export async function saveListCache(userId: string, data: ListCache, store: Stor
     const notices = data.notices.slice(0, 1000).map((n) => pick(n, noticeFields));
     const ids = new Set(notices.map((n) => n.id));
     const entries = <T, U>(map: Map<string, T>, select: (value: T) => U) => Array.from(map).filter(([id]) => ids.has(id)).map(([id, value]) => [id, select(value)]);
-    await store.set(key(userId), { version: 1, generatedAt: data.generatedAt, sources: data.sources.map((s) => pick(s, ['id', 'name', 'url', 'external', 'coop', 'shared_board'])), notices,
+    await store.set(key(userId), { version: 1, generatedAt: data.generatedAt, sources: data.sources.map((s) => pick(s, ['id', 'name', 'url', 'external', 'coop', 'club', 'shared_board'])), notices,
       subscriptions: [...data.subscriptions], keywords: [...data.keywords], boardOrder: [...data.boardOrder],
       deadlines: entries(data.deadlines, (v) => pick(v, ['deadline', 'deadlineKind'])),
       judgments: entries(data.judgments, (v) => pick(v, ['verdict', 'reason', 'model', 'deadline', 'deadlineKind'])),

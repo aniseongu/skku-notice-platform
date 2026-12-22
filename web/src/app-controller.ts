@@ -20,7 +20,7 @@ import { AccountChanged, createTeamApi, isTeamNotice, isTeamUnavailable, teamErr
 import type { TeamModel } from './team-section';
 import { EMPTY_EXPERIENCES, createQuestionsApi, isQeUnavailable, qeErrorMessage, type ExperienceInput, type Experiences, type Question, type QuestionsApi, type QuestionsSessionGuard } from './questions';
 import type { QuestionsModel, ReviewDraft } from './questions-section';
-import { loadSubscriptions, setSubscription } from './source-subscriptions';
+import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -61,15 +61,20 @@ import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
+import { safeApplyUrl } from './club-apply';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
 const coopKindOf = (notice: { category: string | null }) => notice.category || '기타 기관';
-export type Tab = 'all' | 'intern' | 'coop' | 'saved';
+export type Tab = 'all' | 'intern' | 'coop' | 'club' | 'saved';
+/** 동아리·학회 분류 표시(platform_notices.category). 연합 동아리는 club-federation을 구독했을 때만 고를 수 있다. */
+const CLUB_KIND_ORDER = ['중앙동아리', '단과대 동아리', '학회', '연합 동아리'];
+const clubKindOf = (notice: { category: string | null }) => CLUB_KIND_ORDER.includes(notice.category ?? '') ? notice.category! : '동아리';
+export const CLUB_FEDERATION = 'club-federation';
 export type View = Tab | 'settings';
 type ReloadScreen = Pick<AppController, 'view' | 'listTab' | 'selectedId' | 'detailOpen' | 'openedId' | 'sharedDetail'
-  | 'board' | 'coopKind' | 'keyword' | 'query' | 'unreadOnly' | 'graduationOnly' | 'opportunityFilter'
-  | 'sort' | 'internSort' | 'coopSort' | 'savedSort'>;
+  | 'board' | 'coopKind' | 'clubKind' | 'keyword' | 'query' | 'unreadOnly' | 'graduationOnly' | 'opportunityFilter'
+  | 'sort' | 'internSort' | 'coopSort' | 'clubSort' | 'savedSort'>;
 type ReloadState = { savedAt: number; account: string | null; href: string; notice: string | null; screen: ReloadScreen; scroll: ScrollSnapshot };
 const RELOAD_SCREEN = 'update-screen';
 
@@ -90,6 +95,8 @@ export const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'intern', label: '인턴 공고', icon: 'briefcase' },
   // 톨게이트 현장실습(학교 로그인이 필요해 서버 가져오기로 채운다). 인턴 공고 탭에는 섞이지 않는다.
   { id: 'coop', label: '현장실습', icon: 'user-check' },
+  // 에브리타임에서 모은 동아리·학회 모집 글. 구독한 동아리 게시판이 있을 때만 보이고 성대 공지에는 섞이지 않는다.
+  { id: 'club', label: '동아리·학회', icon: 'calendar' },
   { id: 'saved', label: '저장', icon: 'bookmark' },
 ];
 const GENERIC_INTERN = /^(인턴|인턴십|인턴쉽|intern|internship)$/i;
@@ -186,14 +193,14 @@ export function remember(key: string, value?: string): string | null {
   return value ?? null;
 }
 
-function loadSort(tab: 'all' | 'intern' | 'coop'): Sort {
+function loadSort(tab: 'all' | 'intern' | 'coop' | 'club'): Sort {
   const params = new URLSearchParams(location.search);
   if (tab === 'all' && params.get('tab') === 'deadline') return 'deadline';
   const requested = params.get('sort');
   if (normalizeTab(params.get('tab') ?? remember('tab')) === tab && (requested === 'latest' || requested === 'deadline')) return requested;
-  const saved = remember(tab === 'intern' ? 'intern-sort' : tab === 'coop' ? 'coop-sort' : 'notice-sort');
+  const saved = remember(tab === 'intern' ? 'intern-sort' : tab === 'coop' ? 'coop-sort' : tab === 'club' ? 'club-sort' : 'notice-sort');
   // 현장실습은 접수마감이 빠른 순이 기본이다(신청 기간이 있는 공고라서).
-  return saved === 'latest' || saved === 'deadline' ? saved : tab === 'coop' ? 'deadline' : 'latest';
+  return saved === 'latest' || saved === 'deadline' ? saved : tab === 'coop' || tab === 'club' ? 'deadline' : 'latest';
 }
 
 function loadBoardOrder(): string[] {
@@ -254,7 +261,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -483,6 +490,9 @@ export class AppController extends Reactive {
   coopSort: Sort = loadSort('coop');
   /** 현장실습 기관 구분(대기업, 중소기업, 스타트업 등). 'all'이면 모두. */
   coopKind = remember('coop-kind') ?? 'all';
+  clubSort: Sort = loadSort('club');
+  /** 동아리·학회 분류 고르기(중앙동아리·단과대 동아리·학회·연합 동아리). 'all'이면 모두. */
+  clubKind = remember('club-kind') ?? 'all';
   savedSort: SavedSort = ((v) => v === 'deadline' || v === 'custom' ? v : 'latest')(remember('saved-sort'));
   unreadOnly = remember('view-unread') === '1';
   selecting = savedSelection() !== null;
@@ -645,9 +655,9 @@ export class AppController extends Reactive {
     const id = this.view !== 'settings' ? this.sharedDetail ?? this.openedId ?? (this.usesDetailPane && this.detailOpen ? selectedId : null) : null;
     const saved: ReloadState = { savedAt: Date.now(), account: this.authUserId, href: location.href, notice: isNoticeId(id) ? id : null, scroll: captureScroll(), screen: {
       view: this.view, listTab: this.listTab, selectedId, detailOpen: this.detailOpen, openedId: this.openedId, sharedDetail: this.sharedDetail,
-      board: this.board, coopKind: this.coopKind, keyword: this.keyword, query: this.query, unreadOnly: this.unreadOnly,
+      board: this.board, coopKind: this.coopKind, clubKind: this.clubKind, keyword: this.keyword, query: this.query, unreadOnly: this.unreadOnly,
       graduationOnly: this.graduationOnly, opportunityFilter: this.opportunityFilter,
-      sort: this.sort, internSort: this.internSort, coopSort: this.coopSort, savedSort: this.savedSort,
+      sort: this.sort, internSort: this.internSort, coopSort: this.coopSort, clubSort: this.clubSort, savedSort: this.savedSort,
     } };
     try { sessionStorage.setItem(RELOAD_SCREEN, JSON.stringify(saved)); } catch { return false; }
     skipPagehideScroll();
@@ -700,6 +710,7 @@ export class AppController extends Reactive {
     remember('notice-sort', this.sort);
     remember('intern-sort', this.internSort);
     remember('coop-sort', this.coopSort);
+    remember('club-sort', this.clubSort);
     applyTheme(this.theme);
     // 구글 화면에서 취소하고 돌아오면 주소에 오류가 붙는다. 조용히 지운다(오류 문구 없음).
     if (authClient && /[?&#](error|error_description)=/.test(location.search + location.hash)) history.replaceState(history.state, '', cleanReturnUrl());
@@ -749,6 +760,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
+          this.clubNotify = {}; this.clubMeta = new Map();
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -958,6 +970,7 @@ export class AppController extends Reactive {
         if (shared) this.selectSharedTab(shared);
       }
       remember('has-coop', this.hasCoop() ? '1' : '0');
+      remember('has-club', this.clubSourceIds().length ? '1' : '0');
       if (userId && !initial) {
         if (this.byokBackfill > 0) this.byokPoll?.refetch();   // 판정 채우기 남은 수는 공지 새로고침 때마다 한 번 더 읽는다(수만 읽는 작은 요청)
         void this.refreshMyDeadlines(userId, epoch);
@@ -993,6 +1006,10 @@ export class AppController extends Reactive {
       if (this.notices.length) this.showToast('새 목록을 받지 못했어요. 잠시 뒤 새로고침해 주세요');
     } finally {
       if (current()) this.loading = false;
+    }
+    // 동아리·학회 게시판 구독이 없어져 메뉴에서 사라졌는데 그 보기에 있으면 성대 공지로 옮긴다.
+    if (!this.failed && this.tab() === 'club' && !this.clubTabShown() && !this.sharedDetail && !this.openedId && !(this.detailOpen && this.selectedId)) {
+      if (this.view === 'settings') this.listTab = 'all'; else this.setView('all');
     }
     // 현장실습이 모두 마감돼 메뉴에서 사라졌는데 그 보기에 있으면 성대 공지로 옮긴다.
     if (!this.failed && this.tab() === 'coop' && !this.hasCoop() && !this.sharedDetail && !this.openedId && !(this.detailOpen && this.selectedId)) {
@@ -1110,7 +1127,7 @@ export class AppController extends Reactive {
   private selectSharedTab(notice: Notice): void {
     if (this.restoredSharedId === notice.id) return;
     const kind = this.kindOf(notice);
-    const tab = kind === 'coop' && !this.hasCoop() ? (this.tab() === 'coop' ? 'all' : this.tab()) : kind;
+    const tab = kind === 'club' ? (this.tab() === 'club' ? 'club' : this.clubTabShown() ? 'club' : this.tab()) : kind === 'coop' && !this.hasCoop() ? (this.tab() === 'coop' ? 'all' : this.tab()) : kind;
     if (this.view === 'settings' || this.view === tab) return;
     this.view = this.listTab = tab;
     this.selecting = false; this.selectedReads = [];
@@ -1344,7 +1361,7 @@ export class AppController extends Reactive {
   /** 같은 공지로 묶인 다른 글들(읽음과 저장을 묶음 전체에 맞춘다). 목록을 새로 받았을 때만 다시 만든다. */
   private matesCache: { source: Notice[]; map: Map<string, Notice[]> } | null = null;
   mates(id: string): Notice[] {
-    if (this.matesCache?.source !== this.notices) this.matesCache = { source: this.notices, map: groupMates(this.notices) };
+    if (this.matesCache?.source !== this.notices) this.matesCache = { source: this.notices, map: groupMates(this.notices, this.isClubNotice) };
     return this.matesCache.map.get(id) ?? [];
   }
 
@@ -1561,7 +1578,7 @@ export class AppController extends Reactive {
 
   /** 상세에 팀원 모집 구역을 보일지: 로그인했고, 팀을 꾸릴 만한 공고이고, 서버에 기능이 있을 때. */
   teamShown(notice: Notice): boolean {
-    return !!this.authUserId && !this.teamUnavailable && this.kindOf(notice) !== 'coop' && isTeamNotice(notice);
+    return !!this.authUserId && !this.teamUnavailable && !['coop', 'club'].includes(this.kindOf(notice)) && isTeamNotice(notice);
   }
 
   private teamApi(): TeamApi | null { return this.teamApiOverride ?? (authClient ? createTeamApi(authClient) : null); }
@@ -1638,7 +1655,7 @@ export class AppController extends Reactive {
 
   /** 상세에 질문·경험 구역을 보일지: 로그인했고, 서버에 기능이 있고, 부를 수 있는 연결이 있을 때. */
   qeShown(notice: Notice): boolean {
-    return !!this.authUserId && !this.qeUnavailable && this.kindOf(notice) !== 'coop' && !!this.qeApi();
+    return !!this.authUserId && !this.qeUnavailable && !['coop', 'club'].includes(this.kindOf(notice)) && !!this.qeApi();
   }
 
   private qeApi(): QuestionsApi | null { return this.qeApiOverride ?? (authClient ? createQuestionsApi(authClient) : null); }
@@ -1905,7 +1922,7 @@ export class AppController extends Reactive {
 
   private isWaiting(n: Notice): boolean {
     const justSubscribed = this.sharedDetail === n.id && this.subscribedShareId === n.id;
-    return !justSubscribed && !this.keepReading(n.id) && this.kindOf(n) !== 'coop' && this.judgePending(n);
+    return !justSubscribed && !this.keepReading(n.id) && !['coop', 'club'].includes(this.kindOf(n)) && this.judgePending(n);
   }
 
 
@@ -2186,7 +2203,7 @@ export class AppController extends Reactive {
 
   canReorderSaved(): boolean {
     if (this.opportunityFilter !== 'all' || this.query || this.keyword || this.unreadOnly || (this.graduationOnly && this.gradEnabled())) return false;
-    return this.visible().length === dropDuplicates(this.decorated(this.savedNotices())).length;
+    return this.visible().length === dropDuplicates(this.decorated(this.savedNotices()), this.isClubNotice).length;
   }
 
   startReordering() {
@@ -2237,16 +2254,16 @@ export class AppController extends Reactive {
     const saved = this.decorated(this.savedNotices());
     const savedIds = new Set(saved.map((notice) => notice.id));
     const known = this.notices.filter((notice) => !savedIds.has(notice.id) && this.opportunities.has(notice.id));
-    const mates = groupMates([...saved, ...known]);
+    const mates = groupMates([...saved, ...known], this.isClubNotice);
     const knownIds = new Set(known.map((notice) => notice.id));
     const boardNames = new Map(this.sources.map((source) => [source.id, boardName(source, source.id)]));
     const items: ExploreItem[] = [];
-    for (const notice of dropDuplicates(saved)) {
+    for (const notice of dropDuplicates(saved, this.isClubNotice)) {
       const status = this.statusOf(notice);
       if (status) items.push({ id: notice.id, title: notice.title, board: boardNames.get(notice.source_id) ?? boardName(undefined, notice.source_id), category: notice.category, status });
     }
     const append = (record: Opportunity) => items.push({ id: record.notice_id, title: record.title, board: record.board, status: record.status });
-    for (const notice of dropDuplicates(known.filter((notice) => !mates.get(notice.id)?.some((mate) => savedIds.has(mate.id))))) {
+    for (const notice of dropDuplicates(known.filter((notice) => !mates.get(notice.id)?.some((mate) => savedIds.has(mate.id))), this.isClubNotice)) {
       append(this.opportunities.get(notice.id)!);
     }
     for (const record of this.opportunities.values()) {
@@ -2258,7 +2275,7 @@ export class AppController extends Reactive {
   /** 저장한 공지의 상태별 개수(상태 거르기 메뉴용). */
   savedStatusCounts(): Map<OpportunityStatus, number> {
     const counts = new Map<OpportunityStatus, number>();
-    for (const notice of dropDuplicates(this.decorated(this.savedNotices()))) {
+    for (const notice of dropDuplicates(this.decorated(this.savedNotices()), this.isClubNotice)) {
       const status = this.statusOf(notice);
       if (status) counts.set(status, (counts.get(status) ?? 0) + 1);
     }
@@ -2644,7 +2661,7 @@ export class AppController extends Reactive {
       deptInternshipDone: isSoftwareOriginal({ programs: draft.programs }) ? draft.deptInternshipDone : this.profile.deptInternshipDone,
       onboardedAt: this.profile.onboardedAt ?? (final ? new Date().toISOString() : null),
     };
-    const boards = draft.boards.filter((id) => this.sources.some((source) => source.id === id && !source.external));
+    const boards = draft.boards.filter((id) => this.sources.some((source) => source.id === id && !source.external && !source.club));
     if (!this.onboardingChain || this.onboardingChain.key !== key) {
       const same = async () => {
         if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었어요');
@@ -2654,7 +2671,7 @@ export class AppController extends Reactive {
         async () => {
           const current = new Set(this.subscriptions);
           for (const id of boards) if (!current.has(id)) { await same(); await setSubscription(client, userId, id, true); }
-          for (const id of current) if (!boards.includes(id)) { await same(); await setSubscription(client, userId, id, false); }
+          for (const id of current) if (!boards.includes(id) && !this.sources.some((source) => source.id === id && source.club)) { await same(); await setSubscription(client, userId, id, false); }
         },
         async () => { await same(); await saveKeywordsPreference(client, userId, words); },
       ]);
@@ -3473,11 +3490,53 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.subscriptions = sources;
         this.recordSetting(userId, epoch, 'subscriptions', sources);
+        if (this.sources.some((s) => s.club) && sources.some((id) => id.startsWith('club-'))) void this.refreshClubNotify(userId, epoch);
       }
     } catch {
       if (epoch === this.subscriptionsEpoch) this.subscriptionsError = '구독을 불러오지 못했어요. 다시 시도해 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.subscriptionsLoading = false;
+    }
+  }
+
+  isClubNotice = (notice: Notice): boolean => this.kindOf(notice) === 'club';
+
+  /** 열어 본 동아리·학회 글의 지원 링크와 상시 모집 표시. 열린 글 한 건만 읽고 계정이 바뀌면 비운다. */
+  clubMeta = new Map<string, { apply: string | null; always: boolean } | 'loading'>();
+  loadClubMeta(notice: Notice): void {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId || this.clubMeta.has(notice.id)) return;
+    this.clubMeta = new Map(this.clubMeta).set(notice.id, 'loading');
+    void (async () => {
+      let meta: { apply: string | null; always: boolean } = { apply: null, always: false };
+      try {
+        const { data } = await authClient!.from('notice_club_meta').select('apply_url, always_open').eq('notice_id', notice.id).maybeSingle();
+        meta = { apply: safeApplyUrl(data?.apply_url), always: data?.always_open === true };
+      } catch { /* 못 읽으면 에브리타임 링크만 보인다 */ }
+      if (this.isCurrentAccount(userId, epoch)) this.clubMeta = new Map(this.clubMeta).set(notice.id, meta);
+    })();
+  }
+
+  /** 동아리·학회 게시판별 알림 켜짐(club-campus는 기본 꺼짐). 설정 알림 쪽에서만 쓴다. */
+  clubNotify: Record<string, boolean> = {};
+  async refreshClubNotify(userId: string, epoch: number): Promise<void> {
+    if (!authClient) return;
+    try {
+      const next = await loadClubNotify(authClient, userId);
+      if (this.isCurrentAccount(userId, epoch)) this.clubNotify = next;
+    } catch { /* 못 읽으면 꺼짐으로 보인다 */ }
+  }
+  async setClubNotify(sourceId: string, enabled: boolean): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId || this.subscriptionsLoading) return;
+    this.subscriptionsLoading = true;
+    try {
+      await setSourceNotify(authClient, userId, sourceId, enabled);
+      if (this.isCurrentAccount(userId, epoch)) this.clubNotify = { ...this.clubNotify, [sourceId]: enabled };
+    } catch {
+      if (this.isCurrentAccount(userId, epoch)) this.showToast('알림 설정을 저장하지 못했어요. 다시 시도해 주세요');
+    } finally {
+      if (this.isCurrentAccount(userId, epoch)) this.subscriptionsLoading = false;
     }
   }
 
@@ -3538,6 +3597,7 @@ export class AppController extends Reactive {
       return applyBoardOrder(this.sources.filter((source) => savedSources.has(source.id)), this.boardOrder);
     }
     if (tab === 'coop') return this.sources.filter((s) => s.coop === true);
+    if (tab === 'club') return this.sources.filter((s) => s.club === true);
     if (tab === 'intern') return this.sources.filter((s) => s.external === true && !s.coop && !PAUSED_SOURCES.has(s.id));
     return applyBoardOrder(this.schoolSources(), this.boardOrder);
   }
@@ -3553,7 +3613,7 @@ export class AppController extends Reactive {
 
   /** 학교 게시판 중 사이드바에 보일 것(순서 적용 전, 서버 목록 순서). */
   schoolSources(cachedSubscriptions?: string[]): Source[] {
-    const all = this.sources.filter((s) => !s.external);
+    const all = this.sources.filter((s) => !s.external && !s.club);
     // 로그인했고 받을 게시판을 하나도 안 골랐으면 게시판 목록은 비어 있다(공지가 있다고 대신 보여 주지 않는다).
     if (cachedSubscriptions ? cachedSubscriptions.length === 0 : this.noBoards()) return [];
     const subscriptions = cachedSubscriptions ?? this.subscriptions;
@@ -3578,9 +3638,9 @@ export class AppController extends Reactive {
     return this.sources.find((s) => s.id === notice.source_id)?.external ?? (this.deepNotice?.notice.id === notice.id && this.deepNotice.external);
   }
   /** 공지가 속한 보기: 성대 공지(all), 인턴 공고(intern), 현장실습(coop). */
-  kindOf(notice: Notice): 'all' | 'intern' | 'coop' {
+  kindOf(notice: Notice): 'all' | 'intern' | 'coop' | 'club' {
     return noticeKind(this.sources.find((s) => s.id === notice.source_id)
-      ?? (this.deepNotice?.notice.source_id === notice.source_id ? { external: this.deepNotice.external, coop: this.deepNotice.coop } : undefined));
+      ?? (this.deepNotice?.notice.source_id === notice.source_id ? { external: this.deepNotice.external, coop: this.deepNotice.coop, club: false } : undefined));
   }
 
   byTab(list: Notice[], tab: Tab, allKinds = false): Notice[] {
@@ -3612,10 +3672,12 @@ export class AppController extends Reactive {
     const scoped = list.filter((n) => !n.deadline || !deadlinePassed(n.deadline))
       .filter((n) => this.kindOf(n) === tab)
       .filter((n) => allKinds || tab !== 'coop' || this.activeCoopKind() === 'all' || coopKindOf(n) === this.activeCoopKind())
+      .filter((n) => allKinds || tab !== 'club' || this.activeClubKind() === 'all' || clubKindOf(n) === this.activeClubKind())
+      .filter((n) => tab !== 'club' || this.clubSourceIds().includes(n.source_id) || this.keepReading(n.id))
       .filter(() => external || !this.noBoards())
       .filter((n) => external || this.inChosenBoards(n) || this.keepReading(n.id));
     // 같은 공지가 여러 게시판에 올라오면 가장 먼저 감지된 글만 보여 준다. 읽고 있는 글은 남긴다.
-    const firstSeen = new Set(dropDuplicates(scoped).map((n) => n.id));
+    const firstSeen = new Set(dropDuplicates(scoped, this.isClubNotice).map((n) => n.id));
     const unique = scoped.filter((n) => firstSeen.has(n.id) || this.keepReading(n.id));
     const shown = unique
       .filter((n) => !this.unreadOnly || !this.isRead(n) || this.keepReading(n.id))
@@ -3623,7 +3685,7 @@ export class AppController extends Reactive {
     return orderNotices(shown, this.sortFor(tab) as Sort);
   }
 
-  sortFor(tab: Tab): SavedSort { return tab === 'saved' ? (this.savedSort === 'custom' && !this.savedOrder.length ? 'latest' : this.savedSort) : tab === 'intern' ? this.internSort : tab === 'coop' ? this.coopSort : this.sort; }
+  sortFor(tab: Tab): SavedSort { return tab === 'saved' ? (this.savedSort === 'custom' && !this.savedOrder.length ? 'latest' : this.savedSort) : tab === 'intern' ? this.internSort : tab === 'coop' ? this.coopSort : tab === 'club' ? this.clubSort : this.sort; }
 
   private decorated(items: Notice[]): Notice[] {
     return items.map((notice) => {
@@ -3637,6 +3699,17 @@ export class AppController extends Reactive {
   /** 접수 중인 현장실습이 하나라도 있는지. 기한이 지난 공지는 refresh()에서 이미 빠져 있다. */
   hasCoop(): boolean { return this.notices.some((notice) => this.kindOf(notice) === 'coop'); }
 
+  /** 구독 중인 동아리·학회 게시판(club-campus, 선택 시 club-federation). 구독 정보가 오기 전에는 비어 있다. */
+  clubSourceIds(): string[] {
+    if (!this.authUserId || !this.hasKnownSubscriptions()) return [];
+    return this.sources.filter((s) => s.club === true && this.subscriptions.includes(s.id)).map((s) => s.id);
+  }
+
+  /** 동아리·학회 탭이 메뉴에 보이는지. 구독한 동아리 게시판이 있을 때만 보인다(처음 받기 전에는 마지막 상태를 따른다). */
+  clubTabShown(): boolean {
+    return this.sources.length || !this.loading ? this.clubSourceIds().length > 0 : remember('has-club') === '1';
+  }
+
   /** 현장실습 탭이 메뉴에 보이는지. 설정의 현장실습 알림 스위치도 같은 조건으로 보인다. */
   coopTabShown(): boolean {
     return this.notices.length || !this.loading ? this.hasCoop() : remember('has-coop') !== '0';
@@ -3646,14 +3719,15 @@ export class AppController extends Reactive {
   shownTabs(): typeof TABS {
     // 공지를 받기 전에는 마지막으로 본 상태(이 기기에 기억)로 그린다. 받은 뒤에 탭이 생기거나 사라지면 메뉴 아래가 밀린다.
     const coop = this.coopTabShown();
-    return TABS.filter((t) => t.id !== 'coop' || coop);
+    const club = this.clubTabShown();
+    return TABS.filter((t) => (t.id !== 'coop' || coop) && (t.id !== 'club' || club));
   }
   visible(): Notice[] {
     const decorate = (items: Notice[]) => this.decorated(items);
     if (this.tab() === 'saved') {
       // 같은 공지의 사본을 따로 저장해 두었어도 한 번만 보여 준다(저장한 목록 안에서만 거르므로 하나만 저장한 공지는 그대로다)
       const saved = this.savedConditions(this.filtered(decorate(this.savedNotices())));
-      const firstSeen = new Set(dropDuplicates(saved).map((n) => n.id));
+      const firstSeen = new Set(dropDuplicates(saved, this.isClubNotice).map((n) => n.id));
       const unique = saved.filter((n) => firstSeen.has(n.id) || this.keepReading(n.id));
       return this.opportunityFilter === 'all' || this.opportunitiesStatus !== 'ready' ? unique : unique.filter((n) => this.statusOf(n) === this.opportunityFilter);
     }
@@ -3688,9 +3762,9 @@ export class AppController extends Reactive {
   openTab(tab: Tab) {
     this.clearDeepLink();
     this.query = ''; this.keyword = null;
-    this.board = 'all'; this.coopKind = 'all';
+    this.board = 'all'; this.coopKind = 'all'; this.clubKind = 'all';
     this.unreadOnly = false; this.graduationOnly = false;
-    remember('board', 'all'); remember('coop-kind', 'all');
+    remember('board', 'all'); remember('coop-kind', 'all'); remember('club-kind', 'all');
     remember('view-unread', '0'); remember('view-grad', '0');
     this.setView(tab);
   }
@@ -3908,11 +3982,13 @@ export class AppController extends Reactive {
     else if (requested === 'latest' || requested === 'deadline') {
       if (view === 'intern') this.internSort = requested;
       else if (view === 'coop') this.coopSort = requested;
+      else if (view === 'club') this.clubSort = requested;
       else if (view === 'all') this.sort = requested;
     }
     remember('notice-sort', this.sort);
     remember('intern-sort', this.internSort);
     remember('coop-sort', this.coopSort);
+    remember('club-sort', this.clubSort);
     if (view !== this.view) {
       this.view = view; this.selectedId = null; this.selecting = false; this.selectedReads = [];
       if (view !== 'settings') this.listTab = view;
@@ -3943,6 +4019,17 @@ export class AppController extends Reactive {
   activeCoopKind(): string { return this.coopKinds().includes(this.coopKind) ? this.coopKind : 'all'; }
   setCoopKind(kind: string) {
     this.coopKind = kind; this.boardMenuOpen = false; this.selectedReads = []; remember('coop-kind', kind);
+    this.listChanged();
+  }
+
+  /** 분류 고르기: 중앙동아리·단과대 동아리·학회, 연합 동아리는 club-federation을 구독했을 때만. */
+  clubKinds(): string[] {
+    const federation = this.clubSourceIds().includes(CLUB_FEDERATION);
+    return CLUB_KIND_ORDER.filter((kind) => kind !== '연합 동아리' || federation);
+  }
+  activeClubKind(): string { return this.clubKinds().includes(this.clubKind) ? this.clubKind : 'all'; }
+  setClubKind(kind: string) {
+    this.clubKind = kind; this.boardMenuOpen = false; this.selectedReads = []; remember('club-kind', kind);
     this.listChanged();
   }
 
@@ -4071,7 +4158,7 @@ export class AppController extends Reactive {
       '/': () => qs<HTMLInputElement>('.search input')?.focus(),
       j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1),
       Enter: () => { const notice = this.deepShown(this.sharedDetail) ?? list[index]; if (notice) { this.markRead(notice); window.open(safeUrl(notice.url), '_blank', 'noopener'); } },
-      r: () => this.collectNow(), 1: () => this.openTab('all'), 2: () => this.openTab('intern'), 3: () => { if (this.hasCoop()) this.openTab('coop'); }, 4: () => this.openTab('saved'),
+      r: () => this.collectNow(), 1: () => this.openTab('all'), 2: () => this.openTab('intern'), 3: () => { if (this.hasCoop()) this.openTab('coop'); }, 4: () => this.openTab('saved'), 5: () => { if (this.clubTabShown()) this.openTab('club'); },
       s: () => {
         const id = this.openedId ?? (this.detailOpen ? this.shownId : null);
         const notice = this.deepShown(id) ?? list.find((item) => item.id === id) ?? list[index];

@@ -28,7 +28,7 @@ export function uaFamily(ua: string): string {
 }
 
 /** 화면 이름만(공지 번호·검색어 같은 값은 넣지 않는다). */
-const KNOWN_VIEWS = new Set(['all', 'intern', 'coop', 'saved']);
+const KNOWN_VIEWS = new Set(['all', 'intern', 'coop', 'club', 'saved']);
 
 // 링크로 들어온 임의 값이 그대로 실리지 않게 알려진 화면 이름만 남긴다.
 export function routeName(search: string, pathname = '/'): string {

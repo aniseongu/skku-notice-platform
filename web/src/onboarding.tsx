@@ -201,7 +201,7 @@ export function Onboarding({ app }: { app: AppController }) {
     if (fillMode) { if (index > 0) setStep(fill[index - 1]); return; }
     go(previousStep(step));
   };
-  const sources = app.sources.filter((source) => !source.external);
+  const sources = app.sources.filter((source) => !source.external && !source.club);
   const recommended = boardsForPrograms(draft.programs);
   // 성균관대 > 대학 > 학과 > 기타 순으로 놓고, 같은 구분 안에서는 고른 전공에 맞는 게시판을 먼저 둔다.
   const orderedSources = [...sources].sort((a, b) => boardRank(a) - boardRank(b) || Number(recommended.includes(b.id)) - Number(recommended.includes(a.id)));
