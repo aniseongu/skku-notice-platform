@@ -1,4 +1,3 @@
-import { needsLogin, type EverytimeStatus } from './everytime-connect.ts';
 import { ago } from './admin-format.ts';
 
 /* 운영 탭의 응답 모양, 사람이 읽는 말 표, 이상 판정(상태 띠·구역 배지가 같은 규칙을 쓴다). 화면 코드와 분리해 단위 시험을 할 수 있게 둔다. */
@@ -44,7 +43,7 @@ const STAGE: Record<string, string> = {
   snapshot_collect: '상태 수집', snapshot_save: '상태 저장', systemd: '서비스 실행', sample: '서버 측정',
 };
 const KIND: Record<string, string> = {
-  EverytimeSession: '에브리타임 다시 로그인 필요', StoreError: 'DB 오류', StoreTimeout: '시간 초과', StoreTransportError: 'DB 연결 오류', FetchError: '불러오기 실패', ParseError: '해석 실패',
+  StoreError: 'DB 오류', StoreTimeout: '시간 초과', StoreTransportError: 'DB 연결 오류', FetchError: '불러오기 실패', ParseError: '해석 실패',
   BoardProbeError: '게시판 확인 실패', ValueError: '값 오류', TypeError: '값 형식 오류', KeyError: '필드 누락', OSError: '시스템 오류',
   YAMLError: '설정 파일 오류', OtherError: '알 수 없는 오류', BoardFailures: '게시판 수집 실패', DeliveryFailed: '전송 실패', Timeout: '실행 시간 초과',
   Killed: '강제 종료', ExitCode: '비정상 종료', UnitFailure: '서비스 실패', SampleMissing: '측정 누락',
@@ -106,7 +105,7 @@ export function loadGaps(failed: { overview?: boolean; status?: boolean; more?: 
 /** 띠가 "모두 정상"을 말해도 되는지: 확인할 항목이 없고 못 받은 데이터도 없을 때만. */
 export const allClear = (items: readonly unknown[], gaps: readonly string[]) => items.length === 0 && gaps.length === 0;
 
-export type SectionKey = 'everytime' | 'errors' | 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
+export type SectionKey = 'errors' | 'server' | 'workers' | 'queue' | 'push' | 'stale' | 'boards' | 'db' | 'reports' | 'requests';
 export interface Item { section: SectionKey; label: string; tone: 'bad' | 'warn'; worker?: boolean }
 
 export function serverReadings(snap: NonNullable<Ops['server']>['snapshot'] | undefined) {
@@ -129,9 +128,8 @@ export interface ClientError { kind: string; message: string; stack: string | nu
 export const ERROR_HOURS = 72;
 export const ERROR_KIND_LABEL: Record<string, string> = { error: '오류', rejection: '처리 안 된 실패', react: '화면 오류', handled: '처리한 실패' };
 
-export function attention(o: Overview | undefined, s: Ops | undefined, more: More | undefined, now = Date.now(), errors?: readonly ClientError[], everytime?: EverytimeStatus | null): Item[] {
+export function attention(o: Overview | undefined, s: Ops | undefined, more: More | undefined, now = Date.now(), errors?: readonly ClientError[]): Item[] {
   const items: Item[] = [];
-  if (needsLogin(everytime)) items.push({ section: 'everytime', label: '에브리타임 다시 로그인', tone: 'bad' });
   if (errors?.length) items.push({ section: 'errors', label: `오류 ${errors.length}종`, tone: 'warn' });
   if (s) {
     const server = s.server;

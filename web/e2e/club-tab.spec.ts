@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// 동아리·학회 탭: 에브리타임에서 모은 모집 글. 성대 공지에는 섞이지 않고, 구독한 사람에게만 탭이 보인다.
+// 동아리·학회 탭: 동아리·학회 모집 글. 성대 공지에는 섞이지 않고, 구독한 사람에게만 탭이 보인다.
 type AppHandle = Record<string, unknown>;
 const SOURCES = [
   { id: 'club-campus', name: '동아리·학회', url: 'https://skku-notice-platform.pages.dev/?club=campus', club: true },
@@ -8,7 +8,7 @@ const SOURCES = [
 ];
 const post = (n: number, source: string, title: string, category: string) => ({
   id: `${source}/${n}`, article_no: String(n), title, category, deadline: '2099-12-31T14:59:00+00:00', source_id: source,
-  url: `https://everytime.kr/418760/v/${n}`, posted_on: '2026-12-20', pinned: false, first_seen: '2026-12-20T09:00:00+09:00',
+  url: `https://blog.naver.com/club${n}/${n}`, posted_on: '2026-12-20', pinned: false, first_seen: '2026-12-20T09:00:00+09:00',
 });
 const NOTICES = [
   post(9101, 'club-campus', '[시험동아리] 중앙 신입부원 모집', '중앙동아리'),
@@ -91,16 +91,16 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
     await page.locator('.sidebar').getByRole('button', { name: '학회', exact: true }).click();
   }
   await expect(rows).toHaveCount(1);
-  // 3. 열기 → 지원하기(검사를 통과한 지원서 주소)와 에브리타임 링크, 공유 단추 없음
+  // 3. 열기 → 지원하기(검사를 통과한 지원서 주소)와 원문 링크, 공유 단추 없음
   await patchApp(page, { clubMeta: { 'club-campus/9103': { apply: 'https://forms.gle/club9103', always: false } } });
   await rows.first().click();
   const detail = mobile ? '.read-actions' : '.detail-pane';
-  if (mobile) await expect(page.locator('.reading').getByRole('link', { name: '에브리타임에서 보기' })).toBeVisible();   // 휴대폰은 보조 링크가 본문(마감 아래)에 있다
+  if (mobile) await expect(page.locator('.reading').getByRole('link', { name: '원문 열기' })).toBeVisible();   // 휴대폰은 보조 링크가 본문(마감 아래)에 있다
   const apply = page.locator(detail).getByRole('link', { name: '지원하기' });
   await expect(apply).toBeVisible();
   await expect(apply).toHaveAttribute('href', APPLY);
   await expect(apply).toHaveAttribute('rel', /noreferrer/);
-  await expect(page.locator(mobile ? '.reading' : detail).getByRole('link', { name: '에브리타임에서 보기' })).toHaveAttribute('href', 'https://everytime.kr/418760/v/9103');
+  await expect(page.locator(mobile ? '.reading' : detail).getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
   await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toHaveCount(0);
   // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
   await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
@@ -123,7 +123,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows).toHaveCount(1);
 });
 
-test('상시 모집은 마감 자리에 보이고 지원서가 없으면 에브리타임 링크만 남는다', async ({ page }) => {
+test('상시 모집은 마감 자리에 보이고 지원서가 없으면 원문 링크만 남는다', async ({ page }) => {
   await routeClub(page);
   await page.route('**/notices.json', async (route) => {
     const res = await route.fetch();
@@ -139,5 +139,5 @@ test('상시 모집은 마감 자리에 보이고 지원서가 없으면 에브�
   await page.locator('notice-rows-screen a.row', { hasText: '상시 모집' }).first().click();
   await expect(page.getByText('상시 모집', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: '지원하기' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '에브리타임에서 보기' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: '원문 열기' }).first()).toBeVisible();
 });

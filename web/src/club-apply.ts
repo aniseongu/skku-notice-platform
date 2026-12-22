@@ -20,8 +20,63 @@ export function safeApplyUrl(value: string | null | undefined): string | null {
   return ok ? url.href : null;
 }
 
-/** 에브리타임 원글 주소. 호스트가 everytime.kr 그대로일 때만 연다. */
-export function safeEverytimeUrl(value: string | null | undefined): string | null {
+const INSTAGRAM_POST = /^\/(p|reel)\/[A-Za-z0-9_-]{5,30}\/?$/;
+
+/** 인스타그램 게시물 주소. www.instagram.com의 /p/ 또는 /reel/ 글만 맞다(서버 검사와 같다). */
+export function safeInstagramUrl(value: string | null | undefined): string | null {
   const url = plainHttps(value);
-  return url && url.hostname.toLowerCase() === 'everytime.kr' ? url.href : null;
+  return url && url.hostname.toLowerCase() === 'www.instagram.com' && !url.search && !url.hash && INSTAGRAM_POST.test(url.pathname) ? url.href : null;
+}
+
+/** 모집 글의 원문 주소(인스타그램 게시물, 네이버 블로그, 티스토리). 그 밖의 주소는 열지 않고 null. */
+export function safeOriginUrl(value: string | null | undefined): string | null {
+  const url = plainHttps(value);
+  if (!url) return null;
+  const host = url.hostname.toLowerCase();
+  if (host === 'www.instagram.com') return safeInstagramUrl(value);
+  return host === 'blog.naver.com' || /^[a-z0-9-]+\.tistory\.com$/.test(host) ? url.href : null;
+}
+
+export const CLUB_CATEGORIES = [['central', '중앙'], ['college', '단과대'], ['academic', '학회'], ['federation', '연합']] as const;
+export type ClubCategory = typeof CLUB_CATEGORIES[number][0];
+export const CLUB_NAME_MAX = 40;
+export const CLUB_SUMMARY_MAX = 80;
+
+export interface ClubForm { name: string; category: ClubCategory; deadline: string; alwaysOpen: boolean; applyUrl: string; instagramUrl: string; summary: string }
+export const EMPTY_CLUB_FORM: ClubForm = { name: '', category: 'central', deadline: '', alwaysOpen: false, applyUrl: '', instagramUrl: '', summary: '' };
+export type ClubFormErrors = Partial<Record<'name' | 'deadline' | 'applyUrl' | 'instagramUrl' | 'summary', string>>;
+
+/** 마감 날짜(YYYY-MM-DD)를 그날 밤 11시 59분(한국 시간)으로 바꾼다. */
+export function deadlineIso(date: string): string | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T23:59:00+09:00`)) ? `${date}T23:59:00+09:00` : null;
+}
+
+/** 서버가 거절할 입력을 미리 알려 준다. 문구는 고칠 방법 중심으로 짧게. */
+export function validateClubForm(form: ClubForm, now = Date.now()): ClubFormErrors {
+  const errors: ClubFormErrors = {};
+  const name = form.name.trim();
+  if (name.replace(/[\s\-_.·]/g, '').length < 2) errors.name = '동아리 이름을 2자 이상 적어 주세요';
+  else if (name.length > CLUB_NAME_MAX || /[<>]/.test(name)) errors.name = `이름은 ${CLUB_NAME_MAX}자 안에서 < > 없이 적어 주세요`;
+  if (!form.alwaysOpen) {
+    const iso = deadlineIso(form.deadline);
+    const time = iso ? Date.parse(iso) : NaN;
+    if (!iso) errors.deadline = '마감일을 고르거나 상시 모집을 켜 주세요';
+    else if (time <= now) errors.deadline = '오늘 이후 날짜를 골라 주세요';
+    else if (time > now + 400 * 86_400_000) errors.deadline = '마감일은 400일 안에서 골라 주세요';
+  }
+  if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) errors.applyUrl = '구글·네이버·오피스 폼, Tally, Typeform 주소만 쓸 수 있어요';
+  if (form.instagramUrl.trim() && !safeInstagramUrl(form.instagramUrl.trim())) errors.instagramUrl = 'https://www.instagram.com/p/… 또는 /reel/… 주소만 쓸 수 있어요';
+  const summary = form.summary.trim();
+  if (summary.length > CLUB_SUMMARY_MAX || /[<>]/.test(summary)) errors.summary = `소개는 ${CLUB_SUMMARY_MAX}자 안에서 < > 없이 적어 주세요`;
+  return errors;
+}
+
+/** 서버 오류 코드를 사용자가 고칠 수 있는 말로 바꾼다. */
+export function clubErrorMessage(error: { message?: string } | null | undefined): string {
+  const text = error?.message ?? '';
+  if (text.includes('club_rate_limited')) return '하루에 올릴 수 있는 횟수를 넘었어요. 내일 다시 올려 주세요';
+  if (text.includes('club_invalid_input')) return '입력한 내용을 다시 확인해 주세요';
+  if (text.includes('club_not_available')) return '이미 내려갔거나 올린 글이 아니에요';
+  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있어요';
+  return '잠시 뒤 다시 시도해 주세요';
 }

@@ -82,7 +82,7 @@ export function ReadingHeader({ onBack, actions, backLabel = '목록으로' }: {
 
 /** 공유 단추: 휴대폰은 기기의 공유 창(카카오톡·메시지 등), 공유 창이 없는 PC 브라우저는 링크 복사 */
 export function ShareButton({ app, notice }: { app: AppController; notice: Notice }) {
-  // 동아리·학회 글은 로그인 없이 볼 수 없어(에브리타임 글) 공유 링크가 미리보기를 약속하지 않게 공유 단추를 두지 않는다.
+  // 동아리·학회 글은 로그인 없이 볼 수 없어(작성자 글) 공유 링크가 미리보기를 약속하지 않게 공유 단추를 두지 않는다.
   if (app.kindOf(notice) === 'club') return null;
   return <button type="button" className="icon-button share-button grid place-items-center flex-none size-[44px] rounded-md border border-line bg-surface text-ink active:bg-hover disabled:text-ink-3 min-[720px]:size-[36px] min-[720px]:rounded-sm [@media(hover:hover)]:[&:hover:not(:disabled)]:bg-hover"
     aria-label="공유하기" title="공유하기" onClick={() => { void app.share(notice); }}><Icon name={app.linkCopied ? 'check' : 'share'} /></button>;

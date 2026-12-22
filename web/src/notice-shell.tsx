@@ -1,7 +1,7 @@
 // 앱 화면. 상태와 동작은 AppController가 맡고, 이 파일은 구독해서 그리기만 한다.
 // 그림자 DOM을 쓰지 않아 전역 토큰과 글꼴을 그대로 받는다. 학교 글자는 React가 자동으로 이스케이프한다.
 import { LOGIN_REQUIRED_BOARDS } from './skku-boards';
-import { safeEverytimeUrl } from './club-apply';
+import { safeOriginUrl } from './club-apply';
 import { UpdateBar } from './update-bar';
 import { aiConnectModel } from './ai-connect-model';
 import { loadedSavedReorder, useScreenLoaded, warmScreens } from './lazy-screens';
@@ -19,6 +19,7 @@ import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from
 import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
+import { ClubSubmitSheet } from './club-submit-form';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
 import { summarize } from './explore-map';
@@ -278,6 +279,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     {app.inboxOpen && !settings && !mobileReading && !onboarding ? <OverlaySheet title="알림함" trigger={inboxTrigger} onClose={app.closeInbox}>
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
+    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} onSubmit={(form) => app.submitClub(form)} onClose={() => { app.clubFormOpen = false; }} /> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;
@@ -292,9 +294,9 @@ function BottomSheets({ app, blocked }: { app: AppController; blocked: boolean }
 }
 
 /** 원문 링크 글자. 현장실습은 톨게이트 로그인이 필요한 페이지라서 그 사실이 보이게 한다. */
-const openLabel = (app: AppController, notice: Notice) => app.kindOf(notice) === 'coop' ? '톨게이트에서 신청하기' : app.kindOf(notice) === 'club' ? '에브리타임에서 보기' : '원문 열기';
+const openLabel = (app: AppController, notice: Notice) => app.kindOf(notice) === 'coop' ? '톨게이트에서 신청하기' : app.kindOf(notice) === 'club' ? '원문 열기' : '원문 열기';
 
-/** 상세의 원문 열기. 동아리·학회 글은 지원서가 있으면 "지원하기"를 앞에 두고 에브리타임 원글은 보조로 둔다(링크는 검사를 통과한 것만). */
+/** 상세의 원문 열기. 동아리·학회 글은 지원서가 있으면 "지원하기"를 앞에 두고 원문 링크는 보조로 둔다(링크는 검사를 통과한 것만). */
 function OpenActions({ app, notice, wide = false }: { app: AppController; notice: Notice; wide?: boolean }) {
   const club = app.kindOf(notice) === 'club';
   useEffect(() => { if (club) app.loadClubMeta(notice); }, [club, notice.id]);
@@ -303,10 +305,10 @@ function OpenActions({ app, notice, wide = false }: { app: AppController; notice
   if (!club) return <a className={wide ? SOLID_BUTTON : `${SOLID_BUTTON} ${editing}`} href={safeUrl(notice.url)} target="_blank" rel="noopener" aria-keyshortcuts={wide ? 'Enter' : undefined}>{openLabel(app, notice)}{kbd}</a>;
   const meta = app.clubMeta.get(notice.id);
   const apply = meta && meta !== 'loading' ? meta.apply : null;
-  const origin = safeEverytimeUrl(notice.url);
+  const origin = safeOriginUrl(notice.url);
   return <>
     {apply ? <a className={SOLID_BUTTON} href={apply} target="_blank" rel="noopener noreferrer">지원하기</a> : null}
-    {origin && (wide || !apply) ? <a className={apply ? 'ml-[8px] inline-flex min-h-[44px] items-center justify-center rounded-sm px-[8px] text-[14px] font-medium text-accent underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover' : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
+    {origin && (wide || !apply) ? <a className={apply ? 'ml-[8px] inline-flex min-h-[44px] items-center justify-center rounded-sm px-[8px] text-[14px] font-medium text-accent underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover' : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>원문 열기{!apply ? kbd : null}</a> : null}
   </>;
 }
 
@@ -674,9 +676,14 @@ function StatusSelect({ app }: { app: AppController }) {
 function ClubKindRow({ app }: { app: AppController }) {
   const SHORT: Record<string, string> = { '중앙동아리': '중앙', '단과대 동아리': '단과대', '연합 동아리': '연합' };   // 휴대폰 한 줄에 들어가게 줄여 쓴다(목록·PC 메뉴는 전체 이름)
   const options = [['all', '전체'], ...app.clubKinds().map((kind) => [kind, SHORT[kind] ?? kind])] as [string, string][];
-  return <div className="club-kinds mx-[var(--gutter)] mt-[8px] mb-[4px] min-[720px]:hidden">
-    <SegmentedChoice label="분류" options={options} value={app.activeClubKind()} onPick={(id) => app.setClubKind(id)} grid columns={options.length >= 5 ? 5 : 4} touchHeight />
-  </div>;
+  return <>
+    <div className="club-post mx-[var(--gutter)] mt-[4px] flex justify-end min-[720px]:mx-[24px]">
+      <button type="button" className={`${TEXT_BUTTON} -mr-[8px]`} onClick={() => app.openClubForm()}>모집 공고 올리기</button>
+    </div>
+    <div className="club-kinds mx-[var(--gutter)] mt-[4px] mb-[4px] min-[720px]:hidden">
+      <SegmentedChoice label="분류" options={options} value={app.activeClubKind()} onPick={(id) => app.setClubKind(id)} grid columns={options.length >= 5 ? 5 : 4} touchHeight />
+    </div>
+  </>;
 }
 
 function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: boolean }) {
@@ -725,7 +732,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
-    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always, origin: safeEverytimeUrl(notice.url), hasApply: !!meta && meta !== 'loading' && !!meta.apply }; })() : undefined,
+    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id); return { alwaysOpen: !!meta && meta !== 'loading' && meta.always, origin: safeOriginUrl(notice.url), hasApply: !!meta && meta !== 'loading' && !!meta.apply, menu: app.authUserId ? { mine: app.clubMine.has(notice.id), onWithdraw: () => { void app.withdrawClub(notice.id); }, onReport: () => { void app.reportClub(notice.id); } } : undefined }; })() : undefined,
     loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),
     pending: !app.detailAi(notice) && !interests.length && !hasGrad && app.judgePending(notice),
     retry: () => app.retryBody(notice),

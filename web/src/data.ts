@@ -8,7 +8,7 @@ export function forgetFeedMemo(): void { feedMemo.value = null; }
 export const feedMemoUsable = (): boolean => feedMemoFresh(feedMemo);
 
 // external: 외부 인턴 공고(링커리어, 자소설닷컴, D-026). 성대 공지 탭에는 넣지 않는다.
-// club: 동아리·학회 모집 게시판(에브리타임에서 모은 글). 성대 공지가 아닌 동아리·학회 탭에만 보인다.
+// club: 동아리·학회 모집 게시판(모집 글). 성대 공지가 아닌 동아리·학회 탭에만 보인다.
 // coop: 톨게이트 현장실습(학교 로그인이 필요한 공고). external이기도 하며 인턴 공고 탭이 아닌 현장실습 탭에 보인다.
 export interface Source { id: string; name: string; url: string; external?: boolean; coop?: boolean; club?: boolean; shared_board?: boolean }
 

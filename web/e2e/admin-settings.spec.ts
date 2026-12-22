@@ -227,6 +227,8 @@ test('admin console: tabs have icons, section titles are plain text like the set
   await expect(analytics).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByText('admin-icons@example.com')).toHaveCount(0);
   await expect(page.getByText('admin-icons', { exact: true })).toHaveCount(0);
+  // 에브리타임 연결 구역은 없다(수집을 접었다).
+  await expect(page.getByText(/에브리타임/)).toHaveCount(0);
 });
 
 test('admin console: last data of the same account shows before the network answers, and another account never sees it', async ({ page }) => {
