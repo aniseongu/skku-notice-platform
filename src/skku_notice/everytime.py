@@ -112,6 +112,19 @@ ACCEPT_LANGUAGE = "ko-KR,ko;q=0.9"
 EXPIRY_STEP = 86400   # 만료가 이만큼(1일) 이상 늦춰질 때만 저장해 매시간 쓰지 않는다
 
 
+_SAFE_COOKIE = re.compile(r"^[\x20-\x7e]*$")
+_SAFE_UA = re.compile(r"^[\x20-\x7e]{1,300}$")
+
+
+def _check_session_values(pairs: dict[str, str], user_agent: str | None) -> None:
+    """저장된 값을 다시 확인한다(인쇄 가능한 ASCII, 쿠키 값에 ';' 없음, 줄바꿈 없음). 값은 메시지에 쓰지 않는다."""
+    ok = all(
+        name and _SAFE_COOKIE.match(name) and _SAFE_COOKIE.match(value) and ";" not in value and "=" not in name
+        for name, value in pairs.items())
+    if not ok or (user_agent is not None and not _SAFE_UA.match(user_agent)):
+        raise EverytimeSessionError("저장된 에브리타임 세션 형식이 올바르지 않아요")
+
+
 def _parse_header(raw: str) -> dict[str, str]:
     pairs = {}
     for part in raw.split(";"):
@@ -128,6 +141,7 @@ class Client:
     def __init__(self, cookie_header: str, user_agent: str | None = None, expiries: dict | None = None,
                  extra_handlers: tuple = ()) -> None:
         self.cookie_header = cookie_header
+        _check_session_values(_parse_header(cookie_header), user_agent)
         self.user_agent = user_agent or USER_AGENT
         self.stored_ua = user_agent
         self.stored_ciphertext: str | None = None   # 복호화한 저장 행(비교 후 교체에 쓴다)
@@ -179,6 +193,9 @@ class Client:
             if error.code in (301, 302, 303, 307, 308, 401, 403):
                 raise EverytimeSessionError("에브리타임 다시 로그인 필요") from None
             raise EverytimeError(f"에브리타임 응답 {error.code}") from None
+        except ValueError:
+            # 머리글 값이 잘못됐을 때 urllib·http.client가 던진다(값은 메시지에 없다).
+            raise EverytimeSessionError("저장된 에브리타임 세션 형식이 올바르지 않아요") from None
         except (URLError, OSError) as error:
             raise EverytimeError("에브리타임에 연결하지 못했어요") from error
 
@@ -228,8 +245,10 @@ def client_from_secret(plaintext: str, extra_handlers: tuple = ()) -> Client | N
         return None
     if not isinstance(data, dict) or not isinstance(data.get("etsid"), str) or not data["etsid"]:
         return None
-    header = f"etsid={data['etsid']}"
     device = data.get("x_et_device")
+    fields = {"etsid": data["etsid"], **({"x-et-device": device} if isinstance(device, str) else {})}
+    _check_session_values(fields, None)
+    header = f"etsid={data['etsid']}"
     if isinstance(device, str) and device:
         header += f"; x-et-device={device}"
     ua = data.get("ua")

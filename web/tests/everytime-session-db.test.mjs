@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 
-const migration = '20261222150000_everytime_session.sql';
+const migration = '20261222160000_everytime_rotated_at.sql';
 const dir = new URL('../../supabase/migrations/', import.meta.url);
 const [admin, member] = ['00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b2'];
 const CIPHER = 'SUPER-SECRET-CIPHERTEXT-VALUE';
@@ -73,11 +73,12 @@ test('admin_everytime_status: admin only, never returns the ciphertext, reports 
     await db.query("insert into public.club_collection_state(key, last_success_at) values ('everytime-club-backoff', now() - interval '1 hour')");
     await as(db, 'authenticated', admin);
     row = (await db.query('select * from public.admin_everytime_status()')).rows[0];
-    assert.deepEqual(Object.keys(row).sort(), ['backoff_until', 'connected', 'last_failure_at', 'last_failure_kind', 'last_success_at', 'updated_at']);
+    assert.deepEqual(Object.keys(row).sort(), ['backoff_until', 'connected', 'last_failure_at', 'last_failure_kind', 'last_success_at', 'rotated_at', 'updated_at']);
     assert.equal(row.connected, true);
     assert.equal(row.last_failure_kind, 'session');
     assert.ok(row.last_success_at && row.last_failure_at && row.updated_at);
     assert.ok(new Date(row.backoff_until) > new Date()); // 1시간 전 실패 + 6시간
+    assert.equal(row.rotated_at, null);
     assert.equal(JSON.stringify(row).includes(CIPHER), false);
     await as(db, 'service_role');
     await db.query("update public.club_collection_state set last_success_at = now() - interval '7 hours' where key = 'everytime-club-backoff'");
@@ -87,6 +88,21 @@ test('admin_everytime_status: admin only, never returns the ciphertext, reports 
     await db.query("delete from public.club_collection_state where key = 'everytime-club-backoff'");
     await as(db, 'authenticated', admin);
     assert.equal((await db.query('select * from public.admin_everytime_status()')).rows[0].backoff_until, null);
+  } finally { await db.close(); }
+});
+
+test('rotated_at is reported without touching who/when the admin connected', async () => {
+  const db = await build();
+  try {
+    await as(db, 'service_role');
+    await db.query("insert into public.ops_secrets(name, ciphertext, updated_at, updated_by) values ('everytime', 'c', '2026-12-01T00:00:00Z', $1)", [admin]);
+    await db.query("update public.ops_secrets set ciphertext = 'c2', rotated_at = '2026-12-20T00:00:00Z' where name = 'everytime'");
+    await as(db, 'authenticated', admin);
+    const row = (await db.query('select * from public.admin_everytime_status()')).rows[0];
+    assert.equal(new Date(row.updated_at).toISOString(), '2026-12-01T00:00:00.000Z');
+    assert.equal(new Date(row.rotated_at).toISOString(), '2026-12-20T00:00:00.000Z');
+    await as(db, 'service_role');
+    assert.equal((await db.query("select updated_by from public.ops_secrets")).rows[0].updated_by, admin);
   } finally { await db.close(); }
 });
 

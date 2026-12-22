@@ -566,13 +566,13 @@ class NoticeStore:
         now = datetime.now(UTC).isoformat()
         if old is None:
             self._request("POST", "ops_secrets", params={"on_conflict": "name"},
-                          json=[{"name": name, "ciphertext": new, "updated_at": now}],
+                          json=[{"name": name, "ciphertext": new, "rotated_at": now}],
                           headers={"Prefer": "resolution=ignore-duplicates,return=minimal"})
             return True
         rows = self._request(
             "PATCH", "ops_secrets",
             params={"name": f"eq.{name}", "ciphertext": f"eq.{old}", "select": "name"},
-            json={"ciphertext": new, "updated_at": now}, headers={"Prefer": "return=representation"}).json()
+            json={"ciphertext": new, "rotated_at": now}, headers={"Prefer": "return=representation"}).json()
         return bool(rows)
 
     def ops_secret(self, name: str) -> str | None:

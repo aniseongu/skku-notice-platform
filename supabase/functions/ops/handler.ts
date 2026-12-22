@@ -31,6 +31,27 @@ function headers(origin: string | null): Headers {
 const reply = (status: number, origin: string | null, body: Record<string, unknown> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body), { status, headers: headers(origin) });
 
+/** 본문을 상한까지만 읽는다. 상한을 넘으면 null(나머지는 읽지 않고 취소한다). */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  const declared = Number(req.headers.get('Content-Length'));
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) { await reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { all.set(c, at); at += c.length; }
+  return new TextDecoder().decode(all);
+}
+
 // 쿠키 값과 암호문은 응답·로그에 넣지 않는다. 오류 메시지는 고정 문구만 쓴다.
 export async function handle(req: Request, deps: OpsDeps): Promise<Response> {
   const origin = req.headers.get('Origin');
@@ -41,8 +62,8 @@ export async function handle(req: Request, deps: OpsDeps): Promise<Response> {
   if (!userId) return reply(401, origin, { error: '로그인이 필요해요.' });
   try {
     if (!(await deps.isAdmin(userId))) return reply(403, origin, { error: '관리자만 쓸 수 있어요.' });
-    const text = await req.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return reply(413, origin, { error: '요청이 너무 커요.' });
+    const text = await readCapped(req, MAX_BODY_BYTES);
+    if (text === null) return reply(413, origin, { error: '요청이 너무 커요.' });
     let body: { action?: unknown; text?: unknown; etsid?: unknown; x_et_device?: unknown; userAgent?: unknown };
     try { body = JSON.parse(text); } catch { return reply(400, origin, { error: '요청 형식을 확인해 주세요.' }); }
     if (!body || body.action !== 'everytime_session') return reply(400, origin, { error: '요청 형식을 확인해 주세요.' });

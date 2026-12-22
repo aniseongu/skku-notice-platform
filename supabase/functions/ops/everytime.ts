@@ -60,10 +60,11 @@ export function fromFields(etsid: unknown, device: unknown): EverytimeCookies | 
   return { etsid: etsid.trim(), device: okValue(device) ? device.trim() : null };
 }
 
-/** 연결한 브라우저의 User-Agent(300자 이하, 인쇄 가능한 ASCII). 없으면 null, 형식이 틀리면 false. */
+/** 연결한 브라우저의 User-Agent(300자 이하, 인쇄 가능한 ASCII). 없거나 ASCII가 아니면 null(버림), 그 밖에 형식이 틀리면 false. */
 export function cleanUserAgent(value: unknown): string | null | false {
   if (value === undefined || value === null || value === '') return null;
   if (typeof value !== 'string') return false;
+  if (/[^\x00-\x7f]/.test(value)) return null;   // 한글 등은 버리고 User-Agent 없이 저장한다
   const ua = value.trim();
   return ua.length >= 1 && ua.length <= 300 && /^[\x20-\x7e]+$/.test(ua) ? ua : false;
 }

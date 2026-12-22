@@ -562,6 +562,8 @@ def test_store_swap_ops_secret_is_compare_and_swap_over_mock_http():
     finally:
         store.close()
     patch, post = calls
+    assert "rotated_at" in json.loads(patch.content) and "updated_at" not in json.loads(patch.content)
+    assert "updated_at" not in json.loads(post.content)[0]
     assert patch.method == "PATCH" and patch.url.params["ciphertext"] == "eq.OLD" and patch.url.params["name"] == "eq.everytime"
     assert json.loads(patch.content)["ciphertext"] == "NEW"
     assert post.method == "POST" and "ignore-duplicates" in post.headers["prefer"]
@@ -578,3 +580,37 @@ def test_hourly_list_request_runs_even_when_nothing_is_new(monkeypatch):
     assert len(client.calls) == first                    # 30분 뒤에는 다시 요청하지 않는다
     job.run_club_collection(SETTINGS, store, NOW + timedelta(hours=1), everytime_client=client)
     assert len(client.calls) == first * 2                # 1시간 뒤에는 새 글이 없어도 목록을 다시 불러 활동을 갱신한다
+
+
+@pytest.mark.parametrize("payload", [
+    et.session_payload("SID\r\nX-Evil: 1", "DEV", None), et.session_payload("SID", "a;b", None),
+    et.session_payload("SID", "DEV", "UA\r\nX: 1"), et.session_payload("SID", "DEV", "한글UA"),
+    et.session_payload("SID", "DEV\x00", None), "etsid=A\r\nB",
+])
+def test_invalid_stored_values_are_session_errors_without_leaking(payload):
+    with pytest.raises(et.EverytimeSessionError) as info:
+        et.client_from_secret(payload)
+    assert "SID" not in str(info.value) and "Evil" not in str(info.value)
+
+
+def test_ua_with_semicolons_is_fine_and_header_valueerror_becomes_session_error():
+    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0"
+    client = et.client_from_secret(et.session_payload("SID", "DEV", ua))
+    assert client.user_agent == ua
+
+    class Bad(HTTPSHandler):
+        def https_open(self, req):
+            raise ValueError("Invalid header value b'SID'")
+    client = et.client_from_secret(et.session_payload("SID", "DEV", None), (Bad(),))
+    with pytest.raises(et.EverytimeSessionError) as info:
+        client.board("418760")
+    assert "SID" not in str(info.value)
+
+
+def test_invalid_stored_session_is_a_normal_failure_record(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    store, failures = SecretStore(et.encrypt_session(SESSION_KEY, et.session_payload("SID\nX", "D", None))), {}
+    assert job.run_club_collection(SETTINGS, store, NOW, failures=failures) == 1
+    assert failures == {"everytime-club": "EverytimeSession"}
+    assert store.failures == ["session"] and "everytime-club-backoff" in store.state

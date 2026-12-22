@@ -78,8 +78,8 @@ async function setup({ user = 'admin-1', admin = true, verdict = 'valid', allowe
     saveSecret: async (name, ciphertext, by) => { if (saveError) throw new Error(`boom ${SID}`); calls.saved.push({ name, ciphertext, by }); },
     clearBackoff: async () => { calls.cleared += 1; },
     now: () => new Date('2026-12-22T03:00:00Z') };
-  const call = (body, { method = 'POST', auth = 'Bearer good', origin = ORIGIN } = {}) => handle(new Request('https://x/ops', {
-    method, headers: { Origin: origin, ...(auth ? { Authorization: auth } : {}) }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), deps);
+  const call = (body, { method = 'POST', auth = 'Bearer good', origin = ORIGIN, headers: extra = {} } = {}) => handle(new Request('https://x/ops', {
+    method, headers: { Origin: origin, ...extra, ...(auth ? { Authorization: auth } : {}) }, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) }), deps);
   return { call, calls, sessionKey };
 }
 
@@ -167,8 +167,27 @@ test('userAgent is validated, forwarded to validation and stored inside the encr
   assert.equal((await t.call({ action: 'everytime_session', text: netscape })).status, 200);
   assert.equal(t.calls.uas[1], null);
   const before = t.calls.validated.length;
-  for (const bad of ['x'.repeat(301), 'a\r\nX-Evil: 1', 123, '한글']) {
+  for (const bad of ['x'.repeat(301), 'a\r\nX-Evil: 1', 123]) {
     assert.equal((await t.call({ action: 'everytime_session', text: netscape, userAgent: bad })).status, 400);
   }
   assert.equal(t.calls.validated.length, before);
+});
+
+test('non-ASCII userAgent is dropped, not rejected', async () => {
+  const t = await setup();
+  assert.equal((await t.call({ action: 'everytime_session', text: netscape, userAgent: '한글 브라우저' })).status, 200);
+  assert.equal(t.calls.uas[0], null);
+  assert.deepEqual(JSON.parse(await decryptSecret(t.sessionKey, SESSION_AAD, t.calls.saved[0].ciphertext)), { etsid: SID, x_et_device: DEV });
+});
+
+test('declared Content-Length over the cap is refused before reading; streams are capped too', async () => {
+  const t = await setup();
+  const big = await t.call(JSON.stringify({ action: 'everytime_session', text: netscape }), { headers: { 'Content-Length': String(70 * 1024) } });
+  assert.equal(big.status, 413);
+  const stream = new ReadableStream({ start(c) { for (let i = 0; i < 80; i++) c.enqueue(new TextEncoder().encode('x'.repeat(1024))); c.close(); } });
+  const res = await handle(new Request('https://x/ops', { method: 'POST', headers: { Origin: ORIGIN, Authorization: 'Bearer good' }, body: stream, duplex: 'half' }),
+    { sessionKey: t.sessionKey, userFromAuthorization: async () => 'admin-1', isAdmin: async () => true, rateLimit: async () => true,
+      validateEverytime: async () => { throw new Error('should not run'); }, saveSecret: async () => {}, clearBackoff: async () => {} });
+  assert.equal(res.status, 413);
+  assert.equal(t.calls.validated.length, 0);
 });
