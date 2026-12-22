@@ -551,3 +551,21 @@ sources:
     on_demand: true
 
 # END catalog
+
+# 동아리·학회 모집 모으기(src/skku_notice/club_recruit.py, clubs.py). 게시판(sources)과 따로 다룬다.
+# 동아리 목록 쪽은 주 1회, 쪽당 요청 1회. 링커리어 동아리 분류(activityTypeID 2 = linkareer.com/list/club)는 시간당 1회.
+# 회장·연락처 같은 개인정보는 저장하지 않는다.
+clubs:
+  directory:
+    - {id: central-humanities, layout: central, campus: 인사, url: "https://www.skku.edu/skku/campus/activities/stuOrgan01.do"}
+    - {id: central-natural, layout: central, campus: 자과, url: "https://www.skku.edu/skku/campus/activities/stuOrgan02.do"}
+    - {id: cscience-club, layout: department, org: 자연과학대학, url: "https://cscience.skku.edu/cscience/club.do"}
+    - {id: design-club, layout: department, org: 디자인학과, url: "https://design.skku.edu/design/club.do"}
+    - {id: ice-club, layout: department, org: 정보통신대학, url: "https://ice.skku.edu/ice/club.do"}
+    - {id: mech-club, layout: department, org: 기계공학부, url: "https://mech.skku.edu/me/club.do"}
+    - {id: philosophy-club, layout: department, org: 철학과, url: "https://skb.skku.edu/philosophy/club.do"}
+    - {id: iesys-club, layout: department, org: 시스템경영공학과, url: "https://sme.skku.edu/iesys/club.do"}
+    - {id: sw-club, layout: department, org: 소프트웨어융합대학, url: "https://sw.skku.edu/sw/club.do"}
+  linkareer:
+    url: https://linkareer.com/list/club
+    activity_type_id: "2"
