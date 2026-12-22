@@ -35,11 +35,11 @@ test('reports on official and blog posts need admin review instead of auto-hidin
 
     await assert.rejects(report(op, official), /club_not_available/); // 작성한 운영진은 자기 글을 신고하지 않는다
     for (const u of [r1, r1, r2]) await report(u, official);
-    assert.equal((await rows(db, 'select needs_review from public.notice_club_meta where notice_id=$1', [official]))[0].needs_review, false);
+    assert.equal((await rows(db, 'select count(*)::int n from public.club_report_review where notice_id=$1', [official]))[0].n, 0);
     await report(r3, official);
     for (const u of [r1, r2, r3]) await report(u, 'club-campus/9');
     for (const n of [official, 'club-campus/9']) {
-      assert.deepEqual(await rows(db, 'select needs_review from public.notice_club_meta where notice_id=$1', [n]), [{ needs_review: true }]);
+      assert.deepEqual(await rows(db, 'select needs_review from public.club_report_review where notice_id=$1', [n]), [{ needs_review: true }]);
       await as(db, r1, async () => assert.equal((await rows(db, 'select count(*)::int n from public.platform_notices where id=$1', [n]))[0].n, 1)); // 계속 보인다
     }
 
@@ -56,11 +56,11 @@ test('reports on official and blog posts need admin review instead of auto-hidin
 
     await as(db, admin, async () => assert.rejects(db.query("select public.admin_resolve_club_report($1,'delete')", [official]), /club_invalid_input/));
     await as(db, admin, () => db.query("select public.admin_resolve_club_report($1,'keep')", ['club-campus/9']));
-    assert.deepEqual(await rows(db, "select needs_review from public.notice_club_meta where notice_id='club-campus/9'"), [{ needs_review: false }]);
-    assert.equal((await rows(db, "select count(*)::int n from public.club_reports where notice_id='club-campus/9'"))[0].n, 0);
+    assert.deepEqual(await rows(db, "select needs_review from public.club_report_review where notice_id='club-campus/9'"), [{ needs_review: false }]);
+    assert.equal((await rows(db, "select count(*)::int n from public.club_reports where notice_id='club-campus/9'"))[0].n, 3); // 신고 행은 남긴다
     await as(db, admin, () => db.query("select public.admin_resolve_club_report($1,'hide')", [official]));
     assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [official]))[0].source_id, 'club-flagged');
-    assert.deepEqual(await rows(db, 'select closed_via, needs_review from public.notice_club_meta where notice_id=$1', [official]), [{ closed_via: 'admin', needs_review: false }]);
+    assert.deepEqual(await rows(db, 'select closed_via from public.notice_club_meta where notice_id=$1', [official]), [{ closed_via: 'admin' }]);
     await as(db, r1, async () => assert.equal((await rows(db, 'select count(*)::int n from public.platform_notices where id=$1', [official]))[0].n, 0));
     const log = (await as(db, admin, () => rows(db, 'select action, notice_id from public.admin_list_club_audit(50)'))).map((r) => r.action);
     assert.ok(log.includes('report_keep') && log.includes('report_hide'), JSON.stringify(log));
