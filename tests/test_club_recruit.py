@@ -131,6 +131,11 @@ class ClubStore:
     def set_club_state(self, key, stamp):
         self.state[key] = datetime.fromisoformat(stamp)
 
+    failures: list = []
+
+    def set_club_failure(self, kind, stamp):
+        self.failures = [*self.failures, kind]
+
     def club_names(self):
         return [{"id": 9, "name": "패거리", "org": None, "kind": "central"}]
 

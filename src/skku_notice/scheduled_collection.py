@@ -16,6 +16,7 @@ import yaml
 from skku_notice import aibootcamp, everytime, jasoseol_relay, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
+from skku_notice.byok_crypto import ByokCryptoError
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
     FetchError,
@@ -552,6 +553,18 @@ class NoticeStore:
         self._request("POST", "club_collection_state", params={"on_conflict": "key"},
                       json=[{"key": key, "last_success_at": stamp}],
                       headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+
+    def set_club_failure(self, kind: str, stamp: str) -> None:
+        """에브리타임 마지막 실패(관리자 상태용). kind는 session(로그인 풀림) 또는 error."""
+        self._request("POST", "club_collection_state", params={"on_conflict": "key"},
+                      json=[{"key": "everytime-club-failure", "last_success_at": stamp, "detail": kind}],
+                      headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+
+    def ops_secret(self, name: str) -> str | None:
+        """관리자 화면이 저장한 암호문 한 건(service_role 전용). 수집 시각이 됐을 때만 읽는다."""
+        rows = self._request("GET", "ops_secrets",
+                             params={"name": f"eq.{name}", "select": "ciphertext", "limit": "1"}).json()
+        return rows[0].get("ciphertext") if rows else None
 
     def club_names(self) -> list[dict]:
         """이름 맞추기용 동아리 목록(id·name·org만, 약 2백 행)."""
@@ -1285,6 +1298,25 @@ CLUB_EVERYTIME_INTERVAL = timedelta(hours=1)
 CLUB_EVERYTIME_BACKOFF = timedelta(hours=6)   # 로그인이 풀리면 6시간 동안 다시 요청하지 않는다
 
 
+def resolve_everytime_client(store) -> "everytime.Client | None":
+    """저장된 세션(ops_secrets)을 먼저 쓰고, 없거나 못 읽으면 환경변수 쿠키로 대신한다."""
+    key = os.environ.get(everytime.SESSION_KEY_ENV, "").strip()
+    if key and not getattr(store, "restricted", False):
+        try:
+            stored = store.ops_secret(everytime.SECRET_NAME)
+        except StoreError:
+            stored = None
+        if stored:
+            try:
+                client = everytime.client_from_cookie(everytime.decrypt_session(key, stored))
+            except ByokCryptoError:
+                print("에브리타임 저장된 세션을 읽지 못해 환경변수 쿠키로 대신해요", flush=True)
+            else:
+                if client is not None:
+                    return client
+    return everytime.client_from_env()
+
+
 def run_club_collection(
     settings: dict, store: NoticeStore, now: datetime,
     *, fetch=None, failures: dict[str, str] | None = None, everytime_client=None,
@@ -1347,7 +1379,7 @@ def run_club_collection(
         try:
             if due("everytime-club", CLUB_EVERYTIME_INTERVAL) and due(
                     "everytime-club-backoff", CLUB_EVERYTIME_BACKOFF):
-                et_client = everytime_client or everytime.client_from_env()
+                et_client = everytime_client or resolve_everytime_client(store)
                 if et_client is None:
                     print("에브리타임 쿠키가 없어 건너뛰어요", flush=True)
                 else:
@@ -1359,12 +1391,17 @@ def run_club_collection(
             print("에브리타임 다시 로그인 필요(6시간 쉬어요)", flush=True)
             try:
                 store.set_club_state("everytime-club-backoff", stamp)
+                store.set_club_failure("session", stamp)
             except (StoreError, ValueError, TypeError):
                 pass
         except (FetchError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
             board_failed(failures, "everytime-club", exc)
             print(f"에브리타임 실패 ({type(exc).__name__})", flush=True)
+            try:
+                store.set_club_failure("error", stamp)
+            except (StoreError, ValueError, TypeError):
+                pass
     try:
         store.club_upsert_posts(rows)
         store.touch_club_sources(stamp)

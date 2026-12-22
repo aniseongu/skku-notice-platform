@@ -183,6 +183,11 @@ class ClubStore(Store):
     def set_club_state(self, key, stamp):
         self.state[key] = datetime.fromisoformat(stamp)
 
+    failures: list = []
+
+    def set_club_failure(self, kind, stamp):
+        self.failures = [*self.failures, kind]
+
     def club_names(self):
         return CLUBS
 
@@ -292,3 +297,120 @@ def test_session_failure_stamps_six_hour_backoff(monkeypatch):
     again = FakeClient({"418760": xml(), "375129": xml()})
     job.run_club_collection(SETTINGS, store, NOW, failures={}, everytime_client=again)
     assert again.calls == []
+
+
+# ── 관리자 화면이 저장한 세션(ops_secrets) ──
+SESSION_KEY = "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s"
+COOKIE = "etsid=SECRETSID123; x-et-device=DEV456"
+
+
+def sealed(cookie=COOKIE, key=SESSION_KEY):
+    from skku_notice.byok_crypto import encrypt_api_key
+    return encrypt_api_key(key, et.SESSION_AAD, cookie, b"\x01" * 12)
+
+
+class SecretStore(ClubStore):
+    def __init__(self, stored=None, boom=False):
+        super().__init__()
+        self.stored, self.boom, self.reads = stored, boom, 0
+
+    def ops_secret(self, name):
+        self.reads += 1
+        assert name == "everytime"
+        if self.boom:
+            raise job.StoreError("x")
+        return self.stored
+
+
+def test_stored_session_is_decrypted_and_preferred_over_env(monkeypatch):
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    monkeypatch.setenv(et.COOKIE_ENV, "etsid=FROMENV")
+    client = job.resolve_everytime_client(SecretStore(sealed()))
+    assert client.cookie_header == COOKIE
+
+
+def test_falls_back_to_env_when_no_row_wrong_key_garbage_or_store_error(monkeypatch, capsys):
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    monkeypatch.setenv(et.COOKIE_ENV, "etsid=FROMENV")
+    for store in (SecretStore(None), SecretStore("garbage"), SecretStore(sealed(key="b" * 43)), SecretStore(boom=True)):
+        assert job.resolve_everytime_client(store).cookie_header == "etsid=FROMENV"
+    out = capsys.readouterr().out
+    assert "SECRETSID123" not in out and "FROMENV" not in out
+
+
+def test_no_session_key_means_no_database_read(monkeypatch):
+    monkeypatch.delenv(et.SESSION_KEY_ENV, raising=False)
+    monkeypatch.delenv(et.COOKIE_ENV, raising=False)
+    store = SecretStore(sealed())
+    assert job.resolve_everytime_client(store) is None and store.reads == 0
+
+
+def test_cookie_without_etsid_in_stored_secret_falls_back(monkeypatch):
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    monkeypatch.delenv(et.COOKIE_ENV, raising=False)
+    assert job.resolve_everytime_client(SecretStore(sealed("x-et-device=only"))) is None
+
+
+def test_row_is_read_only_when_collection_is_due(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+    monkeypatch.setenv(et.SESSION_KEY_ENV, SESSION_KEY)
+    store = SecretStore(sealed())
+    store.state["everytime-club"] = NOW    # 방금 모았으면 읽지 않는다
+    job.run_club_collection(SETTINGS, store, NOW)
+    assert store.reads == 0
+
+
+def test_backoff_blocks_and_cleared_backoff_resumes(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+    store, client = ClubStore(), FakeClient({"418760": xml(), "375129": xml()})
+    store.state["everytime-club-backoff"] = NOW
+    job.run_club_collection(SETTINGS, store, NOW, everytime_client=client)
+    assert client.calls == []                      # 6시간 쉬는 중
+    del store.state["everytime-club-backoff"]      # 관리자 화면이 세션을 저장하면서 지운 것과 같은 상태
+    job.run_club_collection(SETTINGS, store, NOW, everytime_client=client)
+    assert [c[0] for c in client.calls] == ["list", "list"]
+
+
+def test_failure_kind_is_recorded_for_admin_status(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+
+    class Dead(FakeClient):
+        def board(self, board_id):
+            raise et.EverytimeSessionError("x")
+
+    class Broken(FakeClient):
+        def board(self, board_id):
+            raise et.EverytimeError("x")
+    store = ClubStore()
+    job.run_club_collection(SETTINGS, store, NOW, everytime_client=Dead({}))
+    assert store.failures == ["session"] and "everytime-club-backoff" in store.state
+    store2 = ClubStore()
+    job.run_club_collection(SETTINGS, store2, NOW, everytime_client=Broken({}))
+    assert store2.failures == ["error"] and "everytime-club-backoff" not in store2.state
+
+
+def test_store_ops_secret_and_failure_requests_over_mock_http():
+    import json
+
+    import httpx
+    store = job.NoticeStore("https://example.supabase.co", "sb_secret_test")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=[{"ciphertext": "CT"}] if "everytime" in str(request.url) else [])
+        return httpx.Response(201)
+    store.client._transport = httpx.MockTransport(handler)
+    try:
+        assert store.ops_secret("everytime") == "CT"
+        assert store.ops_secret("none") is None
+        store.set_club_failure("session", "2026-12-22T12:00:00+09:00")
+    finally:
+        store.close()
+    get, _, post = calls
+    assert get.url.path.endswith("/ops_secrets") and get.url.params["name"] == "eq.everytime"
+    assert get.url.params["select"] == "ciphertext"
+    assert post.url.path.endswith("/club_collection_state") and post.url.params["on_conflict"] == "key"
+    assert json.loads(post.content) == [{"key": "everytime-club-failure", "last_success_at": "2026-12-22T12:00:00+09:00", "detail": "session"}]
+    assert "merge-duplicates" in post.headers["prefer"]

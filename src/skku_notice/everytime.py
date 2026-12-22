@@ -29,12 +29,16 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 from skku_notice import club_recruit
+from skku_notice.byok_crypto import decrypt_api_key
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import FetchError
 
 API = "https://api.everytime.kr"
 PUBLIC_URL = "https://everytime.kr"
 COOKIE_ENV = "SKKU_EVERYTIME_COOKIES"
+SESSION_KEY_ENV = "EVERYTIME_SESSION_KEY"   # 관리자 화면(Edge Function ops)이 저장한 세션을 푸는 32바이트 base64url 비밀
+SECRET_NAME = "everytime"
+SESSION_AAD = "everytime-session"
 SESSION_ERROR_CODES = {"0", "-100", "-300", "-400"}
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 LIST_LIMIT = 20
@@ -135,12 +139,22 @@ class Client:
         return parse_body(self.post("/find/board/comment/list", data, referer=referer))
 
 
-def client_from_env() -> Client | None:
-    """환경변수가 없거나 etsid가 없으면 None(조용히 건너뛴다). 값은 어디에도 쓰지 않는다."""
-    raw = os.environ.get(COOKIE_ENV, "").strip()
+def client_from_cookie(raw: str) -> Client | None:
+    """"etsid=...; x-et-device=..." 글에서 클라이언트를 만든다. etsid가 없으면 None. 값은 어디에도 쓰지 않는다."""
+    raw = (raw or "").strip()
     if not raw or "etsid=" not in raw:
         return None
     return Client(raw)
+
+
+def client_from_env() -> Client | None:
+    """환경변수가 없거나 etsid가 없으면 None(조용히 건너뛴다)."""
+    return client_from_cookie(os.environ.get(COOKIE_ENV, ""))
+
+
+def decrypt_session(session_key: str, stored: str) -> str:
+    """관리자 화면이 저장한 암호문을 푼다(AES-GCM, AAD 'everytime-session'). 실패하면 ByokCryptoError(비밀은 메시지에 없다)."""
+    return decrypt_api_key(session_key, SESSION_AAD, stored)
 
 
 def _clean(text: str) -> str:
