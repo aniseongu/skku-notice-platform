@@ -653,3 +653,16 @@ def test_saved_deadline_batch_uses_claimed_payload_and_existing_push_outcomes(mo
     }
     assert sent[1]["body"] == "마감까지 1일 남았어요\n학과 공지"
     assert sent[1]["silent"] is False
+
+
+def test_club_follow_candidate_is_sent_with_the_app_deep_link(monkeypatch):
+    follow = {**candidate("follower", "https://forms.gle/abc123"), "notice_id": "club-campus/123",
+              "title": "패거리 부원 모집"}
+    sent = []
+    monkeypatch.setattr(worker, "send_one", lambda *_a, **kw: sent.append(kw) or "sent")
+    store = MemoryStore([follow, {**follow, "subscription_id": "bad", "notice_id": "club-campus/../x"}])
+    counts = worker.run_batch(store, "key", "https://example.com", NOW)
+    assert counts["sent"] == 1 and counts["retry"] == 1
+    assert sent[0]["url"] == "https://skku-notice-platform.pages.dev/?notice=club-campus%2F123"
+    assert sent[0]["tag"] == "notice:club-campus/123"
+    assert store.marks[0] == (1, "sent", NOW)

@@ -305,13 +305,24 @@ def _remove_if_expired(store: PushStore, outcome: str, subscription_id: str, use
     return True
 
 
+def club_notice_url(notice_id: str) -> str | None:
+    """동아리 글의 원문 주소(지원서·인스타·블로그)는 서비스 워커 허용 밖이라 앱의 ?notice= 화면으로 연다."""
+    pattern = r"club-(?:campus|federation)/[0-9]{1,20}"
+    if not isinstance(notice_id, str) or not re.fullmatch(pattern, notice_id):
+        return None
+    return urljoin(APP_URL, "?" + urlencode({"notice": notice_id}))
+
+
 def _send_notice(candidate: dict, private_key: str, subject: str) -> str:
-    if not safe_notice_url(candidate["url"]):
+    url = candidate["url"]
+    if str(candidate.get("notice_id", "")).startswith("club-"):
+        url = club_notice_url(candidate["notice_id"]) or ""
+    if not url or not (safe_notice_url(url) or url.startswith(APP_URL + "?notice=")):
         return "retry"
     title, body = compose_message(candidate)
     return send_one(
         _subscription(candidate), private_key, subject, user_id=candidate["user_id"], title=title, body=body,
-        url=candidate["url"], tag=f"notice:{candidate['notice_id']}",
+        url=url, tag=f"notice:{candidate['notice_id']}",
         silent=bool(candidate.get("silent", False)),
     )
 

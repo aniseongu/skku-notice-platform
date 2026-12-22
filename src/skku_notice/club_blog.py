@@ -226,7 +226,9 @@ def build_row(item: Item, club: dict, now: datetime) -> dict | None:
         "posted_on": posted.date().isoformat(), "starts_on": posted.date().isoformat(),
         "deadline": close.isoformat() if close else None, "always_open": always,
         "club_id": club["id"],
-        "category": club_recruit.classify_category(head[:200], club.get("kind")),
+        # 피드를 가진 동아리의 글로만 본다: 제목에 다른 동아리 이름이 있어도 다시 맞추지 않고, 분류도 그 동아리의 것을 쓴다.
+        "category": club["kind"] if club.get("kind") in club_recruit.CATEGORIES and club["kind"] != "unknown"
+        else club_recruit.classify_category(head[:200], None),
         "flagged": club_recruit.screen_flag(head) or club.get("flagged"),
         "apply_url": link or item.link,
         "body": _summary(start, close, always, link is not None),

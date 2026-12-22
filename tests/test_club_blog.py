@@ -174,3 +174,10 @@ def test_operator_blog_link_is_a_feed_target_and_comes_first():
             "op_links": [{"type": "blog", "url": "https://blog.naver.com/opblog"}, {"type": "instagram", "url": "https://www.instagram.com/x/"}]}
     [(found, feed)] = cb.feed_targets([club])
     assert found is club and feed.url == "https://rss.blog.naver.com/opblog.xml"
+
+
+def test_blog_posts_always_belong_to_the_feed_owner_even_if_the_title_names_another_club():
+    other = {"id": 99, "name": "다른동아리", "kind": "federation"}
+    item = cb.Item("[다른동아리] 연합 동아리 신입 부원 모집", "https://blog.naver.com/paggeori/5", NOW, "12월 30일까지 모집")
+    row = cb.build_row(item, CLUB, NOW)
+    assert row["club_id"] == 7 and row["category"] == "central" and other["id"] != row["club_id"]
