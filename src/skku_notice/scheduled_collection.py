@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, club_recruit, everytime, jasoseol_relay, startup
+from skku_notice import aibootcamp, everytime, jasoseol_relay, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
@@ -584,23 +584,12 @@ class NoticeStore:
             seen.update(row.get("alt_post_ids") or [])
         return seen
 
-    def club_school_dup_key(self, club_name: str | None, title: str, posted_on: str) -> str | None:
-        """같은 동아리의 학교 공지(3일 안, 모집 글)의 dup_key. id·제목·dup_key 열만 최대 5행을 받는다."""
-        try:
-            day = date.fromisoformat(posted_on)
-        except ValueError:
-            return None
-        clean = re.sub(r"[*,()%\\]", " ", club_name or "").strip()
-        match = f"ilike.*{clean}*" if len(clean) >= 3 else f"eq.{title}"
-        low, high = day - timedelta(days=3), day + timedelta(days=3)
-        params = {"select": "id,title,dup_key", "source_id": "not.like.club-*", "dup_key": "not.is.null",
-                  "title": match,
-                  "and": f"(posted_on.gte.{low},posted_on.lte.{high})",
-                  "order": "first_seen.asc", "limit": "5"}
-        for row in self._request("GET", "platform_notices", params=params).json():
-            if club_recruit.is_club_recruitment(row.get("title") or "") or row.get("title") == title:
-                return row["dup_key"]
-        return None
+    def club_school_candidates(self, low: date, high: date) -> list[dict]:
+        """학교 공지 후보(동아리 출처 제외, 최근 며칠). 열 다섯 개만, 최대 300행을 실행당 한 번 받는다."""
+        params = {"select": "id,title,dup_key,deadline,posted_on", "source_id": "not.like.club-*",
+                  "dup_key": "not.is.null", "and": f"(posted_on.gte.{low},posted_on.lte.{high})",
+                  "order": "posted_on.desc", "limit": "300"}
+        return self._request("GET", "platform_notices", params=params).json()
 
     def touch_club_sources(self, stamp: str) -> None:
         """동아리 출처 세 개의 마지막 확인 시각(관리자 화면의 '늦음' 경고가 거짓으로 뜨지 않게)."""
@@ -1293,6 +1282,7 @@ def _recent(posted_on: str, now: datetime) -> bool:
 
 CLUB_DIRECTORY_INTERVAL = timedelta(days=1)
 CLUB_EVERYTIME_INTERVAL = timedelta(hours=1)
+CLUB_EVERYTIME_BACKOFF = timedelta(hours=6)   # 로그인이 풀리면 6시간 동안 다시 요청하지 않는다
 
 
 def run_club_collection(
@@ -1355,7 +1345,8 @@ def run_club_collection(
     everytime_stamped = False
     if et_config.get("boards") and not getattr(store, "restricted", False):
         try:
-            if due("everytime-club", CLUB_EVERYTIME_INTERVAL):
+            if due("everytime-club", CLUB_EVERYTIME_INTERVAL) and due(
+                    "everytime-club-backoff", CLUB_EVERYTIME_BACKOFF):
                 et_client = everytime_client or everytime.client_from_env()
                 if et_client is None:
                     print("에브리타임 쿠키가 없어 건너뛰어요", flush=True)
@@ -1365,7 +1356,11 @@ def run_club_collection(
         except everytime.EverytimeSessionError as exc:
             failed += 1
             board_failed(failures, "everytime-club", exc)
-            print("에브리타임 다시 로그인 필요(재시도하지 않아요)", flush=True)
+            print("에브리타임 다시 로그인 필요(6시간 쉬어요)", flush=True)
+            try:
+                store.set_club_state("everytime-club-backoff", stamp)
+            except (StoreError, ValueError, TypeError):
+                pass
         except (FetchError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
             board_failed(failures, "everytime-club", exc)

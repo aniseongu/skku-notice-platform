@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 // 동아리 모집 글은 기존 공지 표(platform_notices)에 club 출처로 담긴다. 이 시험은 모든 이전 migration 위에 적용해
 // RLS·구독 기본값·공개 경로·AI 대기열 제외가 실제 함수 정의에서 지켜지는지 확인한다.
 const migration = '20261222100000_club_recruit.sql';
-const fixes = ['20261222110000_club_campus_default.sql', '20261222120000_club_review_fixes.sql', '20261222130000_club_dedupe.sql'];
+const fixes = ['20261222110000_club_campus_default.sql', '20261222120000_club_review_fixes.sql', '20261222130000_club_dedupe.sql', '20261222140000_club_security_fixes.sql'];
 const dir = new URL('../../supabase/migrations/', import.meta.url);
 const [u1, u2] = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'];
 const english = 'Internship program announcement for software engineers. Please apply before the deadline. '.repeat(3);
@@ -278,5 +278,48 @@ test('club dedupe: new users, school copies, everytime reposts and rounds', asyn
       const ids = (await notices()).map((n) => n.id).filter((id) => /\/80\d$/.test(id));
       assert.deepEqual(ids, ['club-campus/800', 'club-campus/801', 'club-campus/802']);
     });
+
+    await t.test('R2 generic titles from different clubs are not merged; same club + same deadline is', async () => {
+      await db.exec("insert into public.clubs(name,kind,source_url) values ('가동아리','central','https://a'),('나동아리','central','https://b')");
+      const [c1, c2] = (await rows(db, "select id from public.clubs where name in ('가동아리','나동아리') order by name")).map((r) => r.id);
+      await save([post(900, { title: '신입 부원 모집', club_id: c1 }), post(901, { title: '신입 부원 모집', club_id: c2 }),
+                  post(902, { title: '신입 부원 모집' }), post(903, { title: '신입 부원 모집' }),
+                  post(904, { title: '가동아리 2차 안내', club_id: c1 })]);
+      const ids = (await rows(db, "select id from public.platform_notices where id ~ '/90[0-9]$' order by id")).map((r) => r.id);
+      assert.deepEqual(ids, ['club-campus/900', 'club-campus/901', 'club-campus/902', 'club-campus/903']);   // 904는 900의 재게시
+    });
+
+    await t.test('R3 links, phone numbers and emails never reach stored title or body', async () => {
+      await save([post(950, { title: '로고 동아리 모집 https://open.kakao.com/o/abc 010-1234-5678 a@b.com', body: '문의 010 1234 5678 https://x.example/y' })]);
+      const [row] = await rows(db, "select title, body from public.platform_notices where id='club-campus/950'");
+      assert.equal(row.title, '로고 동아리 모집');
+      assert.ok(!/kakao|010|@|http/.test(row.body ?? ''));
+    });
+
+    await t.test('S2 a club notice never hides a school notice, and is itself the copy', async () => {
+      await db.exec(`insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,body,images)
+        values ('school/70','school','70','패거리 신입 부원 모집 공식 안내','https://www.skku.edu/a/70','2026-12-20',now(),now(),'${korean}','[]')`);
+      const key = (await rows(db, "select dup_key from public.platform_notices where id='school/70'"))[0].dup_key;
+      await save([post(970, { title: '패거리 신입 부원 모집 공식 안내', dup_key: key })]);
+      await db.exec("update public.platform_notices set first_seen = now() - interval '2 days' where id = 'club-campus/970'");
+      const loser = async (id, user) => (await rows(db, 'select public.dup_loser($1, $2) l', [id, user]))[0].l;
+      await asService(db, async () => {
+        assert.equal(await loser('school/70', null), false);
+        assert.equal(await loser('club-campus/970', null), true);
+        assert.equal(await loser('club-campus/970', u2), false);   // 학교 게시판을 구독하지 않은 사용자에게는 대표가 아니다
+        await db.exec(`insert into public.user_source_subscriptions(user_id,source_id) values ('${u2}','school')`);
+        assert.equal(await loser('club-campus/970', u2), true);
+        assert.equal((await rows(db, "select public.dup_loser_notify('school/70', $1) l", [u1]))[0].l, false);
+      });
+    });
+  } finally { await db.close(); }
+});
+
+test('R1 sign-up never fails even when the club-campus source row is missing', async () => {
+  const db = await build();
+  try {
+    await db.exec("delete from public.user_source_subscriptions where source_id='club-campus'; delete from public.platform_sources where id='club-campus'");
+    await db.exec("insert into auth.users values ('00000000-0000-0000-0000-000000000009')");
+    assert.equal((await rows(db, "select count(*)::int n from auth.users where id='00000000-0000-0000-0000-000000000009'"))[0].n, 1);
   } finally { await db.close(); }
 });

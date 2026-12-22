@@ -22,7 +22,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -41,8 +41,7 @@ LIST_LIMIT = 20
 BODY_LIMIT_PER_RUN = 5
 MIN_GAP_SECONDS = 1.0
 FEDERATION_CATEGORIES = {"연합", "2"}   # 글의 category 속성은 이름("연합"·"교내"·"")이다(숫자 2는 혹시 모를 대비)
-ALLOWED_APPLY = re.compile(
-    r"^https://(?:forms\.gle/|docs\.google\.com/forms/|forms\.office\.com/|form\.naver\.com/|naver\.me/|tally\.so/|[\w-]+\.typeform\.com/)", re.I)
+APPLY_HOSTS = {"forms.gle", "forms.office.com", "form.naver.com", "tally.so"}
 _URL = re.compile(r"https?://[^\s<>\"')\]]+")
 _PHONE = re.compile(r"0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -145,13 +144,30 @@ def client_from_env() -> Client | None:
 
 
 def _clean(text: str) -> str:
-    return _EMAIL.sub("", _PHONE.sub("", text)).strip()
+    """저장하는 글자에서 링크·전화번호·이메일을 뺀다(오픈채팅 링크 포함)."""
+    return " ".join(_EMAIL.sub("", _PHONE.sub("", _URL.sub("", text))).split())
+
+
+def allowed_apply_url(url: str) -> bool:
+    """신청서 주소로 쓸 수 있는 https 주소인가. 호스트를 정확히 비교한다(접두어 비교·단축 주소는 쓰지 않는다)."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username or parts.password or port is not None or not host:
+        return False
+    if host == "docs.google.com":
+        segments = parts.path.split("/")
+        return parts.path.startswith("/forms/") and ".." not in segments and "." not in segments
+    return host in APPLY_HOSTS or host.endswith(".typeform.com")
 
 
 def apply_link(text: str) -> str | None:
     for url in _URL.findall(text):
         url = url.rstrip(".,")
-        if "kakao" not in url.lower() and ALLOWED_APPLY.match(url):
+        if allowed_apply_url(url):
             return url
     return None
 
@@ -200,6 +216,32 @@ def _row(article: Article, text: str, now: datetime, clubs: list[dict]) -> dict:
 LIST_TEXT = 160
 
 
+def _norm(text: str) -> str:
+    return re.sub(r"[^0-9a-z가-힣]+", "", text.lower())
+
+
+def _school_dup_key(row: dict, club: dict | None, candidates: list[dict]) -> str | None:
+    """같은 동아리의 학교 공지(게시일 ±3일, 모집 글, 마감이 둘 다 있으면 같은 날)의 dup_key. 이미 받아 둔 후보에서만 찾는다."""
+    name = _norm((club or {}).get("name") or "")
+    if len(name) < 3:
+        return None
+    day = datetime.fromisoformat(row["posted_on"]).date()
+    close = row["deadline"][:10] if row.get("deadline") else None
+    for item in candidates:
+        try:
+            gap = abs((datetime.fromisoformat(str(item["posted_on"])[:10]).date() - day).days)
+        except (KeyError, ValueError):
+            continue
+        if gap > 3 or not item.get("dup_key") or name not in _norm(item.get("title") or ""):
+            continue
+        if not club_recruit.is_club_recruitment(item.get("title") or ""):
+            continue
+        if close and item.get("deadline") and str(item["deadline"])[:10] != close:
+            continue
+        return item["dup_key"]
+    return None
+
+
 def collect(client, store, now: datetime, boards: list[dict], clubs: list[dict] | None = None,
             *, sleep: Callable[[float], None] = time.sleep) -> list[dict]:
     """게시판마다 첫 쪽만 확인해 모집 글 행(club_upsert_posts 형식)을 돌려준다. 세션 오류는 그대로 올린다."""
@@ -207,6 +249,7 @@ def collect(client, store, now: datetime, boards: list[dict], clubs: list[dict] 
     clubs = clubs or []
     bodies_left = BODY_LIMIT_PER_RUN
     last = [None]
+    candidates: list[dict] | None = None   # 학교 공지 후보는 실행당 한 번만 받는다
 
     def pace():
         if last[0] is not None:
@@ -227,14 +270,18 @@ def collect(client, store, now: datetime, boards: list[dict], clubs: list[dict] 
             posted = _posted(article, now)
             text = article.text[:LIST_TEXT]
             dated = extract_deadline(head, posted.date()) or club_recruit._ALWAYS.search(head)
-            if not dated and bodies_left > 0:
+            if not dated:
+                if bodies_left <= 0:
+                    continue   # 본문을 읽을 몫이 없으면 저장도 '본 글' 표시도 하지 않는다. 다음 실행에서 다시 본다.
                 bodies_left -= 1
                 pace()
                 text = client.body(article)
             row = _row(article, text, now, clubs)
             # 같은 동아리의 학교 공지가 3일 안에 있으면 그 공지의 dup_key를 받아 같은 글(사본)로 묶는다(기존 사본 규칙을 그대로 쓴다).
             club = next((c for c in clubs if c["id"] == row["club_id"]), None)
-            school = store.club_school_dup_key(club["name"] if club else None, row["title"], row["posted_on"])
+            if club is not None and candidates is None:
+                candidates = store.club_school_candidates(now.date() - timedelta(days=14), now.date() + timedelta(days=1))
+            school = _school_dup_key(row, club, candidates or []) if club is not None else None
             if school:
                 row["dup_key"] = school
             rows.append(row)

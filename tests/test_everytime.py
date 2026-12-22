@@ -44,11 +44,12 @@ class Store:
         self.asked.append(list(ids))
         return {i for i in ids if i in self.seen}
 
-    def club_school_dup_key(self, name, title, posted_on):
-        self.school_asked = getattr(self, "school_asked", []) + [(name, title, posted_on)]
-        return self.school.get(name)
+    school: list = []
+    school_calls = 0
 
-    school: dict = {}
+    def club_school_candidates(self, low, high):
+        self.school_calls += 1
+        return self.school
 
 
 BOARDS = [{"id": "418760"}, {"id": "375129"}]
@@ -139,12 +140,11 @@ def test_body_fetched_only_without_dates_capped_at_five_then_discarded():
     client = FakeClient({"418760": xml(*items), "375129": xml()}, bodies)
     rows, _ = run(client)
     fetched = [c for c in client.calls if c[0] == "body"]
-    assert len(fetched) == 5 and len(rows) == 8
+    assert len(fetched) == 5 and len(rows) == 6   # 본문 몫이 없는 둘은 저장하지 않고 다음 실행으로 미룬다
     first = next(r for r in rows if r["origin_post_id"] == "100")
     assert first["deadline"].startswith("2026-12-20") and first["apply_url"] == "https://forms.gle/zz"
     assert first["body"] == "모집 기간 12.07~12.20 · 지원 링크 있음" and "010" not in str(first)
-    unfetched = next(r for r in rows if r["origin_post_id"] == "106")
-    assert unfetched["deadline"] is None and unfetched["apply_url"] == unfetched["url"]
+    assert {r["origin_post_id"] for r in rows} == {"100", "101", "102", "103", "104", "200"}
 
 
 def test_request_budget_two_lists_and_session_error_stops():
@@ -230,15 +230,19 @@ def test_run_club_collection_without_cookie_is_quiet(monkeypatch, capsys):
     assert failures == {} and "쿠키가 없어" in capsys.readouterr().out
 
 
-def test_school_dup_key_is_attached_for_matched_club_only():
-    lists = {"418760": xml(art(6, "[패거리] 신입 부원 모집 ~12/30"), art(7, "다른 동아리 부원 모집 ~12/30")), "375129": xml()}
+def test_school_dup_key_uses_one_candidate_fetch_and_requires_club_name_and_matching_deadline():
+    lists = {"418760": xml(art(6, "[패거리] 신입 부원 모집 ~12/30"), art(7, "다른 동아리 부원 모집 ~12/30"),
+                           art(8, "[패거리] 신입 부원 모집 ~1/15", created="2026-12-22 10:00:00")), "375129": xml()}
     store = Store()
-    store.school = {"패거리": "s:패거리신입부원모집"}
+    store.school = [
+        {"id": "a/1", "title": "패거리 동아리 신입 부원 모집 안내", "dup_key": "s:패거리", "deadline": "2026-12-30T14:59:00+00:00", "posted_on": "2026-12-20"},
+        {"id": "a/2", "title": "패거리 동아리 신입 부원 모집 안내", "dup_key": "s:old", "deadline": None, "posted_on": "2026-12-01"},
+    ]
     rows, _ = run(FakeClient(lists), store)
     by = {r["origin_post_id"]: r for r in rows}
-    assert by["6"]["dup_key"] == "s:패거리신입부원모집" and "dup_key" not in by["7"]
-    assert store.school_asked[0] == ("패거리", "[패거리] 신입 부원 모집 ~12/30", "2026-12-22")
-    assert store.school_asked[1][0] is None
+    assert by["6"]["dup_key"] == "s:패거리"
+    assert "dup_key" not in by["7"] and "dup_key" not in by["8"]   # 마감이 다르면 다른 모집 차수
+    assert store.school_calls == 1                                  # 글마다 요청하지 않는다
 
 
 def test_category_names_from_real_shape_and_no_user_fields_stored():
@@ -248,3 +252,43 @@ def test_category_names_from_real_shape_and_no_user_fields_stored():
     got = {r["origin_post_id"]: r["category"] for r in rows}
     assert got == {"1": "federation", "2": "unknown", "3": "unknown"}
     assert all("user" not in str(r) and "익명닉" not in str(r) for r in rows)
+
+
+@pytest.mark.parametrize("url", ["https://forms.gle@evil.com/x", "https://docs.google.com.evil.com/forms/x",
+                                 "https://docs.google.com/forms/../url?q=x", "https://naver.me/x", "http://forms.gle/x",
+                                 "https://forms.gle:8443/x", "https://user:pw@forms.gle/x", "https://docs.google.com/document/d/1"])
+def test_apply_url_rejects_escapes(url):
+    assert not et.allowed_apply_url(url) and et.apply_link(f"지원 {url}") is None
+
+
+@pytest.mark.parametrize("url", ["https://forms.gle/abc", "https://docs.google.com/forms/d/e/1/viewform", "https://tally.so/r/x",
+                                 "https://a.typeform.com/to/x", "https://forms.office.com/r/x", "https://form.naver.com/response/x"])
+def test_apply_url_accepts_forms(url):
+    assert et.allowed_apply_url(url)
+
+
+def test_title_never_keeps_links_phone_or_email():
+    lists = {"418760": xml(art(9, "동아리 부원 모집 ~12/30 https://open.kakao.com/o/abc 010-1234-5678 a@b.com")), "375129": xml()}
+    (row,), _ = run(FakeClient(lists))
+    assert row["title"] == "동아리 부원 모집 ~12/30"
+
+
+def test_undated_post_past_body_budget_is_left_unsaved_and_unseen():
+    items = [art(300 + i, f"동아리 {i} 부원 모집") for i in range(6)]
+    bodies = {str(300 + i): xml(art(300 + i, "x", "모집 12.07~12.20")) for i in range(6)}
+    rows, _ = run(FakeClient({"418760": xml(*items), "375129": xml()}, bodies))
+    assert len(rows) == 5 and "305" not in {r["origin_post_id"] for r in rows}
+
+
+def test_session_failure_stamps_six_hour_backoff(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+
+    class Dead(FakeClient):
+        def board(self, board_id):
+            raise et.EverytimeSessionError("x")
+    store = ClubStore()
+    job.run_club_collection(SETTINGS, store, NOW, failures={}, everytime_client=Dead({}))
+    assert "everytime-club-backoff" in store.state
+    again = FakeClient({"418760": xml(), "375129": xml()})
+    job.run_club_collection(SETTINGS, store, NOW, failures={}, everytime_client=again)
+    assert again.calls == []
