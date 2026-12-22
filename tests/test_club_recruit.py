@@ -1,7 +1,5 @@
 # ruff: noqa: E501
-from datetime import date, datetime
-from pathlib import Path
-from types import SimpleNamespace
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -51,15 +49,6 @@ def test_body_head_can_supply_the_club_word_but_not_override_exclusion():
     assert not cr.is_club_recruitment("모집 안내", "일반 안내문입니다")
 
 
-def test_deadline_and_always_open():
-    found = cr.classify_school_notice("[동아리] 신입 부원 모집 ~12/30", date(2026, 12, 20))
-    assert found.ends_at == datetime(2026, 12, 30, 23, 59, tzinfo=KST) and not found.always_open
-    found = cr.classify_school_notice("동아리 신입 부원 상시 모집", date(2026, 12, 20))
-    assert found.always_open and found.ends_at is None
-    found = cr.classify_school_notice("동아리 신입 부원 모집", "2026-12-20", "모집은 충원 시까지 진행합니다")
-    assert found.always_open
-
-
 CLUBS = [{"id": 1, "name": "패거리", "kind": "central"}, {"id": 2, "name": "SW", "kind": "college"},
          {"id": 3, "name": "코딩 학회", "kind": "academic"}, {"id": 4, "name": "코딩학회 플러스", "kind": "academic"},
          {"id": 5, "name": "성균 농구회", "kind": "central"}, {"id": 6, "name": "성균농구회", "kind": "central"},
@@ -72,21 +61,6 @@ def test_club_name_matching():
     assert cr.match_club("코딩학회 플러스 모집", CLUBS) == 4        # 가장 긴 이름
     assert cr.match_club("성균 농구회 모집", CLUBS) is None          # 같은 길이 둘 → 모호
     assert cr.match_club("아무 글", CLUBS) is None
-
-
-def test_school_rows_only_for_matching_https_notices():
-    notices = [
-        {"id": "a/1", "title": "패거리 동아리 신입 부원 모집 ~1/5", "posted_on": "2026-12-20", "url": "https://s/1", "body": None},
-        {"id": "a/2", "title": "장학생 모집", "posted_on": "2026-12-20", "url": "https://s/2"},
-        {"id": "a/3", "title": "동아리 부원 모집", "posted_on": "2026-12-20", "url": "http://s/3"},
-    ]
-    rows = cr.school_rows(notices, CLUBS)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["club_id"] == 1 and row["origin"] == "school_notice" and row["notice_id"] == "a/1"
-    assert row["category"] == "central" and row["flagged"] is None
-    assert row["apply_url"] == "https://s/1" and row["deadline"].startswith("2027-01-05")
-    assert "title" not in row and "body" not in row     # 학교 공지는 복사하지 않고 정보만 덧붙인다
 
 
 # ── 분류(category): 종류마다 예시 둘 이상 ──
@@ -142,70 +116,6 @@ def test_religion_politics_screening(text, expected):
     assert cr.screen_flag(text) == expected
 
 
-def test_flagged_rows_are_kept_but_hidden_from_defaults():
-    notices = [{"id": "a/1", "title": "기독교 동아리 신입 부원 모집", "posted_on": "2026-12-20", "url": "https://s/1"},
-               {"id": "a/2", "title": "연합 동아리 신입 부원 모집", "posted_on": "2026-12-20", "url": "https://s/2"},
-               {"id": "a/3", "title": "한마음 선교회 부원 모집", "posted_on": "2026-12-20", "url": "https://s/3"},
-               {"id": "a/4", "title": "밴드 동아리 부원 모집", "posted_on": "2026-12-20", "url": "https://s/4"}]
-    rows = {r["notice_id"]: r for r in cr.school_rows(notices, CLUBS)}
-    assert len(rows) == 4                                  # 하나도 버리지 않는다
-    assert rows["a/1"]["flagged"] == "religion" and not cr.default_visible(rows["a/1"])
-    assert rows["a/2"]["category"] == "federation" and rows["a/2"]["flagged"] is None
-    assert not cr.default_visible(rows["a/2"])
-    assert rows["a/3"]["flagged"] == "religion"            # 연결된 동아리의 표시를 이어받는다(이름에도 '선교')
-    assert cr.default_visible(rows["a/4"]) and rows["a/4"]["category"] == "unknown"
-
-
-def _lk(nodes):
-    def post(url, body, headers):
-        assert url == "https://api.linkareer.com/graphql" and headers["Origin"] == "https://linkareer.com"
-        assert body["variables"]["f"] == {"activityTypeID": "2", "status": "OPEN"}
-        assert body["variables"]["p"]["page"] == 1
-        post.calls += 1
-        return {"data": {"activities": {"nodes": nodes}}}
-    post.calls = 0
-    return post
-
-
-def test_linkareer_clubs_only_club_type_and_open():
-    def ms(d):
-        return int(d.timestamp() * 1000)
-    nodes = [
-        {"id": "1", "title": "데이터분석 연합 학술동아리 INSIGHT 신입 부원 모집", "organizationName": "INSIGHT",
-         "recruitStartAt": ms(datetime(2026, 12, 15, tzinfo=KST)), "recruitCloseAt": ms(datetime(2026, 12, 31, 23, 59, tzinfo=KST)),
-         "activityTypeID": 2, "categories": [{"name": "연합"}]},
-        {"id": "2", "title": "공모전 동아리", "activityTypeID": 3},                       # 다른 분류
-        {"id": "3", "title": "3주 완성 스피치 레슨", "activityTypeID": 2},                # 동아리 말 없음
-        {"id": "4", "title": "지난 동아리 모집", "recruitCloseAt": ms(datetime(2026, 12, 1, tzinfo=KST)), "activityTypeID": 2},
-        {"id": "x/../5", "title": "이상한 번호 동아리", "activityTypeID": 2},
-        {"id": "6", "title": "상시 모집 소모임", "activityTypeID": 2, "categories": [{"name": "문화생활"}]},
-    ]
-    post = _lk(nodes)
-    rows = cr.linkareer_clubs(post, NOW, [])
-    assert post.calls == 1
-    assert [r["url"] for r in rows] == ["https://linkareer.com/activity/1", "https://linkareer.com/activity/6"]
-    first = rows[0]
-    assert first["origin"] == "linkareer" and first["origin_post_id"] == first["article_no"] == "1"
-    assert first["starts_on"] == "2026-12-15" and first["deadline"].startswith("2026-12-31")
-    assert first["category"] == "federation" and rows[1]["category"] == "federation"   # 링커리어 기본은 외부 연합
-    assert first["body"] == "모집 기간 12.15~12.31 · 링커리어에서 지원"       # 원문 대신 추출한 항목 한 줄
-    assert rows[1]["always_open"] and rows[1]["starts_on"] == "2026-12-22" and rows[1]["body"].startswith("상시 모집")
-
-
-def test_linkareer_row_says_skku_only_becomes_campus_and_never_keeps_original_text():
-    node = {"id": "9", "title": "성균관대 재학생 전용 보드게임 동아리 부원 모집", "activityTypeID": 2,
-            "detailText": {"text": "원문 본문과 010-0000-0000"}, "categories": [{"name": "문화생활"}]}
-    (row,) = cr.linkareer_clubs(_lk([node]), NOW, [])
-    assert row["category"] == "unknown"                  # 교내(club-campus)로 간다
-    assert "원문" not in str(row) and "010" not in str(row)
-    assert set(row) >= {"origin", "origin_post_id", "article_no", "title", "url", "deadline", "body", "category", "flagged"}
-
-
-def test_linkareer_api_error_raises():
-    with pytest.raises(ValueError):
-        cr.linkareer_clubs(lambda *_: {"errors": [{}]}, NOW, [])
-
-
 class ClubStore:
     restricted = False
 
@@ -241,71 +151,6 @@ def _settings(directory=None, linkareer=True):
             "clubs": {"directory": directory or [], **({"linkareer": {"url": "https://linkareer.com/list/club"}} if linkareer else {})}}
 
 
-def test_run_club_collection_weekly_directory_hourly_linkareer_and_new_notices(monkeypatch):
-    monkeypatch.setattr(job.time, "sleep", lambda _s: None)
-    html = (Path(__file__).parent / "fixtures" / "clubs" / "iesys.html").read_text()
-    page = {"id": "iesys-club", "layout": "department", "org": "시스템경영공학과", "url": "https://sme.skku.edu/iesys/club.do"}
-    store, fetched = ClubStore(), []
-    post = _lk([{"id": "7", "title": "연합 동아리 부원 모집", "activityTypeID": 2}])
-    new = [{"id": "a/1", "title": "패거리 동아리 부원 모집", "posted_on": "2026-12-22", "url": "https://s/1"}]
-    failed = job.run_club_collection(_settings([page]), store, NOW, new,
-                                     fetch=lambda url: fetched.append(url) or html, post=post)
-    assert failed == 0 and fetched == [page["url"]] and store.synced == [(page["url"], 2)]
-    assert len(store.recruitments) == 1  # 묶음 한 번
-    assert {r["origin"] for r in store.recruitments[0]} == {"school_notice", "linkareer"}
-    assert [r["club_id"] for r in store.recruitments[0] if r["origin"] == "school_notice"] == [9]
-    assert store.touched
-    assert set(store.state) == {"directory:iesys-club", "linkareer-club"}
-    # 바로 다시 실행하면 목록 쪽도 링커리어도 다시 요청하지 않는다.
-    fetched.clear()
-    post2 = _lk([])
-    job.run_club_collection(_settings([page]), store, NOW, [], fetch=lambda url: fetched.append(url) or html, post=post2)
-    assert fetched == [] and post2.calls == 0
-    assert store.recruitments[-1] == []
-
-
-def test_run_club_collection_failures_are_counted_not_raised_and_keep_state(monkeypatch):
-    monkeypatch.setattr(job.time, "sleep", lambda _s: None)
-    page = {"id": "iesys-club", "layout": "department", "org": "x", "url": "https://sme.skku.edu/iesys/club.do"}
-    store = ClubStore()
-    failures = {}
-
-    def bad_post(*_):
-        raise job.FetchError("boom")
-
-    failed = job.run_club_collection(_settings([page]), store, NOW, [], fetch=lambda url: "<html></html>",
-                                     post=bad_post, failures=failures)
-    assert failed == 2 and store.synced == [] and store.state == {}
-    assert set(failures) == {"directory:iesys-club", "linkareer-club"}
-
-
-def test_run_club_collection_skips_quietly_before_migration():
-    store = ClubStore(missing=True)
-    page = {"id": "p", "layout": "central", "campus": "인사", "url": "https://x"}
-    assert job.run_club_collection(_settings([page]), store, NOW, [], fetch=lambda u: "", post=_lk([])) == 0
-    assert store.recruitments == []
-
-
-def test_run_collection_reports_only_newly_saved_notices(monkeypatch):
-    from skku_notice.model import Notice
-    from tests.test_scheduled_collection import MemoryStore
-    monkeypatch.setattr(job.time, "sleep", lambda _: None)
-    notice = Notice("school", "1", "동아리 부원 모집", "학사", "https://www.skku.edu/n?articleNo=1", date(2026, 12, 22), False)
-    monkeypatch.setattr(job, "fetch_list", lambda *_: "x")
-    monkeypatch.setattr(job, "parse_list", lambda *_: [notice])
-    monkeypatch.setattr(job, "fetch_detail", lambda *_: "d")
-    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
-        body_text="b", body_html="<p>b</p>", attachments=(), images=()))
-    settings = {"sources": [{"id": "school", "name": "학교", "kind": "skku-cms", "url": "https://www.skku.edu/notice"}],
-                "user_agent": "t", "timeout_seconds": 2}
-    store, new = MemoryStore(), []
-    job.run_collection(settings, store, NOW, new_notices=new)
-    assert [r["id"] for r in new] == ["school/1"]
-    again = []
-    job.run_collection(settings, store, NOW, new_notices=again)
-    assert again == []
-
-
 def test_saved_club_notice_with_a_deadline_becomes_a_calendar_event():
     """동아리 글도 platform_notices의 deadline·category를 쓰므로 저장하면 구글 캘린더 일정이 된다."""
     from skku_notice import gcal_worker
@@ -315,3 +160,15 @@ def test_saved_club_notice_with_a_deadline_becomes_a_calendar_event():
     club["category"] = "연합 동아리"
     desired = gcal_worker.build_desired(Store([club]), "user-a", GNOW)
     assert [e["extendedProperties"]["private"]["skkuNotice"] for e in desired.values()] == ["club-federation/372855"]
+
+
+@pytest.mark.parametrize("text", ["열전도 연구 동아리 부원 모집", "전도성 고분자 학회 신입 모집", "전도율 측정 스터디 부원 모집",
+                                  "정당성 논증 학회 신입 회원 모집", "정당화 이론 스터디 회원 모집", "예수금 관리 투자 동아리 부원 모집"])
+def test_flag_words_skip_engineering_and_law_phrases(text):
+    assert cr.screen_flag(text) is None
+
+
+@pytest.mark.parametrize("text,expected", [("캠퍼스 전도 모임 부원 모집", "religion"), ("노방 전도 동아리 신입 모집", "religion"),
+                                           ("정당 청년 모임 부원 모집", "politics"), ("선교 동아리 부원 모집", "religion")])
+def test_flag_words_still_catch_real_cases(text, expected):
+    assert cr.screen_flag(text) == expected

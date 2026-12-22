@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 // 동아리 모집 글은 기존 공지 표(platform_notices)에 club 출처로 담긴다. 이 시험은 모든 이전 migration 위에 적용해
 // RLS·구독 기본값·공개 경로·AI 대기열 제외가 실제 함수 정의에서 지켜지는지 확인한다.
 const migration = '20261222100000_club_recruit.sql';
+const fixes = ['20261222110000_club_campus_default.sql', '20261222120000_club_review_fixes.sql', '20261222130000_club_dedupe.sql'];
 const dir = new URL('../../supabase/migrations/', import.meta.url);
 const [u1, u2] = ['00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'];
 const english = 'Internship program announcement for software engineers. Please apply before the deadline. '.repeat(3);
@@ -42,6 +43,7 @@ async function build() {
       ('${u1}','[{"college":"경영대학","department":"경영학과"}]',now()-interval '20 days',now()-interval '1 days',true,null,false);
   `);
   await db.exec(await readFile(new URL(migration, dir), 'utf8'));
+  for (const f of fixes) await db.exec(await readFile(new URL(f, dir), 'utf8'));
   return db;
 }
 const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
@@ -55,6 +57,7 @@ test('club migration: sources, defaults, RLS, writes, public paths and AI queues
   const db = await build();
   try {
     await db.exec((await readFile(new URL(migration, dir), 'utf8')).replace(/^begin;|commit;$/gm, '')); // 두 번 적용해도 된다
+    for (const f of fixes) await db.exec((await readFile(new URL(f, dir), 'utf8')).replace(/^begin;|commit;$/gm, ''));
 
     await t.test('three club sources; existing users follow club-campus with push off, nothing else', async () => {
       const src = await rows(db, "select id, club, external, coop from public.platform_sources where club order by id");
@@ -75,7 +78,7 @@ test('club migration: sources, defaults, RLS, writes, public paths and AI queues
       });
     });
 
-    const post = (over) => ({ origin: 'linkareer', origin_post_id: '1', article_no: '1', title: '[A] 연합 동아리 부원 모집',
+    const post = (over) => ({ origin: 'everytime', origin_post_id: '1', article_no: '1', title: '[A] 연합 동아리 부원 모집',
       url: 'https://linkareer.com/activity/1', posted_on: '2026-12-20', starts_on: '2026-12-20', deadline: null,
       always_open: false, club_id: null, category: 'federation', flagged: null, apply_url: 'https://linkareer.com/activity/1',
       body: '모집 기간 12.20~12.31 · 링커리어에서 지원', ...over });
@@ -93,25 +96,27 @@ test('club migration: sources, defaults, RLS, writes, public paths and AI queues
       assert.deepEqual(got.map((g) => [g.id, g.category]), [
         ['club-campus/2', '동아리'], ['club-campus/3', '중앙동아리'], ['club-federation/1', '연합 동아리'], ['club-flagged/4', '동아리']]);
       assert.equal(got.find((g) => g.id === 'club-federation/1').has_deadline, true);
-      assert.ok(got.every((g) => g.origin === 'linkareer' && g.body.length < 300));
+      assert.ok(got.every((g) => g.origin === 'everytime' && g.body.length < 300));
       assert.equal(got.find((g) => g.id === 'club-flagged/4').flagged, 'religion');
-      // 같은 글을 다시 모아도 늘지 않는다. 분류가 바뀌어 출처가 옮겨 가면 예전 행은 지워진다.
-      await save([post({ origin_post_id: '2', article_no: '2', category: 'federation', title: '교내 보드게임 동아리' })]);
-      const ids = (await rows(db, "select id from public.platform_notices where source_id like 'club-%' order by id")).map((r) => r.id);
-      assert.deepEqual(ids, ['club-campus/3', 'club-federation/1', 'club-federation/2', 'club-flagged/4']);
-      await assert.rejects(db.query("insert into public.notice_club_meta(notice_id,origin,origin_post_id) values ('school/2','linkareer','1')"), /permission denied|duplicate key/);
+      // 사용자가 읽고 저장한 글의 분류가 바뀌어도 공지 id·사용자 기록은 그대로이고 같은 행이 다른 게시판으로 옮겨 간다.
+      await db.exec(`insert into public.user_notice_states(user_id,notice_id,is_saved,read_at) values ('${u2}','club-campus/2',true,now())`);
+      await save([post({ origin_post_id: '2', article_no: '2', category: 'federation', title: '교내 보드게임 동아리', deadline: null })]);
+      const moved = await rows(db, "select id, source_id, category from public.platform_notices where id = 'club-campus/2'");
+      assert.deepEqual(moved, [{ id: 'club-campus/2', source_id: 'club-federation', category: '연합 동아리' }]);
+      assert.equal((await rows(db, "select count(*)::int n from public.user_notice_states where notice_id='club-campus/2' and is_saved and read_at is not null"))[0].n, 1);
+      assert.equal((await rows(db, "select count(*)::int n from public.notice_club_meta where origin_post_id='2'"))[0].n, 1);
+      // 마감이 빈 값으로 와도 아는 마감을 덮지 않는다.
+      await save([post({ origin_post_id: '1', article_no: '1', deadline: null })]);
+      assert.equal((await rows(db, "select deadline is not null as has, (select ends_at is not null from public.notice_club_meta where notice_id='club-federation/1') as meta from public.platform_notices where id='club-federation/1'"))[0].has, true);
+      await assert.rejects(db.query("insert into public.notice_club_meta(notice_id,origin,origin_post_id) values ('school/2','everytime','1')"), /permission denied|duplicate key/);
     });
 
-    await t.test('school notices get meta only; an existing deadline is not overwritten', async () => {
-      const meta = (id, over = {}) => ({ origin: 'school_notice', notice_id: id, category: 'central', flagged: null, club_id: null,
-        apply_url: `https://www.skku.edu/a/${id.slice(-1)}`, starts_on: '2026-12-20', deadline: '2027-01-05T14:59:00+00:00', always_open: false, ...over });
-      await save([meta('school/1'), meta('school/2'), meta('school/none')]);
-      const before = await rows(db, "select id, deadline, category, title from public.platform_notices where id in ('school/1','school/2') order by id");
-      assert.ok(before[0].deadline && before[0].category === null && before[0].title.startsWith('[인턴]'));   // 비어 있던 마감만 채운다, 분류·제목은 그대로
-      const kept = (await rows(db, "select (deadline > now() + interval '19 days' and deadline < now() + interval '21 days') as same from public.platform_notices where id='school/2'"))[0].same;
-      assert.equal(kept, true);
-      assert.equal((await rows(db, "select count(*)::int n from public.platform_notices where source_id='school'"))[0].n, 3);   // 복사 없음
-      assert.equal((await rows(db, "select count(*)::int n from public.notice_club_meta where origin='school_notice'"))[0].n, 2);
+    await t.test('school_notice rows are ignored: no meta and no change to existing school notices', async () => {
+      const before = await rows(db, "select id, deadline, category from public.platform_notices where source_id='school' order by id");
+      await save([{ origin: 'school_notice', notice_id: 'school/1', category: 'central', apply_url: 'https://www.skku.edu/a/1', starts_on: '2026-12-20',
+        deadline: '2027-01-05T14:59:00+00:00', always_open: false }]);
+      assert.deepEqual(await rows(db, "select id, deadline, category from public.platform_notices where source_id='school' order by id"), before);
+      assert.equal((await rows(db, "select count(*)::int n from public.notice_club_meta where origin='school_notice'"))[0].n, 0);
     });
 
     await t.test('anon reads nothing; authenticated cannot write; flagged rows are invisible to users', async () => {
@@ -121,7 +126,7 @@ test('club migration: sources, defaults, RLS, writes, public paths and AI queues
       await db.exec('reset role');
       await asUser(db, u2, async () => {
         const ids = (await rows(db, "select id from public.platform_notices where source_id like 'club-%' order by id")).map((r) => r.id);
-        assert.deepEqual(ids, ['club-campus/3', 'club-federation/1', 'club-federation/2']);
+        assert.deepEqual(ids, ['club-campus/2', 'club-campus/3', 'club-federation/1']);
         assert.equal((await rows(db, "select count(*)::int n from public.platform_sources where id='club-flagged'"))[0].n, 0);
         assert.equal((await rows(db, "select count(*)::int n from public.notice_club_meta where flagged is not null"))[0].n, 0);
         for (const sql of [
@@ -191,6 +196,87 @@ test('club migration: sources, defaults, RLS, writes, public paths and AI queues
       await db.exec("insert into public.clubs(name,kind,org,source_url) values ('학회','academic','철학과','https://a'),('학회','academic',null,'https://b')");
       await assert.rejects(db.query("insert into public.clubs(name,kind,source_url) values ('학회','academic','https://c')"), /duplicate key/);
       await assert.rejects(db.query("insert into public.clubs(name,kind,org,source_url) values ('학회','academic','철학과','https://c')"), /duplicate key/);
+    });
+  } finally { await db.close(); }
+});
+
+test('club dedupe: new users, school copies, everytime reposts and rounds', async (t) => {
+  const db = await build();
+  try {
+    const save = (list) => asService(db, () => db.query('select public.club_upsert_posts($1::jsonb) n', [JSON.stringify(list)]));
+    const post = (id, over = {}) => ({ origin: 'everytime', origin_post_id: String(id), article_no: String(id), title: '패거리 신입 부원 모집',
+      url: `https://everytime.kr/418760/v/${id}`, posted_on: '2026-12-20', starts_on: '2026-12-20', deadline: '2026-12-30T14:59:00+00:00',
+      always_open: false, club_id: null, category: 'central', flagged: null, apply_url: `https://everytime.kr/418760/v/${id}`,
+      body: '모집 마감 12.30 · 에브리타임에서 확인', ...over });
+    const notices = () => rows(db, "select n.id, n.title, n.dup_key, n.deadline, m.apply_url, m.alt_post_ids, m.origin_post_id from public.platform_notices n join public.notice_club_meta m on m.notice_id = n.id order by n.id");
+
+    await t.test('a newly created user follows club-campus with push off', async () => {
+      const u3 = '00000000-0000-0000-0000-000000000003';
+      await db.exec(`insert into auth.users values ('${u3}')`);
+      assert.deepEqual(await rows(db, `select source_id, notifications_enabled from public.user_source_subscriptions where user_id='${u3}'`),
+        [{ source_id: 'club-campus', notifications_enabled: false }]);
+    });
+
+    await t.test('id shape: club boards may differ from source/article, every other board stays strict', async () => {
+      await assert.rejects(db.exec(`insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,images)
+        values ('school/999','school','51','제목 확인용 공지','https://www.skku.edu/a/51','2026-12-19',now(),now(),'[]')`), /check constraint/);
+      await db.exec(`insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,images)
+        values ('club-campus/998','club-federation','998','클럽 확인용 공지','https://everytime.kr/1/v/998','2026-12-19',now(),now(),'[]')`);
+    });
+
+    await t.test('admin ops accepts the EverytimeSession failure kind for everytime-club', async () => {
+      await asService(db, () => db.query(`select public.admin_record_ops_run('crawl', now() - interval '2 minutes', now(), $1::jsonb)`,
+        [JSON.stringify({ board_failures: { 'everytime-club': 'EverytimeSession' } })]));
+      const got = await rows(db, "select board_failures from public.admin_ops_run_events order by finished_at desc limit 1");
+      assert.equal(got[0].board_failures['everytime-club'], 'EverytimeSession');
+    });
+
+    await t.test('everytime post carrying a school dup_key is a copy of the school notice (existing dup_loser rule)', async () => {
+      await db.exec(`insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,body,images)
+        values ('school/50','school','50','패거리 신입 부원 모집 안내','https://www.skku.edu/a/50','2026-12-19',now()-interval '5 hours',now(),'${korean}','[]')`);
+      const key = (await rows(db, "select dup_key from public.platform_notices where id='school/50'"))[0].dup_key;
+      assert.ok(key && key.startsWith('s:'));
+      await save([post(500, { dup_key: key, title: '[패거리] 신입 부원 모집!' })]);
+      const [row] = await rows(db, "select dup_key from public.platform_notices where id='club-campus/500'");
+      assert.equal(row.dup_key, key);
+      assert.equal((await rows(db, "select public.dup_loser('club-campus/500') l"))[0].l, true);
+      assert.equal((await rows(db, "select public.dup_loser('school/50') l"))[0].l, false);
+      // 다시 모아도(dup_key 없이) 학교 글과 묶인 키를 잃지 않는다.
+      await save([post(500, { title: '[패거리] 신입 부원 모집!' })]);
+      assert.equal((await rows(db, "select dup_key from public.platform_notices where id='club-campus/500'"))[0].dup_key, key);
+    });
+
+    await t.test('without a school match the key is title+deadline, so different rounds are not copies', async () => {
+      await save([post(600, { title: '보드게임 동아리 신입 부원 모집', deadline: '2026-12-25T14:59:00+00:00' }),
+                  post(601, { title: '보드게임 동아리 신입 부원 모집 2차', deadline: '2027-01-20T14:59:00+00:00', posted_on: '2026-12-21' })]);
+      const k = await rows(db, "select id, dup_key from public.platform_notices where id in ('club-campus/600','club-campus/601') order by id");
+      assert.equal(k.length, 2);
+      assert.notEqual(k[0].dup_key, k[1].dup_key);
+      assert.equal((await rows(db, "select public.dup_loser('club-campus/601') l"))[0].l, false);
+    });
+
+    await t.test('repost (D-2, other board) updates the one notice and records the alt id', async () => {
+      await save([post(700, { title: '코딩 학회 신입 부원 모집', club_id: null, apply_url: 'https://everytime.kr/418760/v/700' })]);
+      const first = (await rows(db, "select first_seen from public.platform_notices where id='club-campus/700'"))[0].first_seen;
+      await save([post(701, { title: '‼️[D-2] 코딩 학회 신입 부원 모집 오늘까지', url: 'https://everytime.kr/375129/v/701', posted_on: '2026-12-28',
+        apply_url: 'https://forms.gle/abc' })]);
+      const got = (await notices()).filter((n) => n.id === 'club-campus/700' || n.id === 'club-campus/701');
+      assert.deepEqual(got.map((n) => n.id), ['club-campus/700']);   // 새 공지가 생기지 않는다
+      assert.equal(got[0].apply_url, 'https://forms.gle/abc');
+      assert.deepEqual(got[0].alt_post_ids, ['701']);
+      assert.equal(got[0].origin_post_id, '700');
+      assert.equal((await rows(db, "select first_seen from public.platform_notices where id='club-campus/700'"))[0].first_seen.getTime(), first.getTime());
+      await save([post(701, { title: '코딩 학회 신입 부원 모집 D-1' })]);   // 같은 재게시를 다시 받아도 그대로
+      assert.deepEqual((await notices()).find((n) => n.id === 'club-campus/700').alt_post_ids, ['701']);
+      assert.equal((await rows(db, "select count(*)::int n from public.platform_notices where title like '%코딩 학회%'"))[0].n, 1);
+    });
+
+    await t.test('same club but another recruitment round, or an unrelated club, is not merged', async () => {
+      await save([post(800, { title: '알고리즘 학회 신입 모집', deadline: '2026-12-26T14:59:00+00:00' }),
+                  post(801, { title: '알고리즘 학회 신입 모집', deadline: '2027-02-26T14:59:00+00:00', posted_on: '2026-12-27' }),
+                  post(802, { title: '영상 제작 학회 신입 모집', deadline: '2026-12-26T14:59:00+00:00' })]);
+      const ids = (await notices()).map((n) => n.id).filter((id) => /\/80\d$/.test(id));
+      assert.deepEqual(ids, ['club-campus/800', 'club-campus/801', 'club-campus/802']);
     });
   } finally { await db.close(); }
 });

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, club_recruit, jasoseol_relay, startup
+from skku_notice import aibootcamp, club_recruit, everytime, jasoseol_relay, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
@@ -110,6 +110,8 @@ ERROR_KINDS = {
     BoardProbeError: "BoardProbeError", ValueError: "ValueError", TypeError: "TypeError",
     KeyError: "KeyError", OSError: "OSError", yaml.YAMLError: "YAMLError",
 }
+# 에브리타임 로그인이 풀리면 관리자 화면에 '에브리타임 다시 로그인 필요'로 보인다(FetchError보다 먼저 맞춘다).
+ERROR_KINDS = {everytime.EverytimeSessionError: "EverytimeSession", **ERROR_KINDS}
 
 
 def error_kind(error: Exception) -> str:
@@ -568,6 +570,38 @@ class NoticeStore:
         data = self._request("POST", "rpc/club_upsert_posts", json={"p_rows": rows}).json()
         return data if isinstance(data, int) else 0
 
+    def club_seen_posts(self, ids: list[str]) -> set[str]:
+        """이미 저장한 에브리타임 글 id(첫 글·재게시). 이번 쪽 id만 한 번에, 열 둘만 받는다."""
+        ids = [i for i in ids if i.isdigit()]
+        if not ids:
+            return set()
+        listed = ",".join(ids)
+        params = {"origin": "eq.everytime", "select": "origin_post_id,alt_post_ids",
+                  "or": f"(origin_post_id.in.({listed}),alt_post_ids.ov.{{{listed}}})"}
+        seen: set[str] = set()
+        for row in self._request("GET", "notice_club_meta", params=params).json():
+            seen.add(row["origin_post_id"])
+            seen.update(row.get("alt_post_ids") or [])
+        return seen
+
+    def club_school_dup_key(self, club_name: str | None, title: str, posted_on: str) -> str | None:
+        """같은 동아리의 학교 공지(3일 안, 모집 글)의 dup_key. id·제목·dup_key 열만 최대 5행을 받는다."""
+        try:
+            day = date.fromisoformat(posted_on)
+        except ValueError:
+            return None
+        clean = re.sub(r"[*,()%\\]", " ", club_name or "").strip()
+        match = f"ilike.*{clean}*" if len(clean) >= 3 else f"eq.{title}"
+        low, high = day - timedelta(days=3), day + timedelta(days=3)
+        params = {"select": "id,title,dup_key", "source_id": "not.like.club-*", "dup_key": "not.is.null",
+                  "title": match,
+                  "and": f"(posted_on.gte.{low},posted_on.lte.{high})",
+                  "order": "first_seen.asc", "limit": "5"}
+        for row in self._request("GET", "platform_notices", params=params).json():
+            if club_recruit.is_club_recruitment(row.get("title") or "") or row.get("title") == title:
+                return row["dup_key"]
+        return None
+
     def touch_club_sources(self, stamp: str) -> None:
         """동아리 출처 세 개의 마지막 확인 시각(관리자 화면의 '늦음' 경고가 거짓으로 뜨지 않게)."""
         self._source_cache.clear()
@@ -640,9 +674,8 @@ class BoardHealth:
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
-    recheck_failures: dict[str, int] | None = None, new_notices: list[dict] | None = None,
+    recheck_failures: dict[str, int] | None = None,
 ) -> tuple[int, int]:
-    """new_notices: 이번 실행에 처음 저장한 공지 행을 모아 돌려받는 목록(동아리 모집 분류용)."""
     sources = collection_targets(settings, subscribed or set())
     if not sources:
         return 0, 0
@@ -805,8 +838,6 @@ def run_collection(
             # 읽는 사이 지워진 글은 본문 없이 다시 만들지 않는다(새 본문을 받은 글은 그대로 쓴다).
             updates = [r for r in updates if r["id"] not in missing or r["id"] in detailed]
             store.upsert("platform_notices", updates)
-            if new_notices is not None:
-                new_notices.extend(r for r in updates if r["id"] not in previous)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             health.list_ok = True
             total += len(notices)
@@ -1260,19 +1291,19 @@ def _recent(posted_on: str, now: datetime) -> bool:
         return False
 
 
-CLUB_DIRECTORY_INTERVAL = timedelta(days=7)
-CLUB_LINKAREER_INTERVAL = EXTERNAL_INTERVAL
+CLUB_DIRECTORY_INTERVAL = timedelta(days=1)
+CLUB_EVERYTIME_INTERVAL = timedelta(hours=1)
 
 
 def run_club_collection(
-    settings: dict, store: NoticeStore, now: datetime, new_notices: list[dict] | None = None,
-    *, fetch=None, post=None, failures: dict[str, str] | None = None,
+    settings: dict, store: NoticeStore, now: datetime,
+    *, fetch=None, failures: dict[str, str] | None = None, everytime_client=None,
 ) -> int:
     """동아리·학회 모집 모으기. 실패는 이 단계 안에서 세고 학교 공지 수집 결과에는 영향을 주지 않는다.
 
-    1) 동아리 목록 쪽: 일주일에 한 번(쪽마다 기록), 쪽당 요청 1회.
-    2) 링커리어 동아리 분류: 한 시간에 한 번, 요청 1회.
-    3) 이번 실행에 새로 저장한 학교 공지만 분류한다(전체 재검사·행마다 호출 없음, 묶어서 한 번 upsert).
+    1) 동아리 목록 쪽: 하루에 한 번(쪽마다 기록), 쪽당 요청 1회.
+    2) 에브리타임 동아리·학회·홍보 게시판: 한 시간에 한 번, 게시판당 요청 1회.
+       모집 글은 에브리타임에서만 모으고 묶어서 한 번 upsert한다.
     반환값은 실패한 쪽·출처 수다.
     """
     config = settings.get("clubs") or {}
@@ -1282,7 +1313,6 @@ def run_club_collection(
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
     fetch = fetch or (lambda url: fetch_list(url, agent, timeout))
-    post = post or (lambda url, body, headers: fetch_json_post(url, body, agent, timeout, headers))
     failed, last_request = 0, None
 
     def pace():
@@ -1321,25 +1351,30 @@ def run_club_collection(
         names = store.club_names()
     except (StoreError, ValueError, TypeError):
         names = None
-    if new_notices:
-        rows.extend(club_recruit.school_rows(new_notices, names or []))
-    source = config.get("linkareer") or {}
-    linkareer_stamped = False
-    if source and not getattr(store, "restricted", False):
+    et_config = config.get("everytime") or {}
+    everytime_stamped = False
+    if et_config.get("boards") and not getattr(store, "restricted", False):
         try:
-            if due("linkareer-club", CLUB_LINKAREER_INTERVAL):
-                pace()
-                rows.extend(club_recruit.linkareer_clubs(post, now, names or []))
-                linkareer_stamped = True
+            if due("everytime-club", CLUB_EVERYTIME_INTERVAL):
+                et_client = everytime_client or everytime.client_from_env()
+                if et_client is None:
+                    print("에브리타임 쿠키가 없어 건너뛰어요", flush=True)
+                else:
+                    rows.extend(everytime.collect(et_client, store, now, et_config["boards"], names or []))
+                    everytime_stamped = True
+        except everytime.EverytimeSessionError as exc:
+            failed += 1
+            board_failed(failures, "everytime-club", exc)
+            print("에브리타임 다시 로그인 필요(재시도하지 않아요)", flush=True)
         except (FetchError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
-            board_failed(failures, "linkareer-club", exc)
-            print(f"링커리어 동아리 실패 ({type(exc).__name__})", flush=True)
+            board_failed(failures, "everytime-club", exc)
+            print(f"에브리타임 실패 ({type(exc).__name__})", flush=True)
     try:
         store.club_upsert_posts(rows)
         store.touch_club_sources(stamp)
-        if linkareer_stamped:
-            store.set_club_state("linkareer-club", stamp)
+        if everytime_stamped:
+            store.set_club_state("everytime-club", stamp)
         if rows:
             print(f"동아리 모집 {len(rows)}건 저장", flush=True)
     except (StoreError, ValueError, TypeError) as exc:
@@ -1418,7 +1453,6 @@ def main(argv: list[str] | None = None) -> int:
                 # Backward compatible until the database migration is installed.
                 print("공유 게시판 목록을 불러오지 못했어요", flush=True)
             subscribed = store.subscribed_source_ids()
-            new_school_notices: list[dict] = []
             if recently_collected(settings, store, now, subscribed=subscribed):
                 print("최근에 모든 게시판을 확인해 이번 중복 요청을 건너뛰어요.", flush=True)
                 count, failed = 0, 0
@@ -1426,7 +1460,6 @@ def main(argv: list[str] | None = None) -> int:
                 count, failed = run_collection(
                     settings, store, now, subscribed, failures=board_failures,
                     detail_failures=detail_failures, recheck_failures=recheck_failures,
-                    new_notices=new_school_notices,
                 )
             # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
             # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
@@ -1437,7 +1470,7 @@ def main(argv: list[str] | None = None) -> int:
             count += external_count
             # 동아리 모집은 부가 기능이다. 실패해도 종료 코드와 학교 수집 결과에는 영향을 주지 않는다.
             try:
-                run_club_collection(settings, store, now, new_school_notices, failures=board_failures)
+                run_club_collection(settings, store, now, failures=board_failures)
             except Exception as exc:
                 print(f"동아리 모으기 건너뜀 ({type(exc).__name__})", flush=True)
             if failed or external_failed:

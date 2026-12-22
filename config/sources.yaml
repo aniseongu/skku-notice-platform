@@ -553,7 +553,7 @@ sources:
 # END catalog
 
 # 동아리·학회 모집 모으기(src/skku_notice/club_recruit.py, clubs.py). 게시판(sources)과 따로 다룬다.
-# 동아리 목록 쪽은 주 1회, 쪽당 요청 1회. 링커리어 동아리 분류(activityTypeID 2 = linkareer.com/list/club)는 시간당 1회.
+# 동아리 목록 쪽은 하루 1회, 쪽당 요청 1회(이름 맞추기·분류용). 모집 글은 에브리타임에서만 시간당 1회.
 # 회장·연락처 같은 개인정보는 저장하지 않는다.
 clubs:
   directory:
@@ -566,6 +566,8 @@ clubs:
     - {id: philosophy-club, layout: department, org: 철학과, url: "https://skb.skku.edu/philosophy/club.do"}
     - {id: iesys-club, layout: department, org: 시스템경영공학과, url: "https://sme.skku.edu/iesys/club.do"}
     - {id: sw-club, layout: department, org: 소프트웨어융합대학, url: "https://sw.skku.edu/sw/club.do"}
-  linkareer:
-    url: https://linkareer.com/list/club
-    activity_type_id: "2"
+  # 에브리타임(사용자 로그인 쿠키는 서버 환경변수 SKKU_EVERYTIME_COOKIES). 게시판마다 첫 쪽 20건만, 시간당 1회.
+  everytime:
+    boards:
+      - {id: "418760", name: 동아리·학회}
+      - {id: "375129", name: 홍보게시판}

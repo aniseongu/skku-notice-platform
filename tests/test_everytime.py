@@ -1,0 +1,250 @@
+# ruff: noqa: E501
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from skku_notice import everytime as et
+from skku_notice import scheduled_collection as job
+
+KST = ZoneInfo("Asia/Seoul")
+NOW = datetime(2026, 12, 22, 12, tzinfo=KST)
+CLUBS = [{"id": 9, "name": "패거리", "kind": "central"}, {"id": 8, "name": "한마음 선교회", "kind": "central", "flagged": "religion"}]
+
+
+def art(i, title, text="", created="2026-12-22 09:00:00", cat=None):
+    extra = f' category="{cat or ""}" user_id="777" user_nickname="익명닉" user_type="0" comment="0" posvote="0"'
+
+    esc = lambda v: v.replace("&", "&amp;").replace('"', "&quot;")  # noqa: E731
+    return f'<article id="{i}" title="{esc(title)}" text="{esc(text)}" created_at="{created}"{extra} />'
+
+
+def xml(*items):
+    return ("<?xml version='1.0' encoding='UTF-8'?><response><moim id='1' name='가짜'/>" + "".join(items) + "</response>").encode()
+
+
+class FakeClient:
+    def __init__(self, lists, bodies=None):
+        self.lists, self.bodies, self.calls = lists, bodies or {}, []
+
+    def board(self, board_id):
+        self.calls.append(("list", board_id))
+        return et.parse_articles(self.lists[board_id], board_id)
+
+    def body(self, article):
+        self.calls.append(("body", article.id))
+        return et.parse_body(self.bodies[article.id])
+
+
+class Store:
+    def __init__(self, seen=()):
+        self.seen, self.asked = set(seen), []
+
+    def club_seen_posts(self, ids):
+        self.asked.append(list(ids))
+        return {i for i in ids if i in self.seen}
+
+    def club_school_dup_key(self, name, title, posted_on):
+        self.school_asked = getattr(self, "school_asked", []) + [(name, title, posted_on)]
+        return self.school.get(name)
+
+    school: dict = {}
+
+
+BOARDS = [{"id": "418760"}, {"id": "375129"}]
+
+
+def run(client, store=None, boards=BOARDS, clubs=CLUBS):
+    sleeps = []
+    rows = et.collect(client, store or Store(), NOW, boards, clubs, sleep=sleeps.append)
+    return rows, sleeps
+
+
+def test_parse_list_and_body():
+    items = et.parse_articles(xml(art(11, "신입 부원 모집", "본문 앞부분", cat="연합"), art("x", "번호 오류")), "418760")
+    assert [(a.id, a.board, a.category) for a in items] == [("11", "418760", "연합")]
+    body = et.parse_body(xml(art(11, "제목", "전체 본문")) )
+    assert body == "전체 본문"
+
+
+@pytest.mark.parametrize("code", ["0", "-100", "-300", "-400"])
+def test_error_codes_are_session_errors(code):
+    with pytest.raises(et.EverytimeSessionError):
+        et.parse_articles(f"<response>{code}</response>".encode(), "1")
+
+
+def test_bad_xml_is_ordinary_error():
+    with pytest.raises(et.EverytimeError) as info:
+        et.parse_articles(b"not xml", "1")
+    assert not isinstance(info.value, et.EverytimeSessionError)
+
+
+def test_redirect_to_account_host_is_session_error(monkeypatch):
+    from urllib.error import HTTPError
+    client = et.Client("etsid=fake; x-et-device=fake")
+
+    def boom(*_a, **_k):
+        raise HTTPError("https://api.everytime.kr/x", 302, "Found", {}, None)
+    monkeypatch.setattr(client.opener, "open", boom)
+    with pytest.raises(et.EverytimeSessionError):
+        client.post("/find/board/article/list", {}, referer="https://everytime.kr/1")
+
+
+def test_stop_at_first_seen_and_one_seen_query_per_board():
+    lists = {"418760": xml(art(30, "새 동아리 부원 모집 ~12/30"), art(29, "이미 본 동아리 부원 모집 ~12/30"), art(28, "더 오래된 동아리 부원 모집 ~12/30")),
+             "375129": xml()}
+    store = Store(seen={"29"})
+    rows, sleeps = run(FakeClient(lists), store)
+    assert [r["origin_post_id"] for r in rows] == ["30"]
+    assert store.asked == [["30", "29", "28"]]
+    assert sleeps and all(s >= 0 for s in sleeps)
+
+
+def test_only_recruitment_posts_and_row_shape_without_body_fetch():
+    lists = {"418760": xml(art(5, "점심 같이 먹을 사람", "아무 글"), art(6, "[패거리] 신입 부원 모집 ~12/30", "지원: https://forms.gle/abc123 문의 010-1234-5678 a@b.com 오픈채팅 https://open.kakao.com/o/xyz")),
+             "375129": xml()}
+    client = FakeClient(lists)
+    rows, _ = run(client)
+    assert len(rows) == 1 and ("body", "6") not in client.calls
+    row = rows[0]
+    assert row["origin"] == "everytime" and row["origin_post_id"] == row["article_no"] == "6"
+    assert row["url"] == "https://everytime.kr/418760/v/6" and row["club_id"] == 9 and row["category"] == "central"
+    assert row["deadline"].startswith("2026-12-30") and row["apply_url"] == "https://forms.gle/abc123"
+    dump = str(row)
+    assert "010" not in dump and "@" not in dump and "kakao" not in dump and "아무 글" not in dump
+    assert "777" not in dump and "익명닉" not in dump and "user" not in dump
+    assert row["body"] == "모집 기간 12.30 · 지원 링크 있음".replace("모집 기간 12.30", "모집 마감 12.30")
+
+
+def test_kakao_and_non_form_links_never_become_apply_url():
+    assert et.apply_link("https://open.kakao.com/o/abc https://example.com/x") is None
+    assert et.apply_link("링크 https://docs.google.com/forms/d/e/abc/viewform.") == "https://docs.google.com/forms/d/e/abc/viewform"
+
+
+def test_federation_from_board_category_and_cues_and_flag():
+    lists = {"418760": xml(art(1, "연합 동아리 부원 모집 ~12/30", cat="교내"),
+                           art(2, "보드게임 동아리 부원 모집 ~12/30", cat="연합"),
+                           art(3, "보드게임 동아리 부원 모집 ~12/30", cat="교내"),
+                           art(4, "기독교 동아리 부원 모집 ~12/30", cat="교내")),
+             "375129": xml()}
+    rows, _ = run(FakeClient(lists))
+    got = {r["origin_post_id"]: (r["category"], r["flagged"]) for r in rows}
+    assert got["1"] == ("federation", None) and got["2"] == ("federation", None)
+    assert got["3"] == ("unknown", None) and got["4"] == ("unknown", "religion")
+
+
+def test_body_fetched_only_without_dates_capped_at_five_then_discarded():
+    items = [art(100 + i, f"동아리 {i} 부원 모집") for i in range(7)] + [art(200, "다른 동아리 부원 모집 ~12/30")]
+    bodies = {str(100 + i): xml(art(100 + i, "x", "모집 12.07~12.20 구글폼 https://forms.gle/zz 회장 010-0000-0000")) for i in range(7)}
+    client = FakeClient({"418760": xml(*items), "375129": xml()}, bodies)
+    rows, _ = run(client)
+    fetched = [c for c in client.calls if c[0] == "body"]
+    assert len(fetched) == 5 and len(rows) == 8
+    first = next(r for r in rows if r["origin_post_id"] == "100")
+    assert first["deadline"].startswith("2026-12-20") and first["apply_url"] == "https://forms.gle/zz"
+    assert first["body"] == "모집 기간 12.07~12.20 · 지원 링크 있음" and "010" not in str(first)
+    unfetched = next(r for r in rows if r["origin_post_id"] == "106")
+    assert unfetched["deadline"] is None and unfetched["apply_url"] == unfetched["url"]
+
+
+def test_request_budget_two_lists_and_session_error_stops():
+    class Dead(FakeClient):
+        def board(self, board_id):
+            self.calls.append(("list", board_id))
+            raise et.EverytimeSessionError("x")
+    client = Dead({})
+    with pytest.raises(et.EverytimeSessionError):
+        run(client)
+    assert client.calls == [("list", "418760")]    # 재시도·다음 게시판 요청 없음
+    ok = FakeClient({"418760": xml(), "375129": xml()})
+    run(ok, boards=BOARDS + [{"id": "3"}])
+    assert [c for c in ok.calls if c[0] == "list"] == [("list", "418760"), ("list", "375129")]
+
+
+def test_missing_cookie_env_is_skipped(monkeypatch):
+    monkeypatch.delenv(et.COOKIE_ENV, raising=False)
+    assert et.client_from_env() is None
+    monkeypatch.setenv(et.COOKIE_ENV, "x-et-device=only")
+    assert et.client_from_env() is None
+    monkeypatch.setenv(et.COOKIE_ENV, "etsid=a; x-et-device=b")
+    assert et.client_from_env() is not None
+
+
+class ClubStore(Store):
+    restricted = False
+
+    def __init__(self):
+        super().__init__()
+        self.state, self.saved, self.touched = {}, [], None
+
+    def club_state(self, key):
+        return self.state.get(key)
+
+    def set_club_state(self, key, stamp):
+        self.state[key] = datetime.fromisoformat(stamp)
+
+    def club_names(self):
+        return CLUBS
+
+    def club_upsert_posts(self, rows):
+        self.saved.append(rows)
+        return len(rows)
+
+    def touch_club_sources(self, stamp):
+        self.touched = stamp
+
+
+SETTINGS = {"user_agent": "t", "timeout_seconds": 1, "request_gap_seconds": 0,
+            "clubs": {"everytime": {"boards": BOARDS}}}
+
+
+def test_run_club_collection_hourly_gate_and_one_upsert(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+    lists = {"418760": xml(art(6, "[패거리] 신입 부원 모집 ~12/30")), "375129": xml()}
+    store, failures = ClubStore(), {}
+    client = FakeClient(lists)
+    assert job.run_club_collection(SETTINGS, store, NOW, failures=failures, everytime_client=client) == 0
+    assert len(store.saved) == 1 and [r["origin"] for r in store.saved[0]] == ["everytime"] and "everytime-club" in store.state
+    client2 = FakeClient(lists)
+    job.run_club_collection(SETTINGS, store, NOW, failures=failures, everytime_client=client2)
+    assert client2.calls == []   # 한 시간 안에는 다시 요청하지 않는다
+
+
+def test_run_club_collection_session_failure_is_recorded_without_stamp(monkeypatch):
+    monkeypatch.setattr(et.time, "sleep", lambda _s: None)
+
+    class Dead(FakeClient):
+        def board(self, board_id):
+            self.calls.append(("list", board_id))
+            raise et.EverytimeSessionError("x")
+    store, failures, client = ClubStore(), {}, Dead({})
+    assert job.run_club_collection(SETTINGS, store, NOW, failures=failures, everytime_client=client) == 1
+    assert failures == {"everytime-club": "EverytimeSession"} and "everytime-club" not in store.state
+    assert client.calls == [("list", "418760")]
+
+
+def test_run_club_collection_without_cookie_is_quiet(monkeypatch, capsys):
+    monkeypatch.delenv(et.COOKIE_ENV, raising=False)
+    store, failures = ClubStore(), {}
+    assert job.run_club_collection(SETTINGS, store, NOW, failures=failures) == 0
+    assert failures == {} and "쿠키가 없어" in capsys.readouterr().out
+
+
+def test_school_dup_key_is_attached_for_matched_club_only():
+    lists = {"418760": xml(art(6, "[패거리] 신입 부원 모집 ~12/30"), art(7, "다른 동아리 부원 모집 ~12/30")), "375129": xml()}
+    store = Store()
+    store.school = {"패거리": "s:패거리신입부원모집"}
+    rows, _ = run(FakeClient(lists), store)
+    by = {r["origin_post_id"]: r for r in rows}
+    assert by["6"]["dup_key"] == "s:패거리신입부원모집" and "dup_key" not in by["7"]
+    assert store.school_asked[0] == ("패거리", "[패거리] 신입 부원 모집 ~12/30", "2026-12-22")
+    assert store.school_asked[1][0] is None
+
+
+def test_category_names_from_real_shape_and_no_user_fields_stored():
+    lists = {"418760": xml(art(1, "보드 동아리 부원 모집 ~12/30", cat="연합"), art(2, "보드 동아리 부원 모집 ~12/30", cat="교내"),
+                           art(3, "보드 동아리 부원 모집 ~12/30", cat="")), "375129": xml()}
+    rows, _ = run(FakeClient(lists))
+    got = {r["origin_post_id"]: r["category"] for r in rows}
+    assert got == {"1": "federation", "2": "unknown", "3": "unknown"}
+    assert all("user" not in str(r) and "익명닉" not in str(r) for r in rows)
