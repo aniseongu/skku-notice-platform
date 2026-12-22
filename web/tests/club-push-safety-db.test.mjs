@@ -54,15 +54,15 @@ test('follower pushes: student submissions never, official posts yes, at most 2 
   } finally { await db.close(); }
 });
 
-test('reports cannot hide official or blog posts; operator input is screened and re-flagged', async () => {
+test('reports do not auto-hide official or blog posts; operator input is screened and re-flagged', async () => {
   const db = await build();
   try {
     const club = (await rows(db, 'select id from public.clubs'))[0].id;
     const nid = await as(db, op, async () => (await db.query('select public.club_post_official($1,$2,false,$3,null,$4) id', [club, days(10), FORM, '신입 모집 010-1234-5678 https://x.kr'])).rows[0].id);
     assert.equal((await rows(db, 'select body from public.platform_notices where id=$1', [nid]))[0].body, '신입 모집');
-    for (const u of [s1, s2, s3]) await as(db, u, async () => assert.rejects(db.query('select public.club_report($1)', [nid]), /club_not_available/));
+    for (const u of [s1, s2, s3]) await as(db, u, () => db.query('select public.club_report($1)', [nid])); // 신고는 받지만 자동으로 숨기지 않는다(review 테스트에서 확인)
     await db.exec(`select public.club_upsert_posts('[{"origin":"blog","origin_post_id":"77","article_no":"77","title":"패거리 모집","url":"https://blog.naver.com/a/1","club_id":${club},"category":"central","apply_url":"https://blog.naver.com/a/1"}]'::jsonb)`);
-    await as(db, s1, async () => assert.rejects(db.query("select public.club_report('club-campus/77')"), /club_not_available/));
+    await as(db, s1, () => db.query("select public.club_report('club-campus/77')"));
     // 요약에 종교 말이 들어가면 동아리와 열린 글이 숨겨지고, 이후 공식 글은 club-flagged로 간다
     await as(db, op, () => db.query("select public.club_update_profile($1,'기독교 선교 동아리예요','[]')", [club]));
     assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [nid]))[0].source_id, 'club-flagged');
