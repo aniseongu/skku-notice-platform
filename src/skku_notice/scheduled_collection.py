@@ -13,10 +13,9 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, everytime, jasoseol_relay, startup
+from skku_notice import aibootcamp, club_blog, jasoseol_relay, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
-from skku_notice.byok_crypto import ByokCryptoError
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
     FetchError,
@@ -111,8 +110,6 @@ ERROR_KINDS = {
     BoardProbeError: "BoardProbeError", ValueError: "ValueError", TypeError: "TypeError",
     KeyError: "KeyError", OSError: "OSError", yaml.YAMLError: "YAMLError",
 }
-# 에브리타임 로그인이 풀리면 관리자 화면에 '에브리타임 다시 로그인 필요'로 보인다(FetchError보다 먼저 맞춘다).
-ERROR_KINDS = {everytime.EverytimeSessionError: "EverytimeSession", **ERROR_KINDS}
 
 
 def error_kind(error: Exception) -> str:
@@ -554,36 +551,9 @@ class NoticeStore:
                       json=[{"key": key, "last_success_at": stamp}],
                       headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
 
-    def set_club_failure(self, kind: str, stamp: str) -> None:
-        """에브리타임 마지막 실패(관리자 상태용). kind는 session(로그인 풀림) 또는 error."""
-        self._request("POST", "club_collection_state", params={"on_conflict": "key"},
-                      json=[{"key": "everytime-club-failure", "last_success_at": stamp, "detail": kind}],
-                      headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
-
-    def swap_ops_secret(self, name: str, old: str | None, new: str) -> bool:
-        """저장된 세션을 바뀐 값으로 교체한다. 읽은 뒤 관리자가 새로 연결했다면 건드리지 않는다.
-        행이 없었으면(old=None) 이미 생겼을 때는 덮어쓰지 않고 넣는다."""
-        now = datetime.now(UTC).isoformat()
-        if old is None:
-            self._request("POST", "ops_secrets", params={"on_conflict": "name"},
-                          json=[{"name": name, "ciphertext": new, "rotated_at": now}],
-                          headers={"Prefer": "resolution=ignore-duplicates,return=minimal"})
-            return True
-        rows = self._request(
-            "PATCH", "ops_secrets",
-            params={"name": f"eq.{name}", "ciphertext": f"eq.{old}", "select": "name"},
-            json={"ciphertext": new, "rotated_at": now}, headers={"Prefer": "return=representation"}).json()
-        return bool(rows)
-
-    def ops_secret(self, name: str) -> str | None:
-        """관리자 화면이 저장한 암호문 한 건(service_role 전용). 수집 시각이 됐을 때만 읽는다."""
-        rows = self._request("GET", "ops_secrets",
-                             params={"name": f"eq.{name}", "select": "ciphertext", "limit": "1"}).json()
-        return rows[0].get("ciphertext") if rows else None
-
     def club_names(self) -> list[dict]:
         """이름 맞추기용 동아리 목록(id·name·org만, 약 2백 행)."""
-        params = {"removed_at": "is.null", "select": "id,name,org,kind,flagged"}
+        params = {"removed_at": "is.null", "select": "id,name,org,kind,flagged,links"}
         return self._request("GET", "clubs", params=params).json()
 
     def club_sync_directory(self, source_url: str, rows: list[dict]) -> int:
@@ -597,27 +567,6 @@ class NoticeStore:
             return 0
         data = self._request("POST", "rpc/club_upsert_posts", json={"p_rows": rows}).json()
         return data if isinstance(data, int) else 0
-
-    def club_seen_posts(self, ids: list[str]) -> set[str]:
-        """이미 저장한 에브리타임 글 id(첫 글·재게시). 이번 쪽 id만 한 번에, 열 둘만 받는다."""
-        ids = [i for i in ids if i.isdigit()]
-        if not ids:
-            return set()
-        listed = ",".join(ids)
-        params = {"origin": "eq.everytime", "select": "origin_post_id,alt_post_ids",
-                  "or": f"(origin_post_id.in.({listed}),alt_post_ids.ov.{{{listed}}})"}
-        seen: set[str] = set()
-        for row in self._request("GET", "notice_club_meta", params=params).json():
-            seen.add(row["origin_post_id"])
-            seen.update(row.get("alt_post_ids") or [])
-        return seen
-
-    def club_school_candidates(self, low: date, high: date) -> list[dict]:
-        """학교 공지 후보(동아리 출처 제외, 최근 며칠). 열 다섯 개만, 최대 300행을 실행당 한 번 받는다."""
-        params = {"select": "id,title,dup_key,deadline,posted_on", "source_id": "not.like.club-*",
-                  "dup_key": "not.is.null", "and": f"(posted_on.gte.{low},posted_on.lte.{high})",
-                  "order": "posted_on.desc", "limit": "300"}
-        return self._request("GET", "platform_notices", params=params).json()
 
     def touch_club_sources(self, stamp: str) -> None:
         """동아리 출처 세 개의 마지막 확인 시각(관리자 화면의 '늦음' 경고가 거짓으로 뜨지 않게)."""
@@ -1309,53 +1258,16 @@ def _recent(posted_on: str, now: datetime) -> bool:
 
 
 CLUB_DIRECTORY_INTERVAL = timedelta(days=1)
-CLUB_EVERYTIME_INTERVAL = timedelta(hours=1)
-CLUB_EVERYTIME_BACKOFF = timedelta(hours=6)   # 로그인이 풀리면 6시간 동안 다시 요청하지 않는다
-
-
-def resolve_everytime_client(store) -> "everytime.Client | None":
-    """저장된 세션(ops_secrets)을 먼저 쓰고, 없거나 못 읽으면 환경변수 쿠키로 대신한다."""
-    key = os.environ.get(everytime.SESSION_KEY_ENV, "").strip()
-    if key and not getattr(store, "restricted", False):
-        try:
-            stored = store.ops_secret(everytime.SECRET_NAME)
-        except StoreError:
-            stored = None
-        if stored:
-            try:
-                client = everytime.client_from_secret(everytime.decrypt_session(key, stored))
-            except ByokCryptoError:
-                print("에브리타임 저장된 세션을 읽지 못해 환경변수 쿠키로 대신해요", flush=True)
-            else:
-                if client is not None:
-                    client.stored_ciphertext = stored
-                    return client
-    return everytime.client_from_env()
-
-
-def persist_everytime_rotation(store, client) -> None:
-    """서버가 etsid를 바꿨거나 만료를 늦췄으면 암호화해 되저장한다(바뀐 때만 요청 1번)."""
-    key = os.environ.get(everytime.SESSION_KEY_ENV, "").strip()
-    payload = getattr(client, "rotated_payload", lambda: None)()
-    if not key or not payload or getattr(store, "restricted", False):
-        return
-    try:
-        sealed = everytime.encrypt_session(key, payload)
-        store.swap_ops_secret(everytime.SECRET_NAME, client.stored_ciphertext, sealed)
-        print("에브리타임 세션 갱신 저장", flush=True)
-    except (StoreError, ByokCryptoError, ValueError):
-        print("에브리타임 세션 갱신 저장 실패", flush=True)
-
-
+CLUB_BLOG_INTERVAL = timedelta(days=1)
 def run_club_collection(
     settings: dict, store: NoticeStore, now: datetime,
-    *, fetch=None, failures: dict[str, str] | None = None, everytime_client=None,
+    *, fetch=None, failures: dict[str, str] | None = None, blog_fetch=None,
 ) -> int:
     """동아리·학회 모집 모으기. 실패는 이 단계 안에서 세고 학교 공지 수집 결과에는 영향을 주지 않는다.
 
     1) 동아리 목록 쪽: 하루에 한 번(쪽마다 기록), 쪽당 요청 1회.
-    2) 에브리타임 동아리·학회·홍보 게시판: 한 시간에 한 번, 게시판당 요청 1회.
-       모집 글은 에브리타임에서만 모으고 묶어서 한 번 upsert한다.
+    2) 동아리 블로그 공식 RSS(네이버·티스토리): 하루에 한 번, 하루 30개 피드까지, 피드당 요청 1회.
+       모집 글(제목·원문 링크·날짜만)은 묶어서 한 번 upsert한다.
     반환값은 실패한 쪽·출처 수다.
     """
     config = settings.get("clubs") or {}
@@ -1398,46 +1310,23 @@ def run_club_collection(
             print(f"{page['id']}: 동아리 목록 실패 ({type(exc).__name__})", flush=True)
 
     rows: list[dict] = []
-    names: list[dict] | None = None
-    try:
-        names = store.club_names()
-    except (StoreError, ValueError, TypeError):
-        names = None
-    et_config = config.get("everytime") or {}
-    everytime_stamped = False
-    if et_config.get("boards") and not getattr(store, "restricted", False):
+    blog_stamped = False
+    if config.get("blog_feeds") and not getattr(store, "restricted", False):
         try:
-            if due("everytime-club", CLUB_EVERYTIME_INTERVAL) and due(
-                    "everytime-club-backoff", CLUB_EVERYTIME_BACKOFF):
-                et_client = everytime_client or resolve_everytime_client(store)
-                if et_client is None:
-                    print("에브리타임 쿠키가 없어 건너뛰어요", flush=True)
-                else:
-                    rows.extend(everytime.collect(et_client, store, now, et_config["boards"], names or []))
-                    everytime_stamped = True
-                    persist_everytime_rotation(store, et_client)
-        except everytime.EverytimeSessionError as exc:
+            if due("blog-feeds", CLUB_BLOG_INTERVAL):
+                names = store.club_names()
+                rows.extend(club_blog.collect(
+                    blog_fetch or club_blog.fetch_feed, now, names, config["blog_feeds"], sleep=time.sleep))
+                blog_stamped = True
+        except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
-            board_failed(failures, "everytime-club", exc)
-            print("에브리타임 다시 로그인 필요(6시간 쉬어요)", flush=True)
-            try:
-                store.set_club_state("everytime-club-backoff", stamp)
-                store.set_club_failure("session", stamp)
-            except (StoreError, ValueError, TypeError):
-                pass
-        except (FetchError, StoreError, KeyError, TypeError, ValueError) as exc:
-            failed += 1
-            board_failed(failures, "everytime-club", exc)
-            print(f"에브리타임 실패 ({type(exc).__name__})", flush=True)
-            try:
-                store.set_club_failure("error", stamp)
-            except (StoreError, ValueError, TypeError):
-                pass
+            board_failed(failures, "club-blog-feeds", exc)
+            print(f"동아리 블로그 피드 실패 ({type(exc).__name__})", flush=True)
     try:
         store.club_upsert_posts(rows)
         store.touch_club_sources(stamp)
-        if everytime_stamped:
-            store.set_club_state("everytime-club", stamp)
+        if blog_stamped:
+            store.set_club_state("blog-feeds", stamp)
         if rows:
             print(f"동아리 모집 {len(rows)}건 저장", flush=True)
     except (StoreError, ValueError, TypeError) as exc:
