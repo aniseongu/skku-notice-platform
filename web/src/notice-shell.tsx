@@ -306,7 +306,7 @@ function OpenActions({ app, notice, wide = false }: { app: AppController; notice
   const origin = safeEverytimeUrl(notice.url);
   return <>
     {apply ? <a className={SOLID_BUTTON} href={apply} target="_blank" rel="noopener noreferrer">지원하기</a> : null}
-    {origin && (wide || !apply) ? <a className={apply ? `${TEXT_BUTTON} inline-flex items-center justify-center no-underline` : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
+    {origin && (wide || !apply) ? <a className={apply ? 'ml-[8px] inline-flex min-h-[44px] items-center justify-center rounded-sm px-[8px] text-[14px] font-medium text-accent underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover' : SOLID_BUTTON} href={origin} target="_blank" rel="noopener noreferrer" aria-keyshortcuts={!apply && wide ? 'Enter' : undefined}>에브리타임에서 보기{!apply ? kbd : null}</a> : null}
   </>;
 }
 
@@ -672,9 +672,10 @@ function StatusSelect({ app }: { app: AppController }) {
 /** `toolbar`: 저장 탭 휴대폰의 옵션 줄 왼쪽에 놓는 모양. 왼쪽 끝에 붙고, 폭이 모자라면 이름만 줄여 보이며(낭독 이름은 그대로), 목록은 왼쪽에서 펼친다. */
 /** 휴대폰의 동아리·학회 분류 고르기. 드롭다운 대신 설정과 같은 선택 칸을 목록 위에 둔다(PC는 왼쪽 메뉴). */
 function ClubKindRow({ app }: { app: AppController }) {
-  const options = [['all', '전체'], ...app.clubKinds().map((kind) => [kind, kind])] as [string, string][];
+  const SHORT: Record<string, string> = { '중앙동아리': '중앙', '단과대 동아리': '단과대', '연합 동아리': '연합' };   // 휴대폰 한 줄에 들어가게 줄여 쓴다(목록·PC 메뉴는 전체 이름)
+  const options = [['all', '전체'], ...app.clubKinds().map((kind) => [kind, SHORT[kind] ?? kind])] as [string, string][];
   return <div className="club-kinds mx-[var(--gutter)] mt-[8px] mb-[4px] min-[720px]:hidden">
-    <SegmentedChoice label="분류" options={options} value={app.activeClubKind()} onPick={(id) => app.setClubKind(id)} grid columns={4} touchHeight />
+    <SegmentedChoice label="분류" options={options} value={app.activeClubKind()} onPick={(id) => app.setClubKind(id)} grid columns={options.length >= 5 ? 5 : 4} touchHeight />
   </div>;
 }
 

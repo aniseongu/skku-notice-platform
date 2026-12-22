@@ -41,18 +41,19 @@ test('admin: 에브리타임 연결 — 상태 확인, 쿠키 붙여넣기, 연�
   await open(page, true, { connected: false }, ops);
   const section = page.getByRole('region', { name: '에브리타임 연결' });
   await expect(section).toBeVisible({ timeout: 20000 });
-  await expect(section.getByText('다시 로그인 필요')).toBeVisible();
+  await expect(section.getByText(/^다시 로그인 필요 ·/)).toBeVisible();
+  await expect(section.getByText('쿠키를 붙여 넣으면 누를 수 있어요')).toBeVisible();
   await expect(section.getByText('확인 필요')).toBeVisible();
   await expect(section.getByRole('button', { name: '연결하기' })).toBeDisabled();
-  await section.getByRole('textbox', { name: '내보낸 쿠키 붙여넣기' }).fill(COOKIE);
+  await section.getByRole('textbox', { name: '내보낸 쿠키' }).fill(COOKIE);
   await section.getByRole('button', { name: '연결하기' }).click();
   await expect(section.getByText('연결됐어요')).toBeVisible();
   expect(ops.bodies).toHaveLength(1);
   expect(ops.bodies[0]).toMatchObject({ action: 'everytime_session', text: COOKIE });
   expect(String(ops.bodies[0].userAgent)).toContain('Mozilla');
   expect(ops.auth[0]).toBe('Bearer a.b.c');
-  await expect(section.getByRole('textbox', { name: '내보낸 쿠키 붙여넣기' })).toHaveValue('');   // 쿠키 글은 바로 지운다
-  await expect(section.getByText('연결됨', { exact: true })).toBeVisible();   // 상태를 다시 읽는다
+  await expect(section.getByRole('textbox', { name: '내보낸 쿠키' })).toHaveValue('');   // 쿠키 글은 바로 지운다
+  await expect(section.getByText(/^연결됨 ·/)).toBeVisible();   // 상태를 다시 읽는다
 });
 
 test('admin: 직접 입력과 서버 오류 문구', async ({ page }) => {

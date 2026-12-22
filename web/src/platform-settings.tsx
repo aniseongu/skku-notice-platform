@@ -614,10 +614,10 @@ function Notifications({ model }: { model: SettingsModel }) {
     <BoardsSection model={model} />
     {model.userId && model.clubBoards ? <>
       <Section id="s-club-campus" title="동아리·학회">
-        <SwitchRow label="동아리·학회 모집 알림" description="새 모집 글을 알려줘요. 꺼도 탭에서는 볼 수 있어요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
+        <SwitchRow label="동아리·학회 모집 알림" description="새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
       </Section>
       {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
-        <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체가 섞여 있을 수 있어요.</p>
+        <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체도 있어요.</p>
         <SwitchRow label="외부 연합 동아리 받기" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
       </Section> : null}
     </> : null}

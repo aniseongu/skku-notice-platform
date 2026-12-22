@@ -296,6 +296,8 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, everytime, refr
   // 에브리타임 연결 상태(함수가 아직 없거나 못 읽으면 이 구역은 숨긴다).
   const rawEt = everytime.data?.data;
   const et: EverytimeStatus | null = (Array.isArray(rawEt) ? rawEt[0] : (rawEt as EverytimeStatus | null | undefined)) ?? null;
+  // 연결 결과 문구는 구역이 문제 구역(맨 위)에서 정상 구역으로 자리를 옮겨 다시 그려져도 남도록 여기에 둔다.
+  const [etMessage, setEtMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const items = attention(o, s, m, Date.now(), errorRows, et);
   // 받는 중(가려 둔 동안)에는 일부만 온 값으로 '확인 필요' 표시가 DOM에 먼저 생기지 않게, 다 받은 뒤에만 센다.
   const flagged = (key: SectionKey) => ready && items.some((item) => item.section === key);
@@ -367,7 +369,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, everytime, refr
     {m ? <StorageSection more={m} flag={flagged('db')} /> : moreLoading ? <Section title="저장 공간·AI 한도"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section> : null}
   </Fragment>;
   const part_everytime = <Fragment key="everytime">
-    {et ? <EverytimeSection status={et} flag={flagged('everytime')} onDone={() => { void everytime.refetch(); }} /> : null}
+    {et ? <EverytimeSection status={et} flag={flagged('everytime')} onDone={() => { void everytime.refetch(); }} message={etMessage} setMessage={setEtMessage} /> : null}
   </Fragment>;
   const parts: Record<string, ReactNode> = { everytime: part_everytime, errors: part_errors, server: part_server, workers: part_workers, queue: part_queue, push: part_push, stale: part_stale, boards: part_boards, db: part_db };
   const hot = new Set(ready ? items.map((item) => item.section) : []);
@@ -450,13 +452,12 @@ function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | 
 
 /** server가 undefined면 아직 받는 중, null이면 서버 기록이 없는 것. "켜진 지"는 제목 오른쪽 보조 정보로 둔다(타일 수를 짝수로). */
 /** 에브리타임 연결. 상태 한 줄 + 쿠키 붙여넣기 한 칸(주 동작은 "연결하기" 하나). 쿠키 글은 보낸 직후 비우고 어디에도 기록하지 않는다. */
-function EverytimeSection({ status, flag, onDone }: { status: EverytimeStatus; flag: boolean; onDone: () => void }) {
+function EverytimeSection({ status, flag, onDone, message, setMessage }: { status: EverytimeStatus; flag: boolean; onDone: () => void; message: { ok: boolean; text: string } | null; setMessage: (value: { ok: boolean; text: string } | null) => void }) {
   const [text, setText] = useState('');
   const [manual, setManual] = useState(false);
   const [etsid, setEtsid] = useState('');
   const [device, setDevice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const bad = needsLogin(status);
   const input: EverytimeInput | null = manual ? (etsid.trim() && device.trim() ? { etsid, xEtDevice: device } : null) : (text.trim() ? { text } : null);
   const submit = async () => {
@@ -472,26 +473,27 @@ function EverytimeSection({ status, flag, onDone }: { status: EverytimeStatus; f
     setMessage(result.ok ? { ok: true, text: '연결됐어요' } : { ok: false, text: result.message });
     if (result.ok) onDone();
   };
-  const side = bad ? '다시 로그인 필요' : '연결됨';
-  const detail = [status.last_success_at ? `${ago(status.last_success_at)} 마지막 수집 성공` : '아직 수집 성공 없음', status.backoff_until ? `${until(status.backoff_until)} 다시 시도` : null].filter(Boolean).join(' · ');
+  const detail = [bad ? '다시 로그인 필요' : '연결됨', status.last_success_at ? `${ago(status.last_success_at)} 마지막 수집 성공` : '아직 수집 성공 없음', status.backoff_until ? `${until(status.backoff_until)} 다시 시도` : null].filter(Boolean).join(' · ');
+  const LABEL = 'grid gap-[4px] text-[13px] font-medium text-ink-2';
   return <Section id="everytime" flag={flag} title="에브리타임 연결">
     <div className={BOX}>
       <div className={ROW}>
         <div className={ROW_MAIN}><p className={ROW_TITLE}>에브리타임</p><p className={ROW_META}>{detail}</p></div>
-        <p className={`m-0 mt-[2px] text-[14px] leading-[20px] font-medium ${ROW_SIDE} ${bad ? TONE.bad : 'text-ink-2'}`}>{side}</p>
       </div>
-      <div className={`${ROW} flex-col items-stretch`}>
+      <div className="flex flex-col gap-[12px] border-t border-line py-[16px]">
         <ol className="m-0 list-decimal pl-[20px] text-[14px] leading-[22px] text-ink-2">
           <li>에브리타임에서 '로그인 유지'를 체크하고 로그인해요</li>
-          <li><a className="text-accent underline underline-offset-4" href="https://github.com/kairi003/Get-cookies.txt-LOCALLY" target="_blank" rel="noopener noreferrer">Get cookies.txt LOCALLY<span className="visually-hidden"> (새 창으로 열려요)</span></a> 확장 프로그램으로 everytime.kr 쿠키를 내보내요</li>
+          <li><a className="inline-flex min-h-[44px] items-center text-accent underline underline-offset-4" href="https://github.com/kairi003/Get-cookies.txt-LOCALLY" target="_blank" rel="noopener noreferrer">Get cookies.txt LOCALLY<span className="visually-hidden"> (새 창으로 열려요)</span></a>&nbsp;확장 프로그램으로 everytime.kr 쿠키를 내보내요</li>
           <li>붙여 넣고 연결하기를 눌러요</li>
         </ol>
-        {manual ? <div className="flex flex-col gap-[8px]">
-          <input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} aria-label="etsid" placeholder="etsid" value={etsid} onChange={(event) => setEtsid(event.currentTarget.value)} />
-          <input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} aria-label="x-et-device" placeholder="x-et-device" value={device} onChange={(event) => setDevice(event.currentTarget.value)} />
-        </div> : <textarea className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y`} aria-label="내보낸 쿠키 붙여넣기" placeholder="내보낸 쿠키 붙여넣기" autoComplete="off" spellCheck={false} value={text} onChange={(event) => setText(event.currentTarget.value)} />}
-        <button type="button" className={`${TEXT_BUTTON} -ml-[8px] w-fit`} aria-expanded={manual} onClick={() => setManual(!manual)}>{manual ? '붙여넣기로 입력' : '직접 입력'}</button>
+        {manual ? <div className="flex flex-col gap-[12px]">
+          <label className={LABEL}>etsid<input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} value={etsid} onChange={(event) => setEtsid(event.currentTarget.value)} /></label>
+          <label className={LABEL}>x-et-device<input className={`${SETTINGS_INPUT} w-full`} type="password" autoComplete="off" spellCheck={false} value={device} onChange={(event) => setDevice(event.currentTarget.value)} /></label>
+        </div> : <label className={LABEL}>내보낸 쿠키<textarea className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y`} autoComplete="off" spellCheck={false} value={text} onChange={(event) => setText(event.currentTarget.value)} /></label>}
+        <button type="button" className={`${TEXT_BUTTON} -ml-[8px] inline-flex w-fit items-center gap-[4px]`} aria-expanded={manual} onClick={() => setManual(!manual)}>{manual ? '붙여넣기로 입력' : '직접 입력'}
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" className={manual ? 'rotate-180' : ''}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
         <button type="button" className={SOLID_BUTTON} disabled={!input || busy} onClick={() => { void submit(); }}>연결하기</button>
+        {!input && !busy ? <p className="m-0 text-[13px] leading-[18px] text-ink-3">{manual ? 'etsid와 x-et-device를 입력하면 누를 수 있어요' : '쿠키를 붙여 넣으면 누를 수 있어요'}</p> : null}
         {message ? <p role={message.ok ? 'status' : 'alert'} className={`m-0 text-[14px] leading-[20px] ${message.ok ? 'text-accent' : 'text-danger'}`}>{message.text}</p> : null}
       </div>
     </div>

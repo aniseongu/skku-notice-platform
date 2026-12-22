@@ -12,7 +12,7 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
   onPick: (value: T) => void;
   disabled?: boolean;
   grid?: boolean;
-  columns?: 3 | 4;
+  columns?: 3 | 4 | 5;
   touchHeight?: boolean;
   noWrap?: boolean;
 }) {
@@ -34,7 +34,7 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
     setCursor(clamped);
     radios[clamped]?.focus();
   };
-  const cols = columns === 3 ? 'grid-cols-3' : 'grid-cols-4';
+  const cols = columns === 3 ? 'grid-cols-3' : columns === 5 ? 'grid-cols-5' : 'grid-cols-4';
   return <div className={grid ? `${SEGMENTED_GRID} ${cols}` : SEGMENTED_INLINE} role="radiogroup" aria-label={label}
     onKeyDown={move} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(null); }}>
     {options.map(([option, text, icon, after], index) => <button type="button" role="radio" key={option}

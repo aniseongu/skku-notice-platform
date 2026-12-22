@@ -84,7 +84,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows.first()).toContainText('중앙동아리');   // 분류가 메타 글자로 보인다
   // 2. 분류 학회
   if (mobile) {
-    await expect(page.getByRole('radio', { name: '연합 동아리', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: '연합', exact: true })).toHaveCount(0);
     await page.getByRole('radio', { name: '학회', exact: true }).click();
   } else {
     await expect(page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true })).toHaveCount(0);
@@ -108,7 +108,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await page.waitForLoadState('networkidle');
   await signedIn(page, [...SCHOOL, 'club-campus']);
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
-  await expect(page.getByText('학교 밖 단체예요. 종교·정치 단체가 섞여 있을 수 있어요.')).toBeVisible();
+  await expect(page.getByText('학교 밖 단체예요. 종교·정치 단체도 있어요.')).toBeVisible();
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
@@ -118,7 +118,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { tabCount(tab: string): number }).tabCount('club'))).toBe(4);
   await expect(rows.filter({ hasText: '학회' }).locator('.cat')).toHaveCSS('font-weight', '500');
   if (mobile) {
-    await page.getByRole('radio', { name: '연합 동아리', exact: true }).click();
+    await page.getByRole('radio', { name: '연합', exact: true }).click();
   } else await page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true }).click();
   await expect(rows).toHaveCount(1);
 });
