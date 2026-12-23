@@ -235,8 +235,9 @@ create or replace view public.notice_push_eligible (
   source_name, deadline, matched_words, ai_reason, deadline_kind, candidate_at
 ) as
   select p.device_id, p.user_id, p.endpoint, p.p256dh, p.auth_secret, p.nid, p.title, p.url,
-         -- 동아리 글은 AI 판정·수정 여부로 소리를 내지 않고 키워드 규칙만 따른다.
-         case when not coalesce(ps.club, false) and (p.k = 'changed' or (p.verdict = 'relevant' and p.ai_reason is not null)) then false
+         -- 동아리 글은 AI 판정·수정 여부로 소리를 내지 않고 키워드 규칙만 따른다. 관심 동아리의 새 모집 글만 항상 소리.
+         case when fo.followed and p.k = 'new_notice' then false
+              when not coalesce(ps.club, false) and (p.k = 'changed' or (p.verdict = 'relevant' and p.ai_reason is not null)) then false
               else not ((cardinality(public.notice_matched_words(p.nid, p.title, p.body, p.keywords)) > 0 or p.alert_all_new)
                         and cardinality(public.notice_matched_words(p.nid, p.title, p.body, p.excluded_keywords)) = 0) end,
          p.k, p.marker, p.ckind, p.source_name, p.deadline,

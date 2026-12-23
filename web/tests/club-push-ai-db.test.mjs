@@ -39,7 +39,8 @@ const judge = (db, n, verdict) => db.exec(`
   insert into public.user_notice_judgments(user_id,notice_id,verdict,reason,model)
     select u, 'club-campus/${n}', '${verdict}', '지원할 수 있어요', 'm' from unnest(array['${board}','${follower}']::uuid[]) u`);
 const sent = async (db) => (await db.query('select user_id, notice_id, silent, kind from public.notice_push_eligible order by notice_id, user_id, kind')).rows;
-const both = (n, silent, kind = 'new_notice') => [board, follower].map((user_id) => ({ user_id, notice_id: `club-campus/${n}`, silent, kind }));
+// 게시판 구독자는 키워드 규칙을 따르고, 관심 동아리로 받은 새 모집 글은 항상 소리.
+const both = (n, silent, kind = 'new_notice') => [board, follower].map((user_id) => ({ user_id, notice_id: `club-campus/${n}`, silent: user_id === follower && kind === 'new_notice' ? false : silent, kind }));
 
 for (const [name, verdict, title, silent] of [
   ['relevant stays silent', 'relevant', '신입 모집', true],
@@ -47,7 +48,7 @@ for (const [name, verdict, title, silent] of [
   ['no judgment stays silent', null, '신입 모집', true],
   ['a keyword match is audible', 'relevant', '코딩 신입 모집', false],
 ]) {
-  test(`club push, board and follow: ${name}`, async () => {
+  test(`club push, board (follow always audible): ${name}`, async () => {
     const db = await build();
     try {
       await post(db, 1, title);

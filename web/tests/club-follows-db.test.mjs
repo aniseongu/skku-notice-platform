@@ -79,7 +79,7 @@ test('push candidates: followers get new club recruitments even with board notif
     const run = async () => asService(db, async () => (await db.query('select user_id, notice_id, kind, silent from public.list_notice_push_candidates(100)')).rows);
     let r = await run();
     assert.deepEqual(r.map((x) => [x.user_id, x.notice_id, x.kind, x.silent]).sort(),
-      [[u1, 'club-campus/1', 'new_notice', true], [u1, 'club-federation/2', 'new_notice', true]]); // 키워드가 없으면 조용히
+      [[u1, 'club-campus/1', 'new_notice', false], [u1, 'club-federation/2', 'new_notice', false]]); // 관심 동아리 새 모집 글은 소리
     // 게시판 알림을 켜면 같은 글이 두 번 나오지 않는다
     await db.exec("update public.user_source_subscriptions set notifications_enabled = true where user_id = '" + u1 + "' and source_id = 'club-campus'");
     r = (await run()).filter((x) => x.user_id === u1 && x.notice_id === 'club-campus/1');
