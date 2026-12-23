@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 관리자 실시간 그래프용: 10초마다 메모리·스왑·부하만 읽어 DB 함수 admin_record_server_sample로 보낸다.
+# 관리자 실시간 그래프용: 60초마다(DB 부담을 줄이려고 12-23 10초에서 늘림) 메모리·스왑·부하만 읽어 DB 함수 admin_record_server_sample로 보낸다.
 # Python을 띄우지 않고 awk·curl만 쓴다. 비밀키는 명령줄에 넣지 않고 curl 설정(-K -)을 표준입력으로 넘긴다.
 set -u
 export LC_ALL=C
@@ -8,7 +8,7 @@ export LC_ALL=C
 [[ "${SUPABASE_SECRET_KEY:-}" =~ ^sb_secret_[A-Za-z0-9_-]{1,200}$ ]] || { echo "sampler: invalid key" >&2; exit 1; }
 number='^[0-9]+(\.[0-9]+)?$'
 url="${SUPABASE_URL%/}/rest/v1/rpc/admin_record_server_sample"
-interval="${SAMPLE_INTERVAL:-10}"
+interval="${SAMPLE_INTERVAL:-60}"
 meminfo="${SAMPLER_MEMINFO:-/proc/meminfo}"
 loadavg="${SAMPLER_LOADAVG:-/proc/loadavg}"
 fails=0

@@ -498,12 +498,12 @@ const dedupe = (points: ServerPoint[], since: number): ServerPoint[] => {
   return [...byTime.values()].sort((p, q) => p[0] - q[0]);
 };
 
-/** 시간별 그래프는 1분마다, 서버 그래프는 10초마다 새 점을 받아 그 자리에서 움직인다. */
+/** 시간별 그래프는 1분마다, 서버 그래프는 1분마다(서버 샘플 간격과 같게) 새 점을 받아 그 자리에서 움직인다. */
 function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObject<(() => Promise<unknown>) | null> }) {
   const [range, setRange] = useState<Range>(6);
   const [extra, setExtra] = useState<ServerPoint[]>([]);
   const [now, setNow] = useState(() => Date.now() / 1000);
-  // 조회는 모두 위의 한 줄(flow)로만 보낸다: 갱신 한 바퀴의 마지막 단계, 기간을 바꿀 때, 10초마다의 실시간 점. 스스로 시작하지 않는다.
+  // 조회는 모두 위의 한 줄(flow)로만 보낸다: 갱신 한 바퀴의 마지막 단계, 기간을 바꿀 때, 1분마다의 실시간 점. 스스로 시작하지 않는다.
   const series = useAdminCustom<Series>('admin_ops_timeseries', { payload: { p_hours: range }, keepPrevious: true, enabled: false, retry: 1 });
   const data = series.query.data?.data;
   const history = data?.server;
@@ -529,7 +529,7 @@ function OpsCharts({ flow, chartsRef }: { flow: Flow; chartsRef: MutableRefObjec
     const timer = setInterval(() => {
       if (flow.busy() || latest.current.lastAt == null || latest.current.recent.query.isFetching) return;
       void flow.enqueue(() => latest.current.recent.query.refetch());
-    }, 10_000);
+    }, 60_000);
     return () => clearInterval(timer);
   }, [flow]);
   useEffect(() => {
