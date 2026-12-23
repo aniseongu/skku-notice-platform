@@ -16,6 +16,9 @@ EnvironmentFile=/etc/skku-notice/worker.env
 EnvironmentFile=/etc/skku-notice/byok.env
 RuntimeDirectory=skku-notice-judge
 RuntimeDirectoryMode=0755
+# 바뀐 것이 없는 DB 함수 호출을 건너뛰는 상태(call_gate.py)
+StateDirectory=skku-notice-judge
+StateDirectoryMode=0700
 ExecStart=/usr/bin/flock -n /run/skku-notice-judge/judge.lock /opt/skku-notice-judge/bin/python -m skku_notice.byok_judge
 TimeoutStartSec=420
 MemoryMax=256M

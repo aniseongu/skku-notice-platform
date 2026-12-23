@@ -17,6 +17,7 @@ from itertools import islice
 from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
 from skku_notice.ai_users import build_user_ai, gather_rows, record_local_caps, used_today
+from skku_notice.call_gate import gated_call
 from skku_notice.gemini_client import gemini_client
 from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
@@ -176,17 +177,57 @@ class JudgeStore(NoticeStore):
             "p_limit": limit, "p_dormant_users": sorted(self.dormant_users), **params,
         }).json()
 
+    # 상태 폴더가 있을 때만 바뀐 것이 없는 호출을 건너뛴다(없으면 언제나 부른다).
+    state_dir: str | None = None
+
+    def _table_mark(self, table: str, column: str, **filters: str) -> list:
+        """표의 건수와 가장 늦은 시각(행 하나만 받는다)."""
+        result = self._request("GET", table, params={
+            "select": column, "order": f"{column}.desc", "limit": "1", **filters,
+        }, headers={"Prefer": "count=exact"})
+        return [int(result.headers["content-range"].rsplit("/", 1)[1]), result.json()]
+
+    def _gate_signature(self, name: str) -> list:
+        rows = lambda table, columns, order, **f: list(self._paged_rows(  # noqa: E731
+            table, {"select": columns, "order": order, **f}))
+        parts = [
+            sorted(self.dormant_users),
+            self._request("POST", "rpc/notice_feed_signature", json={}).json(),
+            self._table_mark("user_notice_judgments", "updated_at"),
+            self._table_mark("user_notice_graduation_assessments", "updated_at"),
+            self._table_mark("user_source_subscriptions", "created_at"),
+            rows("platform_sources", "id,external", "id"),
+        ]
+        if name == "reuse":
+            parts.append(self._table_mark("user_notice_translations", "updated_at"))
+        else:
+            parts += [
+                self._table_mark("user_notice_summaries", "created_at"),
+                self._table_mark("platform_ocr_cache", "processed_at"),
+                self._table_mark("platform_notice_images", "notice_id", status="eq.ready"),
+                rows("user_profiles", "user_id,updated_at,onboarded_at", "user_id"),
+                rows("user_byok_keys", "user_id", "user_id", disabled_at="is.null"),
+                rows("user_ai_keys", "user_id,provider", "user_id,provider", disabled_at="is.null"),
+            ]
+        return parts
+
+    def _gated(self, name: str, call) -> int:
+        return gated_call(self.state_dir, name, datetime.now(UTC),
+                          lambda: self._gate_signature(name), call, errors=(StoreError,))
+
     def reuse_duplicates(self, limit: int = 200) -> int:
         """같은 공지의 사본에 있는 판정·번역·졸업요건을 대표 글에 복사한다(AI를 다시 부르지 않는다)."""
-        return int(self._queue_rpc("reuse_duplicate_ai", limit) or 0)
+        return self._gated("reuse", lambda: (int(self._queue_rpc("reuse_duplicate_ai", limit) or 0), True))
 
     def enqueue_graduation(self, limit: int) -> int:
-        total = int(self._queue_rpc("enqueue_graduation_assessments", limit) or 0)
-        try:  # 판정 뒤에 요약이 생긴 글을 다시 판정한다(함수가 아직 없으면 건너뛴다)
-            total += int(self._queue_rpc("requeue_graduation_after_summary", 3) or 0)
-        except StoreError:
-            pass
-        return total
+        def call() -> tuple[int, bool]:
+            total = int(self._queue_rpc("enqueue_graduation_assessments", limit) or 0)
+            try:  # 판정 뒤에 요약이 생긴 글을 다시 판정한다(함수가 아직 없으면 건너뛴다)
+                total += int(self._queue_rpc("requeue_graduation_after_summary", 3) or 0)
+            except StoreError:
+                return total, False
+            return total, True
+        return self._gated("enqueue", call)
 
     def requeue_stale(self, ruleset: str, limit: int) -> int:
         """규칙 버전이 바뀐 뒤 옛 판정을 조금씩 새 규칙으로 다시 만든다(자동 갱신).
@@ -579,6 +620,7 @@ def main() -> int:
     store = None
     try:
         store = JudgeStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
+        store.state_dir = os.environ.get("STATE_DIRECTORY")
         try:
             counts = run_judging(store, master_key, datetime.now(UTC))
             from skku_notice.grad_intern_service import run_graduation
