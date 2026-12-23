@@ -142,10 +142,19 @@ test('club media: ownership, issued names, limits and object checks', async (t) 
       }
       await assert.rejects(reserve(db, u3, posts[4]), /club_rate_limited/);
     });
-    await t.test('total storage cap', async () => {
-      await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, confirmed_at, size_bytes)
-        select 'p-' || lpad(to_hex(g), 32, '0') || '.jpg', '${theirs}', '${u2}', now(), 1048576 from generate_series(1, 200) g`);
-      await assert.rejects(reserve(db, u4, await submit(db, u4)), /club_media_full/);
+    await t.test('total storage cap counts stored objects, even uploaded but never confirmed ones', async () => {
+      const post = await submit(db, u4);
+      const names = "'p-' || lpad(to_hex(g), 32, '0') || '.jpg'";
+      // 올리지 않은 채 1시간이 지난 이름은 자리를 차지하지 않는다.
+      await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, created_at)
+        select ${names}, '${theirs}', '${u2}', now() - interval '61 minutes' from generate_series(1, 200) g`);
+      await reserve(db, u4, post);
+      // 같은 이름에 객체가 있으면 확정하지 않았어도 센다.
+      await db.exec(`insert into storage.objects(bucket_id, name, metadata)
+        select 'club-media', ${names}, '{"size":1048576,"mimetype":"image/jpeg"}'::jsonb from generate_series(1, 200) g`);
+      await assert.rejects(reserve(db, u4, post), /club_media_full/);
+      await db.exec("delete from storage.objects where bucket_id = 'club-media' and (metadata->>'size') = '1048576'");
+      await reserve(db, u4, post);
     });
   } finally { await db.close(); }
 });

@@ -156,9 +156,14 @@ begin
        where uploaded_by = u and confirmed_at is null and created_at > now() - interval '1 hour') >= 5 then
     raise exception 'club_media_pending_full' using errcode = 'P0001';
   end if;
-  -- 확정 전 이름은 1시간 동안만 최대 크기로 센다(예약만으로 전체 용량을 막지 못하게).
-  if (select coalesce(sum(coalesce(size_bytes, 1048576)), 0) from public.club_media
-       where confirmed_at is not null or created_at > now() - interval '1 hour') + 1048576 > 209715200 then
+  -- 전체 용량은 실제로 저장된 객체의 크기로 센다(올리고 확정하지 않은 사진도 지울 때까지 포함).
+  -- 아직 객체가 없는 이름은 1시간 동안만 최대 크기로 잡아, 예약만으로 전체 용량을 막지 못하게 한다.
+  if (select coalesce(sum(case when o.metadata ->> 'size' ~ '^[0-9]{1,9}$' then (o.metadata ->> 'size')::bigint else 1048576 end), 0)
+        from storage.objects o where o.bucket_id = 'club-media')
+     + (select count(*) * 1048576 from public.club_media m
+         where m.confirmed_at is null and m.created_at > now() - interval '1 hour'
+           and not exists (select 1 from storage.objects o where o.bucket_id = 'club-media' and o.name = m.storage_path))
+     + 1048576 > 209715200 then
     raise exception 'club_media_full' using errcode = 'P0001';
   end if;
   perform public.club_rate(u, 'media', 20);
