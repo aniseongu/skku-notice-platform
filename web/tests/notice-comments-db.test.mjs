@@ -232,7 +232,7 @@ test('an ended operator can delete but no longer edit an 운영진 comment, and 
   await db.query('select qe_delete($1)', [c]);
   await admin(db);
   // 확인과 수정이 겹칠 때: 자격 행을 잠그고 고친다(PGlite는 연결이 하나라 정의로 확인).
-  assert.match(await value(db, "select pg_get_functiondef('qe_edit(uuid,text,int,int,int,boolean)'::regprocedure) as value"), /for share of o/);
+  assert.match(await value(db, "select pg_get_functiondef('qe_edit(uuid,text,int,int,int,boolean)'::regprocedure) as value"), /for share of m, o/);
 });
 
 test('leaving the operators never fills an anonymous number gap, and old RPCs never number labelled comments', async (t) => {
@@ -304,4 +304,49 @@ test('the blocked side, replies, reports and alerts use the same block scope', a
   await write(db, other, '모집 답글', minePost);
   await as(db, '', 'service_role');
   assert.equal((await rows(db, 'select * from list_question_reply_push_candidates(20)')).length, 1);
+});
+
+const moveClub = async (db) => {
+  await admin(db);
+  await db.exec(`insert into clubs(name,kind,source_url) values ('다른동아리','central','https://y');
+    update notice_club_meta set club_id=(select id from clubs where name='다른동아리') where notice_id='${post}';`);
+};
+const shown = async (db, user, notice = post) => (await list(db, user, notice)).comments.map((c) => [c.body, c.role, c.anon_no]);
+
+test('a comment keeps the club it was written for: moving the post changes neither label, block scope nor edit right', async (t) => {
+  const db = await setup(t);
+  await secondPost(db);
+  await operate(db);
+  const c = await write(db, operator, 'A 안내');
+  await write(db, operator, 'A 안내 2', null, post2);
+  await block(db, reader, c);
+  assert.deepEqual(await shown(db, reader), []);
+  await moveClub(db);
+  // 새 동아리의 운영진이 돼도 예전 동아리 이름으로 쓴 댓글은 고치지 못한다.
+  await db.exec(`reset role; insert into club_operators(club_id,user_id) select id,'${operator}' from clubs where name='다른동아리'`);
+  assert.deepEqual(await shown(db, other), [['A 안내', 'former_operator', null]]);
+  assert.deepEqual(await shown(db, reader), []);             // 차단은 풀리지 않는다
+  assert.deepEqual(await shown(db, reader, post2), []);
+  await as(db, operator);
+  await assert.rejects(db.query('select qe_edit($1,$2)', [c, '바꿔치기']), { message: 'qe_role_ended' });
+  // 새 동아리로 쓴 댓글은 지금 운영진이고, 예전 동아리 차단과 섞이지 않는다.
+  await write(db, operator, 'B 안내');
+  assert.deepEqual(await shown(db, reader), [['B 안내', 'operator', null]]);
+  // 동아리가 지워져도 익명 번호로 바뀌지 않고 차단도 남는다.
+  await db.exec("reset role; delete from clubs where name='패거리'");
+  assert.deepEqual(await shown(db, other), [['A 안내', 'former_operator', null], ['B 안내', 'operator', null]]);
+  assert.deepEqual(await shown(db, reader), [['B 안내', 'operator', null]]);
+  await as(db, operator);
+  await db.query('select qe_delete($1)', [c]);
+});
+
+test('when the post is handed to another account, the earlier 글쓴이 is shown as the former one', async (t) => {
+  const db = await setup(t);
+  const c = await write(db, writer, '제가 올렸어요');
+  await db.exec(`reset role; update club_submissions set submitted_by='${other}' where notice_id='${post}'`);
+  await write(db, other, '제가 이어받았어요');
+  assert.deepEqual(await shown(db, reader), [['제가 올렸어요', 'former_writer', null], ['제가 이어받았어요', 'writer', null]]);
+  await as(db, writer);
+  await assert.rejects(db.query('select qe_edit($1,$2)', [c, '바꿈']), { message: 'qe_role_ended' });
+  await db.query('select qe_delete($1)', [c]);
 });

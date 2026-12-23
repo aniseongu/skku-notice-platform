@@ -7,7 +7,9 @@ import { AccountChanged } from './team.ts';
 export const BODY_MAX = 500;
 /** 동아리 모집 글에서만 온다. writer는 글을 올린 사람, operator는 승인된 운영진. */
 export type CommentRole = 'writer' | 'operator';
-export interface Comment { id: string; parentId: string | null; body: string; anonNo: number | null; role: CommentRole | null; createdAt: string; mine: boolean; hidden: boolean; detached: boolean }
+/** former_*: 쓴 뒤에 글의 동아리나 작성자가 바뀌었다. */
+export type CommentAuthorRole = CommentRole | 'former_writer' | 'former_operator';
+export interface Comment { id: string; parentId: string | null; body: string; anonNo: number | null; role: CommentAuthorRole | null; createdAt: string; mine: boolean; hidden: boolean; detached: boolean }
 export interface Comments {
   /** false면 볼 수 없는 공고라 구역을 그리지 않는다. */
   open: boolean;
@@ -21,13 +23,14 @@ export const EMPTY_COMMENTS: Comments = { open: true, viewerRole: null, hasOpera
 
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const role = (v: unknown): CommentRole | null => (v === 'writer' || v === 'operator' ? v : null);
+const authorRole = (v: unknown): CommentAuthorRole | null => (v === 'former_writer' || v === 'former_operator' ? v : role(v));
 
 export function parseComment(row: unknown): Comment | null {
   if (!row || typeof row !== 'object') return null;
   const r = row as Record<string, unknown>;
   const anonNo = typeof r.anon_no === 'number' ? r.anon_no : null;
-  if (typeof r.id !== 'string' || typeof r.body !== 'string' || (anonNo === null && !role(r.role))) return null;
-  return { id: r.id, parentId: str(r.parent_id), body: r.body, anonNo, role: role(r.role), createdAt: str(r.created_at) ?? '', mine: r.mine === true, hidden: r.hidden === true, detached: r.detached === true };
+  if (typeof r.id !== 'string' || typeof r.body !== 'string' || (anonNo === null && !authorRole(r.role))) return null;
+  return { id: r.id, parentId: str(r.parent_id), body: r.body, anonNo, role: authorRole(r.role), createdAt: str(r.created_at) ?? '', mine: r.mine === true, hidden: r.hidden === true, detached: r.detached === true };
 }
 
 export function parseComments(data: unknown): Comments {
@@ -41,7 +44,7 @@ export function parseComments(data: unknown): Comments {
   };
 }
 
-export const ROLE_LABEL: Record<CommentRole, string> = { writer: '글쓴이', operator: '운영진' };
+export const ROLE_LABEL: Record<CommentAuthorRole, string> = { writer: '글쓴이', operator: '운영진', former_writer: '이전 글쓴이', former_operator: '이전 운영진' };
 export const authorName = (comment: Pick<Comment, 'role' | 'anonNo'>): string => (comment.role ? ROLE_LABEL[comment.role] : `익명 ${comment.anonNo}`);
 
 /** 본문 검사: 보이는 글자가 있고 500자 이하. 문제가 없으면 null. */

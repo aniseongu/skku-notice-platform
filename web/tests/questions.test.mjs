@@ -17,6 +17,9 @@ test('parse keeps only known fields and drops bad rows', () => {
   assert.equal(JSON.stringify(c).includes('LEAK'), false);
   assert.equal(authorName(parseComment({ id: 'w', body: 'x', anon_no: null, role: 'writer' })), '글쓴이');
   assert.equal(authorName(parseComment({ id: 'o', body: 'x', anon_no: null, role: 'operator' })), '운영진');
+  assert.equal(authorName(parseComment({ id: 'f', body: 'x', anon_no: null, role: 'former_operator' })), '이전 운영진');
+  assert.equal(authorName(parseComment({ id: 'g', body: 'x', anon_no: null, role: 'former_writer' })), '이전 글쓴이');
+  assert.equal(parseComments({ viewer_role: 'former_writer' }).viewerRole, null);
   assert.equal(parseComment({ id: 'q', body: 'x', anon_no: '2' }), null);
   assert.equal(parseComment({ id: 'q', body: 'x', anon_no: null, role: 'admin' }), null);
   const data = parseComments({ open: true, viewer_role: 'writer', has_operator: true, comments: [{ id: 'q', body: 'b', anon_no: 1 }, { id: 'bad' }], user_id: 'LEAK' });

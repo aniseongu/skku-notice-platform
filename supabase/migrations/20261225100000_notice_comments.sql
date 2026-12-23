@@ -1,6 +1,7 @@
 -- 공지 댓글(2026-12-23 사용자 결정): 후기·질문 대신 댓글 하나. 저장은 qe_posts(kind='question')를 그대로 쓴다.
 --  * 이름은 글마다 고정된 익명 번호. 동아리 모집 글은 올린 사람이 '글쓴이', 승인된 운영진이 '운영진'이다.
---    표시는 쓴 시점에 author_role로 남긴다(나중에 운영진이 돼도 예전 익명 댓글이 드러나지 않게).
+--    표시는 쓴 시점에 author_role(운영진은 동아리 author_club_id도)로 남긴다(나중에 운영진이 돼도 예전 익명 댓글이 드러나지 않게).
+--    글의 동아리·작성자가 바뀌면 '이전 운영진'·'이전 글쓴이'로 보이고 고칠 수 없다. 익명 번호로는 바꾸지 않는다.
 --  * 볼 수 없는 공지(club-flagged, 로그인 RLS와 같은 기준)는 읽기·쓰기 모두 안 된다.
 --  * 신원이 이어지지 않게: 익명 번호는 익명으로 쓸 때만 받고, 차단은 그 공지(운영진이면 그 동아리) 안에서
 --    표시 있는 댓글과 익명 댓글을 따로 막는다. 운영진 자격이 끝나면 운영진 댓글은 지우기만 된다.
@@ -10,6 +11,8 @@ begin;
 set local lock_timeout = '3s';
 
 alter table public.qe_posts add column if not exists author_role text check (author_role in ('writer', 'operator'));
+-- 동아리를 지워도 차단 범위와 표시가 유지되게 참조 제약을 두지 않는다(identity 값은 다시 쓰이지 않는다).
+alter table public.qe_posts add column if not exists author_club_id bigint;
 
 create or replace function public.qe_notice_open(p_notice_id text) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -65,9 +68,7 @@ language sql stable security definer set search_path = '' as $$
   select case
     when p.kind = 'experience' then 'e:' || p.series_id::text
     when p.author_role = 'writer' then 'w:' || p.question_notice_id
-    when p.author_role = 'operator' then coalesce(
-      (select 'o:' || m.club_id::text from public.notice_club_meta m where m.notice_id = p.question_notice_id),
-      'w:' || p.question_notice_id)
+    when p.author_role = 'operator' then 'o:' || p.author_club_id::text
     else 'n:' || p.question_notice_id
   end;
 $$;
@@ -112,6 +113,7 @@ declare
   cleaned text := public.qe_checked_body(p_body, true);
   new_id uuid;
   stamped text;
+  stamped_club bigint;
 begin
   perform public.qe_rate(u, 'create', 20);
   -- Serializes per-notice counts and alias allocation, and holds off notice deletion.
@@ -131,7 +133,9 @@ begin
   if (select count(*) from public.qe_posts where question_notice_id = p_notice_id and deleted_at is null) >= 200 then
     raise exception 'qe_limit_reached' using errcode = 'P0001';
   end if;
-  stamped := public.qe_author_role(u, p_notice_id);
+  select m.club_id into stamped_club from public.notice_club_meta m join public.club_operators o on o.club_id = m.club_id
+    where m.notice_id = p_notice_id and o.user_id = u for share of m, o;
+  stamped := case when stamped_club is not null then 'operator' else public.qe_author_role(u, p_notice_id) end;
   -- 익명 번호는 익명으로 쓸 때만 받는다. 표시 있는 댓글이 번호를 갖고 있으면 빈자리가 채워질 때 사람이 드러난다.
   if stamped is null then
     insert into public.qe_question_aliases(notice_id, user_id, anon_no)
@@ -139,8 +143,8 @@ begin
     from public.qe_question_aliases where notice_id = p_notice_id
     on conflict (notice_id, user_id) do nothing;
   end if;
-  insert into public.qe_posts(kind, user_id, question_notice_id, parent_id, body, author_role)
-  values ('question', u, p_notice_id, p_parent_id, cleaned, stamped)
+  insert into public.qe_posts(kind, user_id, question_notice_id, parent_id, body, author_role, author_club_id)
+  values ('question', u, p_notice_id, p_parent_id, cleaned, stamped, stamped_club)
   returning id into new_id;
   return new_id;
 end $$;
@@ -158,7 +162,13 @@ begin
   )
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', p.id, 'parent_id', par.id, 'body', p.body,
-      'anon_no', case when p.author_role is null then a.anon_no end, 'role', p.author_role,
+      'anon_no', case when p.author_role is null then a.anon_no end,
+      'role', case
+        when p.author_role = 'operator' and not exists (select 1 from public.notice_club_meta m
+          where m.notice_id = p.question_notice_id and m.club_id = p.author_club_id) then 'former_operator'
+        when p.author_role = 'writer' and not exists (select 1 from public.club_submissions s
+          where s.notice_id = p.question_notice_id and s.submitted_by = p.user_id) then 'former_writer'
+        else p.author_role end,
       'created_at', p.created_at, 'mine', p.user_id = u, 'hidden', p.hidden_at is not null,
       'detached', p.parent_id is not null and par.id is null) order by p.created_at, p.id), '[]'::jsonb)
     into items
@@ -196,17 +206,21 @@ end $$;
 create or replace function public.qe_edit(p_post_id uuid, p_body text, p_satisfaction int default null, p_learning int default null,
   p_difficulty int default null, p_participated boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
-declare u uuid := public.qe_uid(); post_kind text; post_role text; post_notice text; cleaned text;
+declare u uuid := public.qe_uid(); post_kind text; post_role text; post_notice text; post_club bigint; cleaned text;
 begin
   perform public.qe_rate(u, 'edit', 60);
-  select kind, author_role, question_notice_id into post_kind, post_role, post_notice from public.qe_posts
+  select kind, author_role, question_notice_id, author_club_id into post_kind, post_role, post_notice, post_club from public.qe_posts
     where id = p_post_id and user_id = u and deleted_at is null and hidden_at is null
       and (question_notice_id is null or public.qe_notice_open(question_notice_id)) for no key update;
   if not found then raise exception 'qe_not_found' using errcode = 'P0001'; end if;
-  -- 운영진 표시 글은 지금도 운영진일 때만 고친다. 자격 행을 잠가 해제와 겹치지 않게 한다. 지우기는 언제나 된다.
+  -- 표시 있는 글은 쓴 때의 자격이 지금도 있을 때만 고친다(운영진: 그 동아리 글이고 그 동아리 운영진). 자격 행을 잠가
+  -- 해제·동아리 변경·글 넘기기와 겹치지 않게 한다. 지우기는 언제나 된다.
   if post_role = 'operator' then
     perform 1 from public.club_operators o join public.notice_club_meta m on m.club_id = o.club_id
-      where m.notice_id = post_notice and o.user_id = u for share of o;
+      where m.notice_id = post_notice and m.club_id = post_club and o.user_id = u for share of m, o;
+    if not found then raise exception 'qe_role_ended' using errcode = 'P0001'; end if;
+  elsif post_role = 'writer' then
+    perform 1 from public.club_submissions s where s.notice_id = post_notice and s.submitted_by = u for share;
     if not found then raise exception 'qe_role_ended' using errcode = 'P0001'; end if;
   end if;
   cleaned := public.qe_checked_body(p_body, post_kind = 'question');

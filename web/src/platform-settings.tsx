@@ -355,7 +355,7 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, []); // account key remounts the page
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Section id="blocked-authors" label="차단한 작성자">
-      {items?.length ? <p className={SECTION_NOTE}>차단을 해제하면 이 작성자의 글이 다시 보여요</p> : null}
+      {items?.length ? <p className={SECTION_NOTE}>차단은 그 공지에서만, 운영진은 그 동아리에서만 적용돼요</p> : null}
       {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
       {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
