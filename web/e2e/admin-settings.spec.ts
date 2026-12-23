@@ -1108,7 +1108,7 @@ test('admin console: rejecting an operator request sends the reason, and quick r
   const quick = page.getByRole('region', { name: '동아리 빠른 등록' });
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('alert')).toContainText('동아리를 골라');
-  await quick.locator('select').selectOption({ label: '코딩 동아리 (중앙)' });
+  await quick.locator('select').selectOption({ label: '코딩 동아리 (중앙동아리)' });
   await quick.getByLabel('인스타그램 게시물 주소').fill('https://example.com/p/abc');
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('alert')).toContainText('인스타그램');
