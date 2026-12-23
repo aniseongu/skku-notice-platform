@@ -247,7 +247,8 @@ class OCRStore(NoticeStore):
             if not isinstance(images, list):
                 continue
             for url in images[:3]:
-                if isinstance(url, str) and 0 < len(url) <= 2048:
+                # 올린 모집 글 사진(club-media.invalid)은 비공개 버킷에만 있어 받을 수 없다.
+                if isinstance(url, str) and 0 < len(url) <= 2048 and not url.startswith("https://club-media.invalid/"):
                     rows.append(
                         {
                             "notice_id": notice["id"],

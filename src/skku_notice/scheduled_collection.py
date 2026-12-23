@@ -16,6 +16,7 @@ import yaml
 from skku_notice import aibootcamp, club_blog, jasoseol_relay, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
+from skku_notice.club_media import cleanup_club_media
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
     FetchError,
@@ -1442,6 +1443,13 @@ def main(argv: list[str] | None = None) -> int:
                 run_club_collection(settings, store, now, failures=board_failures)
             except Exception as exc:
                 print(f"동아리 모으기 건너뜀 ({type(exc).__name__})", flush=True)
+            # 버려진 모집 글 사진 지우기(하루 한 번). 함수가 아직 없거나 실패해도 수집 결과에는 영향이 없다.
+            try:
+                removed = cleanup_club_media(store, now)
+                if removed:
+                    print(f"버려진 모집 글 사진 {removed}장 지움", flush=True)
+            except Exception as exc:
+                print(f"모집 글 사진 정리 건너뜀 ({type(exc).__name__})", flush=True)
             if failed or external_failed:
                 ops.fail("BoardFailures")
             # 구독자 없는 게시판이 기준 시각을 끌어내리지 않게 한다. 실패해도 수집 결과에는 영향이 없다.
