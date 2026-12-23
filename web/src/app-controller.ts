@@ -1033,7 +1033,7 @@ export class AppController extends Reactive {
     if (fullDone() || seq !== this.feedSeq || !this.isCurrentAccount(userId, epoch) || !this.aiStateLoaded || !this.sources.length) return;
     const bySource = new Map(this.sources.map((source) => [source.id, source]));
     const merged = mergeLatestNotices(this.notices, latest, (notice) =>
-      !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)) && !this.judgePending(notice));
+      !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)) && (!!this.clubMine?.has(notice.id) || !this.judgePending(notice)));
     this.notices = merged;
   }
 
@@ -1897,6 +1897,8 @@ export class AppController extends Reactive {
       if (this.aiWaiting.has(notice.id)) return true;   // 서버가 알림과 같은 규칙으로 정한 대기 목록(키·AI 설정도 서버가 본다)
       if (!notice.first_seen || new Date(notice.first_seen).getTime() <= this.aiWaitingAt) return false;
     }
+    // 동아리 글은 대상이 내 구독·관심 동아리로 좁아 추정할 수 없다. 서버 대기 목록에 있을 때만 숨긴다.
+    if (this.kindOf(notice) === 'club') return false;
     return this.estimateWaiting(notice);
   }
 
@@ -1925,7 +1927,7 @@ export class AppController extends Reactive {
 
   private isWaiting(n: Notice): boolean {
     const justSubscribed = this.sharedDetail === n.id && this.subscribedShareId === n.id;
-    return !justSubscribed && !this.keepReading(n.id) && this.kindOf(n) !== 'coop' && this.judgePending(n);
+    return !justSubscribed && !this.keepReading(n.id) && this.kindOf(n) !== 'coop' && !this.clubMine.has(n.id) && this.judgePending(n);
   }
 
 

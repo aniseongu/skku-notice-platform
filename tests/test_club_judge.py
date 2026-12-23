@@ -15,7 +15,7 @@ class Client:
         self.systems.append(config.system_instruction)
         payload = json.loads(contents[0].text)
         self.payloads.append(payload)
-        ids = [n["id"] for n in payload["notices"]]
+        ids = [n["id"] for n in payload.get("notices") or payload["postings"]]
         return SimpleNamespace(text=json.dumps({"items": [i for i in self.items if i["id"] in ids]}))
 
 
@@ -56,3 +56,19 @@ def test_worker_never_mixes_club_and_school_and_only_clubs_get_admission_year():
     assert echo.payloads[0]["profile"] == {"year": 1}
     assert echo.payloads[1]["profile"] == {"year": 1, "admission_year": 2026}
     assert echo.systems[1].startswith(school_ai.CLUB_SYSTEM)
+
+
+def test_clubs_are_judged_after_internships_and_do_not_hold_them_back():
+    from tests.test_byok_judge import MASTER, NOW, FakeClient, FakeStore, key_row
+
+    rows = [{"notice_id": n, "title": "t", "body": "b"} for n in ("club-campus/1", "club-campus/2")]
+    ids = ["sw/1", "ext/1", "club-campus/1", "club-campus/2"]
+    echo = Client([{"id": n, "verdict": "relevant", "reason": "지원할 수 있어요"} for n in ids])
+    client = FakeClient(None)
+    client.models = echo
+    store = FakeStore([key_row("user-a")], pending=[{"notice_id": "ext/1", "title": "t", "body": "b"}],
+                      school=[{"notice_id": "sw/1", "title": "t", "body": "b"}, *rows])
+    byok_judge.run_judging(store, MASTER, NOW, lambda _key: client, sleep=lambda _s: None)
+    assert [[n["id"] for n in p.get("notices") or p["postings"]] for p in echo.payloads] == [
+        ["sw/1"], ["ext/1"], ["club-campus/1", "club-campus/2"]]
+    assert not byok_judge.refill_school_left(SimpleNamespace(pending_school=lambda _u: rows), "user-a")

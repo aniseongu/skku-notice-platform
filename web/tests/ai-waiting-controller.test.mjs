@@ -8,7 +8,7 @@ import { loadMyAiWaiting } from '../src/my-notices.ts';
 // "AI 확인 전"은 서버 규칙(my_ai_waiting_notices)을 따르고, 함수가 없으면 예전 추정으로 돌아간다.
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
-const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  judgePending(', '  private estimateWaiting(', '  async refreshMine('].map(method).join('\n')} })`)).runInNewContext({
+const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  judgePending(', '  private estimateWaiting(', '  private isWaiting(', '  async refreshMine('].map(method).join('\n')} })`)).runInNewContext({
   Date,
   authClient: {},
   restriction: { observed: () => false },
@@ -19,7 +19,8 @@ function make() {
     authUserId: 'u', subscriptionsEpoch: 1, aiWaiting: null, aiWaitingAt: 0, myJudgments: new Map(), liveListFields: new Set(),
     opportunitiesStatus: 'ok', refreshOpportunities() {}, userDataReady: () => true,
     aiPrefs: { aiEnabled: true }, byokStatus: { disabled: false }, aiKeys: [],
-    judgement: () => undefined, isExternal: () => false,
+    judgement: () => undefined, isExternal: () => false, kindOf: (notice) => notice.kind ?? 'school', clubMine: new Set(),
+    sharedDetail: null, subscribedShareId: null, keepReading: () => false,
   });
 }
 
@@ -35,6 +36,18 @@ test('judgePending follows the server set, including already-judged notices wait
   assert.equal(app.judgePending({ id: 'b', first_seen: recent }), true);      // 서버가 AI 설정까지 본다
   app.userDataReady = () => false;
   assert.equal(app.judgePending({ id: 'b', first_seen: recent }), false);
+});
+
+test('club posts hide only by the server set, and my own post is never hidden', () => {
+  const app = make();
+  const club = { id: 'c', first_seen: recent, kind: 'club' };
+  assert.equal(app.isWaiting(club), false);                    // 서버 집합이 없으면 추정하지 않는다
+  app.aiWaiting = new Set(); app.aiWaitingAt = 0;
+  assert.equal(app.isWaiting(club), false);                    // 집합보다 늦게 나타난 글도 추정하지 않는다
+  app.aiWaiting = new Set(['c']);
+  assert.equal(app.isWaiting(club), true);
+  app.clubMine = new Set(['c']);
+  assert.equal(app.isWaiting(club), false);
 });
 
 test('refreshMine stores the server set, falls back to null when the function fails, ignores an account switch', async () => {

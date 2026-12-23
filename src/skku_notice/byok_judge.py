@@ -455,9 +455,17 @@ def run_judging(
         # 한도가 모자라면 학교 공지가 먼저 끝나고, 새 학교 공지는 실행마다 대기 중인 인턴 공고보다 앞에 선다.
         # 졸업요건을 확인하는 사용자면 인턴 공고 판정 호출이 졸업요건 사실도 함께 뽑는다(호출 하나로 합침).
         wants_facts = bool(getattr(store, "needs_graduation_facts", lambda _u: False)(user_id))
+        # 동아리 글은 학교 공지·인턴 공고 뒤에 판정한다. 대기열은 학교 공지가 앞이라
+        # 첫 조회가 가득 차지 않았으면 동아리 글도 다 들어 있고, 가득 찼으면 그때 다시 읽는다.
+        def school_rows(uid, club=False, rows=None):
+            rows = store.pending_school(uid) if rows is None else rows
+            return [row for row in rows if is_club_notice(row["notice_id"]) is club]
+
         phases = (
-            (school, judge_school_notices, store.pending_school),
+            (school_rows(user_id, rows=school), judge_school_notices, school_rows),
             (pending, judge_internships, store.pending),
+            (school_rows(user_id, True, school) if len(school) < BATCH else None,
+             judge_school_notices, functools.partial(school_rows, club=True)),
         )
         calls = 0
         school_cut = False   # 학교 공지 판정이 실행 시간·묶음 상한으로 끊겼는지(판정할 것이 더 있었는지)
@@ -466,7 +474,7 @@ def run_judging(
             # (학교 공지가 늘 앞에 선다). AI가 빈 결과만 주는 학교 공지는 외부 공고를 막지 않는다.
             if judge is judge_internships and school_cut and refill_school_left(store, user_id):
                 break
-            batch = first_batch
+            batch = refill(user_id) if first_batch is None and not ai.capped() else first_batch
             for round_no in range(ROUNDS_PER_PHASE):
                 if round_no:
                     if clock() - started > RUN_BUDGET_SECONDS:
@@ -492,9 +500,7 @@ def run_judging(
                 if merged:
                     size = min(size, FACTS_BATCH)
                 gap = GROQ_GAP_SECONDS if only_groq else PACE_SECONDS
-                # 동아리 글은 전용 지시문을 쓰므로 학교 공지와 같은 호출에 섞지 않는다.
-                groups = [[i for i in items if is_club_notice(i["id"]) is club] for club in (False, True)]
-                chunks = [group[i:i + size] for group in groups for i in range(0, len(group), size)]
+                chunks = [items[i:i + size] for i in range(0, len(items), size)]
                 found = {}
                 out_of_time = False   # 실행 시간 예산 때문에 멈췄으면 받은 것만 저장하고 이 단계를 끝낸다
                 for number, chunk in enumerate(chunks):
@@ -607,7 +613,7 @@ def save_joined_facts(store, user_id: str, batch: list[dict], found: dict, model
 def refill_school_left(store, user_id: str) -> bool:
     """판정을 기다리는 학교 공지가 아직 남았는지. 조회가 실패하면 남은 것으로 보고 외부 공고를 미룬다."""
     try:
-        return bool(store.pending_school(user_id))
+        return any(not is_club_notice(row["notice_id"]) for row in store.pending_school(user_id))
     except StoreError:
         return True
 
