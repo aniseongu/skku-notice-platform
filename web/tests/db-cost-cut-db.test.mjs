@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { buildFixture, migration, migrationsDir, uid } from './db-cost-fixture.mjs';
 
+// 그 뒤 동아리 규칙을 얹은 20261223200000_club_on_cost_cut.sql까지 적용해, 동아리 행별 정의(20261222*)와도 결과가 같은지 본다.
 // 20261223100000_db_cost_cut.sql은 비용만 줄인다. 운영 규모 자료에서 옛 정의와 새 정의의
 // 출력·변경 결과가 같고, 무거운 세 질의가 더 빨라졌는지 본다.
 const dormant = `array['${uid(2)}','${uid(14)}']::uuid[]`;
@@ -87,13 +88,40 @@ test('db cost cut keeps results and is faster', { timeout: 600_000 }, async (t) 
     delete from public.user_notice_judgments where notice_id in (select id from public.platform_notices where article_no::int % 17 = 0);
     update public.user_notice_graduation_assessments set ai_status = 'limit'
       where user_id = '${uid(12)}';
+    -- 동아리: 학교 글과 같은 글(먼저 본 것과 나중에 본 것), 팔로우, 게시판 알림 꺼짐, 하루 2건 넘는 글.
+    insert into public.clubs(name,kind,source_url) select '동아리' || g, 'central', 'https://x' from generate_series(1,4) g;
+    insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,body,dup_key,deadline)
+      select 'club-campus/9' || n.article_no, 'club-campus', '9' || n.article_no, n.title, 'https://forms.gle/x' || n.article_no, n.posted_on,
+        least(now(), n.first_seen + case when n.article_no::int % 2 = 0 then interval '-2 hours' else interval '2 hours' end), now(), '모집', n.dup_key,
+        now() + interval '5 days'
+      from public.platform_notices n where n.article_no::int % 23 = 0 and n.first_seen > now() - interval '6 days';
+    insert into public.platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,fetched_at,body,deadline)
+      select 'club-campus/800' || g, 'club-campus', '800' || g, '동아리 신입 부원 모집 ' || g, 'https://forms.gle/o' || g,
+        (now() at time zone 'Asia/Seoul')::date, now() - g * interval '1 minute', now(), '장학', now() + interval '5 days'
+      from generate_series(1,12) g;
+    insert into public.notice_club_meta(notice_id,club_id,category,origin,origin_post_id,official)
+      select n.id, c.id, 'central', 'blog', n.article_no, false from public.platform_notices n
+      join public.clubs c on c.name = '동아리' || (case when n.article_no like '800%' then 3 else 1 end + length(n.article_no) % 2) where n.source_id = 'club-campus';
+    insert into public.user_club_follows(user_id,club_id,created_at)
+      select d.user_id, c.id, now() - interval '10 days' from public.user_push_subscriptions d cross join public.clubs c
+      where c.name like '동아리%' on conflict do nothing;
+    update public.user_club_follows set created_at = now() - interval '10 days';
+    insert into public.user_source_subscriptions(user_id,source_id,created_at,notifications_enabled)
+      select u.id, 'club-campus', now() - interval '25 days', u.id <= '${uid(6)}' from auth.users u
+      on conflict (user_id,source_id) do update set notifications_enabled = excluded.notifications_enabled;
+    insert into public.user_notice_judgments(user_id,notice_id,verdict,reason,model,summary,deadline_checked)
+      select d.user_id, n.id, 'relevant', '동아리 사본 판정', 'm', '요약', true from public.user_push_subscriptions d
+      join public.platform_notices n on n.source_id = 'club-campus' and n.article_no like '9%3'
+      on conflict do nothing;
     analyze;
   `);
   const before = await snapshot(db);
   const beforeTimes = await timings(db);
   const sql = await readFile(new URL(migration, migrationsDir), 'utf8');
+  const clubSql = await readFile(new URL('20261223200000_club_on_cost_cut.sql', migrationsDir), 'utf8');
   await db.exec(sql);
-  await db.exec(sql);
+  await db.exec(clubSql);
+  await db.exec(clubSql);
   await db.exec('analyze');
   const after = await snapshot(db);
   const afterTimes = await timings(db);
@@ -112,6 +140,7 @@ test('db cost cut keeps results and is faster', { timeout: 600_000 }, async (t) 
     assert.ok(before.eligible.some((r) => r.matched_words.length > 0));
     assert.ok(before.eligible.some((r) => Number(r.notice_id.slice(1).split('/')[0]) > 78), 'external AI arm');
     assert.ok(before.school.some((rows) => rows.length > 0));
+    assert.ok(before.eligible.some((r) => r.notice_id.startsWith('club-campus/800')), 'follower arm');
   });
 
   await t.test('same outputs and effects', () => {
