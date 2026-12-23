@@ -45,9 +45,10 @@ export const CLUB_CATEGORIES = CLUB_KINDS.map((kind) => [kind.id, kind.label] as
 export type ClubCategory = typeof CLUB_KINDS[number]['id'];
 export const CLUB_NAME_MAX = 40;
 export const CLUB_SUMMARY_MAX = 80;
+export const CLUB_BODY_MAX = 3000;
 
-export interface ClubForm { name: string; category: ClubCategory; deadline: string; alwaysOpen: boolean; applyUrl: string; instagramUrl: string; summary: string }
-export const EMPTY_CLUB_FORM: ClubForm = { name: '', category: 'central', deadline: '', alwaysOpen: false, applyUrl: '', instagramUrl: '', summary: '' };
+export interface ClubForm { name: string; category: ClubCategory; deadline: string; alwaysOpen: boolean; applyUrl: string; instagramUrl: string; summary: string; body: string }
+export const EMPTY_CLUB_FORM: ClubForm = { name: '', category: 'central', deadline: '', alwaysOpen: false, applyUrl: '', instagramUrl: '', summary: '', body: '' };
 export type ClubFormErrors = Partial<Record<'name' | 'deadline' | 'applyUrl' | 'instagramUrl' | 'summary', string>>;
 
 /** 마감 날짜(YYYY-MM-DD)를 그날 밤 11시 59분(한국 시간)으로 바꾼다. */

@@ -15,7 +15,7 @@ export function watchLoginMedia(client: SupabaseClient, noticeId: string, publis
     const urls = empty() as Record<string, string>;
     try {
       const result = await client.from('platform_notice_media')
-        .select('source_url,storage_path,kind,file_name').eq('notice_id', noticeId);
+        .select('*').eq('notice_id', noticeId); // bucket 열이 없는 DB에서도 그대로 동작한다
       if (!current(userId, version)) return;
       if (result.error) throw result.error;
       let failed = false;
@@ -25,7 +25,7 @@ export function watchLoginMedia(client: SupabaseClient, noticeId: string, publis
         const { data: session } = await client.auth.getSession();
         if (!current(userId, version) || session.session?.user.id !== userId) return;
         try {
-          const { data, error } = await client.storage.from('login-board-media')
+          const { data, error } = await client.storage.from(row.bucket === 'club-media' ? 'club-media' : 'login-board-media')
             .createSignedUrl(row.storage_path, 3600, row.kind === 'file' ? { download: row.file_name } : undefined);
           if (!current(userId, version)) return;
           if (error || !data?.signedUrl) { failed = true; continue; }
@@ -67,14 +67,24 @@ export function watchLoginMedia(client: SupabaseClient, noticeId: string, publis
   return () => { stopped = true; epoch++; clearTimeout(timer); subscription.unsubscribe(); };
 }
 
-/** The caller supplies already-sanitized HTML. Parse attributes rather than replacing text. */
-export function mediaHtml(html: string, urls: MediaUrls): string {
-  if (!Object.keys(urls).length) return html;
+/**
+ * The caller supplies already-sanitized HTML. Parse attributes rather than replacing text.
+ * unmapped가 있으면(동아리 글) 매핑 없는 그림은 원본 주소로 요청하지 않는다: 기다리는 동안은 빼고, 끝났으면 안내 글을 둔다.
+ */
+export function mediaHtml(html: string, urls: MediaUrls, unmapped?: { pending: boolean; className: string; text: string }): string {
+  if (!unmapped && !Object.keys(urls).length) return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
   for (const node of doc.querySelectorAll('img[src],a[href]')) {
     const attr = node.tagName === 'IMG' ? 'src' : 'href';
     const original = node.getAttribute(attr) ?? '';
     if (urls[original]) node.setAttribute(attr, urls[original]);
+    else if (unmapped && node.tagName === 'IMG') {
+      if (unmapped.pending) { node.remove(); continue; }
+      const note = doc.createElement('span');
+      note.className = unmapped.className;
+      note.textContent = unmapped.text;
+      node.replaceWith(note);
+    }
   }
   return doc.body.innerHTML;
 }

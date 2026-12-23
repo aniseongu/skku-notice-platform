@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { deadlineIso, safeApplyUrl, safeInstagramUrl } from './club-apply';
+import { ClubStoryFields, photoFailureText, useClubPhotos } from './club-story-fields';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
 import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
@@ -186,7 +187,9 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
 }
 
 function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDone: () => void }) {
-  const [form, setForm] = useState({ always: false, deadline: '', applyUrl: '', instagramUrl: '', summary: '' });
+  const [form, setForm] = useState({ always: false, deadline: '', applyUrl: '', instagramUrl: '', summary: '', body: '' });
+  const store = useClubPhotos();
+  const [posted, setPosted] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [followers, setFollowers] = useState<number | null>(null);
@@ -196,11 +199,21 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     try {
       const last = await app.clubApi.lastPost(row.id);
       if (!last) { app.showToast('불러올 지난 공고가 없어요'); return; }
-      set({ always: last.always_open === true, applyUrl: last.apply_url ?? '', instagramUrl: last.instagram_url ?? '', summary: last.summary ?? '' });
+      set({ always: last.always_open === true, applyUrl: last.apply_url ?? '', instagramUrl: last.instagram_url ?? '', summary: last.summary ?? '', body: last.body ?? '' });
     } catch (error) { app.showToast(clubOpError(error as { message?: string })); }
   };
+  const showFollowers = async () => { setFollowers(await app.clubApi.followerCount(row.id).catch(() => 0)); };
+  const finish = () => { void app.refresh(); void app.loadClubDirectory(true); };
+  const sendPhotos = async (noticeId: string) => {
+    setBusy(true);
+    const all = await store.send(noticeId, (id, photos, alive) => app.uploadClubPhotos(id, photos, alive));
+    if (all === null) return;
+    if (all) { finish(); await showFollowers(); }
+    setBusy(false);
+  };
   const submit = async () => {
-    if (busy) return;
+    if (busy || store.preparing) return;
+    if (posted) { await sendPhotos(posted); return; }
     const next: Record<string, string> = {};
     if (!form.always && !(deadlineIso(form.deadline) && form.deadline >= tomorrow)) next.deadline = '마감일은 내일부터 고를 수 있어요';
     if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) next.applyUrl = '구글 폼, 네이버 폼 같은 지원서 주소만 쓸 수 있어요';
@@ -210,10 +223,10 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     if (Object.keys(next).length) return;
     setBusy(true);
     try {
-      await app.clubApi.postOfficial(row.id, { deadline: form.always ? null : deadlineIso(form.deadline), always: form.always, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: form.summary.trim() || null });
-      void app.refresh();
-      void app.loadClubDirectory(true);
-      setFollowers(await app.clubApi.followerCount(row.id).catch(() => 0));
+      const noticeId = await app.clubApi.postOfficial(row.id, { body: form.body.trim() || undefined, deadline: form.always ? null : deadlineIso(form.deadline), always: form.always, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: form.summary.trim() || null });
+      if (store.photos.length) { setPosted(noticeId); await sendPhotos(noticeId); return; }
+      finish();
+      await showFollowers();
     } catch (error) { setErrors({ form: clubOpError(error as { message?: string }) }); } finally { setBusy(false); }
   };
   if (followers !== null) return <div className="grid gap-[12px]">
@@ -221,6 +234,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>
   </div>;
   return <form className="grid gap-[12px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <fieldset className="m-0 grid min-w-0 gap-[12px] border-0 p-0" disabled={!!posted}>
     <div className="flex justify-end"><button type="button" className={`${TEXT_BUTTON} -mr-[8px]`} onClick={() => { void loadLast(); }}>지난 공고 불러오기</button></div>
     <SwitchRow checked={form.always} onChange={(always) => set({ always })} label="상시 모집" />
     {form.always ? null : <label className={LABEL}>마감일
@@ -239,10 +253,13 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
       <input className={`${SETTINGS_INPUT} w-full`} maxLength={200} autoComplete="off" value={form.summary} onChange={(event) => set({ summary: event.currentTarget.value })} />
       {errors.summary ? <span role="alert" className={ERROR}>{errors.summary}</span> : null}
     </label>
+    </fieldset>
+    <ClubStoryFields body={form.body} onBody={(body) => set({ body })} store={store} posted={!!posted} />
+    {store.result ? <p role="alert" className={ERROR}>{photoFailureText(store)}</p> : null}
     {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
     <div className={FORM_ACTIONS}>
-      <button type="button" className={GHOST_BUTTON} onClick={onDone}>취소</button>
-      <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
+      <button type="button" className={GHOST_BUTTON} onClick={() => { if (posted) finish(); onDone(); }}>{posted ? '닫기' : '취소'}</button>
+      {posted && store.result && !store.result.retry ? null : <button type="submit" className={SOLID_BUTTON} disabled={busy || store.preparing} aria-busy={busy}>{posted && !busy ? '사진 다시 올리기' : '올리기'}</button>}
     </div>
   </form>;
 }

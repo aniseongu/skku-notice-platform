@@ -283,7 +283,7 @@ export function NoticeShell({ app }: { app: AppController }) {
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
     {app.clubDir.detailId != null ? <ClubDetailSheet app={app} /> : null}
-    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} onSubmit={(form) => app.submitClub(form)} onClose={() => { app.clubFormOpen = false; }} /> : null}
+    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} onSubmit={(form, hasPhotos) => app.submitClub(form, hasPhotos)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;

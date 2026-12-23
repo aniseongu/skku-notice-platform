@@ -6,7 +6,7 @@ import { cleanTitle, deadlineDetail, deadlinePassed, deadlineText, daysLeft, kor
 import { useEffect, useRef, useState } from 'react';
 import { authClient } from './auth';
 import { LOGIN_REQUIRED_BOARDS } from './skku-boards';
-import { mediaHtml, watchLoginMedia, type MediaUrls } from './login-media';
+import { mediaHtml, watchLoginMedia, type MediaState, type MediaUrls } from './login-media';
 import { useDelayed } from './ui';
 import { summaryLines } from './summary-lines';
 import type { GradPart } from './graduation-assessment';
@@ -158,7 +158,7 @@ const hasPastedImage = (html: string | null | undefined): boolean => /<img\b[^>]
 const embeddedImageRef = (url: string): boolean =>
   /^https:\/\/tollgate\.skku\.edu\/main\/board\/notice\/view\.do\?encBbsSeq=[0-9a-f]{32}#embedded-image-[0-9a-f]{16}$/.test(url);
 
-function Body({ body: rawBody, heading = '본문', media = {} }: { body: NoticeBody; heading?: string; media?: MediaUrls }) {
+function Body({ body: rawBody, heading = '본문', media = {}, hold }: { body: NoticeBody; heading?: string; media?: MediaUrls; hold?: MediaState['status'] }) {
   const empty = !readable(rawBody.body) && !readable(rawBody.body_html) && !hasPastedImage(rawBody.body_html);
   const body: NoticeBody = empty ? { ...rawBody, body: '', body_html: null } : rawBody;
   if (!body.body && !body.body_html && !body.images?.length && body.body_status !== 'ready') {
@@ -167,17 +167,19 @@ function Body({ body: rawBody, heading = '본문', media = {} }: { body: NoticeB
     return <p className={NOTE} role="status">{messages[status]}</p>;
   }
   if (body.body_html && !body.body_from_image) return <section className={`${DETAIL_SECTION} body-text`} aria-label={heading}>
-    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: mediaHtml(cleanHtml(body.body_html), media) }} />
+    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: mediaHtml(cleanHtml(body.body_html), media, hold && { pending: hold === 'loading', className: IMAGE_MISSING_CLASS, text: IMAGE_MISSING }) }} />
   </section>;
   const paragraphs = (body.body ?? '').split(/\n+/).filter(Boolean);
-  const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map((url) => safeUrl(media[url] ?? url)).filter((url) => url !== '#');
+  // hold(동아리 글): 서명 주소가 있는 그림만 요청한다. 매핑이 없으면 원본 주소 대신 빈 자리('')를 둔다.
+  const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map((url) => media[url] ? safeUrl(media[url]) : hold ? '' : safeUrl(url)).filter((url) => url !== '#');
   if (!paragraphs.length && !images.length) return <p className={NOTE}>본문에 글자가 없어요. '원문 열기'에서 확인해 주세요</p>;
   // 글자가 없고 그림만 있으면 빈 "본문" 제목을 달지 않고 그림만 보여 준다.
   return <section className={`${DETAIL_SECTION} body-text`} aria-label={paragraphs.length ? '본문' : '본문 그림'}>
     {paragraphs.length ? <h3 className={SECTION_TITLE}>{body.body_from_image ? `${heading} (그림에서 읽은 글)` : heading}</h3> : null}
     {body.body_from_image && paragraphs.length > 0 ? <p className={NOTE_BODY}>그림 속 글자를 자동으로 읽어서 틀릴 수 있어요. 아래 그림과 원문이 정확해요</p> : null}
     {paragraphs.map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}
-    {images.map((src, index) => <BodyImage key={`${src}-${index}`} src={src} alt={imageAlt(index, body)} />)}
+    {images.map((src, index) => src ? <BodyImage key={`${src}-${index}`} src={src} alt={imageAlt(index, body)} />
+      : hold === 'loading' ? null : <span key={index} className={IMAGE_MISSING_CLASS}>{IMAGE_MISSING}</span>)}
   </section>;
 }
 
@@ -212,12 +214,14 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
   const { notice, body, ai, interests, guest, subscription } = model;
   // 동아리·학회 글의 그림도 같은 비공개 버킷에 옮겨 둔다(로그인 전용 게시판 목록에는 넣지 않는다).
   const enabledMedia = !guest && (LOGIN_REQUIRED_BOARDS.has(notice.source_id) || notice.source_id.startsWith('club-'));
-  const [mediaState, setMediaState] = useState<{ id: string; urls: MediaUrls }>({ id: '', urls: {} });
+  const [mediaState, setMediaState] = useState<{ id: string } & MediaState>({ id: '', status: 'loading', urls: {} });
   useEffect(() => {
     if (!enabledMedia || !authClient) return;
-    return watchLoginMedia(authClient, notice.id, ({ urls }) => setMediaState({ id: notice.id, urls }));
+    return watchLoginMedia(authClient, notice.id, (state) => setMediaState({ id: notice.id, ...state }));
   }, [notice.id, enabledMedia]);
   const media: MediaUrls = enabledMedia && mediaState.id === notice.id ? mediaState.urls : {};
+  const hold: MediaState['status'] | undefined = !notice.source_id.startsWith('club-') ? undefined
+    : !enabledMedia || !authClient ? 'ready' : mediaState.id === notice.id ? mediaState.status : 'loading';
   const loaded = body === 'loading' ? null : body;
   const mirroredFiles = loaded?.attachments?.some((file) => !!media[file.url]) ?? false;
   const hasMedia = mirroredFiles || (loaded?.images?.some((url) => !!media[url]) ?? false);
@@ -267,7 +271,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     {model.opportunity ? <OpportunitySection key={`opportunity-${notice.id}`} model={model.opportunity} /> : null}
     {model.team ? <TeamSection key={`team-${notice.id}`} model={model.team} /> : null}
     {body === 'loading' ? <BodyLoading key={`body-${notice.id}`} /> : !loaded ? <><p className={NOTE} role="status">본문을 불러오지 못했어요. 다시 불러오거나 원문을 확인해 주세요</p><button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" onClick={model.retry}>본문 다시 불러오기</button></>
-      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} /></div></> : <Body body={loaded} media={media} />}
+      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} hold={hold} /></div></> : <Body body={loaded} media={media} hold={hold} />}
     {model.coop ? <p className={NOTE}>신청은 톨게이트에 학교 계정으로 로그인한 뒤 할 수 있어요</p> : null}
     {model.loginOnly && !hasMedia ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열려요</p> : null}
     {/* 그림에서 읽은 글은 판정에만 쓰고 화면에는 보이지 않는다(틀린 글자가 섞여 있고 그림이 더 정확하다). */}

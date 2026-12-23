@@ -64,6 +64,7 @@ import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, no
 import { reportHandled } from './error-report';
 import { clubErrorMessage, deadlineIso as clubDeadlineIso, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
+import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
 import { clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
@@ -3707,6 +3708,7 @@ export class AppController extends Reactive {
   clubNames: { name: string; kind: string }[] | null = null;
   openClubForm(): void {
     this.clubFormOpen = true;
+    this.clubPosted = false;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.clubNames) return;
     void (async () => {
@@ -3719,21 +3721,45 @@ export class AppController extends Reactive {
   }
 
   /** 모집 공고 올리기. 성공하면 목록을 한 번 다시 받는다(따로 폴링하지 않는다). 실패는 창 안에 보일 문구로 돌려준다. */
-  async submitClub(form: ClubForm): Promise<{ ok: true } | { ok: false; message: string }> {
+  async submitClub(form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
     const { data, error } = await authClient.rpc('club_submit_recruitment', {
       p_club_name: form.name.trim(), p_category: form.category,
       p_deadline: form.alwaysOpen ? null : clubDeadlineIso(form.deadline), p_always_open: form.alwaysOpen,
       p_apply_url: form.applyUrl.trim() || null, p_instagram_url: form.instagramUrl.trim() || null, p_summary: form.summary.trim() || null,
+      ...(form.body.trim() ? { p_body: form.body.trim() } : {}),
     });
     if (error) return { ok: false, message: clubErrorMessage(error) };
     if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
     if (typeof data === 'string' && data) this.clubMine = new Set(this.clubMine).add(data);
+    this.clubPosted = true;
+    if (!hasPhotos) this.finishClubForm(true);
+    return { ok: true, noticeId: typeof data === 'string' ? data : undefined };
+  }
+
+  /** 올리기 창을 닫는다. 글이 올라갔으면 목록을 한 번 다시 받고, 사진이 남았으면 그 사실을 알린다. */
+  private clubPosted = false;
+  finishClubForm(all: boolean): void {
     this.clubFormOpen = false;
-    this.showToast('올렸어요');
+    if (!this.clubPosted) return;
+    this.clubPosted = false;
+    this.showToast(all ? '올렸어요' : '글은 올렸어요. 사진은 다 올라가지 않았어요');
     void this.refresh();
-    return { ok: true };
+  }
+
+  /** 모집 글 사진 올리기(학생 올리기·공식 공고). 창이 닫히거나 계정이 바뀌면 멈춘다. */
+  async uploadClubPhotos(noticeId: string, photos: readonly ClubPhoto[], alive: () => boolean): Promise<PhotoResult> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    const current = () => !!userId && alive() && this.isCurrentAccount(userId, epoch);
+    const result = await uploadClubPhotos(authClient, noticeId, photos, current);
+    if (current() && photos.some((photo) => photo.done)) {
+      // 이미 연 적 있는 글이면 본문을 다시 읽는다.
+      this.bodyReadTokens?.delete(noticeId);
+      this.bodies.delete(noticeId);
+      this.requestUpdate();
+    }
+    return result;
   }
 
   async withdrawClub(noticeId: string): Promise<void> {
