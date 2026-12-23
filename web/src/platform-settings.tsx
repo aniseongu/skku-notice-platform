@@ -101,7 +101,7 @@ export interface SettingsModel {
   error: string;
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
-  clubBoards?: { campusNotify: boolean; federation: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
+  clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
   retry: () => void;
   // 키워드
   keywords: string[];
@@ -619,6 +619,7 @@ function Notifications({ model }: { model: SettingsModel }) {
       {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
         <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체도 있어요.</p>
         <SwitchRow label="외부 연합 동아리 받기" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
+        {model.clubBoards.federation ? <SwitchRow label="연합 동아리 모집 알림" description="새 모집 글을 알려줘요" checked={model.clubBoards.federationNotify} disabled={model.loading} onChange={model.clubBoards.setFederationNotify} /> : null}
       </Section> : null}
     </> : null}
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">

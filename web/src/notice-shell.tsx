@@ -368,8 +368,9 @@ function settingsModel(app: AppController, pending: boolean) {
     subscriptions: subscriptions ?? app.subscriptions, loading: app.subscriptionsLoading || (!!subscriptions && !app.subscriptionsError), error: app.subscriptionsError,
     toggle: (id: string, enabled: boolean) => { void app.toggleSubscription(id, enabled); },
     clubBoards: app.sources.some((source) => source.club && source.id === 'club-campus') && app.subscriptions.includes('club-campus')
-      ? { campusNotify: app.clubNotify['club-campus'] === true, federation: app.subscriptions.includes(CLUB_FEDERATION), hasFederation: app.sources.some((source) => source.id === CLUB_FEDERATION),
+      ? { campusNotify: app.clubNotify['club-campus'] === true, federation: app.subscriptions.includes(CLUB_FEDERATION), hasFederation: app.sources.some((source) => source.id === CLUB_FEDERATION), federationNotify: app.clubNotify[CLUB_FEDERATION] === true,
         setCampusNotify: (enabled: boolean) => { void app.setClubNotify('club-campus', enabled); },
+        setFederationNotify: (enabled: boolean) => { void app.setClubNotify(CLUB_FEDERATION, enabled); },
         setFederation: (enabled: boolean) => { void app.toggleSubscription(CLUB_FEDERATION, enabled); } } : undefined,
     retry: () => {
       if (app.authUserId) { app.subscriptionsLoading = true; app.subscriptionsError = ''; void app.refreshSubscriptions(app.authUserId, app.subscriptionsEpoch); }

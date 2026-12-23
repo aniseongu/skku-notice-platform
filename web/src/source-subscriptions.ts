@@ -11,7 +11,7 @@ export async function loadSubscriptions(client: SupabaseClient, userId: string):
 export async function setSubscription(client: SupabaseClient, userId: string, sourceId: string, enabled: boolean): Promise<void> {
   if (enabled) {
     const { error } = await client.from('user_source_subscriptions')
-      .upsert({ user_id: userId, source_id: sourceId }, { onConflict: 'user_id,source_id', ignoreDuplicates: true });
+      .upsert({ user_id: userId, source_id: sourceId, ...(sourceId.startsWith('club-') ? { notifications_enabled: false } : {}) }, { onConflict: 'user_id,source_id', ignoreDuplicates: true });
     if (error) throw error;
   } else {
     const { error } = await client.from('user_source_subscriptions')

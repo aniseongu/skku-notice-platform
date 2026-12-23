@@ -112,6 +112,11 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
+  // 구독해도 알림은 꺼진 채이고, 따로 켠다.
+  const notify = page.getByRole('switch', { name: /연합 동아리 모집 알림/ });
+  await expect(notify).not.toBeChecked();
+  await notify.click();
+  expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.at(-1))).toEqual(['notify', 'club-federation', true]);
   await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openTab(tab: string): void }).openTab('club'));
   await expect(rows).toHaveCount(4);
   // 메뉴 숫자와 목록 줄 수가 같다(연합 동아리를 구독한 뒤에도).

@@ -3728,6 +3728,8 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, epoch)) return false;
       this.subscriptions = enabled ? [...new Set([...this.subscriptions, sourceId])] : this.subscriptions.filter((id) => id !== sourceId);
       this.recordSetting(userId, epoch, 'subscriptions', this.subscriptions);
+      // 동아리·학회 게시판은 알림을 끈 채 구독한다(source-subscriptions.ts).
+      if (enabled && sourceId.startsWith('club-')) this.clubNotify = { ...this.clubNotify, [sourceId]: false };
       void patchListSubscriptions(userId, this.subscriptions);
       return true;
     } catch {
