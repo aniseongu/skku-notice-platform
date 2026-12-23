@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deadlineIso, safeApplyUrl, safeInstagramUrl } from './club-apply';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
-import { BUTTON_DISABLED, FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, OPTION_CHIP, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
+import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { Empty } from './empty';
 import { OverlaySheet } from './overlay-sheet';
 import { SegmentedChoice } from './segmented-choice';
@@ -14,26 +14,24 @@ const AREA = 'min-h-[88px] w-full resize-y leading-[22px]';
 const RANK: Record<ClubStatus, number> = { closing_soon: 3, open: 2, upcoming: 1, closed: 0 };
 const bestOpen = (list: readonly ClubOpen[] | undefined): ClubOpen | null => list?.length ? [...list].sort((a, b) => RANK[b.status] - RANK[a.status])[0] : null;
 
-/** 동아리·학회 탭 맨 위의 "모집 공고 | 동아리" 전환. 두 화면 모두 같은 자리에 있다. */
-export function ClubModeToggle({ app }: { app: AppController }) {
-  return <div className="club-mode mx-[var(--gutter)] mt-[4px] min-[720px]:mx-[24px]">
-    <SegmentedChoice label="동아리·학회 보기" options={[['posts', '모집 공고'], ['directory', '동아리']] as const} value={app.clubMode} onPick={(mode) => app.setClubMode(mode)} touchHeight />
-  </div>;
-}
-
-/** 동아리 찾기. 검색은 위쪽 검색칸(clubDir.query), 분류는 선택 칸, 줄 오른쪽은 관심 스위치다. */
+/** 동아리 찾기(설정 › 관심 동아리). 검색과 분류로 고르고, 줄 오른쪽은 관심 스위치다. */
 export function ClubDirectory({ app }: { app: AppController }) {
   const dir = app.clubDir;
-  const rows = dir.clubs.filter((row) => matchClub(row, dir.query, dir.kind));
-  return <div className="club-directory">
-    <ClubModeToggle app={app} />
-    <div className="mx-[var(--gutter)] mt-[8px] mb-[8px] min-[720px]:mx-[24px]">
+  // 검색 글자는 화면에 먼저 반영한다. 앱 상태를 거쳐 돌아오기를 기다리면 한글 조합이 끊긴다.
+  const [query, setQuery] = useState(dir.query);
+  const ready = app.listReady();
+  useEffect(() => { if (ready) void app.loadClubDirectory(); }, [app.authUserId, ready]);
+  const rows = dir.clubs.filter((row) => matchClub(row, query, dir.kind));
+  return <div className="club-directory min-w-0">
+    <div className="mx-[var(--gutter)] mt-[12px] mb-[8px] grid grid-cols-[minmax(0,1fr)] gap-[8px] min-[720px]:mx-[24px]">
+      <input type="search" className={`${SETTINGS_INPUT} w-full min-w-0`} placeholder="동아리 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
+        onChange={(event) => { setQuery(event.currentTarget.value); app.setClubDirQuery(event.currentTarget.value); }} />
       <SegmentedChoice label="동아리 분류" options={CLUB_FILTERS} value={dir.kind} onPick={(kind) => app.setClubDirKind(kind)} grid columns={5} touchHeight noWrap />
     </div>
     {dir.status === 'loading' || dir.status === 'idle' ? null
       : dir.status === 'error' ? <Empty title="동아리를 불러오지 못했어요" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
-      : rows.length === 0 ? <Empty title={dir.query.trim() ? `'${dir.query.trim()}'에 맞는 동아리가 없어요` : '이 분류에 동아리가 없어요'} body="다른 단어나 분류로 찾아보세요" />
-      : <ul className="m-0 mx-[var(--gutter)] grid list-none gap-[8px] p-0 pb-[24px] min-[720px]:mx-[24px]" aria-label="동아리 목록">
+      : rows.length === 0 ? <Empty title={query.trim() ? `'${query.trim()}'에 맞는 동아리가 없어요` : '이 분류에 동아리가 없어요'} body="다른 단어나 분류로 찾아보세요" />
+      : <ul className="m-0 mx-[var(--gutter)] list-none p-0 pb-[24px] min-[720px]:mx-[24px]" aria-label="동아리 목록">
         {rows.map((row) => <ClubItem key={row.id} app={app} row={row} />)}
       </ul>}
   </div>;
@@ -43,8 +41,8 @@ function ClubItem({ app, row }: { app: AppController; row: ClubRow }) {
   const dir = app.clubDir;
   const on = dir.follows.has(row.id), busy = dir.followBusy.has(row.id);
   const open = bestOpen(dir.open.get(row.id)), summary = clubSummary(row);
-  return <li className="flex min-h-[64px] items-center gap-[4px] rounded-md border border-line bg-surface pr-[6px]">
-    <button type="button" className="[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-[2px] rounded-md border-0 bg-transparent py-[8px] pl-[16px] text-left text-ink" onClick={() => app.openClubDetail(row.id)}>
+  return <li className="flex min-h-[64px] w-full min-w-0 items-center gap-[4px] border-b border-line last:border-b-0">
+    <button type="button" className="[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-[2px] rounded-sm border-0 bg-transparent py-[8px] pr-[8px] pl-0 text-left text-ink" onClick={() => app.openClubDetail(row.id)}>
       <span className="flex min-w-0 items-center gap-[8px]">
         <span className="min-w-0 truncate text-[15px] font-medium">{row.name}</span>
         {open ? <span className={`${STATUS_META} ${STATUS_CLASS[open.status]}`}>{STATUS_LABEL[open.status]}</span> : null}
@@ -69,7 +67,7 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
     <p className={`${NOTE_TEXT} mt-[4px]`}>{clubMeta(row)}{row.org ? ` · ${row.org}` : ''}</p>
     {summary ? <p className="mt-[12px] mb-0 text-[15px] leading-[23px] break-keep">{summary}</p> : null}
     {links.length ? <div className="mt-[12px] flex flex-wrap gap-[8px]" aria-label="공식 채널">
-      {links.map((link) => <a key={link.href} className={OPTION_CHIP} href={link.href} target="_blank" rel="noopener noreferrer nofollow">{link.label}</a>)}
+      {links.map((link) => <a key={link.href} className={GHOST_BUTTON} href={link.href} target="_blank" rel="noopener noreferrer nofollow">{link.label}</a>)}
     </div> : null}
     <div className="mt-[12px] rounded-md border border-line px-[16px]">
       <SwitchRow checked={on} disabled={dir.followBusy.has(row.id)} onChange={(next) => { void app.toggleClubFollow(row.id, next); }} label="새 모집 글 알림 받기" description="이 동아리가 모집 글을 올리면 알려줘요" />
@@ -131,8 +129,8 @@ function OperatorTools({ app, row }: { app: AppController; row: ClubRow }) {
     {panel === 'profile' ? <ProfileForm app={app} row={row} onDone={() => setPanel(null)} />
       : panel === 'post' ? <PostForm app={app} row={row} onDone={() => setPanel(null)} />
       : <div className="flex flex-wrap gap-[8px]">
-        <button type="button" className={OPTION_CHIP} onClick={() => setPanel('post')}>공식 공고 올리기</button>
-        <button type="button" className={OPTION_CHIP} onClick={() => setPanel('profile')}>소개·링크 고치기</button>
+        <button type="button" className={GHOST_BUTTON} onClick={() => setPanel('post')}>공식 공고 올리기</button>
+        <button type="button" className={GHOST_BUTTON} onClick={() => setPanel('profile')}>소개·링크 고치기</button>
       </div>}
   </section>;
 }
@@ -172,7 +170,7 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
     {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
     <div className={FORM_ACTIONS}>
       <button type="button" className={GHOST_BUTTON} onClick={onDone}>취소</button>
-      <button type="submit" className={`${SOLID_BUTTON} ${BUTTON_DISABLED}`} disabled={busy} aria-busy={busy}>저장하기</button>
+      <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>저장하기</button>
     </div>
   </form>;
 }
@@ -234,7 +232,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
     <div className={FORM_ACTIONS}>
       <button type="button" className={GHOST_BUTTON} onClick={onDone}>취소</button>
-      <button type="submit" className={`${SOLID_BUTTON} ${BUTTON_DISABLED}`} disabled={busy} aria-busy={busy}>올리기</button>
+      <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
     </div>
   </form>;
 }

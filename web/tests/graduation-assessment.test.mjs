@@ -239,3 +239,10 @@ test('a department-board posting uses the department as its reason while unverif
   assert.equal(jobNote({ ...department, checks: department.checks.map(c =>
     c.ruleId === 'DEPT-WORK' ? { ...c, result: 'pass', note: 'AI 학습 업무예요' } : c) }), 'AI 학습 업무예요');
 });
+
+test('동아리·학회 모집 글은 제목에 인턴이 있어도 졸업요건을 보이지 않는다', () => {
+  for (const source_id of ['club-campus', 'club-federation']) {
+    assert.equal(isInternshipNotice({ title: '[학회] 리서치 인턴 모집', source_id }, false), false, source_id);
+  }
+  assert.equal(isInternshipNotice({ title: '리서치 인턴 모집', source_id: 'cse-notice' }, false), true);
+});

@@ -27,6 +27,8 @@ import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { ExploreMapPage, type ExploreModel } from './explore-map-view';
+import { ClubDirectory } from './club-directory';
+import type { AppController } from './app-controller';
 import type { SettingsDevice } from './settings-cache';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import type { BoardRequestResult, BoardRequestState } from './shared-board-requests';
@@ -102,6 +104,9 @@ export interface SettingsModel {
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
   clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
+  /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱과, 모집 공고 올리기 창 열기. */
+  clubDirectory?: AppController;
+  openClubForm?: () => void;
   retry: () => void;
   // 키워드
   keywords: string[];
@@ -235,7 +240,7 @@ function SettingsLink({ model, label, help, section }: { model: SettingsModel; l
     event.preventDefault();
     model.openSection(section);
   };
-  return <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [.setting+&]:border-t [.setting+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href={href} onClick={open}>
+  return <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [.setting+&]:border-t [.setting+&]:border-line [.switch-row+&]:border-t [.switch-row+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href={href} onClick={open}>
     <span><span className="setting-name text-[15px] leading-[22px] font-medium">{label}</span><span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</span></span>
     <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
   </a>;
@@ -615,6 +620,8 @@ function Notifications({ model }: { model: SettingsModel }) {
     {model.userId && model.clubBoards ? <>
       <Section id="s-club-campus" title="동아리·학회">
         <SwitchRow label="동아리·학회 모집 알림" description="새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
+        <SettingsLink model={model} label="관심 동아리" help="동아리를 찾아 새 모집 글을 받아 보세요" section="clubs" />
+        <Setting name="모집 공고 올리기" help="다른 학생에게도 보여요"><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.openClubForm}>올리기</button></Setting>
       </Section>
       {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
         <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체도 있어요.</p>
@@ -1132,6 +1139,8 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'keys': return <Keys model={model} />;
     case 'feedback': return <Feedback model={model} />;
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
+    case 'clubs': return <div className="settings pb-[calc(var(--tabbar-h)+32px)] min-[720px]:pb-[48px]">{model.userId && model.clubDirectory ? <ClubDirectory app={model.clubDirectory} />
+      : <div className="px-[var(--gutter)] min-[720px]:px-[24px]"><Section id="s-clubs" label="관심 동아리"><LoginNote model={model} what="관심 동아리" /></Section></div>}</div>;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;
     case 'admin': return !model.isAdmin && model.adminChecked === false && model.userId ? adminFrame : model.isAdmin && model.authClient && model.userId ? <Suspense fallback={adminFrame}><AdminConsole key={model.userId} client={model.authClient} userId={model.userId} onDenied={() => model.onAdminDenied?.()} /></Suspense> : <Overview model={model} />;
     case 'blocks': return model.questionBlocks ? <BlockedAuthors key={model.questionBlocks.key} model={model.questionBlocks} /> : <Overview model={model} />;

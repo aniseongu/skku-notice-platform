@@ -1,3 +1,4 @@
+import { CLUB_KINDS } from './club-kinds.ts';
 // 동아리·학회 모집 글의 링크 검사. apply_url과 원글 주소는 다른 사람이 쓴 글에서 왔으므로 믿지 않고, 아래 조건을 모두 만족할 때만 연다.
 function plainHttps(value: string | null | undefined): URL | null {
   if (!value) return null;
@@ -6,6 +7,9 @@ function plainHttps(value: string | null | undefined): URL | null {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
   return url;
 }
+
+/** 모집 글에 걸린 링크를 열어도 되는지: https이고 계정·포트가 없는 주소만. 올리기 화면의 지원서 검사(safeApplyUrl)보다 넓다. */
+export const safeLinkUrl = (value: string | null | undefined): string | null => plainHttps(value)?.href ?? null;
 
 const FORM_HOSTS = new Set(['forms.gle', 'forms.office.com', 'form.naver.com', 'tally.so']);
 
@@ -34,11 +38,11 @@ export function safeOriginUrl(value: string | null | undefined): string | null {
   if (!url) return null;
   const host = url.hostname.toLowerCase();
   if (host === 'www.instagram.com') return safeInstagramUrl(value);
-  return host === 'blog.naver.com' || /^[a-z0-9-]+\.tistory\.com$/.test(host) ? url.href : null;
+  return host === 'everytime.kr' || host === 'blog.naver.com' || /^[a-z0-9-]+\.tistory\.com$/.test(host) ? url.href : null;
 }
 
-export const CLUB_CATEGORIES = [['central', '중앙'], ['college', '단과대'], ['academic', '학회'], ['federation', '연합']] as const;
-export type ClubCategory = typeof CLUB_CATEGORIES[number][0];
+export const CLUB_CATEGORIES = CLUB_KINDS.map((kind) => [kind.id, kind.label] as const);
+export type ClubCategory = typeof CLUB_KINDS[number]['id'];
 export const CLUB_NAME_MAX = 40;
 export const CLUB_SUMMARY_MAX = 80;
 

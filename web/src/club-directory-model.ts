@@ -1,3 +1,4 @@
+import { CLUB_KINDS } from './club-kinds.ts';
 // 동아리 찾기의 순수 규칙: 링크 검사, 상태 이름, 홍보 문구 틀, 오류 문구. 서버(club_link_ok)와 같은 모양만 연다.
 export type ClubKind = 'central' | 'college' | 'academic' | 'federation';
 export type ClubStatus = 'upcoming' | 'open' | 'closing_soon' | 'closed';
@@ -10,8 +11,8 @@ export interface ClubOpRequest { id: number; club_id: number | null; new_club_na
 export interface ClubOpen { noticeId: string; status: ClubStatus }
 
 export const CLUBS_COLUMNS = 'id, name, kind, campus, org, summary, links, op_summary, op_links';
-export const CLUB_KIND_LABEL: Record<ClubKind, string> = { central: '중앙', college: '단과대', academic: '학회', federation: '연합' };
-export const CLUB_FILTERS: readonly (readonly [string, string])[] = [['all', '전체'], ['central', '중앙'], ['college', '단과대'], ['academic', '학회'], ['federation', '연합']];
+export const CLUB_KIND_LABEL = Object.fromEntries(CLUB_KINDS.map((kind) => [kind.id, kind.label])) as Record<ClubKind, string>;
+export const CLUB_FILTERS: readonly (readonly [string, string])[] = [['all', '전체'], ...CLUB_KINDS.map((kind) => [kind.id, kind.label] as const)];
 export const LINK_LABEL: Record<string, string> = { instagram: '인스타그램', linktree: '링크트리', homepage: '홈페이지', blog: '블로그' };
 export const STATUS_LABEL: Record<ClubStatus, string> = { open: '모집 중', closing_soon: '마감 임박', closed: '마감', upcoming: '곧 시작' };
 export const STATUS_CLASS: Record<ClubStatus, string> = { open: 'text-accent', closing_soon: 'text-soon', closed: 'text-ink-3', upcoming: 'text-ink-2' };

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// 동아리·학회 탭의 모집 공고 올리기, 내가 올린 글 내리기, 남의 글 신고하기. 서버 호출은 앱 메서드를 바꿔 기록한다.
+// 설정의 모집 공고 올리기, 동아리·학회 탭의 내가 올린 글 내리기, 남의 글 신고하기. 서버 호출은 앱 메서드를 바꿔 기록한다.
 type AppHandle = Record<string, unknown>;
 const SOURCES = [{ id: 'club-campus', name: '동아리·학회', url: 'https://skku-notice-platform.pages.dev/?club=campus', club: true }];
 const post = (n: number, title: string) => ({
@@ -26,6 +26,7 @@ async function setup(page: Page) {
     const app = document.querySelector('notice-app') as unknown as AppHandle & { calls: unknown[][] };
     const w = window as unknown as { calls: unknown[][] };
     w.calls = [];
+    app.settingsReady = () => true;
     Object.assign(app, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, subscriptions: [...school, 'club-campus'], subscriptionsLoading: false, subscriptionsError: '',
       clubMine: new Set(['club-campus/9201']), clubNames: [{ name: '시험동아리', kind: 'central' }] });
     // 서버 대신: 올리기는 목록에 글을 더하고 창을 닫는다.
@@ -40,12 +41,21 @@ async function setup(page: Page) {
   }, { school: SCHOOL });
   await page.getByRole('button', { name: /^동아리·학회/ }).first().click();
 }
+// 설정 › 알림 › 동아리·학회 › 모집 공고 올리기.
+const openForm = async (page: Page) => {
+  await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^알림/ }).first().click();
+  await page.getByRole('button', { name: '모집 공고 올리기' }).click();
+};
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
 
 test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기 → 토스트', async ({ page }) => {
   await setup(page);
-  await page.getByRole('button', { name: '모집 공고 올리기' }).click();
+  await openForm(page);
   const sheet = page.getByRole('dialog', { name: '모집 공고 올리기' });
+  // 창이 화면보다 길어도 단추 줄은 처음부터 보인다.
+  await expect(sheet.getByRole('button', { name: '올리기' })).toBeInViewport({ ratio: 1 });
+  await expect(sheet.getByRole('button', { name: '닫기' })).toBeInViewport({ ratio: 1 });
   await expect(sheet.getByText('다른 학생에게도 보여요. 동아리 이름과 마감, 링크만 올려 주세요.')).toBeVisible();
   // 빈 채로 올리면 고칠 곳이 안내되고 서버로 가지 않는다.
   await sheet.getByRole('button', { name: '올리기' }).click();
@@ -76,7 +86,7 @@ test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기
 
 test('상시 모집을 켜면 마감일 칸이 사라지고 마감 없이 올릴 수 있다', async ({ page }) => {
   await setup(page);
-  await page.getByRole('button', { name: '모집 공고 올리기' }).click();
+  await openForm(page);
   const sheet = page.getByRole('dialog', { name: '모집 공고 올리기' });
   await sheet.getByLabel('동아리 이름').fill('시험동아리');
   await sheet.getByRole('switch', { name: '상시 모집' }).click();

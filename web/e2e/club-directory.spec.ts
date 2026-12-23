@@ -42,6 +42,7 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
       closeRecruitment: async (id: string) => { rec('close', id); }, confirmOpen: async (id: string) => { rec('confirm', id); },
       noticeStatus: async () => null,
     };
+    app.settingsReady = () => true;
     Object.assign(app, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, subscriptions: [...school, 'club-campus'], subscriptionsLoading: false, subscriptionsError: '' });
     if (operator) app.clubDir = { ...(app.clubDir as object), opClubs: new Set([1]), opReady: true };
   }, { school: SCHOOL, operator: !!opts.operator, fail: opts.fail ?? [] });
@@ -49,7 +50,14 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
 }
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
-const toDirectory = async (page: Page) => { await page.getByRole('radio', { name: '동아리', exact: true }).click(); await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible(); };
+// 설정 › 알림 › 동아리·학회 › 관심 동아리. 주입한 상태가 남도록 화면을 새로 열지 않고 눌러서 간다.
+const toDirectory = async (page: Page) => {
+  await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^알림/ }).first().click();
+  await page.getByRole('link', { name: /관심 동아리/ }).click();
+  await expect(page).toHaveURL(/section=clubs/);
+  await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible();
+};
 
 test('동아리 목록: 전환 → 검색·분류 → 관심 스위치 켜고 끄기', async ({ page }) => {
   await setup(page);
@@ -70,9 +78,25 @@ test('동아리 목록: 전환 → 검색·분류 → 관심 스위치 켜고 �
   await sw.click();
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   expect(await calls(page)).toEqual([['follow', 1], ['unfollow', 1]]);
-  // 모집 공고로 돌아오면 목록이 그대로 보인다.
-  await page.getByRole('radio', { name: '모집 공고', exact: true }).click();
-  await expect(page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' })).toBeVisible();
+  // 휴대폰 폭에서도 옆으로 넘치지 않는다.
+  for (const width of [360, 412]) {
+    if (page.viewportSize()!.width >= 720) break;
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    const box = await list.getByRole('listitem').first().boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+  }
+});
+
+test('동아리 상세의 모집 글을 누르면 설정을 닫고 동아리·학회 탭의 그 공지를 연다', async ({ page }) => {
+  await setup(page);
+  await toDirectory(page);
+  await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
+  await page.getByRole('dialog', { name: '코딩 동아리' }).getByRole('button', { name: /코딩동아리\] 공식/ }).click();
+  await expect(page).toHaveURL(/tab=club/);
+  await expect(page).not.toHaveURL(/view=settings/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /코딩동아리\] 공식/ }).locator('visible=true').first()).toBeVisible();
 });
 
 test('관심이 100개를 넘으면 스위치가 되돌아가고 이유를 알려 준다', async ({ page }) => {
@@ -130,8 +154,9 @@ test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중
   });
   await page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' }).click();
   const detail = page.locator('notice-detail-screen').first();
-  await expect(detail.getByText('공식', { exact: true })).toBeVisible();
-  await expect(detail.getByText('모집 중', { exact: true })).toBeVisible();
+  // 인턴 공고처럼 제목 위에 따로 붙이는 표지는 없다.
+  await expect(detail.getByText('공식', { exact: true })).toHaveCount(0);
+  await expect(detail.getByText('모집 중', { exact: true })).toHaveCount(0);
   await expect(detail.getByRole('link', { name: /인스타그램에서 보기/ })).toHaveAttribute('href', 'https://www.instagram.com/p/Cabc123/');
   await detail.getByRole('button', { name: '모집 중이에요' }).click();
   await expect(detail.getByText('아직 모집 중인가요?')).toHaveCount(0);
@@ -154,8 +179,8 @@ test('일반 사용자의 공식 아닌 글에는 운영진 메뉴가 없다', a
   });
   await page.locator('notice-rows-screen a.row', { hasText: '공식 신입부원' }).click();
   const detail = page.locator('notice-detail-screen').first();
-  await expect(detail.getByText('제보', { exact: true })).toBeVisible();
-  await expect(detail.getByText('마감 임박', { exact: true })).toBeVisible();
+  await expect(detail.getByText('제보', { exact: true })).toHaveCount(0);
+  await expect(detail.getByText('마감 임박', { exact: true })).toHaveCount(0);
   await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
   await expect(page.getByRole('button', { name: '모집 마감하기' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '신고하기' })).toBeVisible();

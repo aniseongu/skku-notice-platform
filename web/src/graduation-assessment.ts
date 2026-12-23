@@ -173,6 +173,8 @@ const ADMIN_TITLE = /서류|제출|절차|인증|졸업|수료|설명회|결과|
 /** 졸업요건을 확인할 인턴 공고만 대상이다. 외부 채용 소스는 모두, 학교 글은 제목에 인턴·현장실습이 있는 모집 공고다.
  *  회사 이름에 (주)가 붙는 일은 드물어서 법인 표기는 요구하지 않고, 서류 제출·인증 신청 절차 같은 안내만 제외한다. DB의 is_graduation_candidate_notice와 같은 규칙이다. */
 export function isInternshipNotice(notice: { title: string; source_id?: string }, external: boolean): boolean {
+  // 동아리·학회 모집 글은 인턴십과 상관없다(제목에 '인턴'이 있어도).
+  if (notice.source_id?.startsWith('club-')) return false;
   if (external) return true;
   const careerBoard = notice.source_id === 'skku-career-intern';
   if (!careerBoard && !/인턴|현장\s*실습/.test(notice.title)) return false;

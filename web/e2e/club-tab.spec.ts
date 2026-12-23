@@ -82,26 +82,31 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows).toHaveCount(3);
   await expect(rows.filter({ hasText: '연합' })).toHaveCount(0);
   await expect(rows.first()).toContainText('중앙동아리');   // 분류가 메타 글자로 보인다
-  // 2. 분류 학회
-  if (mobile) {
-    await expect(page.getByRole('radio', { name: '연합', exact: true })).toHaveCount(0);
-    await page.getByRole('radio', { name: '학회', exact: true }).click();
-  } else {
-    await expect(page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true })).toHaveCount(0);
-    await page.locator('.sidebar').getByRole('button', { name: '학회', exact: true }).click();
-  }
+  // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환도, 올리기 단추도 없고 거르기 이름만 '공고'다.
+  await expect(page.getByRole('radio', { name: /^(모집 공고|동아리)$/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '읽지 않은 공고만' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '인턴십 충족만' })).toHaveCount(0);
+  // 2. 분류: 휴대폰은 첫 묶음 머리의 고르기, PC는 왼쪽 메뉴. 연합을 켜기 전에도 분류는 같고, 빈 목록에 켜는 길을 보인다.
+  const pickKind = async (from: string, name: string) => {
+    if (!mobile) return page.locator('.sidebar').getByRole('button', { name, exact: true }).click();
+    await page.locator('.group-head .board-picker').getByRole('button', { name: `분류: ${from}` }).click();
+    await page.locator('.board-option', { hasText: name }).click();
+  };
+  await pickKind('모든 분류', '연합');
+  await expect(page.getByText('외부 연합 동아리는 꺼져 있어요')).toBeVisible();
+  await pickKind('연합', '학회');
   await expect(rows).toHaveCount(1);
-  // 3. 열기 → 지원하기(검사를 통과한 지원서 주소)와 원문 링크, 공유 단추 없음
+  // 3. 열기 → 위쪽(휴대폰은 아래) 단추는 인턴 공고와 같은 저장·공유·원문 열기, 지원 링크가 있으면 주 단추가 지원하기, 원문은 본문의 보조 단추
   await patchApp(page, { clubMeta: { 'club-campus/9103': { apply: 'https://forms.gle/club9103', always: false } } });
   await rows.first().click();
   const detail = mobile ? '.read-actions' : '.detail-pane';
-  if (mobile) await expect(page.locator('.reading').getByRole('link', { name: '원문 열기' })).toBeVisible();   // 휴대폰은 보조 링크가 본문(마감 아래)에 있다
   const apply = page.locator(detail).getByRole('link', { name: '지원하기' });
   await expect(apply).toBeVisible();
   await expect(apply).toHaveAttribute('href', APPLY);
   await expect(apply).toHaveAttribute('rel', /noreferrer/);
-  await expect(page.locator(mobile ? '.reading' : detail).getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
-  await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toHaveCount(0);
+  await expect(page.locator('notice-detail-screen').getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
+  await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toBeVisible();
   // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
   await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
   await page.locator('platform-settings-screen').waitFor();
@@ -121,10 +126,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows).toHaveCount(4);
   // 메뉴 숫자와 목록 줄 수가 같다(연합 동아리를 구독한 뒤에도).
   expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { tabCount(tab: string): number }).tabCount('club'))).toBe(4);
-  await expect(rows.filter({ hasText: '학회' }).locator('.cat')).toHaveCSS('font-weight', '500');
-  if (mobile) {
-    await page.getByRole('radio', { name: '연합', exact: true }).click();
-  } else await page.locator('.sidebar').getByRole('button', { name: '연합 동아리', exact: true }).click();
+  await pickKind('모든 분류', '연합');
   await expect(rows).toHaveCount(1);
 });
 
@@ -146,3 +148,69 @@ test('상시 모집은 마감 자리에 보이고 지원서가 없으면 원문 
   await expect(page.getByRole('link', { name: '지원하기' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: '원문 열기' }).first()).toBeVisible();
 });
+
+// 사용자 요청(2026-12-23): 동아리·학회 탭은 인턴 공고 탭과 조각 하나하나까지 같아야 한다.
+test('동아리·학회는 인턴 공고와 같은 줄 메타, 기본 정렬, 상세 단추, 상세 구역 순서를 쓴다', async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name === 'mobile';
+  await routeClub(page);
+  await page.route('**/notices.json', async (route) => {
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sources.push(...SOURCES, { id: 'ext-intern', name: '시험 채용', url: 'https://example.com/', external: true });
+    data.notices.push(...NOTICES, { ...post(9201, 'ext-intern', '[시험회사] 인턴 모집', '채용'), url: 'https://example.com/9201' });
+    await route.fulfill({ response: res, json: data });
+  });
+  await page.route('**/notices/ext-intern/*.json', (route) => route.fulfill({ json: {
+    version: 1, id: 'ext', summary: null, body: '인턴을 모집해요', body_html: '<p>인턴을 모집해요</p>', attachments: [] } }));
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await signedIn(page, [...SCHOOL, 'club-campus']);
+  const measure = async (tab: string, title: string) => {
+    await page.evaluate((id) => (document.querySelector('notice-app') as unknown as { openTab(tab: string): void }).openTab(id), tab);
+    const row = page.locator('notice-rows-screen a.row', { hasText: title });
+    await expect(row).toBeVisible();
+    await expect(page.getByRole('button', { name: '읽지 않은 공고만' })).toBeVisible();   // 인턴 공고와 동아리·학회 모두 '공고'
+    const meta = await row.locator('.meta > span').evaluateAll((els) => els.map((el) => { const c = getComputedStyle(el); return [c.color, c.fontWeight, c.fontSize, c.lineHeight].join(' '); }));
+    const sort = await page.getByRole('button', { name: /^정렬:/ }).getAttribute('aria-label') ?? await page.getByRole('button', { name: /^정렬:/ }).textContent();
+    await row.click();
+    const detail = page.locator('notice-detail-screen .detail').first();
+    await expect(detail).toContainText('모집해요');
+    const sections = await detail.evaluate((el) => [...el.children].map((child) => `${child.tagName}.${child.classList[0] ?? ''}`));
+    const bar = mobile ? '.read-actions' : '.detail-pane';
+    const buttons = await page.locator(`${bar} :is(.save-button, .share-button, a.solid-button)`).evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label') ?? el.textContent, el.className, el.getAttribute('aria-keyshortcuts'), Math.round(el.getBoundingClientRect().height)]));
+    if (mobile) { await page.evaluate(() => history.back()); await expect(row).toBeVisible(); }
+    return { meta, sort, sections, buttons };
+  };
+  const intern = await measure('intern', '[시험회사] 인턴 모집');
+  const club = await measure('club', '중앙 신입부원 모집');
+  expect(intern.buttons).toHaveLength(3);
+  expect(club.buttons).toEqual(intern.buttons);
+  expect(club.meta).toEqual(intern.meta);
+  expect(club.sort).toBe(intern.sort);
+  expect(club.sort).toContain('최신순');
+  expect(club.sections).toEqual(intern.sections);
+  // 학회도 다른 분류와 같은 회색 글자다(강조색·굵기 없음).
+  const colors = await page.locator('notice-rows-screen a.row .cat').evaluateAll((els) => [...new Set(els.map((el) => `${getComputedStyle(el).color} ${getComputedStyle(el).fontWeight}`))]);
+  expect(colors).toHaveLength(1);
+});
+
+for (const [name, apply, expected] of [['지원 링크가 있으면 그 링크', APPLY, APPLY], ['지원 링크가 없으면 원문', null, 'https://blog.naver.com/club9103/9103']] as const) {
+  test(`Enter는 ${name}를 연다`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'mobile', '키보드는 넓은 화면에서만 본다');
+    await routeClub(page);
+    await page.goto('/?api=sample/api/v1');
+    await page.locator('notice-rows-screen a.row').first().waitFor();
+    await signedIn(page, [...SCHOOL, 'club-campus']);
+    await patchApp(page, { clubMeta: { 'club-campus/9103': { apply, always: false } } });
+    await page.evaluate(() => {
+      const w = window as unknown as { opened: string[] };
+      w.opened = [];
+      window.open = ((url: string) => { w.opened.push(url); return null; }) as typeof window.open;
+      (document.querySelector('notice-app') as unknown as { openTab(tab: string): void }).openTab('club');
+    });
+    await page.locator('notice-rows-screen a.row', { hasText: '학회 신입 모집' }).click();
+    await expect(page.locator('.detail-pane').getByRole('link', { name: apply ? '지원하기' : '원문 열기' })).toHaveAttribute('href', expected);
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([expected]);
+  });
+}

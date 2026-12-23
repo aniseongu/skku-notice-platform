@@ -17,11 +17,11 @@ test('속이는 주소와 허용하지 않은 주소는 거절한다', () => {
 });
 
 test('원문 주소는 인스타그램 게시물과 네이버 블로그·티스토리만 연다', () => {
-  for (const ok of ['https://www.instagram.com/p/Cabc123_-x/', 'https://www.instagram.com/reel/Cabc123/', 'https://blog.naver.com/club/223', 'https://club.tistory.com/12']) {
+  for (const ok of ['https://www.instagram.com/p/Cabc123_-x/', 'https://www.instagram.com/reel/Cabc123/', 'https://blog.naver.com/club/223', 'https://club.tistory.com/12', 'https://everytime.kr/418760/v/1']) {
     assert.equal(safeOriginUrl(ok), new URL(ok).href, ok);
   }
   for (const bad of ['https://instagram.com/p/Cabc123/', 'https://www.instagram.com.evil.com/p/Cabc123/', 'https://www.instagram.com/club/', 'https://www.instagram.com/p/Cabc123/?x=1',
-    'https://evil.com/blog.naver.com', 'https://blog.naver.com.evil.com/1', 'https://tistory.com/1', 'https://naver.me/abc', 'http://blog.naver.com/1', 'https://everytime.kr/418760/v/1', '', null]) {
+    'https://evil.com/blog.naver.com', 'https://blog.naver.com.evil.com/1', 'https://tistory.com/1', 'https://naver.me/abc', 'http://blog.naver.com/1', 'https://everytime.kr.evil.com/418760/v/1', 'http://everytime.kr/418760/v/1', '', null]) {
     assert.equal(safeOriginUrl(bad), null, String(bad));
   }
   assert.equal(safeInstagramUrl('https://instagram.com/p/Cabc123/'), null);

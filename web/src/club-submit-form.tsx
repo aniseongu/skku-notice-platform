@@ -34,7 +34,7 @@ export function ClubSubmitSheet({ names, onSubmit, onClose }: {
   const field = (key: keyof ClubFormErrors, id: string) => errors[key] ? { 'aria-invalid': true, 'aria-describedby': id } : {};
   return <OverlaySheet title="모집 공고 올리기" onClose={onClose}>
     <p className={`${NOTE_TEXT} mt-[4px]`}>다른 학생에게도 보여요. 동아리 이름과 마감, 링크만 올려 주세요.</p>
-    <form className="mt-[16px] grid gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form lang="ko" className="mt-[16px] grid grid-cols-[minmax(0,1fr)] gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className={LABEL}>동아리 이름
         <input className={`${SETTINGS_INPUT} w-full`} value={form.name} maxLength={CLUB_NAME_MAX} autoComplete="off" list={names?.length ? listId : undefined}
           onChange={(event) => set('name', event.currentTarget.value)} {...field('name', 'club-name-error')} />
@@ -48,7 +48,7 @@ export function ClubSubmitSheet({ names, onSubmit, onClose }: {
       <div className="grid gap-[8px]">
         <SwitchRow checked={form.alwaysOpen} onChange={(next) => set('alwaysOpen', next)} label="상시 모집" />
         {form.alwaysOpen ? null : <label className={LABEL}>마감일
-          <input type="date" className={`${SETTINGS_INPUT} w-full`} value={form.deadline} min={tomorrow} onChange={(event) => set('deadline', event.currentTarget.value)} {...field('deadline', 'club-deadline-error')} />
+          <input type="date" lang="ko" className={`${SETTINGS_INPUT} w-full`} value={form.deadline} min={tomorrow} onChange={(event) => set('deadline', event.currentTarget.value)} {...field('deadline', 'club-deadline-error')} />
           {errors.deadline ? <span id="club-deadline-error" role="alert" className={ERROR}>{errors.deadline}</span> : null}
         </label>}
       </div>
@@ -67,7 +67,8 @@ export function ClubSubmitSheet({ names, onSubmit, onClose }: {
         {errors.summary ? <span id="club-summary-error" role="alert" className={ERROR}>{errors.summary}</span> : null}
       </label>
       {serverError ? <p role="alert" className={ERROR}>{serverError}</p> : null}
-      <div className={FORM_ACTIONS}>
+      {/* 창이 낮아도 단추가 가려지지 않게 창 아래에 붙인다. 창의 아래 여백까지 덮는다. */}
+      <div className={`${FORM_ACTIONS} sticky bottom-[calc(-20px-env(safe-area-inset-bottom))] -mt-[4px] -mb-[calc(20px+env(safe-area-inset-bottom))] border-t border-line bg-surface pt-[12px] pb-[calc(20px+env(safe-area-inset-bottom))]`}>
         <button type="button" className={GHOST_BUTTON} onClick={onClose}>닫기</button>
         <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
       </div>
