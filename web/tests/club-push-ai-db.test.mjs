@@ -82,3 +82,19 @@ test('club push: the verdict alone never makes a changed alert, saved posts aler
     assert.deepEqual(await sent(db), []);
   } finally { await db.close(); }
 });
+
+test('club push: a student submission from a followed club gets no follow treatment', async () => {
+  const db = await build();
+  try {
+    await post(db, 1, '신입 모집');
+    // 게시판 구독자도 같은 동아리를 관심 동아리로 두고, 학교 공지 알림은 꺼 둔다.
+    await db.exec(`insert into public.user_club_follows(user_id,club_id) select '${board}', id from public.clubs;
+      update public.user_club_follows set created_at = now() - interval '5 days';
+      update public.user_preferences set notify_school_notices = false where user_id = '${board}';
+      update public.notice_club_meta set origin = 'submitted', official = false where notice_id = 'club-campus/1';`);
+    assert.deepEqual(await sent(db), []);
+    // 같은 글이 운영진 공식 글이면 관심 동아리로 소리 알림을 받는다.
+    await db.exec(`update public.notice_club_meta set official = true where notice_id = 'club-campus/1';`);
+    assert.deepEqual((await sent(db)).map((r) => [r.user_id, r.silent]), [[board, false], [follower, false]]);
+  } finally { await db.close(); }
+});

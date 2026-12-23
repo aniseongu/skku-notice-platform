@@ -418,7 +418,9 @@ create or replace view public.notice_push_eligible (
   left join public.user_preferences up on up.user_id = p.user_id
   cross join lateral (select coalesce(ps.club, false) and exists (
       select 1 from public.notice_club_meta fm join public.user_club_follows ff on ff.club_id = fm.club_id and ff.user_id = p.user_id
-       where fm.notice_id = p.nid) as followed) fo
+       -- 관심 동아리 경로와 같은 문턱: 숨기지 않은 운영진 공식 글·블로그 글만(학생 제보는 관심 동아리 대접을 받지 않는다).
+       where fm.notice_id = p.nid and fm.flagged is null and (fm.official or fm.origin = 'blog')
+         and pn.source_id <> 'club-flagged') as followed) fo
   where not (coalesce(ps.club, false) and exists (
           select 1 from public.user_notice_judgments cj
            where cj.user_id = p.user_id and cj.notice_id = p.nid and cj.verdict = 'not_relevant'))
