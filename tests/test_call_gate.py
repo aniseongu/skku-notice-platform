@@ -26,15 +26,15 @@ def run(tmp_path, calls, signature="a", now=NOW):
 def test_skips_only_when_unchanged_and_within_interval(tmp_path):
     calls = Calls()
     run(tmp_path, calls)
-    run(tmp_path, calls, now=NOW + timedelta(minutes=100))
+    run(tmp_path, calls, now=NOW + timedelta(minutes=40))
     assert calls.n == 1
-    run(tmp_path, calls, signature="b", now=NOW + timedelta(minutes=101))
+    run(tmp_path, calls, signature="b", now=NOW + timedelta(minutes=41))
     assert calls.n == 2
 
 
 def test_safety_interval_is_counted_from_the_last_call(tmp_path):
     calls = Calls()
-    for minutes in (0, 60, 110, 120):
+    for minutes in (0, 30, 50, 60):
         run(tmp_path, calls, now=NOW + timedelta(minutes=minutes))
     assert calls.n == 2
 

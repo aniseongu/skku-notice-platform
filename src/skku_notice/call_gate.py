@@ -12,8 +12,8 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-# 타이머가 10분 간격이라 110분이 지나면 부른다(호출 사이가 2시간을 넘지 않는다).
-SAFETY_INTERVAL = timedelta(minutes=110)
+# 타이머가 10분 간격이라 50분이 지나면 부른다(시간이 지나 생기는 재시도도 1시간 안에 처리된다).
+SAFETY_INTERVAL = timedelta(minutes=50)
 
 
 def gated_call(
