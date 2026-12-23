@@ -126,7 +126,7 @@ test('사진을 고르고 올리면 글은 한 번만 올라가고, 실패한 �
     let first = true;
     app.submitClub = (_form: unknown, hasPhotos: boolean) => {
       w.calls.push(['submit', hasPhotos]);
-      app.clubPosted = true;
+      (app.controller as Record<string, unknown>).clubPosted = true;
       return Promise.resolve({ ok: true, noticeId: 'club-campus/9400' });
     };
     app.uploadClubPhotos = async (id: string, photos: { done?: boolean; blob: Blob }[]) => {

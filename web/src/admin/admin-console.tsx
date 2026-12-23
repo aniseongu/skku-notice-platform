@@ -967,6 +967,26 @@ function ClubQuickRegister() {
 }
 
 /* ── 신고된 동아리 공고 ── */
+/** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽는다. */
+function ClubReportPhotos({ noticeId }: { noticeId: string }) {
+  const client = useContext(AdminClient);
+  const [urls, setUrls] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const show = async () => {
+    if (!client) return;
+    setBusy(true);
+    const { data } = await client.from('platform_notice_media').select('storage_path,bucket').eq('notice_id', noticeId);
+    const signed = await Promise.all((data ?? []).filter((row) => row.bucket === 'club-media')
+      .map((row) => client.storage.from('club-media').createSignedUrl(row.storage_path as string, 600)));
+    setUrls(signed.flatMap((result) => result.data ? [result.data.signedUrl] : []));
+    setBusy(false);
+  };
+  if (urls === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>사진 보기</button>;
+  if (!urls.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
+  return <div className="flex flex-wrap gap-[8px]">{urls.map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+    <img className="size-[88px] rounded-sm bg-sunken object-cover" src={url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer" /></a>)}</div>;
+}
+
 interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden: boolean }
 const CLUB_REPORT_KEY = ['admin', 'club-reported-posts'] as const;
 function useClubReports(enabled = true) {
@@ -1013,6 +1033,7 @@ function ClubReportsSection() {
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{row.title}{row.needs_review ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>확인 필요</span> : null}</p>
           <p className={ROW_META}>{[row.club_name, row.official ? '공식' : '제보', row.origin, `신고 ${row.report_count}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
+          <ClubReportPhotos noticeId={row.notice_id} />
         </div>
         <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
           {row.hidden
