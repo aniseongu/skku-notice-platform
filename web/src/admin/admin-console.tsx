@@ -967,8 +967,7 @@ function ClubQuickRegister() {
 }
 
 /* ── 신고된 동아리 공고 ── */
-interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden?: boolean; source_id?: string | null }
-const isHiddenClubPost = (row: ClubReportRow) => row.hidden === true || row.source_id === 'club-flagged';
+interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden: boolean }
 const CLUB_REPORT_KEY = ['admin', 'club-reported-posts'] as const;
 function useClubReports(enabled = true) {
   const client = useContext(AdminClient);
@@ -978,7 +977,7 @@ function useClubReports(enabled = true) {
       const { data, error } = await client!.rpc('admin_list_reported_club_posts');
       if (error) throw error;
       const rows = (Array.isArray(data) ? data : []) as ClubReportRow[];
-      return [...rows].sort((a, b) => Number(isHiddenClubPost(a)) - Number(isHiddenClubPost(b)) || Number(b.needs_review) - Number(a.needs_review) || b.report_count - a.report_count);
+      return [...rows].sort((a, b) => Number(a.hidden) - Number(b.hidden) || Number(b.needs_review) - Number(a.needs_review) || b.report_count - a.report_count);
     },
   });
 }
@@ -1016,7 +1015,7 @@ function ClubReportsSection() {
           <p className={ROW_META}>{[row.club_name, row.official ? '공식' : '제보', row.origin, `신고 ${row.report_count}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
-          {isHiddenClubPost(row)
+          {row.hidden
             ? <><span className={BADGE_TONE.danger}>숨김</span>{CLUB_BOARDS.map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void restore(row, id); }} />)}</>
             : CLUB_ACTIONS.map(([action, label, question]) => <Confirm key={action} label={label} question={question} danger={action === 'hide'} disabled={busy} onConfirm={() => { void resolve(row, action); }} />)}
         </div>

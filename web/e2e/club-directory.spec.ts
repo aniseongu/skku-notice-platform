@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 // 동아리 찾기: 모집 공고 | 동아리 전환, 관심 스위치, 운영진 신청, 운영진 공식 공고, 모집 중 확인. 서버 호출은 clubApi를 바꿔 기록한다.
@@ -8,12 +9,12 @@ const NOTICE = { id: 'club-campus/9301', article_no: '9301', title: '[코딩동�
 const SCHOOL = ['skku-notice01', 'cse-notice'];
 
 async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } = {}) {
+  // 원본을 서버에서 다시 받지 않고(route.fetch는 시험이 끝날 때 응답이 먼저 버려질 수 있다) 시험마다 파일을 읽어 만든다.
   await page.route('**/notices.json', async (route) => {
-    const res = await route.fetch();
-    const data = await res.json();
+    const data = JSON.parse(await readFile(new URL('../sample/api/v1/notices.json', import.meta.url), 'utf8'));
     data.sources.push(...SOURCES);
     data.notices.push(NOTICE);
-    await route.fulfill({ response: res, json: data });
+    await route.fulfill({ json: data });
   });
   await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집해요', body_html: '<p>모집해요</p>', attachments: [] } }));
   await page.goto('/?api=sample/api/v1');
@@ -46,6 +47,7 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
   }, { school: SCHOOL, operator: !!opts.operator, fail: opts.fail ?? [] });
   await page.getByRole('button', { name: /^동아리·학회/ }).first().click();
 }
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
 const toDirectory = async (page: Page) => { await page.getByRole('radio', { name: '동아리', exact: true }).click(); await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible(); };
 

@@ -18,6 +18,8 @@ export interface Ops {
   push: { sent_24h: number; not_sent_24h: number };
   notices: { new_24h: number; total: number };
   stale_sources: { id: string; name: string; last_success_at: string | null }[];
+  /** 신고가 쌓여 관리자 검토가 필요한 동아리 글(새 함수에서만 온다). */
+  club_reports?: { pending: number; items: { notice_id: string; title: string; reports: number }[] };
 }
 export interface WorkerFailure { at?: string; stage?: string | null; kind?: string | null; sqlstate?: string | null; duration_ms?: number | null; candidate_ms?: number | null }
 export interface WorkerInfo {
@@ -162,6 +164,7 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
   const ratio = dbRatio(more);
   if (ratio != null && ratio >= LIMITS.db) items.push({ section: 'db', label: `DB 용량 ${percent(ratio)}`, tone: 'warn' });
   if (more?.purge?.ok === false) items.push({ section: 'db', label: '데이터 정리 실패', tone: 'warn' });
+  if (s?.club_reports?.pending) items.push({ section: 'reports', label: `동아리 신고 ${s.club_reports.pending}`, tone: 'warn' });
   if (o) {
     if (o.reported_posts) items.push({ section: 'reports', label: `신고 ${o.reported_posts}`, tone: 'warn' });
     if (o.board_requests_open) items.push({ section: 'requests', label: `게시판 요청 ${o.board_requests_open}`, tone: 'warn' });

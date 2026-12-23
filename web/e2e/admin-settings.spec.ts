@@ -29,9 +29,9 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
   let errorCalls = 0;
   const resolved = new Map<string, string>();
   const clubReported = [
-    { notice_id: 'club-campus/1', title: '조용한 글', club_name: '코딩 동아리', official: false, origin: 'share', report_count: 1, needs_review: false },
-    { notice_id: 'club-campus/2', title: '의심스러운 글', club_name: null, official: true, origin: 'operator', report_count: 4, needs_review: true },
-    { notice_id: 'club-campus/3', title: '세 번째 글', club_name: '독서 학회', official: false, origin: 'share', report_count: 2, needs_review: false },
+    { notice_id: 'club-campus/1', title: '조용한 글', club_name: '코딩 동아리', official: false, origin: 'share', report_count: 1, needs_review: false, hidden: false },
+    { notice_id: 'club-campus/2', title: '의심스러운 글', club_name: null, official: true, origin: 'operator', report_count: 4, needs_review: true, hidden: false },
+    { notice_id: 'club-campus/3', title: '세 번째 글', club_name: '독서 학회', official: false, origin: 'share', report_count: 2, needs_review: false, hidden: false },
     { notice_id: 'club-flagged/4', title: '숨긴 글', club_name: null, official: false, origin: 'share', report_count: 3, needs_review: false, hidden: true },
   ];
   const clubPending = [

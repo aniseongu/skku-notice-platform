@@ -85,8 +85,18 @@ test('actions: dismiss/close/hide only, admin only; student posts still hide at 
     assert.deepEqual(await rows(db, 'select closed_via from public.notice_club_meta where notice_id=$1', [nid]), [{ closed_via: 'admin' }]);
     assert.equal(await source(db, nid), 'club-campus');
     const second = await post(12);
+    const listed = async (n) => (await admin_(db, () => rows(db, 'select notice_id, hidden from public.admin_list_reported_club_posts()'))).find((r) => r.notice_id === n)?.hidden;
+    await report(db, reporters[0], second);
+    assert.equal(await listed(second), false);
     await resolve(db, second, 'hide');
     assert.equal(await source(db, second), 'club-flagged');
+    // 처리한 뒤에는 새 신고가 없으면 목록에서 빠진다. 신고 뒤에 게시판이 숨김으로 바뀐 글은 hidden으로 보인다.
+    assert.equal(await listed(second), undefined);
+    const third = await post(14);
+    await report(db, reporters[0], third);
+    await db.query("update public.platform_notices set source_id = 'club-flagged' where id = $1", [third]);
+    assert.equal(await listed(third), true);
+    await as(db, other, () => assert.rejects(db.query('select * from public.admin_list_reported_club_posts()'), /admin_only/));
     assert.deepEqual(await rows(db, 'select closed_via from public.notice_club_meta where notice_id=$1', [second]), [{ closed_via: 'admin' }]);
     // 학생 제보는 3명이면 숨김
     const sub = await as(db, other, async () => (await db.query("select public.club_submit_recruitment('학생 동아리',null,$1,false,$2,null,null) id", [days(20), FORM])).rows[0].id);

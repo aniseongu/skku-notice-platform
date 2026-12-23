@@ -140,3 +140,9 @@ test('trafficSummary groups visits by Korean day and compares like with like', a
   assert.equal(changeText(5, 0), null);
   assert.equal(changeText(null, 5), null);
 });
+
+test('신고 검토가 필요한 동아리 글은 신고 탭으로 가는 문제로 센다', () => {
+  const s = { ...healthy(), club_reports: { pending: 2, items: [] } };
+  const items = attention(undefined, s, {});
+  assert.deepEqual(items.map((i) => [i.section, i.label]), [['reports', '동아리 신고 2']]);
+});
