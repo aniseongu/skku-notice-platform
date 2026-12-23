@@ -23,7 +23,7 @@ from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
 from skku_notice.intern_ai import BATCH, FACTS_BATCH, judge_internships
 from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
-from skku_notice.school_ai import judge_school_notices
+from skku_notice.school_ai import is_club_notice, judge_school_notices
 from skku_notice.translate import translate_notice
 
 DAILY_CALLS = 60
@@ -40,8 +40,8 @@ GROQ_BATCH, GROQ_BODY_CHARS, GROQ_GAP_SECONDS = 2, 2000, 61.0
 # 원본은 학년·학기·재학 상태·병역 5개만 Gemini에 보냈다.
 # 사용자가 직접 적은 관심 분야 설명도 보내되 길이와 문자를 제한한다.
 PROFILE_COLUMNS = (
-    "programs", "year", "semester", "enrolled_semester", "enrollment_status", "military_service",
-    "interests", "wants", "avoids",
+    "programs", "year", "admission_year", "semester", "enrolled_semester", "enrollment_status",
+    "military_service", "interests", "wants", "avoids",
 )
 # 참여 사업(joined_programs)은 묻지도 보내지도 않는다(사용자 지시 2026-11-12: 참여 여부는 중요하지 않다).
 PROFILE_TEXT_LIMIT = 300
@@ -66,7 +66,8 @@ def build_judge_profile(row: dict) -> dict:
             majors.append(_clean_text(label))
     if majors:
         profile["majors"] = majors[:4]  # 첫 항목이 주전공, 나머지가 복수전공
-    for key in ("year", "semester", "enrolled_semester", "enrollment_status", "military_service"):
+    for key in ("year", "admission_year", "semester", "enrolled_semester", "enrollment_status",
+                "military_service"):
         if row.get(key) is not None:
             profile[key] = row[key]
     for key, name in (("interests", "interests"), ("wants", "wants"), ("avoids", "does_not_want")):
@@ -447,7 +448,9 @@ def run_judging(
         if not ai.candidates:
             continue  # 키를 못 읽었다(오류로 셈). 판정은 다음 실행으로 미룬다(코드 기반 경로는 그대로)
         client = ai.client
-        profile = store.profile(user_id)
+        club_profile = store.profile(user_id)
+        # 입학 연도는 동아리 판정에만 보낸다(다른 판정의 저장 지문이 바뀌지 않게).
+        profile = {k: v for k, v in club_profile.items() if k != "admission_year"}
         # 성균관대 공지를 인턴 공고보다 먼저 판정한다(사용자 규칙, 2026-12-05).
         # 한도가 모자라면 학교 공지가 먼저 끝나고, 새 학교 공지는 실행마다 대기 중인 인턴 공고보다 앞에 선다.
         # 졸업요건을 확인하는 사용자면 인턴 공고 판정 호출이 졸업요건 사실도 함께 뽑는다(호출 하나로 합침).
@@ -489,7 +492,9 @@ def run_judging(
                 if merged:
                     size = min(size, FACTS_BATCH)
                 gap = GROQ_GAP_SECONDS if only_groq else PACE_SECONDS
-                chunks = [items[i:i + size] for i in range(0, len(items), size)]
+                # 동아리 글은 전용 지시문을 쓰므로 학교 공지와 같은 호출에 섞지 않는다.
+                groups = [[i for i in items if is_club_notice(i["id"]) is club] for club in (False, True)]
+                chunks = [group[i:i + size] for group in groups for i in range(0, len(group), size)]
                 found = {}
                 out_of_time = False   # 실행 시간 예산 때문에 멈췄으면 받은 것만 저장하고 이 단계를 끝낸다
                 for number, chunk in enumerate(chunks):
@@ -501,7 +506,8 @@ def run_judging(
                             school_cut = school_cut or judge is judge_school_notices
                             break   # 남은 글은 판정이 저장되지 않아 다음 실행에서 이어진다
                         sleep(gap)
-                    part = judge_split(call, chunk, ai.primary_model, profile, client)
+                    used_profile = club_profile if is_club_notice(chunk[0]["id"]) else profile
+                    part = judge_split(call, chunk, ai.primary_model, used_profile, client)
                     if merged and not part and not client.failed and not ai.capped():
                         # 합친 답이 잘리거나 모양이 틀렸으면 판정만 다시 받는다(판정을 잃지 않게).
                         # 다시 보낼 때도 업체 간격과 남은 시간을 지킨다.

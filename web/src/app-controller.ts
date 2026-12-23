@@ -1925,7 +1925,7 @@ export class AppController extends Reactive {
 
   private isWaiting(n: Notice): boolean {
     const justSubscribed = this.sharedDetail === n.id && this.subscribedShareId === n.id;
-    return !justSubscribed && !this.keepReading(n.id) && !['coop', 'club'].includes(this.kindOf(n)) && this.judgePending(n);
+    return !justSubscribed && !this.keepReading(n.id) && this.kindOf(n) !== 'coop' && this.judgePending(n);
   }
 
 
