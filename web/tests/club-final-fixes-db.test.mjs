@@ -61,10 +61,20 @@ test('re-crawl never un-hides a hidden blog post or reopens a closed one', async
     assert.equal((await rows(db, "select count(*)::int c from public.platform_notices where id like 'club%'"))[0].c, 1);
 
     await db.exec("update public.platform_notices set source_id='club-campus'; update public.notice_club_meta set closed_via='admin'");
-    await upsert(db, { ...blog(), title: '패거리 모집 새 제목', flagged: 'religion' });
-    assert.deepEqual(await state(db), { source_id: 'club-campus', title: blog().title, flagged: null, closed_via: 'admin' });
     await upsert(db, { ...blog(), title: '패거리 모집 새 제목' });
     assert.deepEqual(await state(db), { source_id: 'club-campus', title: '패거리 모집 새 제목', flagged: null, closed_via: 'admin' });
+    // 마감한(보이는) 글도 다시 읽은 내용이 검사에 걸리면 숨긴다. 걸린 제목으로 고치지 않는다.
+    await upsert(db, { ...blog(), title: '선교 모임 모집', flagged: 'religion' });
+    assert.deepEqual(await state(db), { source_id: 'club-flagged', title: '패거리 모집 새 제목', flagged: 'religion', closed_via: 'admin' });
+  } finally { await db.close(); }
+});
+
+test('a visible open post whose re-crawl is flagged gets hidden, not updated', async () => {
+  const { db } = await build();
+  try {
+    await upsert(db, blog());
+    await upsert(db, { ...blog(), title: '선교 모임 모집', flagged: 'religion' });
+    assert.deepEqual(await state(db), { source_id: 'club-flagged', title: blog().title, flagged: 'religion', closed_via: 'flag' });
   } finally { await db.close(); }
 });
 

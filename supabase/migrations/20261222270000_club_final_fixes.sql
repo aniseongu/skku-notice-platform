@@ -64,12 +64,16 @@ begin
     if cur_source = 'club-flagged' then
       continue;
     end if;
+    -- 다시 읽은 내용이 검사에 걸리면 이미 있는 글(마감한 글·다시 올린 글 포함)도 숨긴다. 걸린 내용으로 고치지 않는다.
+    if r.flagged is not null and cur_source is not null then
+      update public.notice_club_meta set flagged = r.flagged where notice_id = target;
+      perform public.club_hide(target, 'flag');
+      continue;
+    end if;
     if cur_via in ('admin', 'operator', 'report', 'author') then
-      if r.flagged is null then
-        update public.platform_notices n set title = left(r.title, 300), deadline = coalesce(r.deadline, n.deadline)
-         where n.id = target;
-        saved := saved + 1;
-      end if;
+      update public.platform_notices n set title = left(r.title, 300), deadline = coalesce(r.deadline, n.deadline)
+       where n.id = target;
+      saved := saved + 1;
       continue;
     end if;
     if repost then
