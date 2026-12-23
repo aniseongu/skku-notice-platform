@@ -3,7 +3,7 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { AppController } from './app-controller';
-import { boardName, cleanTitle, type Notice } from './data';
+import { cleanTitle, type Notice } from './data';
 import { REORDER_META, REORDER_META_SPAN, SavedRowStatus } from './notice-rows';
 import type { OpportunityStatus } from './opportunities';
 import { ReorderHandle, useReorder, type ReorderState } from './reorder-handle';
@@ -30,8 +30,8 @@ function Row({ item, reorder }: { item: ReorderItem; reorder: ReorderState }) {
 export function reorderItems(app: AppController, list: Notice[]): ReorderItem[] {
   return list.map((notice) => ({
     id: notice.id, title: cleanTitle(notice.title_ko || notice.title),
-    source: boardName(app.sources.find((item) => item.id === notice.source_id), notice.source_id), status: app.statusOf(notice),
-    tags: [notice.category, notice.pinned ? '고정' : '', notice.changed_at ? '수정됨' : ''].filter(Boolean).join(', '), read: app.isRead(notice),
+    source: app.placeName(notice), status: app.statusOf(notice),
+    tags: [app.placeCategory(notice), notice.pinned ? '고정' : '', notice.changed_at ? '수정됨' : ''].filter(Boolean).join(', '), read: app.isRead(notice),
   }));
 }
 

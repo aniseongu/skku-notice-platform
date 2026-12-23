@@ -41,6 +41,8 @@ export interface NoticeDetailModel {
   notified: boolean;
   /** 톨게이트 현장실습 공고(원문이 학교 로그인이 필요한 페이지). */
   coop?: boolean;
+  /** 게시판 이름 옆에 적는 분류. 없으면 notice.category를 쓴다. */
+  category?: string | null;
   /** 동아리·학회 모집 글. 상시 모집이면 마감 자리에 "상시 모집"을 적는다. */
   club?: { alwaysOpen: boolean; origin: string | null; apply: string | null; status?: ClubStatus | null; instagram?: string | null;
     menu?: { mine: boolean; onWithdraw: () => void; onReport: () => void };
@@ -232,7 +234,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
       <button type="button" className={`${TEXT_BUTTON} shrink-0 font-semibold text-accent! underline underline-offset-4`} disabled={subscription.pending} onClick={subscription.onSubscribe}>이 게시판도 받기</button>
     </div> : null}
     <div className="flex items-start gap-[4px]">
-      <p className="meta flex min-w-0 flex-wrap gap-[6px] mb-[6px] min-w-0 flex-1 [&>span+span]:before:mr-[6px] [&>span+span]:before:content-['·'] text-[13px] leading-[18px] font-medium text-ink-3"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.source}</span>{guest ? <span><time dateTime={notice.posted_on}>{koreanDate(notice.posted_on)}</time></span> : null}{notice.category ? <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{notice.category}</span> : null}{model.saveCount ? <span>{model.saveCount}명이 저장했어요</span> : null}</p>
+      <p className="meta flex min-w-0 flex-wrap gap-[6px] mb-[6px] min-w-0 flex-1 [&>span+span]:before:mr-[6px] [&>span+span]:before:content-['·'] text-[13px] leading-[18px] font-medium text-ink-3"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.source}</span>{guest ? <span><time dateTime={notice.posted_on}>{koreanDate(notice.posted_on)}</time></span> : null}{(model.category === undefined ? notice.category : model.category) ? <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.category === undefined ? notice.category : model.category}</span> : null}{model.saveCount ? <span>{model.saveCount}명이 저장했어요</span> : null}</p>
     {model.club?.menu ? <MoreMenu className="-my-[10px] -mr-[8px]" actions={model.club.operator
       ? [
         ...(model.club.status === 'closed' ? [] : [{ label: '모집 마감하기', confirm: { question: '이 모집을 마감할까요? 되돌릴 수 없어요', label: '마감하기' }, run: model.club.operator.onClose }]),
@@ -246,18 +248,13 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     <h2 className="detail-title text-[20px] leading-[28px] font-bold tracking-[-0.02em]" title={title}>{title}</h2>
     {notice.title_ko ? <p className="detail-original mt-[4px] text-[13px] leading-[19px] text-ink-3" lang="en">{cleanTitle(notice.title)}</p> : null}
     {hasReason ? <p className="detail-reason mt-[10px] text-[14px] leading-[21px] text-ink-2"><Reason interests={interests} ai={ai} rule={model.rule} pending={model.pending} /></p> : null}
-    {closed ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold text-ink-3">마감</p> : notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold tabular-nums">{notice.deadline_kind ?? '마감'} {deadlineDetail(notice.deadline)} <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} ml-[6px] text-[14px] leading-[18px] tabular-nums ${passed ? 'font-medium' : 'font-bold'} ${urgent ? 'text-danger' : passed ? 'text-ink-3' : ''}`}>{deadlineText(notice.deadline, model.today)}</span></p> : null}
+    {closed ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold text-ink-3">마감</p> : notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold tabular-nums">{notice.deadline_kind ?? '마감'} {deadlineDetail(notice.deadline)} <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} ml-[6px] text-[14px] leading-[18px] tabular-nums ${passed ? 'font-medium' : 'font-bold'} ${urgent ? 'text-danger' : passed ? 'text-ink-3' : ''}`}>{deadlineText(notice.deadline, model.today)}</span></p> : model.club?.alwaysOpen ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold">상시 모집</p> : null}
     {notice.changed_at ? <p className="detail-change mt-[4px] text-[13px] leading-[19px] text-ink-2">{koreanDate(notice.changed_at.slice(0, 10))}에 원문 {notice.change_kind === '제목' ? '제목이' : '본문이'} 바뀌었어요</p> : null}
-    {model.club?.instagram || (model.club?.apply && model.club.origin) ? <div className="mt-[12px] flex flex-wrap gap-[8px]">
-      {model.club.apply && model.club.origin ? <a className={GHOST_BUTTON} href={model.club.origin} target="_blank" rel="noopener noreferrer">원문 열기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
-      {model.club.instagram ? <a className={GHOST_BUTTON} href={model.club.instagram} target="_blank" rel="noopener noreferrer">인스타그램에서 보기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
-    </div> : null}
     {model.club?.operator?.needsConfirm ? <div className="mt-[8px] flex flex-wrap items-center gap-[8px] rounded-md bg-sunken px-[12px] py-[4px]" role="group" aria-label="모집 확인">
       <p className="m-0 min-w-0 flex-1 text-[14px] font-medium">아직 모집 중인가요?</p>
       <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onConfirmOpen}>모집 중이에요</button>
       <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onClose}>마감할게요</button>
     </div> : null}
-    {model.club?.alwaysOpen && !closed && !notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold">상시 모집</p> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있어요</LockedDetailLine>
       : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
       : model.summarizing ? <SummaryLoading key={`summary-${notice.id}`} />
@@ -272,6 +269,10 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
       : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} /></div></> : <Body body={loaded} media={media} />}
     {model.coop ? <p className={NOTE}>신청은 톨게이트에 학교 계정으로 로그인한 뒤 할 수 있어요</p> : null}
     {model.loginOnly && !hasMedia ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열려요</p> : null}
+    {model.club?.instagram || (model.club?.apply && model.club.origin) ? <div className="mt-[16px] flex flex-wrap gap-[8px]">
+      {model.club.apply && model.club.origin ? <a className={GHOST_BUTTON} href={model.club.origin} target="_blank" rel="noopener noreferrer">원문 열기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
+      {model.club.instagram ? <a className={GHOST_BUTTON} href={model.club.instagram} target="_blank" rel="noopener noreferrer">인스타그램에서 보기<span className="visually-hidden"> (새 창으로 열려요)</span></a> : null}
+    </div> : null}
     {/* 그림에서 읽은 글은 판정에만 쓰고 화면에는 보이지 않는다(틀린 글자가 섞여 있고 그림이 더 정확하다). */}
     {loaded?.attachments?.length ? <section className={DETAIL_SECTION} aria-labelledby="sec-files"><h3 id="sec-files" className={SECTION_TITLE}>첨부 {loaded.attachments.length}개</h3><ul className="attachments m-0 p-0 list-none [&>li+li]:border-t [&>li+li]:border-line">{loaded.attachments.map((file, index) => <li key={index}><a className="file flex items-center gap-[10px] min-h-[48px] text-[14px] text-ink no-underline" href={safeUrl(media[file.url] ?? file.url)} target="_blank" rel="noopener"><span className="file-type flex-none min-w-[40px] px-0 py-[2px] border border-line rounded-[4px] text-[11px] font-semibold text-center text-ink-2">{fileType(file.name, file.type)}</span><span className="file-name flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>{file.size ? <span className="file-size flex-none text-[12px] text-ink-3 tabular-nums">{file.size}</span> : null}</a></li>)}</ul><p className={NOTE_FIRST}>{mirroredFiles ? '파일을 바로 받아요' : '누르면 학교 공지 사이트의 원본 파일을 받아요'}</p></section> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 질문·후기 보기</LockedDetailLine> : null}

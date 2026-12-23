@@ -1,3 +1,4 @@
+import { clubPlace } from './club-kinds';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { TABS, type AppController } from './app-controller';
 import { APP_NAME } from './brand';
@@ -78,7 +79,7 @@ export function NoticePreview({ app }: { app: AppController }) {
   const tab = pickedTab ?? (data?.coop ? 'coop' : data?.external ? 'intern' : 'all');
   const actions = data ? <><SaveButton app={app} notice={data.notice} onSave={askSignIn} /><ShareButton app={app} notice={data.notice} /></> : null;
   const detail = data ? <notice-detail-screen model={{
-    notice: data.notice, source: data.source, body: data.body, today: todayKst(), interests: [], ai: null, rule: null, notified: false, coop: data.coop,
+    notice: data.notice, source: clubPlace(data.notice)?.source ?? data.source, category: clubPlace(data.notice) ? clubPlace(data.notice)!.category : data.notice.category, body: data.body, today: todayKst(), interests: [], ai: null, rule: null, notified: false, coop: data.coop,
     retry: () => { void app.loadPreview(); },
     guest: { onSignIn: askSignIn, graduation: isInternshipNotice(data.notice, data.external || data.coop) },
   }} /> : <SharedNoticeEmpty guest failed={state.status === 'error'} onAction={state.status === 'error' ? () => { void app.loadPreview(); } : app.leavePreview} />;

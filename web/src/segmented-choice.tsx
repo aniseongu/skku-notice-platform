@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { SEGMENTED_GRID, SEGMENTED_INLINE, SEGMENTED_OPTION } from './cls';
 
-export function SegmentedChoice<T extends string | number>({ label, options, value, onPick, disabled, grid, columns = 4, touchHeight, noWrap }: {
+export function SegmentedChoice<T extends string | number>({ label, options, value, onPick, disabled, grid, columns = 4, wideColumns, touchHeight, noWrap }: {
   label: string;
   /** 세 번째 값은 글자 앞 아이콘(선택). 휴대폰은 아이콘을 글자 위에 쌓고 PC는 옆에 둔다.
    *  네 번째 값은 글자 뒤 덧붙임(선택, 아이콘이 있을 때만): label은 낭독용 글자로 단추 이름이 "글자, label"이 되고,
@@ -12,7 +12,9 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
   onPick: (value: T) => void;
   disabled?: boolean;
   grid?: boolean;
-  columns?: 3 | 4 | 5;
+  columns?: 2 | 3 | 4 | 5;
+  /** 720px부터의 칸 수(휴대폰에서 글자가 긴 선택지를 두 줄로 둘 때). */
+  wideColumns?: 4 | 5;
   touchHeight?: boolean;
   noWrap?: boolean;
 }) {
@@ -34,7 +36,7 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
     setCursor(clamped);
     radios[clamped]?.focus();
   };
-  const cols = columns === 3 ? 'grid-cols-3' : columns === 5 ? 'grid-cols-5' : 'grid-cols-4';
+  const cols = `${columns === 2 ? 'grid-cols-2' : columns === 3 ? 'grid-cols-3' : columns === 5 ? 'grid-cols-5' : 'grid-cols-4'}${wideColumns === 5 ? ' min-[720px]:grid-cols-5' : wideColumns === 4 ? ' min-[720px]:grid-cols-4' : ''}`;
   return <div className={grid ? `${SEGMENTED_GRID} ${cols}` : SEGMENTED_INLINE} role="radiogroup" aria-label={label}
     onKeyDown={move} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(null); }}>
     {options.map(([option, text, icon, after], index) => <button type="button" role="radio" key={option}

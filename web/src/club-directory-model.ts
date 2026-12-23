@@ -6,6 +6,8 @@ export interface ClubLink { type: string; url: string }
 export interface ClubRow {
   id: number; name: string; kind: ClubKind; campus: string | null; org: string | null; summary: string;
   links: ClubLink[]; op_summary: string | null; op_links: ClubLink[];
+  /** 이름이 같아 이 줄에 합친 동아리 번호(자기 번호 포함). */
+  ids?: number[];
 }
 export interface ClubOpRequest { id: number; club_id: number | null; new_club_name: string | null; status: string; created_at: string; decided_at: string | null; reject_reason: string | null }
 export interface ClubOpen { noticeId: string; status: ClubStatus }
@@ -57,6 +59,24 @@ export function matchClub(row: ClubRow, query: string, kind: string): boolean {
 }
 
 export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
+
+/** 이름이 같은 동아리(중앙과 학과에 함께 적힌 곳)는 한 줄로 합친다. 관심 등록한 쪽이 먼저, 없으면 중앙동아리. 모집 글도 그 줄에 모은다. */
+export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open: ReadonlyMap<number, ClubOpen[]>): { clubs: ClubRow[]; open: ReadonlyMap<number, ClubOpen[]> } {
+  const followed = new Set(follows), groups = new Map<string, ClubRow[]>();
+  for (const row of clubs) {
+    const key = row.name.trim();
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const rank = (row: ClubRow) => (followed.has(row.id) ? 2 : 0) + (row.kind === 'central' ? 1 : 0);
+  const merged = new Map(open);
+  const rows = [...groups.values()].map((group) => {
+    const kept = [...group].sort((a, b) => rank(b) - rank(a))[0];
+    const ids = group.map((row) => row.id), posts = ids.flatMap((id) => open.get(id) ?? []);
+    if (posts.length) merged.set(kept.id, [...new Map(posts.map((post) => [post.noticeId, post])).values()]);
+    return { ...kept, ids };
+  });
+  return { clubs: rows, open: merged };
+}
 
 export function clubOpError(error: { message?: string } | null | undefined): string {
   const text = error?.message ?? '';

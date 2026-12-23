@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { deadlineIso, safeApplyUrl, safeInstagramUrl } from './club-apply';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
-import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
+import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { Empty } from './empty';
+import { Icon } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
 import { SegmentedChoice } from './segmented-choice';
 import { SwitchRow } from './ui';
@@ -24,14 +25,16 @@ export function ClubDirectory({ app }: { app: AppController }) {
   const rows = dir.clubs.filter((row) => matchClub(row, query, dir.kind));
   return <div className="club-directory min-w-0">
     <div className="mx-[var(--gutter)] mt-[12px] mb-[8px] grid grid-cols-[minmax(0,1fr)] gap-[8px] min-[720px]:mx-[24px]">
-      <input type="search" className={`${SETTINGS_INPUT} w-full min-w-0`} placeholder="동아리 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
-        onChange={(event) => { setQuery(event.currentTarget.value); app.setClubDirQuery(event.currentTarget.value); }} />
-      <SegmentedChoice label="동아리 분류" options={CLUB_FILTERS} value={dir.kind} onPick={(kind) => app.setClubDirKind(kind)} grid columns={5} touchHeight noWrap />
+      <label className={SEARCH_BOX}><Icon name="search" />
+        <input type="search" placeholder="동아리 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
+          onChange={(event) => { setQuery(event.currentTarget.value); app.setClubDirQuery(event.currentTarget.value); }} /></label>
+      <SegmentedChoice label="동아리 분류" options={CLUB_FILTERS} value={dir.kind} onPick={(kind) => app.setClubDirKind(kind)} grid columns={3} wideColumns={5} touchHeight noWrap />
+      <p className={`${NOTE_TEXT} m-0`}>켜면 새 모집 글을 알려줘요</p>
     </div>
     {dir.status === 'loading' || dir.status === 'idle' ? null
       : dir.status === 'error' ? <Empty title="동아리를 불러오지 못했어요" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
       : rows.length === 0 ? <Empty title={query.trim() ? `'${query.trim()}'에 맞는 동아리가 없어요` : '이 분류에 동아리가 없어요'} body="다른 단어나 분류로 찾아보세요" />
-      : <ul className="m-0 mx-[var(--gutter)] list-none p-0 pb-[24px] min-[720px]:mx-[24px]" aria-label="동아리 목록">
+      : <ul className="m-0 mx-[var(--gutter)] list-none border-t border-line p-0 pb-[24px] min-[720px]:mx-[24px]" aria-label="동아리 목록">
         {rows.map((row) => <ClubItem key={row.id} app={app} row={row} />)}
       </ul>}
   </div>;
@@ -48,10 +51,10 @@ function ClubItem({ app, row }: { app: AppController; row: ClubRow }) {
         {open ? <span className={`${STATUS_META} ${STATUS_CLASS[open.status]}`}>{STATUS_LABEL[open.status]}</span> : null}
       </span>
       <span className="truncate text-[13px] leading-[18px] text-ink-3">{clubMeta(row)}</span>
-      {summary ? <span className="truncate text-[13px] leading-[18px] text-ink-2">{summary}</span> : null}
+      {summary ? <span className="line-clamp-2 text-[13px] leading-[18px] break-keep text-ink-2 min-[720px]:line-clamp-1">{summary}</span> : null}
     </button>
-    <button type="button" role="switch" className={`${SWITCH_ONLY} gap-[8px]`} aria-checked={on} aria-label={`${row.name} 알림 받기`} disabled={busy} onClick={() => { void app.toggleClubFollow(row.id, !on); }}>
-      <span className="text-[12px] text-ink-3" aria-hidden="true">알림</span><span className={SWITCH} aria-hidden="true" />
+    <button type="button" role="switch" className={SWITCH_ONLY} aria-checked={on} aria-label={`${row.name} 알림 받기`} disabled={busy} onClick={() => { void app.toggleClubFollow(row.id, !on); }}>
+      <span className={SWITCH} aria-hidden="true" />
     </button>
   </li>;
 }
@@ -62,7 +65,7 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
   const row = dir.clubs.find((item) => item.id === dir.detailId);
   if (!row) return null;
   const links = clubLinks(row), summary = clubSummary(row), open = dir.open.get(row.id) ?? [];
-  const on = dir.follows.has(row.id), operator = dir.opClubs.has(row.id);
+  const on = dir.follows.has(row.id), operatorId = (row.ids ?? [row.id]).find((id) => dir.opClubs.has(id));
   return <OverlaySheet title={row.name} onClose={() => app.closeClubDetail()}>
     <p className={`${NOTE_TEXT} mt-[4px]`}>{clubMeta(row)}{row.org ? ` · ${row.org}` : ''}</p>
     {summary ? <p className="mt-[12px] mb-0 text-[15px] leading-[23px] break-keep">{summary}</p> : null}
@@ -81,7 +84,7 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
         </button></li>;
       })}</ul> : <p className={NOTE_TEXT}>지금 모집 중인 글이 없어요</p>}
     </section>
-    {operator ? <OperatorTools app={app} row={row} /> : <OperatorRequest app={app} row={row} />}
+    {operatorId != null ? <OperatorTools app={app} row={{ ...row, id: operatorId }} /> : <OperatorRequest app={app} row={row} />}
     <div className="mt-[20px] grid"><button type="button" className={GHOST_BUTTON} onClick={() => app.closeClubDetail()}>닫기</button></div>
   </OverlaySheet>;
 }
@@ -90,7 +93,7 @@ const REQUEST_TEXT: Record<string, string> = { pending: '확인 중이에요', a
 
 /** 일반 사용자: "이 동아리 운영진이에요" → 한 줄 메시지 → 신청. 신청한 뒤에는 상태와 거절 이유를 보여 준다. */
 function OperatorRequest({ app, row }: { app: AppController; row: ClubRow }) {
-  const mine = app.clubDir.requests.filter((item) => item.club_id === row.id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const mine = app.clubDir.requests.filter((item) => item.club_id != null && (row.ids ?? [row.id]).includes(item.club_id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const [openForm, setOpenForm] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);

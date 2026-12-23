@@ -43,7 +43,7 @@ export function ClubSubmitSheet({ names, onSubmit, onClose }: {
       </label>
       <div className="grid gap-[4px]">
         <span className="text-[13px] font-medium text-ink-2">분류</span>
-        <SegmentedChoice label="분류" options={CLUB_CATEGORIES} value={form.category} onPick={(value) => set('category', value as ClubCategory)} grid touchHeight noWrap />
+        <SegmentedChoice label="분류" options={CLUB_CATEGORIES} value={form.category} onPick={(value) => set('category', value as ClubCategory)} grid columns={2} wideColumns={4} touchHeight noWrap />
       </div>
       <div className="grid gap-[8px]">
         <SwitchRow checked={form.alwaysOpen} onChange={(next) => set('alwaysOpen', next)} label="상시 모집" />

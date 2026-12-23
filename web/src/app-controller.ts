@@ -47,7 +47,7 @@ import { isRememberedOnboarded, rememberOnboarded } from './onboarded-flag.ts';
 import type { Session, Subscription } from '@supabase/supabase-js';
 import { dropDuplicates, groupMates } from './dup-notices';
 import type { ExploreItem } from './explore-map';
-import { CLUB_KINDS } from './club-kinds';
+import { CLUB_KINDS, clubPlace } from './club-kinds';
 import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
 import { focusFromSearch, focusFromValue, isNoticeId, loadPublicNotice, noticeIdFromSearch, type DeepFocus, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
@@ -64,7 +64,7 @@ import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, no
 import { reportHandled } from './error-report';
 import { clubErrorMessage, deadlineIso as clubDeadlineIso, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
-import { clubOpError, emptyClubDir, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
+import { clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
@@ -266,7 +266,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -515,6 +515,7 @@ export class AppController extends Reactive {
   query = '';
   /** 화면 반영 뒤: 고른 공지를 이 탭에 기억한다. */
   commit(): void {
+    this.settleRestoredSelection();
     super.commit();
     if (this.selectedId !== this.lastSelected) {
       this.lastSelected = this.selectedId;
@@ -603,6 +604,22 @@ export class AppController extends Reactive {
   failed = false;
   selectedId: string | null = rememberSelected();
   private lastSelected: string | null | undefined = undefined;
+  /** 새로 열 때 이 탭이 기억한 공지. 지금 보는 탭의 글인지 목록이 오면 한 번 확인한다. */
+  private restoredSelection: string | null = rememberSelected();
+
+  /** 주소로 다른 탭에 들어왔으면 직전에 보던 다른 종류의 공지를 옆에 되살리지 않는다(상세 칸은 닫은 채). */
+  private settleRestoredSelection(): void {
+    const id = this.restoredSelection;
+    if (!id) return;
+    if (this.selectedId !== id) { this.restoredSelection = null; return; }
+    if (!this.sources.length) return;
+    const notice = this.notices.find((item) => item.id === id);
+    if (!notice) return;
+    this.restoredSelection = null;
+    if (this.sharedDetail || this.openedId || this.tab() === 'saved' || this.kindOf(notice) === this.tab()) return;
+    this.selectedId = null;
+    this.detailOpen = false;
+  }
   install: InstallPrompt | null = null;
   toast = '';
   toastLink: string | null = null;
@@ -765,7 +782,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubMeta = new Map(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null;
+          this.clubNotify = {}; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null;
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -1172,6 +1189,17 @@ export class AppController extends Reactive {
   deepShown(id: string | null): Notice | undefined {
     if (!id) return undefined;
     return this.notices.find((n) => n.id === id) ?? (this.deepNotice?.notice.id === id ? this.deepNotice.notice : undefined);
+  }
+
+  /** 목록·상세·저장 탭에 적는 게시판 이름. 동아리·학회 글은 교내/외부 연합을 적는다(저장해 두는 기록의 이름은 sourceName). */
+  placeName(notice: Notice): string {
+    return clubPlace(notice, this.tab() === 'saved')?.source ?? this.sourceName(notice);
+  }
+
+  /** 게시판 이름 옆의 분류. 동아리·학회 글은 교내 분류를 알 때만 적는다. */
+  placeCategory(notice: Notice): string | null {
+    const club = clubPlace(notice);
+    return club ? club.category : notice.category;
   }
 
   sourceName(notice: Notice): string {
@@ -3511,6 +3539,27 @@ export class AppController extends Reactive {
 
   /** 열어 본 동아리·학회 글의 지원 링크·공식 여부·상태. 열린 글 한 건만 읽고 계정이 바뀌면 비운다. */
   clubMeta = new Map<string, ClubNoticeMeta | 'loading'>();
+  /** 목록의 "상시" 표시용: 마감일이 없는 동아리 글 가운데 상시 모집인 글. 처음 보는 글만 한 번 묻는다(번호만 받는다). */
+  clubAlways: ReadonlySet<string> = new Set();
+  clubAlwaysAsked = new Set<string>();
+  loadClubAlways(list: readonly Notice[]): void {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return;
+    const ids = list.filter((notice) => !notice.deadline && !this.clubAlwaysAsked.has(notice.id) && this.kindOf(notice) === 'club').map((notice) => notice.id);
+    if (!ids.length) return;
+    for (const id of ids) this.clubAlwaysAsked.add(id);
+    void (async () => {
+      try {
+        const found = await this.clubApi.alwaysOpen(ids);
+        if (found.length && this.isCurrentAccount(userId, epoch)) this.clubAlways = new Set([...this.clubAlways, ...found]);
+      } catch { if (this.isCurrentAccount(userId, epoch)) for (const id of ids) this.clubAlwaysAsked.delete(id); }
+    })();
+  }
+  isAlwaysOpen(notice: Notice): boolean {
+    const meta = this.clubMeta.get(notice.id);
+    return this.clubAlways.has(notice.id) || (!!meta && meta !== 'loading' && meta.always);
+  }
+
   /** 모집 글에 걸린 지원 링크. 동아리·학회 글이 아니거나 아직 못 읽었으면 null. */
   applyUrl(notice: Notice): string | null {
     const meta = this.kindOf(notice) === 'club' ? this.clubMeta.get(notice.id) : undefined;
@@ -3555,7 +3604,7 @@ export class AppController extends Reactive {
     try {
       const ids = this.notices.filter((notice) => this.kindOf(notice) === 'club').map((notice) => notice.id);
       const [clubs, follows, open] = await Promise.all([this.clubApi.loadClubs(), this.clubApi.loadFollows(), this.clubApi.loadOpen(ids).catch(() => new Map())]);
-      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'ready', clubs, follows: new Set(follows), open };
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'ready', ...mergeSameName(clubs, follows, open), follows: new Set(follows) };
     } catch {
       if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'error' };
     }
@@ -3575,6 +3624,8 @@ export class AppController extends Reactive {
   async toggleClubFollow(clubId: number, next: boolean): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId || this.clubDir.followBusy.has(clubId) || this.clubDir.follows.has(clubId) === next) return;
+    // 같은 이름으로 합친 줄을 끄면 다른 번호의 관심도 함께 끈다.
+    if (!next) for (const other of this.clubDir.clubs.find((row) => row.id === clubId)?.ids ?? []) if (other !== clubId) void this.toggleClubFollow(other, false);
     const patch = (follow: boolean, busy: boolean) => {
       const follows = new Set(this.clubDir.follows), busyIds = new Set(this.clubDir.followBusy);
       if (follow) follows.add(clubId); else follows.delete(clubId);

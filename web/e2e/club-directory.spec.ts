@@ -72,6 +72,8 @@ test('동아리 목록: 전환 → 검색·분류 → 관심 스위치 켜고 �
   await page.getByRole('searchbox', { name: '동아리 검색' }).first().fill('코딩');
   await expect(list.getByRole('listitem')).toHaveCount(1);
   const sw = page.getByRole('switch', { name: '코딩 동아리 알림 받기' });
+  await expect(sw).toHaveText('');   // 줄마다 '알림' 글자를 반복하지 않는다
+  await expect(page.getByText('켜면 새 모집 글을 알려줘요')).toHaveCount(1);
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await sw.click();
   await expect(sw).toHaveAttribute('aria-checked', 'true');
@@ -184,4 +186,22 @@ test('일반 사용자의 공식 아닌 글에는 운영진 메뉴가 없다', a
   await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
   await expect(page.getByRole('button', { name: '모집 마감하기' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '신고하기' })).toBeVisible();
+});
+
+test('이름이 같은 동아리는 한 줄이고 관심 등록한 쪽을 남기며, 끄면 함께 꺼진다', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { clubApi: Record<string, unknown> };
+    const base = { name: 'HEVEN', campus: '자과', summary: '', links: [], op_summary: null, op_links: [] };
+    app.clubApi.loadClubs = async () => [{ ...base, id: 11, kind: 'central', org: null }, { ...base, id: 12, kind: 'college', org: '기계공학부' }];
+    app.clubApi.loadFollows = async () => [12, 11];
+  });
+  await toDirectory(page);
+  const list = page.getByRole('list', { name: '동아리 목록' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list.getByRole('listitem')).toContainText('중앙동아리');
+  const sw = page.getByRole('switch', { name: 'HEVEN 알림 받기' });
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  expect((await calls(page)).map((c) => c.join(':')).sort()).toEqual(['unfollow:11', 'unfollow:12']);
 });

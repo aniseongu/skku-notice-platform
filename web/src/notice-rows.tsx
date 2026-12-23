@@ -22,6 +22,10 @@ export interface NoticeRowModel {
   pending?: boolean;
   /** 내 기회함 상태 글자(저장 보기에서만 보인다). */
   status?: OpportunityStatus;
+  /** 게시판 이름 옆 분류. 없으면 notice.category를 쓴다. */
+  category?: string | null;
+  /** 상시 모집: D-day 자리에 "상시". */
+  always?: boolean;
 }
 export interface NoticeRowsModel {
   rows: NoticeRowModel[];
@@ -55,7 +59,7 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
   return <ol className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
     const n = row.notice;
     const title = cleanTitle(n.title_ko || n.title);
-    const tags = [n.category, n.pinned ? '고정' : '', n.changed_at ? '수정됨' : '', !model.savedView && row.saved ? '저장함' : ''].filter(Boolean).join(', ');
+    const tags = [row.category === undefined ? n.category : row.category, n.pinned ? '고정' : '', n.changed_at ? '수정됨' : '', !model.savedView && row.saved ? '저장함' : ''].filter(Boolean).join(', ');
     const metaSpan = model.savedView ? `${META_SPAN} ${SAVED_META_SPAN}` : META_SPAN;
     const board = row.source ? <span className={`board ${metaSpan} ${row.read ? '' : 'min-[720px]:text-ink-2 min-[720px]:font-semibold'}`}>{row.source}</span> : null;
     const category = tags ? <span className={`cat ${metaSpan}`} title={tags}>{tags}</span> : null;
@@ -89,6 +93,7 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
         <span className={`title [grid-area:title] line-clamp-2 text-[16px] leading-[23px] min-[720px]:text-[15px] min-[720px]:leading-[22px] ${row.read ? 'font-normal text-ink-2' : 'font-semibold'}`}>{title}</span>
         <span className="sub [grid-area:reason] mt-[2px] text-[14px] leading-[20px] text-ink-2 empty:hidden min-[720px]:mt-0 min-[720px]:overflow-hidden min-[720px]:text-[13px] min-[720px]:leading-[19px] min-[720px]:text-ellipsis min-[720px]:whitespace-nowrap"><Reason interests={row.interests} ai={row.ai} rule={row.rule} read={row.read} grad={row.grad} pending={row.pending} /></span>
         {closed || n.deadline ? <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} [grid-area:dday] self-center text-[14px] leading-[18px] tabular-nums min-[720px]:self-start min-[720px]:pt-[2px] min-[720px]:text-right ${ddayWeight} ${ddayColor}`}>{closed ? '마감' : deadlineText(n.deadline!, model.today)}</span> : null}
+        {!closed && !n.deadline && row.always ? <span className={`dday [grid-area:dday] self-center text-[14px] leading-[18px] text-ink-3 min-[720px]:self-start min-[720px]:pt-[2px] min-[720px]:text-right ${ddayWeight}`}>상시</span> : null}
       </a>
     </li>;
   })}</ol>;

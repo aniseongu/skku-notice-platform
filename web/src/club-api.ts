@@ -13,6 +13,8 @@ export interface ClubApi {
   loadFollows(): Promise<number[]>;
   /** 모집 중인 글(곧 시작·모집 중·마감 임박)을 동아리별로. 작은 두 조회를 세션에 한 번만 한다. */
   loadOpen(noticeIds: readonly string[]): Promise<Map<number, ClubOpen[]>>;
+  /** 주어진 글 가운데 상시 모집인 글 번호. */
+  alwaysOpen(noticeIds: readonly string[]): Promise<string[]>;
   follow(userId: string, clubId: number): Promise<void>;
   unfollow(userId: string, clubId: number): Promise<void>;
   myOperatorClubs(): Promise<number[]>;
@@ -53,6 +55,10 @@ export function makeClubApi(get: () => Client): ClubApi {
         out.set(clubId, [...(out.get(clubId) ?? []), { noticeId: id, status: state as ClubStatus }]);
       }
       return out;
+    },
+    async alwaysOpen(noticeIds) {
+      const data = ok(await need(get()).from('notice_club_meta').select('notice_id').eq('always_open', true).in('notice_id', noticeIds.slice(0, 200)));
+      return list(data).map((row) => String(row.notice_id));
     },
     async follow(userId, clubId) { ok(await need(get()).from('user_club_follows').insert({ user_id: userId, club_id: clubId })); },
     async unfollow(userId, clubId) { ok(await need(get()).from('user_club_follows').delete().eq('user_id', userId).eq('club_id', clubId)); },

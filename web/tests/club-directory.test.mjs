@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink } from '../src/club-directory-model.ts';
+import { clubPlace } from '../src/club-kinds.ts';
+import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink, mergeSameName } from '../src/club-directory-model.ts';
 
 test('공식 채널 링크는 종류별 호스트와 경로 모양만 연다', () => {
   assert.equal(safeClubLink('instagram', 'https://www.instagram.com/skku_club/'), 'https://www.instagram.com/skku_club/');
@@ -50,4 +51,22 @@ test('서버 오류는 고칠 방법이 보이는 문구로 바뀐다', () => {
   assert.match(clubOpError({ message: 'club_follow_limit' }), /100개/);
   assert.match(clubOpError({ message: 'club_already_operator' }), /이미 운영진/);
   assert.match(clubOpError({ message: 'boom' }), /잠시 뒤/);
+});
+
+test('이름이 같은 동아리는 관심 등록한 쪽, 없으면 중앙을 남기고 모집 글을 모은다', () => {
+  const row = (id, kind, name = 'HEVEN') => ({ id, name, kind, campus: null, org: null, summary: '', links: [], op_summary: null, op_links: [] });
+  const open = new Map([[2, [{ noticeId: 'club-campus/1', status: 'open' }]]]);
+  const none = mergeSameName([row(2, 'college'), row(1, 'central'), row(3, 'academic', '다른 곳')], [], open);
+  assert.deepEqual(none.clubs.map((c) => [c.id, c.ids]), [[1, [2, 1]], [3, [3]]]);
+  assert.equal(none.open.get(1).length, 1);
+  assert.equal(mergeSameName([row(2, 'college'), row(1, 'central')], [2], open).clubs[0].id, 2);
+});
+
+test('교내 글은 교내와 분류, 외부 연합 글은 외부 연합만, 저장 탭은 동아리를 덧붙인다', () => {
+  const campus = { source_id: 'club-campus', category: '단과대 동아리' };
+  assert.deepEqual(clubPlace(campus), { source: '교내', category: '단과대 동아리' });
+  assert.deepEqual(clubPlace({ source_id: 'club-campus', category: 'unknown' }), { source: '교내', category: null });
+  assert.deepEqual(clubPlace({ source_id: 'club-federation', category: '연합 동아리' }), { source: '외부 연합', category: null });
+  assert.equal(clubPlace(campus, true).source, '교내 동아리');
+  assert.equal(clubPlace({ source_id: 'cse-notice', category: '학사' }), null);
 });

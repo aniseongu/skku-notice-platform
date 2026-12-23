@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 // 동아리·학회 탭: 동아리·학회 모집 글. 성대 공지에는 섞이지 않고, 구독한 사람에게만 탭이 보인다.
@@ -81,7 +82,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(page).toHaveURL(/tab=club/);
   await expect(rows).toHaveCount(3);
   await expect(rows.filter({ hasText: '연합' })).toHaveCount(0);
-  await expect(rows.first()).toContainText('중앙동아리');   // 분류가 메타 글자로 보인다
+  await expect(rows.first().locator('.meta > span')).toHaveText(['교내', '중앙동아리']);   // 교내 글은 '교내'와 분류
   // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환도, 올리기 단추도 없고 거르기 이름만 '공고'다.
   await expect(page.getByRole('radio', { name: /^(모집 공고|동아리)$/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
@@ -93,9 +94,9 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
     await page.locator('.group-head .board-picker').getByRole('button', { name: `분류: ${from}` }).click();
     await page.locator('.board-option', { hasText: name }).click();
   };
-  await pickKind('모든 분류', '연합');
+  await pickKind('모든 분류', '외부 연합');
   await expect(page.getByText('외부 연합 동아리는 꺼져 있어요')).toBeVisible();
-  await pickKind('연합', '학회');
+  await pickKind('외부 연합', '학회');
   await expect(rows).toHaveCount(1);
   // 3. 열기 → 위쪽(휴대폰은 아래) 단추는 인턴 공고와 같은 저장·공유·원문 열기, 지원 링크가 있으면 주 단추가 지원하기, 원문은 본문의 보조 단추
   await patchApp(page, { clubMeta: { 'club-campus/9103': { apply: 'https://forms.gle/club9103', always: false } } });
@@ -107,6 +108,14 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(apply).toHaveAttribute('rel', /noreferrer/);
   await expect(page.locator('notice-detail-screen').getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
   await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toBeVisible();
+  // 보조 단추는 판정·마감 사이가 아니라 본문 뒤에 둔다.
+  const order = await page.locator('notice-detail-screen .detail').first().evaluate((el) => {
+    const kids = [...el.children];
+    const at = (test: (node: Element) => boolean) => kids.findIndex(test);
+    return { deadline: at((n) => n.classList.contains('detail-deadline')), body: at((n) => !!n.textContent?.includes('신입부원을 모집해요') && n.tagName !== 'H2'), link: at((n) => !!n.querySelector('a[href*="blog.naver.com"]')) };
+  });
+  expect(order.link).toBeGreaterThan(order.body);
+  expect(order.body).toBeGreaterThan(order.deadline);
   // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
   await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
   await page.locator('platform-settings-screen').waitFor();
@@ -126,8 +135,9 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows).toHaveCount(4);
   // 메뉴 숫자와 목록 줄 수가 같다(연합 동아리를 구독한 뒤에도).
   expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { tabCount(tab: string): number }).tabCount('club'))).toBe(4);
-  await pickKind('모든 분류', '연합');
+  await pickKind('모든 분류', '외부 연합');
   await expect(rows).toHaveCount(1);
+  await expect(rows.first().locator('.meta > span')).toHaveText(['외부 연합']);   // 외부 연합은 분류 줄이 없다
 });
 
 test('상시 모집은 마감 자리에 보이고 지원서가 없으면 원문 링크만 남는다', async ({ page }) => {
@@ -214,3 +224,59 @@ for (const [name, apply, expected] of [['지원 링크가 있으면 그 링크',
     expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([expected]);
   });
 }
+
+test('분류를 모르는 교내 글은 "교내"만, 상시 모집 글은 D-day 자리에 "상시"', async ({ page }) => {
+  await routeClub(page);
+  await page.route('**/notices.json', async (route) => {
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sources.push(...SOURCES);
+    data.notices.push({ ...post(9106, 'club-campus', '[시험동아리] 분류 없는 상시 모집', 'unknown'), deadline: null });
+    await route.fulfill({ response: res, json: data });
+  });
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await page.evaluate(() => { (document.querySelector('notice-app') as unknown as AppHandle).clubApi = { alwaysOpen: async (ids: string[]) => ids }; });
+  await signedIn(page, [...SCHOOL, 'club-campus']);
+  await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openTab(tab: string): void }).openTab('club'));
+  const row = page.locator('notice-rows-screen a.row', { hasText: '분류 없는' });
+  await expect(row.locator('.meta > span')).toHaveText(['교내']);
+  await expect(row.locator('.dday')).toHaveText('상시');
+});
+
+test('저장 탭은 동아리 글임을 알 수 있게 "교내 동아리"로 적는다', async ({ page }) => {
+  await routeClub(page);
+  await page.goto('/?api=sample/api/v1');
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  await signedIn(page, [...SCHOOL, 'club-campus', 'club-federation']);
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { saved: unknown[]; notices: { id: string }[]; openTab(tab: string): void };
+    app.saved = app.notices.filter((n) => n.id === 'club-campus/9101' || n.id === 'club-federation/9104').map((n) => { const { first_seen: _f, ...rest } = n as { id: string; first_seen?: string }; return { ...rest, saved_at: new Date().toISOString() }; });
+    app.openTab('saved');
+  });
+  const rows = page.locator('notice-rows-screen a.row');
+  await expect(rows.filter({ hasText: '중앙 신입부원' }).locator('.meta > span')).toHaveText(['교내 동아리', '중앙동아리']);
+  await expect(rows.filter({ hasText: '연합 동아리 모집' }).locator('.meta > span')).toHaveText(['외부 연합 동아리']);
+});
+
+test('주소로 동아리·학회 탭에 바로 들어오면 직전에 보던 인턴 공고 상세를 되살리지 않고, 같은 탭 새로고침은 되살린다', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile', '상세 칸은 넓은 화면에만 있다');
+  await routeClub(page);
+  await page.route('**/notices.json', async (route) => {
+    const data = JSON.parse(await readFile(new URL('../sample/api/v1/notices.json', import.meta.url), 'utf8'));
+    data.sources.push(...SOURCES, { id: 'ext-intern', name: '시험 채용', url: 'https://example.com/', external: true });
+    data.notices.push(...NOTICES, { ...post(9201, 'ext-intern', '[시험회사] 인턴 모집', '채용'), url: 'https://example.com/9201' });
+    await route.fulfill({ json: data });
+  });
+  await page.route('**/notices/ext-intern/*.json', (route) => route.fulfill({ json: { version: 1, id: 'ext', summary: null, body: '인턴', body_html: '<p>인턴</p>', attachments: [] } }));
+  await page.goto('/?api=sample/api/v1&tab=intern');
+  await page.locator('notice-rows-screen a.row', { hasText: '[시험회사]' }).click();
+  const detail = page.locator('.detail-pane .detail-title');
+  await expect(detail).toContainText('[시험회사]');
+  await page.reload();
+  await expect(detail).toContainText('[시험회사]');
+  await page.goto('/?api=sample/api/v1&tab=club');
+  // 로그인 전이라 동아리 목록은 비어도, 다른 종류의 공고 상세는 옆에 없다.
+  await expect.poll(() => page.evaluate(() => (document.querySelector('notice-app') as unknown as { selectedId: string | null }).selectedId)).toBe(null);
+  await expect(page.locator('.detail-pane .detail-title').filter({ hasText: '[시험회사]' })).toHaveCount(0);
+});

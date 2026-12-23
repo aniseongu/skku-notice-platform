@@ -13,7 +13,7 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON } from './cls';
+import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON, SEARCH_BOX } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
@@ -235,7 +235,7 @@ export function NoticeShell({ app }: { app: AppController }) {
           {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
-              <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3"><Icon name="search" />
+              <label className={SEARCH_BOX}><Icon name="search" />
                 <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" value={app.query}
                   onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} /></label>
               <div className={CHIPS} role="group" aria-label="관심 키워드">
@@ -425,6 +425,12 @@ function SideGroup({ app, id, title, count, children }: { app: AppController; id
 }
 
 /** 인턴 공고·현장실습·동아리·학회 탭의 글은 '공고', 성대 공지와 저장 탭은 '공지'라고 부른다. */
+/** 화면에 보이는 마감일 없는 동아리 글이 상시 모집인지 한 번 묻는다. */
+function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[] }) {
+  const key = list.filter((notice) => !notice.deadline && app.kindOf(notice) === 'club').map((notice) => notice.id).join(' ');
+  useEffect(() => { if (key) app.loadClubAlways(list); }, [key, app.authUserId]);
+  return null;
+}
 const noticeWord = (app: AppController) => ['intern', 'coop', 'club'].includes(app.tab()) ? '공고' : '공지';
 
 // 목록 기준 시각과 AI 확인 상태를 함께 보여 주고 공간이 부족하면 줄을 바꾼다.
@@ -508,6 +514,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   return <>{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
     <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' ? 'max-[719px]:hidden!' : ''}`}><h2 className={`text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && app.view !== 'saved' ? <BoardSelect app={app} /> : null}</div>
     {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
+    <ClubAlways app={app} list={list} />
     <notice-rows-screen model={{
       rows: items.map((notice) => {
         const ai = app.judgement(notice)?.ai ?? null;
@@ -516,8 +523,9 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
         const cached = app.summaries.get(notice.id);
         const rowNotice = withMyDeadline(notice, cached && cached !== 'loading' ? cached : null);
         // 현장실습 탭에서는 모든 줄의 출처가 탭 이름과 같아 알려 주는 게 없으므로 보이지 않는다(저장 탭에서는 보인다).
-        const source = app.tab() === 'coop' ? '' : app.sourceName(notice);
-        return { notice: rowNotice, source,
+        const source = app.tab() === 'coop' ? '' : app.placeName(notice);
+        const category = app.placeCategory(notice), always = app.isAlwaysOpen(notice);
+        return { notice: rowNotice, source, category, always,
           read: app.isRead(notice), saved: app.isSaved(notice), current: app.sharedDetail === notice.id || (app.isWide && app.detailOpen && app.shownId === notice.id),
           selected: app.selectedReads.includes(notice.id), dim: ai?.verdict === 'not_relevant' && !interests.length,
           status: app.view === 'saved' ? app.statusOf(notice) : undefined,
@@ -718,7 +726,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
   return <notice-detail-screen key={app.authUserId} aria-busy={body === 'loading'} model={{
     // 같은 공지 묶음은 글마다 따로 저장되므로, 겹쳐 세지 않게 가장 큰 수를 보인다.
     saveCount: Math.max(...[notice, ...app.mates(notice.id)].map((member) => app.saveCounts.get(member.id) ?? 0)) || undefined,
-    notice: shown, source: app.sourceName(notice),
+    notice: shown, source: app.placeName(notice), category: app.placeCategory(shown),
     subscription: app.showsShareSubscription(notice) ? { pending: app.subscriptionsLoading, onSubscribe: () => { void app.subscribeFromShare(notice); } } : undefined,
     today: todayKst(), body: shownBody, mySummary: mine?.summary ?? null,
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,

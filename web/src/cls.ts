@@ -108,3 +108,6 @@ export const TOAST_BUTTON_SUB = `${TOAST_BUTTON} font-normal text-on-toast/70`;
 
 /** 설명 문장 뒤에 이어지는 밑줄 글자 단추(AI 키 연결하기 등). 눌림 44px은 위아래 음수 여백으로 줄 높이를 밀지 않고 얻는다. */
 export const INLINE_LINK_BUTTON = 'text-button [@media(hover:hover)]:hover:bg-hover active:bg-hover -my-[13px] inline-flex min-h-[44px] items-center rounded-sm border-0 bg-transparent px-[6px] py-0 align-middle text-[14px] font-semibold text-accent underline underline-offset-[3px]';
+
+/** 목록 위 검색칸(돋보기 + 입력). 공지 검색과 동아리 검색이 같이 쓴다. */
+export const SEARCH_BOX = 'search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3';
