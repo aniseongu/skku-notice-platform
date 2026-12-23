@@ -72,6 +72,27 @@ def assess_from_stored(profile: GradProfile, stored: dict, *, notice_id: str = "
             "university_3p": assess_university_3p(profile, facts).as_dict(), "facts": stored}
 
 
+def _slim_track(track: dict) -> dict:
+    # 해당 없음 영역은 화면이 상태와 짧은 문장만 쓴다. 출처·규칙 버전은 어디서도 읽지 않는다(버전은 ruleset_version 열).
+    if track.get("status") == "NOT_APPLICABLE":
+        return {"status": track["status"], "label": track.get("label")}
+    return {key: value for key, value in track.items() if key not in ("sources", "rule_version")}
+
+
+def compact(result: dict) -> dict:
+    """저장 크기를 줄인다(migration 20261223300000_grad_slim.sql과 같은 규칙).
+
+    학과 해당 없음 행의 사실은 빈 값과 직무(tasks) 아닌 근거 문장만 뺀다. 3품 표시·목록의 근무 기간과,
+    규칙 버전이 바뀌었을 때 AI 없이 다시 판정하는 facts_from_dict가 쓰는 값은 그대로다.
+    """
+    department, facts = result["department"], result["facts"]
+    if department.get("status") == "NOT_APPLICABLE":
+        facts = {key: value for key, value in facts.items() if value is not None}
+        if isinstance(facts.get("evidence"), list):
+            facts["evidence"] = [e for e in facts["evidence"] if isinstance(e, dict) and e.get("field") == "tasks"]
+    return {"department": _slim_track(department), "university_3p": _slim_track(result["university_3p"]), "facts": facts}
+
+
 def rows_for(store, user_id: str, gemini_row: dict | None) -> dict[str, dict]:
     return gather_rows(store, user_id, gemini_row)
 
@@ -128,8 +149,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
                     "user_id": user_id, "notice_id": notice_id, "status": "READY", "input_hash": req.get("input_hash"),
                     "ruleset_version": DEPT_RULESET, "extractor_version": previous.get("extractor_version") or EXTRACTOR_VERSION,
                     "ai_status": previous.get("ai_status"), "model": previous.get("model"),
-                    "department": rerun["department"], "university_3p": rerun["university_3p"], "facts": rerun["facts"],
-                    "assessed_at": now.isoformat()})
+                    **compact(rerun), "assessed_at": now.isoformat()})
                 counts["grad_rerule"] += 1
                 continue
 
@@ -173,8 +193,7 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
         store.save_assessment({
             "user_id": user_id, "notice_id": notice_id, "status": "READY", "input_hash": req.get("input_hash"),
             "ruleset_version": DEPT_RULESET, "extractor_version": EXTRACTOR_VERSION, "ai_status": ai_status,
-            "model": model, "department": result["department"], "university_3p": result["university_3p"],
-            "facts": result["facts"], "assessed_at": now.isoformat(),
+            "model": model, **compact(result), "assessed_at": now.isoformat(),
         })
         counts["grad_assessed"] += 1
     return counts

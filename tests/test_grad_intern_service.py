@@ -438,3 +438,36 @@ def test_hours_refresh_corrects_old_total_and_keeps_the_department_result_withou
     assert "3개월 동안 하루 8시간, 주 5일" in note and "약 512시간" in note
     assert row["facts"]["daily_hours"] == 8
     assert row["facts"]["explicitly_stated_hours"] is None
+
+
+BUSINESS = [{"college": "경영대학", "department": "경영학과"}]
+
+
+def test_not_applicable_rows_are_stored_small_and_still_rerule_without_ai():
+    store = Store([request(programs=BUSINESS)], key_row())
+    run(store)
+    row = store.saved[0]
+    assert row["department"] == {"status": "NOT_APPLICABLE", "label": "학과 졸업 인턴십 해당 없음"}
+    assert "sources" not in row["university_3p"] and "rule_version" not in row["university_3p"]
+    assert row["university_3p"]["checks"] and row["ruleset_version"] == DEPT_RULESET
+    assert {e["field"] for e in row["facts"]["evidence"]} <= {"tasks"} and None not in row["facts"].values()
+    # 규칙 버전이 바뀌어도 줄인 사실만으로 다시 판정한다(AI 호출 0회)
+    previous = {**{k: row[k] for k in ("input_hash", "extractor_version", "ai_status", "model", "facts")}, "ruleset_version": "cse-old"}
+    again, models = Store([request(programs=BUSINESS)], key_row(), previous), Models(AI)
+    assert run(again, models)["grad_rerule"] == 1 and models.calls == 0
+    assert again.saved[0]["university_3p"] == row["university_3p"] and again.saved[0]["facts"] == row["facts"]
+
+
+def test_compacting_facts_keeps_every_value_the_rules_read():
+    full = svc.assess(svc.profile_from_row(request(programs=BUSINESS)), TITLE, BODY, json.loads(AI))
+    for facts in (full["facts"], {**full["facts"], "roles": [], "tasks": []}):   # 직무가 근거 문장에만 있는 옛 모양
+        slim = svc.compact({**full, "facts": facts})["facts"]
+        assert len(slim["evidence"]) < len(facts["evidence"])
+        assert svc.facts_from_dict(slim) == svc.facts_from_dict(facts)
+
+
+def test_applicable_department_rows_keep_their_facts_and_checks():
+    result = svc.assess(svc.profile_from_row(request()), TITLE, BODY, json.loads(AI))
+    slim = svc.compact(result)
+    assert slim["facts"] == result["facts"] and slim["department"]["checks"] == result["department"]["checks"]
+    assert set(result["department"]) - set(slim["department"]) == {"sources", "rule_version"}
