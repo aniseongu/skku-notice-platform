@@ -12,11 +12,14 @@ export function pushSheetShown(app: AppController, closed: boolean): boolean {
   return !closed && !app.toast && (app.pushStatus === 'off' || app.pushStatus === 'denied' || app.pushStatus === 'busy') && pushSheetDue(remember(KEY), Date.now());
 }
 
+/** 알림 켜기를 미룬 기록을 남긴다(3일·7일·30일 뒤에 다시 묻는다). 첫 설정에서 미뤄도 같은 기록을 써서 바로 또 묻지 않는다. */
+export function snoozePushSheet(): void { remember(KEY, pushSheetDismissed(remember(KEY), Date.now())); }
+
 export function PushSheet({ app, onClose }: { app: AppController; onClose: () => void }) {
   const denied = app.pushStatus === 'denied';
   // 켜는 동안(busy)에도 패널을 두어 실패하면 같은 자리에서 이유와 다시 시도를 보인다(busy는 사용자가 누른 뒤에만 생긴다).
   const busy = app.pushStatus === 'busy';
-  const close = () => { remember(KEY, pushSheetDismissed(remember(KEY), Date.now())); onClose(); };
+  const close = () => { snoozePushSheet(); onClose(); };
   return <section className={`push-sheet ${BOTTOM_SHEET_CARD} ${BOTTOM_SHEET_PADDING} ${BOTTOM_SHEET_MOTION} min-[720px]:pb-[20px]`} aria-label="알림 켜기">
     <div className="flex items-start gap-[12px]">
       <img src="icon-192.png" alt="" className="size-[48px] flex-none rounded-md border border-line" />

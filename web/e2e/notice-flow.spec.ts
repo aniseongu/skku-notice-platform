@@ -560,10 +560,10 @@ test('first-run setup: choices only, department list follows the college, double
   });
   expect(saved.boards).toEqual(expect.arrayContaining(['skku-notice01', 'cse-notice', 'futurecar-notice', 'aiuniv-notice']));
   expect(saved).not.toHaveProperty('joinedPrograms');
-  // 알림은 꼭 켠다: 건너뛰는 단추가 없고, 알림 받기를 눌러 켜지면 이어진다.
+  // 알림은 권하되 미룰 수 있다. 여기서는 알림 받기를 눌러 켜지면 이어지는 길을 본다.
   await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toHaveCount(0);
-  await expect(dialog.getByText('설정에서 언제든 끌 수 있어요')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
+  await expect(dialog.getByText('설정에서 언제든 켜고 끌 수 있어요')).toBeVisible();
   await dialog.getByRole('button', { name: '알림 받기' }).click();
   expect((await calls(page)).filter((c) => c[0] === 'push')).toHaveLength(1);
   await expect(dialog).toHaveCount(0);
@@ -2873,7 +2873,7 @@ test('reload keeps the phone window scroll without shifting the layout', async (
   expect(await page.evaluate(() => (window as unknown as { shifts: number }).shifts)).toBeLessThan(0.02);
 });
 
-test('first-run notify step: no skip when off, escape only after a failure, denied or unsupported', async ({ page }) => {
+test('first-run notify step: can always be postponed until notifications are on', async ({ page }) => {
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(() => {
@@ -2897,7 +2897,7 @@ test('first-run notify step: no skip when off, escape only after a failure, deni
   await expect(heading).toBeVisible();
   const set = (state: Record<string, unknown>) => page.evaluate((patch) => Object.assign(document.querySelector('notice-app') as object, patch), state);
   await expect(dialog.getByRole('button', { name: '알림 받기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
   await set({ pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했어요' });
   await expect(dialog.getByRole('button', { name: '다시 시도하기' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
@@ -2910,6 +2910,23 @@ test('first-run notify step: no skip when off, escape only after a failure, deni
   await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toHaveCount(0);
   await set({ pushStatus: 'checking' });
   await expect(dialog.getByRole('button', { name: '확인하고 있어요' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeEnabled();   // 허용 창에 답하지 않아도 갇히지 않는다
+});
+
+test('first-run setup: postponing notifications opens the app without asking again right away', async ({ page }) => {
+  await openSetup(page, { profile: SAVED_NOT_DONE, pushStatus: 'off' });
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '다음에 할게요' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await calls(page)).filter((c) => c[0] === 'push')).toHaveLength(0);
+  expect(await page.evaluate(() => localStorage.getItem('push-sheet'))).toMatch(/^1:\d+$/);
+  await expect(page.locator('.app')).not.toHaveAttribute('inert', '');
+  await expect(page.getByRole('heading', { name: '성대 공지' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '알림 켜기' })).toHaveCount(0);
+  // 3일이 지나면 다시 권한다(안내가 뜰 수 있는 상태에서 안 떴음을 함께 확인한다).
+  await page.evaluate(() => { localStorage.setItem('push-sheet', `1:${Date.now() - 3 * 86400000 - 1000}`); ((document.querySelector('notice-app') as unknown) as { requestUpdate?: () => void }).requestUpdate?.(); });
+  await withApp(page, { pushStatus: 'off' });
+  await expect(page.getByRole('region', { name: '알림 켜기' })).toBeVisible();
 });
 
 test('push sheet: asks on a device with notifications off, snoozes with a record, and never shares the screen with the install banner', async ({ page }) => {
@@ -3028,12 +3045,12 @@ test('first-run click budget: a normal major finishes in 10 clicks, focus follow
   expect(c.clicks).toBe(10);   // 클릭 10번, 스크롤 0번(필요한 만큼의 scrollIntoView는 클릭 수에 넣지 않음)
 });
 
-test('first-run setup resumes at the notify step after a reload and never skips it', async ({ page }) => {
+test('first-run setup resumes at the notify step after a reload', async ({ page }) => {
   await openSetup(page, { profile: SAVED_NOT_DONE, pushStatus: 'off' });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
   await expect(dialog.getByRole('button', { name: '알림 받기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /나중에|다음에 할게요|건너/ })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   // 이전 단계로 가면 이미 한 답이 남아 있다.
   await dialog.getByRole('button', { name: '이전 단계' }).click();
