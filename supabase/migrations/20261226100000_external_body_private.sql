@@ -1,0 +1,401 @@
+-- 외부 공고 본문 비공개(2026-12-23 사용자 결정), 1단계. 새 웹과 옛 웹이 모두 동작한다.
+-- body_private 출처의 본문·HTML·그림·첨부·그림 글자·번역 본문은 화면에 내보내지 않는다.
+-- 판정·OCR 워커와 byok 함수(service_role)는 지금처럼 읽는다. 열 권한 회수는 20261226200000에서 한다.
+begin;
+set local lock_timeout = '3s';
+
+alter table public.platform_sources add column if not exists body_private boolean not null default false;
+alter table public.platform_notices add column if not exists body_purged_at timestamptz;
+update public.platform_sources set body_private = true where id in ('linkareer-intern', 'jasoseol-intern');
+
+-- 워커가 출처 행을 처음 만들어도 비공개다. 이미 있는 행의 upsert는 이 열을 보내지 않아 값이 남는다.
+create function public.set_source_body_private() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.id in ('linkareer-intern', 'jasoseol-intern') then
+    new.body_private := true;
+  end if;
+  return new;
+end $$;
+revoke all on function public.set_source_body_private() from public, anon, authenticated;
+create trigger platform_sources_body_private before insert on public.platform_sources
+  for each row execute function public.set_source_body_private();
+
+create function public.notice_body_private(p_notice_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce((select s.body_private from public.platform_notices n
+    join public.platform_sources s on s.id = n.source_id where n.id = p_notice_id), false);
+$$;
+revoke all on function public.notice_body_private(text) from public, anon;
+grant execute on function public.notice_body_private(text) to authenticated, service_role;
+
+-- 로그인 화면의 본문 조회. 보이는 조건은 platform_notices의 RLS와 같다(club-flagged 제외).
+create function public.get_notice_body(p_id text)
+returns table (id text, body text, body_html text, images jsonb, attachments jsonb, fetched_at timestamptz, body_private boolean)
+language sql stable security definer set search_path = '' as $$
+  select n.id,
+         case when not coalesce(s.body_private, false) then n.body end,
+         case when not coalesce(s.body_private, false) then n.body_html end,
+         case when coalesce(s.body_private, false) then '[]'::jsonb else n.images end,
+         case when coalesce(s.body_private, false) then '[]'::jsonb else n.attachments end,
+         n.fetched_at, coalesce(s.body_private, false)
+    from public.platform_notices n
+    left join public.platform_sources s on s.id = n.source_id
+   where (select auth.uid()) is not null and n.id = p_id and n.source_id <> 'club-flagged';
+$$;
+revoke all on function public.get_notice_body(text) from public, anon;
+grant execute on function public.get_notice_body(text) to authenticated;
+
+-- 그림 주소와 그림 글자: 비공개 공고의 것은 읽히지 않는다. 같은 그림을 공개 공지도 쓰면 그 글자는 읽힌다.
+create index if not exists platform_notice_images_content_idx
+  on public.platform_notice_images (content_sha256, engine_version);
+drop policy if exists "Signed-in can read notice image state" on public.platform_notice_images;
+create policy "Signed-in can read notice image state" on public.platform_notice_images
+  for select to authenticated using (not public.notice_body_private(notice_id));
+drop policy if exists "Signed-in can read OCR cache" on public.platform_ocr_cache;
+create policy "Signed-in can read OCR cache" on public.platform_ocr_cache
+  for select to authenticated using (exists (
+    select 1 from public.platform_notice_images i
+     where i.content_sha256 = platform_ocr_cache.content_sha256 and i.engine_version = platform_ocr_cache.engine_version));
+
+-- 번역: 제목 번역만 남긴다(사본에서 복사해 오는 경우도 같다).
+create function public.strip_private_translation() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if public.notice_body_private(new.notice_id) then
+    new.body := null;
+  end if;
+  return new;
+end $$;
+revoke all on function public.strip_private_translation() from public, anon, authenticated;
+create trigger user_notice_translations_private before insert or update on public.user_notice_translations
+  for each row execute function public.strip_private_translation();
+update public.user_notice_translations set body = null
+ where body is not null and public.notice_body_private(notice_id);
+
+-- 졸업요건 판정의 근거 인용·직무 문구는 본인이 읽는 열이라 비공개 공고는 짧게 둔다(항목 8개, 40자).
+create function public.short_private_facts(f jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(f) is distinct from 'object' then f else f
+    || case when jsonb_typeof(f->'evidence') = 'array' then jsonb_build_object('evidence', coalesce((
+         select jsonb_agg(case when jsonb_typeof(e->'quote') = 'string'
+                               then e || jsonb_build_object('quote', left(e->>'quote', 40)) else e end order by i)
+           from jsonb_array_elements(f->'evidence') with ordinality x(e, i) where i <= 8), '[]'::jsonb))
+       else '{}'::jsonb end
+    || case when jsonb_typeof(f->'tasks') = 'array' then jsonb_build_object('tasks', coalesce((
+         select jsonb_agg(left(t, 40) order by i)
+           from jsonb_array_elements_text(f->'tasks') with ordinality x(t, i) where i <= 8), '[]'::jsonb))
+       else '{}'::jsonb end
+  end
+$$;
+revoke all on function public.short_private_facts(jsonb) from public, anon;
+grant execute on function public.short_private_facts(jsonb) to authenticated, service_role;
+
+create function public.guard_private_assessment() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- 본문을 지운 마감 공고는 다시 판정하지 않는다. 판정 시각만 새로 찍어 다음 후보에 자리를 넘긴다.
+  if tg_op = 'UPDATE' and old.status = 'READY' and new.status = 'PENDING'
+     and exists (select 1 from public.platform_notices n where n.id = new.notice_id and n.body_purged_at is not null) then
+    new := old;
+    new.assessed_at := now();
+    return new;
+  end if;
+  if new.facts is not null and public.notice_body_private(new.notice_id) then
+    new.facts := public.short_private_facts(new.facts);
+  end if;
+  return new;
+end $$;
+revoke all on function public.guard_private_assessment() from public, anon, authenticated;
+create trigger user_notice_graduation_assessments_private before insert or update
+  on public.user_notice_graduation_assessments for each row execute function public.guard_private_assessment();
+
+alter table public.user_notice_graduation_assessments disable trigger user_notice_graduation_assessments_touch;
+update public.user_notice_graduation_assessments set facts = public.short_private_facts(facts)
+ where facts is not null and public.notice_body_private(notice_id);
+alter table public.user_notice_graduation_assessments enable trigger user_notice_graduation_assessments_touch;
+
+-- 키워드를 바꿔 가며 본문을 떠볼 수 없게, 비공개 공고는 제목에서만 찾는다.
+create or replace function public.my_notice_interests(p_limit integer default 300)
+returns table (notice_id text, words text[])
+language sql stable security definer set search_path = '' as $$
+  select hit.id, hit.words
+  from (
+    select n.id, n.first_seen, public.notice_matched_words(
+             case when not coalesce(s.body_private, false) then n.id end, n.title,
+             case when not coalesce(s.body_private, false) then n.body end, pref.keywords) as words
+    from public.user_preferences pref
+    join public.user_source_subscriptions sub on sub.user_id = pref.user_id
+    join public.platform_notices n on n.source_id = sub.source_id
+    left join public.platform_sources s on s.id = n.source_id
+    where pref.user_id = (select auth.uid()) and cardinality(pref.keywords) > 0
+    order by n.first_seen desc nulls last
+    limit least(greatest(coalesce(p_limit, 300), 1), 500)
+  ) hit
+  where cardinality(hit.words) > 0;
+$$;
+
+-- 공유 링크 한 건: 비공개 공고는 제목·출처·마감·원문 주소만 준다. 반환 열이 늘어 다시 만든다.
+drop function public.get_public_notice(text);
+create function public.get_public_notice(p_id text)
+returns table (
+  id text,
+  source_id text,
+  source_name text,
+  external boolean,
+  title text,
+  category text,
+  url text,
+  posted_on date,
+  deadline timestamptz,
+  body text,
+  body_html text,
+  attachments jsonb,
+  coop boolean,
+  body_private boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_id is null or length(p_id) > 200 or p_id !~ '^[a-z0-9-]+/[0-9]+$' then
+    raise exception 'invalid notice id' using errcode = '22023';
+  end if;
+  return query
+    select n.id, n.source_id, s.name, s.external, n.title, n.category, n.url,
+           n.posted_on, n.deadline,
+           case when not s.body_private then n.body end,
+           case when not s.body_private then n.body_html end,
+           coalesce((
+             select jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+               'name', file.value ->> 'name', 'url', file.value ->> 'url',
+               'type', file.value ->> 'type', 'size', file.value ->> 'size'
+             )) order by file.position)
+               from jsonb_array_elements(n.attachments) with ordinality as file(value, position)
+              where not s.body_private
+                and jsonb_typeof(file.value -> 'name') = 'string'
+                and jsonb_typeof(file.value -> 'url') = 'string'
+                and file.value ->> 'url' ~* '^https?://'
+           ), '[]'::jsonb), s.coop, s.body_private
+      from public.platform_notices n
+      join public.platform_sources s on s.id = n.source_id
+     where n.id = p_id
+       and not s.club
+       and (n.expires_at is null or n.expires_at >= now());
+end;
+$$;
+revoke all on function public.get_public_notice(text) from public;
+grant execute on function public.get_public_notice(text) to anon, authenticated;
+
+-- 사이트맵과 RSS에서 비공개 공고를 뺀다(권한은 그대로).
+create or replace function public.get_public_sitemap(p_page integer default 0)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  result jsonb;
+begin
+  if p_page is null or p_page < 0 or p_page >= 50000 then
+    raise exception 'invalid sitemap page' using errcode = '22023';
+  end if;
+  with eligible as materialized (
+    select n.id, coalesce(n.changed_at::text, n.posted_on::text) as lastmod
+      from public.platform_notices n
+      join public.platform_sources s on s.id = n.source_id
+     where not s.club and not s.body_private and (n.expires_at is null or n.expires_at >= now())
+  ), page as (
+    select id, lastmod from eligible order by id limit 1000 offset (p_page::bigint * 1000)
+  )
+  select jsonb_build_object(
+    'pages', greatest(1, ceil((select count(*) from eligible) / 1000.0)::integer),
+    'notices', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'lastmod', lastmod) order by id) from page), '[]'::jsonb)
+  ) into result;
+  return result;
+end;
+$$;
+
+create or replace function public.get_public_notice_feed()
+returns table (id text, title text, source_name text, posted_on date, changed_at timestamptz)
+language sql stable security definer set search_path = ''
+as $$
+  select n.id, n.title, s.name, n.posted_on, n.changed_at
+    from public.platform_notices n join public.platform_sources s on s.id = n.source_id
+   where not s.club and not s.body_private and (n.expires_at is null or n.expires_at >= now())
+   order by coalesce(n.changed_at, n.posted_on::timestamptz) desc, n.id
+   limit 50;
+$$;
+
+-- 마감 뒤 본문 정리(수집 워커가 이미 부르는 정리 함수에 더해 요청 수는 늘지 않는다).
+create or replace function public.set_notice_dup_key() returns trigger
+language plpgsql set search_path to '' as $$
+declare t text; ext boolean; is_coop boolean; is_club boolean; pre text; flat text; ocr text; flat_ocr text;
+begin
+  -- 마감 뒤 본문을 지울 때는 중복 열쇠를 그대로 둔다(사본이 새 글로 되살아나지 않게).
+  if current_setting('app.body_purge', true) = 'on' then
+    return new;
+  end if;
+  select coalesce(s.external, false), coalesce(s.coop, false), coalesce(s.club, false)
+    into ext, is_coop, is_club from public.platform_sources s where s.id = new.source_id;
+  if coalesce(is_coop, false) then
+    new.dup_key := null;
+    new.dup_text_key := null;
+    return new;
+  end if;
+  t := regexp_replace(lower(coalesce(new.title, '')), '[^0-9a-z가-힣]+', '', 'g');
+  if coalesce(is_club, false) then
+    new.dup_text_key := null;
+    if new.dup_key is null and length(t) >= 8 then
+      new.dup_key := 'c:' || t || ':' || coalesce(to_char(new.deadline at time zone 'Asia/Seoul', 'YYYYMMDD'), '');
+    end if;
+    return new;
+  end if;
+  pre := case when coalesce(ext, false) then 'x:' else 's:' end;
+  flat := regexp_replace(coalesce(new.body, ''), '\s+', '', 'g');
+  new.dup_key := case when length(t) >= 8 then pre || t else null end;
+  new.dup_text_key := null;
+  if length(flat) >= 40 then
+    new.dup_text_key := pre || 'b' || md5(left(flat, 400));
+  else
+    select string_agg(c.extracted_text, ' ' order by i.image_url) into ocr
+      from (select * from public.platform_notice_images where notice_id = new.id and status = 'ready' order by image_url limit 3) i
+      join public.platform_ocr_cache c on c.content_sha256 = i.content_sha256 and c.engine_version = i.engine_version;
+    flat_ocr := regexp_replace(coalesce(ocr, ''), '\s+', '', 'g');
+    if length(flat_ocr) >= 40 then new.dup_text_key := pre || 'o' || md5(left(flat_ocr, 400)); end if;
+  end if;
+  return new;
+end $$;
+
+create or replace function public.invalidate_changed_notice_ai() returns trigger
+language plpgsql set search_path to '' as $$
+begin
+  if current_setting('app.body_purge', true) = 'on' then
+    return null;
+  end if;
+  if (new.body is distinct from old.body
+      and (old.body is not null or nullif(btrim(new.body), '') is not null))
+     or new.title is distinct from old.title then
+    delete from public.user_notice_judgments where notice_id = new.id;
+    delete from public.user_notice_translations where notice_id = new.id;
+  end if;
+  return null;
+end $$;
+
+create or replace function public.purge_expired_data(
+  p_closed_days integer default 30, p_stale_days integer default 90, p_limit integer default 500
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  gone text[];
+  notices integer := 0;
+  coop integer := 0;
+  ocr integer := 0;
+  alerts integer := 0;
+  marks integer := 0;
+  team integer := 0;
+  qe integer := 0;
+  saved_reminders integer := 0;
+  ops_events integer := 0;
+  ops_ai integer := 0;
+  closed text[];
+  shas text[];
+begin
+  -- 마감이 지난 본문 비공개 공고의 본문류와 그림 글자를 지운다. 제목·마감·요약·판정은 남는다.
+  -- fetched_at·changed_at을 그대로 두어 다시 받기와 '수정됨' 알림이 없고, app.body_purge 표시로 판정 삭제와 중복 열쇠 변경을 막는다.
+  select coalesce(array_agg(x.id), '{}') into closed from (
+    select n.id from public.platform_notices n
+    join public.platform_sources s on s.id = n.source_id and s.body_private
+    where n.deadline is not null and n.deadline < now()
+      and (n.body is not null or n.body_html is not null or n.images <> '[]'::jsonb or n.attachments <> '[]'::jsonb)
+    order by n.deadline
+    limit greatest(p_limit, 0)
+  ) x;
+  if cardinality(closed) > 0 then
+    perform set_config('app.body_purge', 'on', true);
+    update public.platform_notices
+       set body = null, body_html = null, images = '[]'::jsonb, attachments = '[]'::jsonb, body_purged_at = now()
+     where id = any(closed);
+    perform set_config('app.body_purge', '', true);
+    select coalesce(array_agg(distinct i.content_sha256) filter (where i.content_sha256 is not null), '{}') into shas
+      from public.platform_notice_images i where i.notice_id = any(closed);
+    delete from public.platform_notice_images where notice_id = any(closed);
+    -- 다른 공지가 같은 그림을 쓰면 글자는 남긴다.
+    delete from public.platform_ocr_cache c where c.content_sha256 = any(shas)
+      and not exists (select 1 from public.platform_notice_images i
+                      where i.content_sha256 = c.content_sha256 and i.engine_version = c.engine_version);
+  end if;
+
+  -- expires_at이 지난 공지는 저장한 사용자가 있어도 지운다(딸린 사용자 행은 on delete cascade). 번호는 기록하지 않는다.
+  delete from public.platform_notices where id in (
+    select n.id from public.platform_notices n
+    where n.expires_at is not null and n.expires_at < now()
+    order by n.expires_at
+    limit greatest(p_limit, 0));
+  get diagnostics coop = row_count;
+
+  select coalesce(array_agg(x.id), '{}') into gone from (
+    select n.id from public.platform_notices n
+    where ((n.deadline is not null and n.deadline < now() - make_interval(days => p_closed_days))
+        or (n.deadline is null and n.first_seen < now() - make_interval(days => p_stale_days)))
+      and n.expires_at is null
+      and not exists (select 1 from public.user_notice_states s where s.notice_id = n.id and s.is_saved)
+    order by n.first_seen
+    limit greatest(p_limit, 0)
+  ) x;
+  insert into public.platform_notice_tombstones (id) select unnest(gone) on conflict do nothing;
+  delete from public.platform_notices where id = any(gone);
+  get diagnostics notices = row_count;
+
+  with orphan as (
+    select c.content_sha256, c.engine_version from public.platform_ocr_cache c
+    where c.processed_at < now() - interval '7 days'
+      and not exists (select 1 from public.platform_notice_images i
+                      where i.content_sha256 = c.content_sha256 and i.engine_version = c.engine_version)
+    limit greatest(p_limit, 0)
+  )
+  delete from public.platform_ocr_cache c using orphan o
+   where c.content_sha256 = o.content_sha256 and c.engine_version = o.engine_version;
+  get diagnostics ocr = row_count;
+
+  delete from public.user_canvas_alerts where status = 'sent' and updated_at < now() - interval '30 days';
+  get diagnostics alerts = row_count;
+
+  delete from public.platform_notice_tombstones where deleted_at < now() - interval '400 days';
+  get diagnostics marks = row_count;
+
+  -- 팀 모집: 마감 30일·삭제 7일 지난 글과 2일 지난 빈도 기록(team_purge_expired는 security definer, 지운 글 수를 돌려준다).
+  team := public.team_purge_expired();
+  qe := public.qe_purge();
+  delete from public.saved_deadline_reminder_history where id in (
+    select h.id from public.saved_deadline_reminder_history h
+    where h.updated_at < now() - interval '90 days'
+    order by h.updated_at, h.id
+    limit greatest(p_limit, 0));
+  get diagnostics saved_reminders = row_count;
+
+  begin
+    delete from public.admin_ops_run_events where finished_at < now() - interval '14 days';
+    get diagnostics ops_events = row_count;
+
+    delete from public.admin_ops_ai_days where day < (now() at time zone 'UTC')::date - 14;
+    get diagnostics ops_ai = row_count;
+  exception when query_canceled or others then
+    ops_events := 0;
+    ops_ai := 0;
+    raise warning 'admin ops retention cleanup failed';
+  end;
+
+  -- 변경분 동기화용 삭제 표지는 3일만 둔다(user_notice_ai_tombstones, 20261217100000).
+  delete from public.user_notice_ai_tombstones where deleted_at < now() - interval '3 days';
+
+  return jsonb_build_object('notices', notices, 'expired', coop, 'ocr_cache', ocr, 'canvas_alerts', alerts, 'old_tombstones', marks, 'team', team, 'qe', qe,
+                            'saved_deadline_reminders', saved_reminders, 'ops_run_events', ops_events, 'ops_ai_days', ops_ai,
+                            'private_bodies', cardinality(closed));
+end $$;
+
+notify pgrst, 'reload schema';
+commit;
