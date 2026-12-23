@@ -100,3 +100,26 @@ browserTest('notice detail uses signed media, preserves missing links and clears
     assert.equal(await page.locator('img').getAttribute('src'), 'https://school.example/image');
   } finally { await browser.close(); }
 });
+
+browserTest('club posts never leave an unmapped original image address in the body', async () => {
+  const source = stripTypeScriptTypes(await readFile(new URL('../src/login-media.ts', import.meta.url), 'utf8'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route('**/*', (route) => route.abort());
+    const result = await page.evaluate(async (source) => {
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      const { mediaHtml } = await import(url);
+      const input = '<p>글</p><img src="https://cf-ea.everytime.kr/a.jpg">';
+      const note = { className: 'image-missing', text: '없어요' };
+      return {
+        waiting: mediaHtml(input, {}, { pending: true, ...note }),
+        missing: mediaHtml(input, {}, { pending: false, ...note }),
+        mapped: mediaHtml(input, { 'https://cf-ea.everytime.kr/a.jpg': 'https://storage.example/s' }, { pending: false, ...note }),
+      };
+    }, source);
+    assert.equal(result.waiting, '<p>글</p>');
+    assert.equal(result.missing, '<p>글</p><span class="image-missing">없어요</span>');
+    assert.equal(result.mapped, '<p>글</p><img src="https://storage.example/s">');
+  } finally { await browser.close(); }
+});

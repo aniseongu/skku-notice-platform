@@ -37,7 +37,7 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
       requestOperator: async (clubId: number, _n: string | null, message: string) => { rec('request', clubId, message); requests = [{ id: 7, club_id: clubId, new_club_name: null, status: 'pending', created_at: new Date().toISOString(), decided_at: null, reject_reason: null }]; return 7; },
       updateProfile: async (id: number, summary: string, links: unknown) => { rec('profile', id, summary, links); },
       postOfficial: async (id: number, input: unknown) => { rec('post', id, input); return 'club-campus/9400'; },
-      lastPost: async () => ({ apply_url: 'https://forms.gle/last1', instagram_url: null, summary: '지난번 소개', always_open: false, posted_on: '2026-11-01' }),
+      lastPost: async () => ({ apply_url: 'https://forms.gle/last1', instagram_url: null, summary: '지난번 소개', always_open: false, posted_on: '2026-11-01', body: '지난번 모집 글' }),
       followerCount: async () => 3,
       closeRecruitment: async (id: string) => { rec('close', id); }, confirmOpen: async (id: string) => { rec('confirm', id); },
       noticeStatus: async () => null,
@@ -150,6 +150,7 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await sheet.getByRole('button', { name: '지난 공고 불러오기' }).click();
   await expect(sheet.getByLabel('지원 링크 (선택)')).toHaveValue('https://forms.gle/last1');
   await expect(sheet.getByLabel('한 줄 소개 (선택)')).toHaveValue('지난번 소개');
+  await expect(sheet.getByRole('textbox', { name: /^모집 글/ })).toHaveValue('지난번 모집 글');
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect(sheet.getByRole('alert').filter({ hasText: '마감일' })).toBeVisible();
   await sheet.getByRole('switch', { name: '상시 모집' }).click();
@@ -157,7 +158,29 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 가요');
   const [[name, id, input]] = await calls(page) as [string, number, Record<string, unknown>][];
   expect([name, id]).toEqual(['post', 1]);
-  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: '지난번 소개' });
+  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: '지난번 소개', body: '지난번 모집 글' });
+});
+
+test('운영진: 사진을 넣어 공식 공고를 올리면 같은 사진 올리기를 쓴다', async ({ page }) => {
+  await setup(page, { operator: true });
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
+    app.uploadClubPhotos = async (id: string, photos: { done?: boolean }[]) => {
+      (window as unknown as { calls: unknown[][] }).calls.push(['photos', id, photos.length]);
+      for (const photo of photos) photo.done = true;
+      return { failed: 0, message: '', retry: true };
+    };
+  });
+  await toDirectory(page);
+  await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: '코딩 동아리' });
+  await sheet.getByRole('button', { name: '공식 공고 올리기' }).click();
+  await sheet.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPg5OQEAAA6ABztCJuOAAAAAElFTkSuQmCC', 'base64') });
+  await expect(sheet.getByRole('img', { name: '고른 사진 1' })).toBeVisible();
+  await sheet.getByRole('switch', { name: '상시 모집' }).click();
+  await sheet.getByRole('button', { name: '올리기' }).click();
+  await expect(sheet.getByRole('status')).toContainText('올렸어요');
+  expect((await calls(page)).map((call) => call.slice(0, 2))).toEqual([['post', 1], ['photos', 'club-campus/9400']]);
 });
 
 test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중 확인, 모집 마감, 홍보 문구 복사', async ({ page, context }) => {
