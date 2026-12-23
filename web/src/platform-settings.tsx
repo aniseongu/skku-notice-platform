@@ -145,7 +145,7 @@ export interface SettingsModel {
     refresh: () => void;
     setMode: (mode: string) => void;
     setAlertAll: (enabled: boolean) => void;
-    /** 내 질문에 답이 달리면 알림(계정 설정). null이면 스위치를 숨긴다. */
+    /** 내 댓글에 답글이 달리면 알림(계정 설정). null이면 스위치를 숨긴다. */
     questionReplies?: boolean | null;
     setQuestionReplies?: (enabled: boolean) => void;
     /** 팀원 모집 소식(새 신청·승인·거절) 알림(계정 설정). null이면 스위치를 숨긴다. */
@@ -290,7 +290,7 @@ function Overview({ model }: { model: SettingsModel }) {
             {model.name && model.email ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{model.email}</span> : null}</div>
         </div>
         <SettingsLink model={model} label="프로필 설정" help={profileSummary(model.profile)} section="profile" />
-        <SettingsLink model={model} label="차단 관리" help="질문과 후기에서 차단한 작성자" section="blocks" />
+        <SettingsLink model={model} label="차단 관리" help="댓글에서 차단한 작성자" section="blocks" />
         <Setting name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요">
           <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
           {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
@@ -613,7 +613,7 @@ function Notifications({ model }: { model: SettingsModel }) {
     {model.userId && info && info.notifyKinds && info.setNotifyKind ? <NotifyKindsSection kinds={info.notifyKinds} showCoop={!!info.showCoopKind} busy={info.busy} onChange={info.setNotifyKind} noDeviceOn={info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
-        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
+        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 댓글에 답글이 달리면 알려줘요" description="내 동아리 글의 새 댓글도 알려줘요. 댓글 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
         {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />

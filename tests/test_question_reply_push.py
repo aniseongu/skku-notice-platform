@@ -54,9 +54,16 @@ class FakeStore:
         self.removed.append((subscription_id, user_id))
 
 
-@pytest.mark.parametrize("count,body", [(1, "내 질문에 새 답이 달렸어요"), (3, "새 답 3개가 달렸어요")])
+@pytest.mark.parametrize("count,body", [(1, "내 댓글에 새 답글이 달렸어요"), (3, "새 답글 3개가 달렸어요")])
 def test_compose(count, body):
     assert worker.compose_question_reply(claimed(count=count)) == ("공지 제목", body)
+
+
+@pytest.mark.parametrize(
+    "count,body", [(1, "동아리 모집 글에 새 댓글이 달렸어요"), (3, "새 댓글 3개가 달렸어요")])
+def test_compose_club_comment(count, body):
+    candidate = {**claimed(count=count), "kind": "club_comment"}
+    assert worker.compose_question_reply(candidate) == ("공지 제목", body)
 
 
 @pytest.mark.parametrize("app_url", [
@@ -106,12 +113,12 @@ def test_batch_claims_before_send_uses_latest_count_and_handles_delivery_outcome
                             ("claim-bad-question", "failed"), ("claim-bad-count", "failed")]
     assert store.removed == [("expired_404", "question-owner"), ("expired_410", "question-owner")]
     assert payloads[0] == {
-        "title": "공지 제목", "body": "새 답 2개가 달렸어요",
+        "title": "공지 제목", "body": "새 답글 2개가 달렸어요",
         "url": "https://skku-notice-platform.pages.dev/?notice=school%2F1&focus=questions",
         "tag": f"qe:{QUESTION}", "silent": False,
         "to": hashlib.sha256(b"skku-inbox:question-owner").hexdigest()[:16],
     }
-    assert payloads[1]["body"] == "내 질문에 새 답이 달렸어요"
+    assert payloads[1]["body"] == "내 댓글에 새 답글이 달렸어요"
     for payload in payloads:
         wire = json.dumps(payload)
         assert "private answer" not in wire and "question-owner" not in wire

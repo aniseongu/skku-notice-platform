@@ -11,16 +11,12 @@ const sameTitle = 'school/3';
 const tables = ['qe_series', 'qe_notice_series', 'qe_question_aliases', 'qe_posts', 'qe_reports', 'qe_actions', 'qe_blocks'];
 const migrationDir = new URL('../../supabase/migrations/', import.meta.url);
 const readMigration = (name) => readFile(new URL(name, migrationDir), 'utf8');
-const migrations = await Promise.all([
-  '20261107030000_public_notices.sql',
-  '20261119100000_team_recruit.sql',
-  '20261121100000_questions_experiences.sql',
-].map(readMigration));
+const commentsMigration = await readMigration('20261225100000_notice_comments.sql');
 
-async function setup(t, allMigrations = false) {
+// 모든 시험은 마지막 스키마에서 돈다. migration 전체 적용은 한 번만 하고 그 사본을 연다.
+const snapshot = (async () => {
   const db = new PGlite();
   await installStorageFixture(db);
-  t.after(() => db.close());
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -33,10 +29,7 @@ async function setup(t, allMigrations = false) {
     $$;
     insert into auth.users values ('${A}'), ('${B}'), ('${C}');
   `);
-  const scripts = allMigrations
-    ? await Promise.all((await readdir(migrationDir)).filter((name) => name.endsWith('.sql')).sort().map(readMigration))
-    : migrations;
-  for (const migration of scripts) await db.exec(migration);
+  for (const name of (await readdir(migrationDir)).filter((file) => file.endsWith('.sql')).sort()) await db.exec(await readMigration(name));
   await db.exec(`
     insert into platform_sources(id,name,url) values
       ('school','학교 게시판','https://www.skku.edu/notice'),
@@ -46,7 +39,22 @@ async function setup(t, allMigrations = false) {
       ('${next}','external','2','데이터 실습 다음 기수','https://example.test/2','2026-11-02',now()),
       ('${sameTitle}','school','3','데이터 인턴','https://www.skku.edu/3','2026-11-03',now());
   `);
+  const dump = await db.dumpDataDir('none');
+  await db.close();
+  return dump;
+})();
+
+async function setup(t) {
+  const db = new PGlite({ loadDataDir: await snapshot });
+  t.after(() => db.close());
   return db;
+}
+
+/** 분당 2개 제한은 notice-comments-db에서 본다. 여기서는 앞선 기록을 1분 밖으로 밀어 다른 규칙만 본다. */
+async function cool(db) {
+  const [{ role, user }] = await rows(db, `select current_user as role, current_setting('request.jwt.claim.sub', true) as "user"`);
+  if (role !== 'authenticated' || !user) return;
+  await db.exec(`reset role; update qe_actions set at = at - interval '61 seconds' where user_id = '${user}'; set role authenticated`);
 }
 
 async function as(db, user = '', role = 'authenticated') {
@@ -62,10 +70,14 @@ async function value(db, sql, args = []) {
   return (await rows(db, sql, args))[0].value;
 }
 
-const question = (db, body = '질문이에요', parent = null, target = notice) =>
-  value(db, 'select qe_create_question($1, $2, $3) as value', [target, body, parent]);
-const experience = (db, score = 5, target = notice, learning = null, difficulty = null, body = null, participated = false) =>
-  value(db, 'select qe_create_experience($1, $2, $3, $4, $5, $6) as value', [target, score, learning, difficulty, body, participated]);
+const question = async (db, body = '질문이에요', parent = null, target = notice) => {
+  await cool(db);
+  return value(db, 'select qe_create_question($1, $2, $3) as value', [target, body, parent]);
+};
+const experience = async (db, score = 5, target = notice, learning = null, difficulty = null, body = null, participated = false) => {
+  await cool(db);
+  return value(db, 'select qe_create_experience($1, $2, $3, $4, $5, $6) as value', [target, score, learning, difficulty, body, participated]);
+};
 const questions = (db, target = notice) => rows(db, 'select * from qe_list_questions($1)', [target]);
 const experiences = (db, target = notice) => value(db, 'select qe_list_experiences($1) as value', [target]);
 const report = (db, post) => db.query('select qe_report($1)', [post]);
@@ -78,7 +90,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
   await as(db, A);
   const id = await question(db);
   await db.exec('reset role');
-  await db.exec(migrations.at(-1));
+  await db.exec(commentsMigration);
   const flags = await rows(db, `
     select c.relname, c.relrowsecurity, count(p.oid)::int as policies
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -96,7 +108,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and left(p.proname, 3) = 'qe_'
   `);
-  assert.equal(functions.length, 17);
+  assert.equal(functions.length, 21);
   for (const functionInfo of functions) {
     assert.equal(functionInfo.prosecdef, true, functionInfo.proname);
     assert.deepEqual(functionInfo.proconfig, ['search_path=""'], functionInfo.proname);
@@ -297,17 +309,22 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
 
 test('frequency is account scoped and applies to both post kinds', async (t) => {
   const db = await setup(t);
+  const raw = (body = '댓글') => value(db, 'select qe_create_question($1, $2) as value', [notice, body]);
   await as(db, A);
-  await experience(db);
-  for (let index = 0; index < 9; index++) await question(db);
-  await rejects(question(db), 'qe_rate_limited');
+  await value(db, 'select qe_create_experience($1, 5) as value', [notice]);
+  const first = await raw();
+  await rejects(raw(), 'qe_rate_limited');
+  await rejects(value(db, 'select qe_create_experience($1, 5) as value', [next]), 'qe_rate_limited');
   await as(db, B);
-  await question(db);
+  await raw();
+  await as(db, A);
+  // 새 글이 아닌 동작까지 더해 분당 10개.
+  for (let index = 0; index < 8; index++) await db.query('select qe_edit($1, $2)', [first, '고침']);
+  await rejects(db.query('select qe_edit($1, $2)', [first, '고침']), 'qe_rate_limited');
   await db.exec(`reset role; update qe_actions set at = now() - interval '2 minutes' where user_id = '${A}'`);
   await as(db, A);
-  for (let index = 0; index < 10; index++) await question(db);
-  await db.exec("reset role; update qe_actions set at = now() - interval '2 minutes'");
-  await as(db, A);
+  // 하루 새 글 20개: 지금까지 2개, 18개를 더 쓰면 막힌다.
+  for (let index = 0; index < 18; index++) await question(db);
   await rejects(question(db), 'qe_rate_limited');
 });
 
@@ -470,7 +487,7 @@ test('account deletion removes authored posts without recycling anonymous number
 });
 
 test('scheduled purge RPC is service-only and cleans question records alongside team retention', async (t) => {
-  const db = await setup(t, true);
+  const db = await setup(t);
   await as(db, A);
   const root = await question(db);
   const review = await experience(db);

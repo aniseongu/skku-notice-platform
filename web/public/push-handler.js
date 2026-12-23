@@ -8,7 +8,7 @@ function noticeIdOf(tag) {
   return id.length <= 200 && NOTICE_ID.test(id) ? id : null;
 }
 
-// 내 질문에 답이 달린 알림: tag `qe:<질문 id>`, url `<앱 주소>?notice=<공지 id>&focus=questions`.
+// 댓글 알림: tag `qe:<댓글 id>`, url `<앱 주소>?notice=<공지 id>&focus=questions`.
 // 팀원 모집 알림: tag `team:<모집 글 id>`, url `<앱 주소>?notice=<공지 id>&focus=team`. 같은 검사로 팀원 모집 구역을 연다.
 // 앱 주소(같은 출처·이 워커의 범위)이고 쿼리가 이 둘뿐일 때만 앱 안의 공지 구역으로 연다. 그 밖은 일반 알림처럼 검사한 주소로 간다.
 const QUESTION_TAG = /^qe:[0-9a-zA-Z-]{1,64}$/;

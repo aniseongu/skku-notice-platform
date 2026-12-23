@@ -697,7 +697,7 @@ function UsersPage() {
 }
 
 interface ReportRow { kind: 'question' | 'answer' | 'experience' | 'team'; post_id: string; body: string; notice_title: string | null; reports: number; last_reported_at: string | null; created_at: string; hidden_at: string | null }
-const KIND_LABEL: Record<ReportRow['kind'], string> = { question: '질문', answer: '답변', experience: '후기', team: '팀원 모집' };
+const KIND_LABEL: Record<ReportRow['kind'], string> = { question: '댓글', answer: '답글', experience: '예전 평가', team: '팀원 모집' };
 
 function ReportsPage() {
   const list = useAdminList<ReportRow>('reports', {});

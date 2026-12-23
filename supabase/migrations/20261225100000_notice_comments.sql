@@ -1,0 +1,237 @@
+-- 공지 댓글(2026-12-23 사용자 결정): 후기·질문 대신 댓글 하나. 저장은 qe_posts(kind='question')를 그대로 쓴다.
+--  * 이름은 글마다 고정된 익명 번호. 동아리 모집 글은 올린 사람이 '글쓴이', 승인된 운영진이 '운영진'이다.
+--    표시는 쓴 시점에 author_role로 남긴다(나중에 운영진이 돼도 예전 익명 댓글이 드러나지 않게).
+--  * 볼 수 없는 공지(club-flagged, 로그인 RLS와 같은 기준)는 읽기·쓰기 모두 안 된다.
+--  * 새 글은 사용자당 분당 2개. 답글 알림은 기존 경로, 동아리 글의 새 댓글은 글쓴이·운영진에게도 보낸다.
+-- 예전 웹·워커 호환: 함수 이름과 반환 열은 바꾸지 않는다.
+begin;
+set local lock_timeout = '3s';
+
+alter table public.qe_posts add column if not exists author_role text check (author_role in ('writer', 'operator'));
+
+create or replace function public.qe_notice_open(p_notice_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.platform_notices where id = p_notice_id and source_id <> 'club-flagged');
+$$;
+
+-- 글의 주인(글쓴이·운영진) 판정은 여기 한 곳이다. 비로그인 글쓴이를 붙일 때도 여기에 더한다. 한 사람은 한 줄, 운영진이 먼저다.
+create or replace function public.qe_notice_owners(p_notice_id text) returns table (user_id uuid, role text)
+language sql stable security definer set search_path = '' as $$
+  select o.user_id, 'operator'::text
+    from public.notice_club_meta m join public.club_operators o on o.club_id = m.club_id
+    where m.notice_id = p_notice_id
+  union all
+  select s.submitted_by, 'writer'::text
+    from public.club_submissions s
+    where s.notice_id = p_notice_id and not exists (
+      select 1 from public.notice_club_meta m join public.club_operators o on o.club_id = m.club_id
+      where m.notice_id = p_notice_id and o.user_id = s.submitted_by);
+$$;
+
+create or replace function public.qe_author_role(p_user uuid, p_notice_id text) returns text
+language sql stable security definer set search_path = '' as $$
+  select w.role from public.qe_notice_owners(p_notice_id) w where w.user_id = p_user limit 1;
+$$;
+
+-- 사용자 잠금 안에서 세므로 동시에 여러 번 보내도 분당 한도를 넘지 못한다.
+create or replace function public.qe_rate(p_user uuid, p_action text, p_day_limit int) returns void
+language plpgsql security definer set search_path = '' as $$
+declare action_time timestamptz;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('qe_user:' || p_user::text, 0));
+  action_time := clock_timestamp();
+  if (select count(*) from public.qe_actions where user_id = p_user and at > action_time - interval '1 minute') >= 10
+    or (p_action = 'create' and (select count(*) from public.qe_actions
+      where user_id = p_user and action = 'create' and at > action_time - interval '1 minute') >= 2)
+    or (select count(*) from public.qe_actions
+      where user_id = p_user and action = p_action and at > action_time - interval '1 day') >= p_day_limit then
+    raise exception 'qe_rate_limited' using errcode = 'P0001';
+  end if;
+  if p_action = 'create' and (select count(*) from public.qe_posts where user_id = p_user and deleted_at is null) >= 100 then
+    raise exception 'qe_limit_reached' using errcode = 'P0001';
+  end if;
+  insert into public.qe_actions(user_id, action, at) values (p_user, p_action, action_time);
+end $$;
+
+-- 목록·답글·신고·차단·알림이 모두 이 함수를 거친다.
+create or replace function public.qe_visible(p public.qe_posts, p_viewer uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select p.deleted_at is null
+    and (p.question_notice_id is null or public.qe_notice_open(p.question_notice_id))
+    and (p.user_id = p_viewer
+      or (p.hidden_at is null and not exists (
+        select 1 from public.qe_blocks
+        where (blocker_id = p.user_id and blocked_id = p_viewer)
+          or (blocker_id = p_viewer and blocked_id = p.user_id))));
+$$;
+
+create or replace function public.qe_create_question(p_notice_id text, p_body text, p_parent_id uuid default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  u uuid := public.qe_uid();
+  cleaned text := public.qe_checked_body(p_body, true);
+  new_id uuid;
+begin
+  perform public.qe_rate(u, 'create', 20);
+  -- Serializes per-notice counts and alias allocation, and holds off notice deletion.
+  perform 1 from public.platform_notices where id = p_notice_id for no key update;
+  if not found or not public.qe_notice_open(p_notice_id) then
+    raise exception 'qe_notice_not_found' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.qe_posts where question_notice_id = p_notice_id and user_id = u
+    and hidden_at > now() - interval '30 days') then
+    raise exception 'qe_hidden_recently' using errcode = 'P0001';
+  end if;
+  if p_parent_id is not null then
+    perform 1 from public.qe_posts p where p.id = p_parent_id and p.question_notice_id = p_notice_id
+      and p.parent_id is null and p.hidden_at is null and public.qe_visible(p, u) for no key update;
+    if not found then raise exception 'qe_parent_unavailable' using errcode = 'P0001'; end if;
+  end if;
+  if (select count(*) from public.qe_posts where question_notice_id = p_notice_id and deleted_at is null) >= 200 then
+    raise exception 'qe_limit_reached' using errcode = 'P0001';
+  end if;
+  insert into public.qe_question_aliases(notice_id, user_id, anon_no)
+  select p_notice_id, u, coalesce(max(anon_no), 0) + 1
+  from public.qe_question_aliases where notice_id = p_notice_id
+  on conflict (notice_id, user_id) do nothing;
+  insert into public.qe_posts(kind, user_id, question_notice_id, parent_id, body, author_role)
+  values ('question', u, p_notice_id, p_parent_id, cleaned, public.qe_author_role(u, p_notice_id))
+  returning id into new_id;
+  return new_id;
+end $$;
+
+-- 상세를 열 때 한 번 부른다. 작성자 식별자는 내보내지 않는다. 글쓴이·운영진 댓글에는 익명 번호도 없다.
+create or replace function public.qe_list_comments(p_notice_id text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := public.qe_uid(); items jsonb;
+begin
+  if not public.qe_notice_open(p_notice_id) then
+    return jsonb_build_object('open', false);
+  end if;
+  with visible as materialized (
+    select p.* from public.qe_posts p where p.question_notice_id = p_notice_id and public.qe_visible(p, u)
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', p.id, 'parent_id', par.id, 'body', p.body,
+      'anon_no', case when p.author_role is null then a.anon_no end, 'role', p.author_role,
+      'created_at', p.created_at, 'mine', p.user_id = u, 'hidden', p.hidden_at is not null,
+      'detached', p.parent_id is not null and par.id is null) order by p.created_at, p.id), '[]'::jsonb)
+    into items
+  from visible p
+  join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
+  left join visible par on par.id = p.parent_id
+  where p.parent_id is null or par.id is not null or p.user_id = u;
+  return jsonb_build_object('open', true,
+    'viewer_role', public.qe_author_role(u, p_notice_id),
+    'has_operator', exists (select 1 from public.notice_club_meta m
+      join public.club_operators o on o.club_id = m.club_id where m.notice_id = p_notice_id),
+    'comments', items);
+end $$;
+
+create or replace function public.qe_edit(p_post_id uuid, p_body text, p_satisfaction int default null, p_learning int default null,
+  p_difficulty int default null, p_participated boolean default false)
+returns void language plpgsql security definer set search_path = '' as $$
+declare u uuid := public.qe_uid(); post_kind text; cleaned text;
+begin
+  perform public.qe_rate(u, 'edit', 60);
+  select kind into post_kind from public.qe_posts
+    where id = p_post_id and user_id = u and deleted_at is null and hidden_at is null
+      and (question_notice_id is null or public.qe_notice_open(question_notice_id)) for no key update;
+  if not found then raise exception 'qe_not_found' using errcode = 'P0001'; end if;
+  cleaned := public.qe_checked_body(p_body, post_kind = 'question');
+  if post_kind = 'experience' then
+    perform public.qe_check_ratings(p_satisfaction, p_learning, p_difficulty);
+  elsif p_satisfaction is not null or p_learning is not null or p_difficulty is not null or p_participated is true then
+    raise exception 'qe_invalid_input' using errcode = '22023';
+  end if;
+  update public.qe_posts set body = cleaned, satisfaction = p_satisfaction, learning = p_learning,
+    difficulty = p_difficulty, participated = coalesce(p_participated, false) where id = p_post_id;
+end $$;
+
+-- 알림 대상: ① 내 댓글에 달린 답글(기존) ② 동아리 모집 글의 새 댓글 → 글쓴이·운영진(①과 겹치면 ①만).
+-- ②의 question_id는 그 기기·그 글에서 가장 오래된 대기 댓글이라 한 글의 새 댓글은 알림 하나로 묶인다.
+create or replace function public.question_reply_push_ready(p_now timestamptz default statement_timestamp())
+returns table (
+  user_id uuid, subscription_id uuid, question_id uuid, answer_id uuid,
+  notice_id text, title text, endpoint text, p256dh text, auth_secret text
+) language sql stable security definer set search_path = '' as $$
+  with event as (
+    select q.user_id as recipient, a.id as answer_id, q.id as question_id, q.question_notice_id as notice_id
+    from public.qe_posts a
+    join public.qe_posts q on q.id = a.parent_id and q.question_notice_id = a.question_notice_id
+    where q.kind = 'question' and q.parent_id is null and q.deleted_at is null and q.hidden_at is null
+      and a.kind = 'question' and a.user_id <> q.user_id
+      and a.created_at >= p_now - interval '24 hours' and a.created_at <= p_now
+      and a.hidden_at is null and public.qe_visible(a, q.user_id)
+    union all
+    select w.user_id, c.id, null::uuid, c.question_notice_id
+    from public.qe_posts c
+    cross join lateral public.qe_notice_owners(c.question_notice_id) w
+    left join public.qe_posts parent on parent.id = c.parent_id
+    where c.kind = 'question' and c.user_id <> w.user_id
+      and c.created_at >= p_now - interval '24 hours' and c.created_at <= p_now
+      and c.hidden_at is null and public.qe_visible(c, w.user_id)
+      and (c.parent_id is null or (parent.user_id <> w.user_id
+        and parent.hidden_at is null and public.qe_visible(parent, w.user_id)))
+  )
+  select e.recipient, d.id,
+    coalesce(e.question_id, first_value(e.answer_id) over (
+      partition by d.id, e.notice_id, e.question_id is null order by a.created_at, a.id)),
+    e.answer_id, n.id, n.title, d.endpoint, d.p256dh, d.auth_secret
+  from event e
+  join public.qe_posts a on a.id = e.answer_id
+  join public.platform_notices n on n.id = e.notice_id
+  -- Turning device notifications off deletes the subscription row, as with existing pushes.
+  join public.user_push_subscriptions d on d.user_id = e.recipient
+  left join public.user_preferences pref on pref.user_id = e.recipient
+  left join public.question_reply_push_history h on h.subscription_id = d.id and h.answer_id = e.answer_id
+  -- 이 기기를 등록하기 전에 달린 글은 새 알림이 아니다(기기를 새로 등록한 직후 과거 댓글 폭주 방지).
+  where a.created_at >= d.created_at
+    and coalesce(pref.notify_question_replies, true)
+    -- Quiet hours do not consume the comment; it is eligible after quiet hours, within the 24h window.
+    and not public.push_quiet_now(pref.quiet_start, pref.quiet_end, p_now)
+    and (h.answer_id is null or (h.status in ('pending', 'failed') and h.attempt_count < 3
+      and h.updated_at < statement_timestamp() - interval '30 minutes'));
+$$;
+
+-- 반환에 kind만 더한다(예전 워커는 무시한다).
+create or replace function public.claim_question_reply_push(
+  p_user_id uuid, p_subscription_id uuid, p_question_id uuid,
+  p_now timestamptz default statement_timestamp()
+) returns jsonb language sql volatile security definer set search_path = '' as $$
+  with candidate as materialized (
+    select r.* from public.question_reply_push_ready(p_now) r
+    where r.user_id = p_user_id and r.subscription_id = p_subscription_id and r.question_id = p_question_id
+  ), token as materialized (
+    select gen_random_uuid() as id
+  ), claimed as (
+    insert into public.question_reply_push_history as h
+      (user_id, subscription_id, answer_id, claim_token, updated_at)
+    select c.user_id, c.subscription_id, c.answer_id, t.id, statement_timestamp()
+    from candidate c cross join token t
+    order by c.answer_id
+    on conflict (subscription_id, answer_id) do update
+      set status = 'pending', attempt_count = h.attempt_count + 1,
+          claim_token = excluded.claim_token, updated_at = statement_timestamp()
+      where h.user_id = excluded.user_id and h.status in ('pending', 'failed') and h.attempt_count < 3
+        and h.updated_at < statement_timestamp() - interval '30 minutes'
+    returning h.answer_id, h.claim_token
+  )
+  select jsonb_build_object(
+    'claim_token', claimed.claim_token, 'user_id', c.user_id, 'subscription_id', c.subscription_id,
+    'question_id', c.question_id, 'notice_id', c.notice_id, 'title', c.title,
+    'endpoint', c.endpoint, 'p256dh', c.p256dh, 'auth_secret', c.auth_secret,
+    'answer_count', count(*)::integer,
+    'kind', case when exists (select 1 from public.qe_posts p where p.id = c.question_id and p.user_id = c.user_id)
+      then 'reply' else 'club_comment' end
+  )
+  from candidate c join claimed on claimed.answer_id = c.answer_id
+  group by claimed.claim_token, c.user_id, c.subscription_id, c.question_id, c.notice_id, c.title,
+           c.endpoint, c.p256dh, c.auth_secret;
+$$;
+
+revoke all on function public.qe_notice_open(text), public.qe_notice_owners(text), public.qe_author_role(uuid, text),
+  public.qe_list_comments(text) from public, anon, authenticated, service_role;
+grant execute on function public.qe_list_comments(text) to authenticated;
+
+commit;

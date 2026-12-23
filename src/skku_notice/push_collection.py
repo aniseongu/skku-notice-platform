@@ -447,7 +447,11 @@ def question_reply_url(app_url: str, notice_id: str) -> str | None:
 
 def compose_question_reply(candidate: dict) -> tuple[str, str]:
     count = candidate["answer_count"]
-    body = "내 질문에 새 답이 달렸어요" if count == 1 else f"새 답 {count}개가 달렸어요"
+    # kind는 댓글 migration(20261225100000) 뒤에만 온다. 없으면 내 댓글의 답글이다.
+    if candidate.get("kind") == "club_comment":
+        body = "동아리 모집 글에 새 댓글이 달렸어요" if count == 1 else f"새 댓글 {count}개가 달렸어요"
+    else:
+        body = "내 댓글에 새 답글이 달렸어요" if count == 1 else f"새 답글 {count}개가 달렸어요"
     return candidate["title"], body
 
 

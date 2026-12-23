@@ -422,7 +422,7 @@ test('waitUntil work is capped so a stuck task cannot keep the old worker busy',
 test('a question-reply alert opens the app notice with the question section focus', async () => {
   const w = worker();
   const url = `${w.scope}?notice=skku-notice01%2F12345&focus=questions`;
-  await w.push({ title: '장학 안내', body: '내 질문에 새 답이 달렸어요', url, tag: 'qe:7f3c2a10-1111-4222-8333-444455556666' });
+  await w.push({ title: '장학 안내', body: '내 댓글에 새 답글이 달렸어요', url, tag: 'qe:7f3c2a10-1111-4222-8333-444455556666' });
   const notification = w.notifications.at(-1);
   assert.equal(notification.data.notice, 'skku-notice01/12345');
   assert.equal(notification.data.focus, 'questions');
