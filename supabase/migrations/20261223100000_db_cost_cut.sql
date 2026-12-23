@@ -70,7 +70,7 @@ begin
     join public.user_source_subscriptions us on us.source_id = p.twin_source
     where p.twin_earlier and not p.twin_external
   ), src as (
-    select t.user_id, p.twin as to_id, t.verdict, t.reason, t.model, t.created_at, t.summary,
+    select t.user_id, p.twin as to_id, p.first_seen as mf, p.id as mid, t.verdict, t.reason, t.model, t.created_at, t.summary,
            t.deadline, t.deadline_kind, t.deadline_checked
     from public.user_notice_judgments t
     join pairs p on p.id = t.notice_id and p.twin_earlier
@@ -82,7 +82,7 @@ begin
     limit greatest(coalesce(p_limit, 200), 0)
   ), ins as (
     insert into public.user_notice_judgments (user_id, notice_id, verdict, reason, model, created_at, summary, deadline, deadline_kind, deadline_checked)
-    select distinct on (user_id, to_id) user_id, to_id, verdict, reason, model, created_at, summary, deadline, deadline_kind, deadline_checked from src
+    select distinct on (user_id, to_id) user_id, to_id, verdict, reason, model, created_at, summary, deadline, deadline_kind, deadline_checked from src order by user_id, to_id, mf, mid
     on conflict do nothing returning 1
   ) select count(*) into a from ins;
 
@@ -93,7 +93,7 @@ begin
     join public.user_source_subscriptions us on us.source_id = p.twin_source
     where p.twin_earlier and not p.twin_external
   ), src as (
-    select t.user_id, p.twin as to_id, t.title, t.body, t.model, t.attempts, t.updated_at
+    select t.user_id, p.twin as to_id, p.first_seen as mf, p.id as mid, t.title, t.body, t.model, t.attempts, t.updated_at
     from public.user_notice_translations t
     join pairs p on p.id = t.notice_id and p.twin_earlier
     where t.user_id not in (select unnest(p_dormant_users))
@@ -105,7 +105,7 @@ begin
     limit greatest(coalesce(p_limit, 200), 0)
   ), ins as (
     insert into public.user_notice_translations (user_id, notice_id, title, body, model, attempts, updated_at)
-    select distinct on (user_id, to_id) user_id, to_id, title, body, model, attempts, updated_at from src
+    select distinct on (user_id, to_id) user_id, to_id, title, body, model, attempts, updated_at from src order by user_id, to_id, mf, mid
     on conflict do nothing returning 1
   ) select count(*) into b from ins;
 
@@ -116,7 +116,7 @@ begin
     join public.user_source_subscriptions us on us.source_id = p.twin_source
     where p.twin_earlier and not p.twin_external
   ), src as (
-    select t.user_id, p.twin as to_id, t.status, t.requested_at, t.input_hash, t.ruleset_version, t.extractor_version,
+    select t.user_id, p.twin as to_id, p.first_seen as mf, p.id as mid, t.status, t.requested_at, t.input_hash, t.ruleset_version, t.extractor_version,
            t.ai_status, t.model, t.department, t.university_3p, t.facts, t.assessed_at
     from public.user_notice_graduation_assessments t
     join pairs p on p.id = t.notice_id and p.twin_earlier
@@ -131,7 +131,7 @@ begin
     insert into public.user_notice_graduation_assessments (user_id, notice_id, status, requested_at, input_hash, ruleset_version,
       extractor_version, ai_status, model, department, university_3p, facts, assessed_at)
     select distinct on (user_id, to_id) user_id, to_id, status, requested_at, input_hash, ruleset_version, extractor_version,
-      ai_status, model, department, university_3p, facts, assessed_at from src
+      ai_status, model, department, university_3p, facts, assessed_at from src order by user_id, to_id, mf, mid
     on conflict do nothing returning 1
   ) select count(*) into c from ins;
 
