@@ -60,6 +60,7 @@ const MESSAGES: Record<string, string> = {
   qe_not_found: '찾을 수 없는 댓글이에요. 새로 고쳐 주세요',
   qe_not_available: '지금은 할 수 없는 일이에요',
   qe_hidden_recently: '잠시 동안은 댓글을 쓸 수 없어요',
+  qe_role_ended: '운영진이 아니어서 고칠 수 없어요. 지울 수는 있어요',
   qe_limit_reached: '더 이상 댓글을 쓸 수 없어요',
   qe_rate_limited: '너무 빨라요. 잠시 뒤에 다시 해 주세요',
   qe_unauthenticated: '로그인한 뒤에 다시 해 주세요',
@@ -79,7 +80,7 @@ export function qeErrorMessage(error: unknown): string {
 /** 댓글 RPC가 운영에 아직 없을 때(함수·표 없음)의 오류인지. 일시적인 오류와 구분한다. */
 export function isQeUnavailable(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return code === '42883' || code === '42P01' || code === 'PGRST202';
+  return code === '42883' || code === '42P01';
 }
 
 async function same(guard: AccountGuard): Promise<void> { if (!await guard()) throw new AccountChanged(); }

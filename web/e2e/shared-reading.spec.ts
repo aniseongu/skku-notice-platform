@@ -28,7 +28,7 @@ test('guest sharing shows only public data and connects locked actions to the ri
   await expect(page.getByRole('link', { name: /장학 안내.pdf/ })).toHaveAttribute('href', 'https://www.skku.edu/file');
   await expect(page.getByRole('link', { name: '원문 보기' })).toBeVisible();
   await expect(page.getByRole('button', { name: '로그인하고 내 진행 상태 기록하기' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '로그인하고 질문·후기 보기' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '로그인하고 댓글 보기' })).toBeVisible();
   await expect(page.locator('.notice-preview .summary, .share-subscription, notice-rows-screen')).toHaveCount(0);
   if (wide(page)) {
     await expect(page.locator('.notice-preview > .sidebar')).toBeVisible();

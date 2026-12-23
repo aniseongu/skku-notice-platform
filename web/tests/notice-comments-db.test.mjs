@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './storage-fixture.mjs';
+
+// 공지 댓글: 익명 번호, 글쓴이·운영진 표시, 분당 2개, 숨긴 공지, 비로그인 거부, 동아리 글 새 댓글 알림.
+const dir = new URL('../../supabase/migrations/', import.meta.url);
+const [writer, operator, reader, other] = [1, 2, 3, 4].map((n) => `00000000-0000-0000-0000-00000000000${n}`);
+const post = 'club-campus/1';
+const school = 'school/1';
+
+async function setup(t) {
+  const db = new PGlite();
+  await installStorageFixture(db);
+  t.after(() => db.close());
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create schema extensions; create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    grant usage on schema auth to authenticated;
+    insert into auth.users values ('${writer}'),('${operator}'),('${reader}'),('${other}');`);
+  for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+  await db.exec(`
+    insert into platform_sources(id,name,url) values ('school','학교','https://www.skku.edu/notice') on conflict do nothing;
+    insert into platform_sources(id,name,url) values ('club-campus','교내 동아리','https://example.test/c'),('club-flagged','숨김','https://example.test/f') on conflict do nothing;
+    insert into platform_notices(id,source_id,article_no,title,url,posted_on,first_seen) values
+      ('${school}','school','1','학교 공지','https://www.skku.edu/1','2026-12-01',now()),
+      ('${post}','club-campus','1','패거리 부원 모집','https://example.test/1','2026-12-01',now());
+    insert into clubs(name,kind,source_url) values ('패거리','central','https://x');
+    insert into notice_club_meta(notice_id,club_id,category,origin,origin_post_id)
+      select '${post}', id, 'central', 'submitted', '1' from clubs where name='패거리';
+    insert into club_submissions(notice_id,submitted_by,name_key) values ('${post}','${writer}','패거리');`);
+  return db;
+}
+
+const rows = async (db, sql, args = []) => (await db.query(sql, args)).rows;
+const value = async (db, sql, args = []) => (await rows(db, sql, args))[0].value;
+const as = async (db, user = '', role = 'authenticated') => {
+  await db.exec(`reset role; set role ${role}`);
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [user]);
+};
+const admin = (db) => db.exec('reset role');
+const raw = (db, body = '댓글', parent = null, notice = post) => value(db, 'select qe_create_question($1,$2,$3) as value', [notice, body, parent]);
+/** 앞선 기록을 1분 밖으로 밀고 그 사용자로 쓴다(분당 제한은 따로 본다). */
+const write = async (db, user, body = '댓글', parent = null, notice = post) => {
+  await admin(db);
+  await db.query("update qe_actions set at = at - interval '61 seconds' where user_id = $1", [user]);
+  await as(db, user);
+  return raw(db, body, parent, notice);
+};
+const list = async (db, user, notice = post) => {
+  await as(db, user);
+  return value(db, 'select qe_list_comments($1) as value', [notice]);
+};
+const operate = async (db) => { await admin(db); await db.exec(`insert into club_operators(club_id,user_id) select id,'${operator}' from clubs where name='패거리'`); };
+
+test('writer and operator are labelled, others get fixed per-notice numbers and no identifiers leak', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const q = await write(db, reader, '언제 모여요?');
+  const answer = await write(db, writer, '수요일이에요', q);
+  await write(db, operator, '환영해요');
+  await write(db, other, '저도 궁금해요');
+  await write(db, reader, '한 번 더');
+  const seen = await list(db, reader);
+  assert.deepEqual(Object.keys(seen).sort(), ['comments', 'has_operator', 'open', 'viewer_role']);
+  assert.deepEqual([seen.open, seen.has_operator, seen.viewer_role], [true, true, null]);
+  assert.deepEqual(seen.comments.map((c) => [c.role, c.anon_no, c.mine]), [[null, 1, true], ['writer', null, false], ['operator', null, false], [null, 2, false], [null, 1, true]]);
+  assert.deepEqual(Object.keys(seen.comments[0]).sort(), ['anon_no', 'body', 'created_at', 'detached', 'hidden', 'id', 'mine', 'parent_id', 'role']);
+  const wire = JSON.stringify(seen);
+  for (const id of [writer, operator, reader, other]) assert.equal(wire.includes(id), false);
+  assert.equal((await list(db, writer)).viewer_role, 'writer');
+  assert.equal((await list(db, operator)).viewer_role, 'operator');
+  // 지워도 번호는 그대로이고, 같은 사람이 다시 쓰면 같은 번호다. 다른 글에서는 새로 1번부터.
+  await as(db, reader);
+  await db.query('select qe_delete($1)', [q]);
+  await write(db, reader, '다시');
+  const after = await list(db, other);
+  assert.equal(after.comments.filter((c) => c.anon_no === 1).length, 2);
+  assert.equal(after.comments.find((c) => c.anon_no === 2).mine, true);
+  assert.equal(after.comments.some((c) => c.id === answer), false);   // 지운 댓글의 답글은 쓴 사람에게만 남는다
+  assert.equal((await list(db, writer)).comments.find((c) => c.id === answer).detached, true);
+  await write(db, other, '학교 공지 댓글', null, school);
+  assert.deepEqual((await list(db, reader, school)).comments.map((c) => [c.anon_no, c.role]), [[1, null]]);
+  assert.equal((await list(db, writer, school)).viewer_role, null);   // 다른 글에서는 글쓴이가 아니다
+});
+
+test('the role is stamped when writing: becoming an operator does not reveal earlier anonymous comments', async (t) => {
+  const db = await setup(t);
+  await write(db, operator, '아직 운영진이 아니에요');
+  assert.equal((await list(db, reader)).has_operator, false);
+  await operate(db);
+  await write(db, operator, '이제 운영진이에요');
+  assert.deepEqual((await list(db, reader)).comments.map((c) => c.role), [null, 'operator']);
+});
+
+test('two new posts a minute per account, also when sent at once', async (t) => {
+  const db = await setup(t);
+  await as(db, reader);
+  const results = await Promise.allSettled([raw(db), raw(db), raw(db), raw(db)]);
+  assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled', 'rejected', 'rejected']);
+  assert.match(results[2].reason.message, /qe_rate_limited/);
+  await assert.rejects(raw(db, '다른 글도', null, school), { message: 'qe_rate_limited' });
+  await as(db, other);
+  await raw(db);
+  await admin(db);
+  await db.query("update qe_actions set at = at - interval '61 seconds' where user_id = $1", [reader]);
+  await as(db, reader);
+  await raw(db);
+});
+
+test('a hidden notice allows neither reading nor writing, not even by id', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const q = await write(db, reader);
+  const reply = await write(db, writer, '답', q);
+  await admin(db);
+  await db.query("update platform_notices set source_id='club-flagged' where id=$1", [post]);
+  for (const user of [reader, writer, other]) assert.deepEqual(await list(db, user), { open: false });
+  await assert.rejects(write(db, other), { message: 'qe_notice_not_found' });
+  await assert.rejects(write(db, other, '답', q), { message: 'qe_notice_not_found' });
+  await as(db, reader);
+  await assert.rejects(db.query('select qe_edit($1,$2)', [q, '고침']), { message: 'qe_not_found' });
+  await assert.rejects(db.query('select qe_report($1)', [reply]), { message: 'qe_not_available' });
+  await assert.rejects(db.query('select qe_block_author($1)', [reply]), { message: 'qe_not_available' });
+  assert.deepEqual(await rows(db, 'select * from qe_list_questions($1)', [post]), []);
+});
+
+test('anon and helper functions are refused; tables stay closed', async (t) => {
+  const db = await setup(t);
+  await as(db, '', 'anon');
+  for (const sql of [`select qe_list_comments('${post}')`, `select qe_create_question('${post}','x')`, 'select * from qe_posts']) {
+    await assert.rejects(db.query(sql), { code: '42501' });
+  }
+  await as(db, reader);
+  for (const sql of [`select qe_notice_open('${post}')`, `select * from qe_notice_owners('${post}')`,
+    `select qe_author_role('${writer}','${post}')`, 'select author_role from qe_posts']) {
+    await assert.rejects(db.query(sql), { code: '42501' });
+  }
+  await as(db);
+  await assert.rejects(db.query(`select qe_list_comments('${post}')`), { message: 'qe_unauthenticated' });
+});
+
+test('blocking and reporting apply to labelled comments too, and the admin queue can act on them', async (t) => {
+  const db = await setup(t);
+  const c = await write(db, writer, '광고예요');
+  await as(db, reader);
+  await db.query('select qe_block_author($1)', [c]);
+  assert.deepEqual((await list(db, reader)).comments, []);
+  for (const user of [operator, other]) { await as(db, user); await db.query('select qe_report($1)', [c]); }
+  await admin(db);
+  await db.query('insert into admin_users(user_id) values ($1)', [other]);
+  await as(db, other);
+  const [row] = await rows(db, 'select kind, post_id, reports from admin_list_reports()');
+  assert.deepEqual([row.kind, row.post_id, row.reports], ['question', c, 2]);
+  await db.query("select admin_set_hidden('question',$1,true)", [c]);
+  assert.deepEqual((await list(db, operator)).comments, []);
+  assert.equal((await list(db, writer)).comments[0].hidden, true);
+});
+
+test('a new comment on a club post reaches its writer and operators once, without duplicating reply alerts', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const device = async (user, suffix) => value(db, `insert into user_push_subscriptions(user_id,endpoint,p256dh,auth_secret,created_at)
+    values ($1,$2,$3,$4,now() - interval '1 day') returning id as value`,
+  [user, `https://fcm.googleapis.com/fcm/send/${suffix}`, 'A'.repeat(87), 'A'.repeat(22)]);
+  const dW = await device(writer, 'w'); await device(operator, 'o'); await device(reader, 'r'); await device(other, 'x');
+  const service = async (sql, args) => { await as(db, '', 'service_role'); return rows(db, sql, args); };
+  const candidates = () => service('select * from list_question_reply_push_candidates(20)');
+  const claim = async (c) => (await service('select claim_question_reply_push($1,$2,$3) as value', [c.user_id, c.subscription_id, c.question_id]))[0].value;
+
+  const first = await write(db, reader, '첫 댓글');
+  await write(db, other, '둘째 댓글');
+  let found = await candidates();
+  assert.deepEqual(found.map((c) => [c.user_id, c.question_id, c.answer_count]).sort(), [[writer, first, 2], [operator, first, 2]].sort());
+  for (const c of found) assert.equal((await claim(c)).kind, 'club_comment');
+  assert.deepEqual(await candidates(), []);
+
+  // 글쓴이 댓글에 달린 답글은 '답글' 한 번만, 운영진에게는 새 댓글로.
+  const mine = await write(db, writer, '모집 안내');
+  await admin(db);
+  await db.exec('delete from question_reply_push_history');
+  await db.query("update qe_posts set created_at = now() - interval '2 days' where id <> $1", [mine]);
+  const reply = await write(db, reader, '질문 있어요', mine);
+  found = await candidates();
+  const forWriter = found.filter((c) => c.user_id === writer);
+  assert.deepEqual(forWriter.map((c) => [c.subscription_id, c.question_id, c.answer_count]), [[dW, mine, 1]]);
+  assert.equal((await claim(forWriter[0])).kind, 'reply');
+  const forOperator = found.find((c) => c.user_id === operator);
+  assert.equal(forOperator.answer_count, 2);   // 모집 안내와 그 답글
+  assert.equal(found.some((c) => c.user_id === reader || c.user_id === other), false);
+  assert.ok(reply);
+
+  // 알림 끔, 차단, 숨긴 공지는 보내지 않는다.
+  await admin(db);
+  await db.query('insert into user_preferences(user_id,notify_question_replies) values ($1,false)', [operator]);
+  assert.equal((await candidates()).some((c) => c.user_id === operator), false);
+  await admin(db);
+  await db.exec('delete from user_preferences; delete from question_reply_push_history');
+  await db.query('insert into qe_blocks(blocker_id,blocked_id) values ($1,$2)', [operator, reader]);
+  assert.equal((await candidates()).find((c) => c.user_id === operator).answer_count, 1);
+  await admin(db);
+  await db.query("update platform_notices set source_id='club-flagged' where id=$1", [post]);
+  assert.deepEqual(await candidates(), []);
+});
+
+const post2 = 'club-campus/2';
+/** 같은 동아리의 두 번째 모집 글. */
+const secondPost = async (db) => {
+  await admin(db);
+  await db.exec(`insert into platform_notices(id,source_id,article_no,title,url,posted_on,first_seen)
+      values ('${post2}','club-campus','2','패거리 추가 모집','https://example.test/2','2026-12-02',now());
+    insert into notice_club_meta(notice_id,club_id,category,origin,origin_post_id)
+      select '${post2}', id, 'central', 'submitted', '2' from clubs where name='패거리';`);
+};
+const bodies = async (db, user, notice = post) => (await list(db, user, notice)).comments.map((c) => c.body).sort();
+const block = async (db, user, id) => { await as(db, user); return value(db, 'select qe_block_author($1) as value', [id]); };
+
+test('an ended operator can delete but no longer edit an 운영진 comment, and the label stays', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const c = await write(db, operator, '수요일에 모여요');
+  await as(db, operator);
+  await db.query('select qe_edit($1,$2)', [c, '목요일에 모여요']);
+  await admin(db);
+  await db.exec('delete from club_operators');
+  await as(db, operator);
+  await assert.rejects(db.query('select qe_edit($1,$2)', [c, '광고']), { message: 'qe_role_ended' });
+  assert.deepEqual((await list(db, reader)).comments.map((x) => [x.body, x.role]), [['목요일에 모여요', 'operator']]);
+  await as(db, operator);
+  await db.query('select qe_delete($1)', [c]);
+  await admin(db);
+  // 확인과 수정이 겹칠 때: 자격 행을 잠그고 고친다(PGlite는 연결이 하나라 정의로 확인).
+  assert.match(await value(db, "select pg_get_functiondef('qe_edit(uuid,text,int,int,int,boolean)'::regprocedure) as value"), /for share of o/);
+});
+
+test('leaving the operators never fills an anonymous number gap, and old RPCs never number labelled comments', async (t) => {
+  const db = await setup(t);
+  await write(db, operator, '예전 익명');            // 익명 1
+  await operate(db);
+  await write(db, operator, '운영진 댓글');
+  await write(db, writer, '글쓴이 댓글');
+  await as(db, reader);
+  const legacy = await rows(db, 'select body, anon_no from qe_list_questions($1)', [post]);
+  assert.deepEqual(legacy.map((r) => [r.body, r.anon_no]), [['예전 익명', 1]]);
+  await admin(db);
+  await db.exec('delete from club_operators; delete from qe_posts; delete from qe_question_aliases');
+  await operate(db);
+  await write(db, reader, '먼저 온 익명');           // 익명 1
+  await write(db, operator, '운영진으로 처음');       // 번호를 갖지 않는다
+  await write(db, other, '나중 익명');               // 익명 2
+  await admin(db);
+  await db.exec('delete from club_operators');
+  await write(db, operator, '그만둔 뒤');             // 새 번호 3 (빈자리를 채우지 않는다)
+  assert.deepEqual((await list(db, reader)).comments.map((c) => c.anon_no), [1, null, 2, 3]);
+});
+
+test('blocking never links one person across notices or across labelled and anonymous comments', async (t) => {
+  const db = await setup(t);
+  await secondPost(db);
+  // operator: 운영진이 되기 전 익명 댓글(학교 공지·동아리 글), 된 뒤 운영진 댓글 두 글.
+  const anonSchool = await write(db, operator, '학교 익명', null, school);
+  await write(db, operator, '모집 익명');
+  await operate(db);
+  const label1 = await write(db, operator, '운영진 1');
+  await write(db, operator, '운영진 2', null, post2);
+  const a = await block(db, reader, label1);
+  assert.deepEqual(await bodies(db, reader), ['모집 익명']);
+  assert.deepEqual(await bodies(db, reader, post2), []);       // 같은 동아리의 운영진 댓글
+  assert.deepEqual(await bodies(db, reader, school), ['학교 익명']);
+  const b = await block(db, reader, anonSchool);
+  assert.notEqual(a, b);
+  assert.deepEqual(await bodies(db, reader, school), []);
+  assert.deepEqual(await bodies(db, reader), ['모집 익명']);     // 익명 차단은 그 공지 안에서만
+  await as(db, reader);
+  assert.equal((await rows(db, 'select * from qe_list_blocks()')).length, 2);
+  await db.query('select qe_unblock($1)', [a]);
+  await db.query('select qe_unblock($1)', [b]);
+
+  // 반대로 익명 댓글을 차단해도 운영진 댓글은 그대로다.
+  await block(db, reader, anonSchool);
+  assert.deepEqual(await bodies(db, reader), ['모집 익명', '운영진 1']);
+  assert.deepEqual(await bodies(db, reader, post2), ['운영진 2']);
+});
+
+test('the blocked side, replies, reports and alerts use the same block scope', async (t) => {
+  const db = await setup(t);
+  const mineSchool = await write(db, reader, '내 학교 댓글', null, school);
+  const minePost = await write(db, reader, '내 모집 댓글');
+  const theirs = await write(db, other, '상대 학교 댓글', null, school);
+  await write(db, other, '상대 모집 댓글');
+  await block(db, reader, theirs);
+  // 차단당한 쪽도 그 공지에서만 안 보인다.
+  assert.deepEqual(await bodies(db, other, school), ['상대 학교 댓글']);
+  assert.deepEqual(await bodies(db, other), ['내 모집 댓글', '상대 모집 댓글']);
+  await assert.rejects(write(db, other, '답', mineSchool, school), { message: 'qe_parent_unavailable' });
+  await as(db, other);
+  await assert.rejects(db.query('select qe_report($1)', [mineSchool]), { message: 'qe_not_available' });
+  await db.query('select qe_report($1)', [minePost]);
+  await admin(db);
+  await db.query(`insert into user_push_subscriptions(user_id,endpoint,p256dh,auth_secret,created_at)
+    values ($1,'https://fcm.googleapis.com/fcm/send/r',$2,$3,now() - interval '1 day')`, [reader, 'A'.repeat(87), 'A'.repeat(22)]);
+  await write(db, other, '모집 답글', minePost);
+  await as(db, '', 'service_role');
+  assert.equal((await rows(db, 'select * from list_question_reply_push_candidates(20)')).length, 1);
+});

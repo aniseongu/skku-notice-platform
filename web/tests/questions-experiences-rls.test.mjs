@@ -108,7 +108,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and left(p.proname, 3) = 'qe_'
   `);
-  assert.equal(functions.length, 21);
+  assert.equal(functions.length, 22);
   for (const functionInfo of functions) {
     assert.equal(functionInfo.prosecdef, true, functionInfo.proname);
     assert.deepEqual(functionInfo.proconfig, ['search_path=""'], functionInfo.proname);
@@ -285,12 +285,17 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
   assert.equal((await rows(db, 'select id from team_list_posts($1)', [notice]))[0].id, team);
   await db.query('select team_unblock($1)', [blockId]);
   assert.deepEqual(await questions(db), []);
+  // 댓글 차단은 평가로 번지지 않는다(다른 곳의 글이 함께 사라지면 같은 사람임이 드러난다). 평가는 따로 차단한다.
+  assert.deepEqual((await experiences(db)).satisfaction, { count: 2, average: 3 });
+  const reviewBlockId = await block(db, review);
+  assert.notEqual(reviewBlockId, blockId);
   assert.deepEqual((await experiences(db)).satisfaction, { count: 1, average: 1 });
   await rejects(report(db, review), 'qe_not_available');
   await rejects(question(db, '차단된 질문에 답변', root), 'qe_parent_unavailable');
   await as(db, A);
   assert.deepEqual(await rows(db, 'select * from qe_list_blocks()'), []);
   await db.query('select qe_unblock($1)', [blockId]);
+  await db.query('select qe_unblock($1)', [reviewBlockId]);
   assert.deepEqual((await experiences(db)).satisfaction, { count: 1, average: 5 });
   await as(db, C);
   assert.equal((await experiences(db)).count, 2);
@@ -300,6 +305,7 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
   const [{ id: teamBlockId }] = await rows(db, 'select id from team_list_blocks()');
   assert.notEqual(teamBlockId, blockId);
   await db.query('select qe_unblock($1)', [blockId]);
+  await db.query('select qe_unblock($1)', [reviewBlockId]);
   await db.query('select qe_unblock($1)', [teamBlockId]);
   assert.deepEqual(await rows(db, 'select * from qe_list_blocks()'), []);
   assert.deepEqual(await rows(db, 'select id from team_list_posts($1)', [notice]), []);

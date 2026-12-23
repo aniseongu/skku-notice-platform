@@ -2,6 +2,8 @@
 --  * 이름은 글마다 고정된 익명 번호. 동아리 모집 글은 올린 사람이 '글쓴이', 승인된 운영진이 '운영진'이다.
 --    표시는 쓴 시점에 author_role로 남긴다(나중에 운영진이 돼도 예전 익명 댓글이 드러나지 않게).
 --  * 볼 수 없는 공지(club-flagged, 로그인 RLS와 같은 기준)는 읽기·쓰기 모두 안 된다.
+--  * 신원이 이어지지 않게: 익명 번호는 익명으로 쓸 때만 받고, 차단은 그 공지(운영진이면 그 동아리) 안에서
+--    표시 있는 댓글과 익명 댓글을 따로 막는다. 운영진 자격이 끝나면 운영진 댓글은 지우기만 된다.
 --  * 새 글은 사용자당 분당 2개. 답글 알림은 기존 경로, 동아리 글의 새 댓글은 글쓴이·운영진에게도 보낸다.
 -- 예전 웹·워커 호환: 함수 이름과 반환 열은 바꾸지 않는다.
 begin;
@@ -53,17 +55,55 @@ begin
   insert into public.qe_actions(user_id, action, at) values (p_user, p_action, action_time);
 end $$;
 
--- 목록·답글·신고·차단·알림이 모두 이 함수를 거친다.
+-- 차단이 신원 확인 창구가 되지 않게 범위를 나눈다. 익명 n:<공지>, 글쓴이 w:<공지>, 운영진 o:<동아리>, 예전 평가 e:<묶음>.
+alter table public.qe_blocks add column if not exists scope text not null default '';
+alter table public.qe_blocks drop constraint if exists qe_blocks_blocker_id_blocked_id_key;
+create unique index if not exists qe_blocks_scope_key on public.qe_blocks(blocker_id, blocked_id, scope);
+
+create or replace function public.qe_block_scope(p public.qe_posts) returns text
+language sql stable security definer set search_path = '' as $$
+  select case
+    when p.kind = 'experience' then 'e:' || p.series_id::text
+    when p.author_role = 'writer' then 'w:' || p.question_notice_id
+    when p.author_role = 'operator' then coalesce(
+      (select 'o:' || m.club_id::text from public.notice_club_meta m where m.notice_id = p.question_notice_id),
+      'w:' || p.question_notice_id)
+    else 'n:' || p.question_notice_id
+  end;
+$$;
+
+-- 목록·답글·신고·차단·알림이 모두 이 함수를 거친다. 차단은 양쪽 방향에 같은 범위를 쓴다.
 create or replace function public.qe_visible(p public.qe_posts, p_viewer uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select p.deleted_at is null
     and (p.question_notice_id is null or public.qe_notice_open(p.question_notice_id))
     and (p.user_id = p_viewer
       or (p.hidden_at is null and not exists (
-        select 1 from public.qe_blocks
-        where (blocker_id = p.user_id and blocked_id = p_viewer)
-          or (blocker_id = p_viewer and blocked_id = p.user_id))));
+        select 1 from public.qe_blocks b
+        where ((b.blocker_id = p.user_id and b.blocked_id = p_viewer)
+            or (b.blocker_id = p_viewer and b.blocked_id = p.user_id))
+          -- 범위 없이 남은 예전 차단은 익명 댓글에만 적용한다.
+          and (b.scope = public.qe_block_scope(p) or (b.scope = '' and p.author_role is null)))));
 $$;
+
+create or replace function public.qe_block_author(p_post_id uuid) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare u uuid := public.qe_uid(); post public.qe_posts; block_scope text; block_id uuid;
+begin
+  perform public.qe_rate(u, 'block', 20);
+  select * into post from public.qe_posts where id = p_post_id;
+  if not found or post.user_id = u or not public.qe_visible(post, u)
+    or (post.parent_id is not null and not exists (
+      select 1 from public.qe_posts p where p.id = post.parent_id and public.qe_visible(p, u))) then
+    raise exception 'qe_not_available' using errcode = 'P0001';
+  end if;
+  block_scope := public.qe_block_scope(post);
+  insert into public.qe_blocks(blocker_id, blocked_id, scope) values (u, post.user_id, block_scope)
+  on conflict (blocker_id, blocked_id, scope) do nothing;
+  select b.id into block_id from public.qe_blocks b
+    where b.blocker_id = u and b.blocked_id = post.user_id and b.scope = block_scope;
+  return block_id;
+end $$;
 
 create or replace function public.qe_create_question(p_notice_id text, p_body text, p_parent_id uuid default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
@@ -71,6 +111,7 @@ declare
   u uuid := public.qe_uid();
   cleaned text := public.qe_checked_body(p_body, true);
   new_id uuid;
+  stamped text;
 begin
   perform public.qe_rate(u, 'create', 20);
   -- Serializes per-notice counts and alias allocation, and holds off notice deletion.
@@ -90,12 +131,16 @@ begin
   if (select count(*) from public.qe_posts where question_notice_id = p_notice_id and deleted_at is null) >= 200 then
     raise exception 'qe_limit_reached' using errcode = 'P0001';
   end if;
-  insert into public.qe_question_aliases(notice_id, user_id, anon_no)
-  select p_notice_id, u, coalesce(max(anon_no), 0) + 1
-  from public.qe_question_aliases where notice_id = p_notice_id
-  on conflict (notice_id, user_id) do nothing;
+  stamped := public.qe_author_role(u, p_notice_id);
+  -- 익명 번호는 익명으로 쓸 때만 받는다. 표시 있는 댓글이 번호를 갖고 있으면 빈자리가 채워질 때 사람이 드러난다.
+  if stamped is null then
+    insert into public.qe_question_aliases(notice_id, user_id, anon_no)
+    select p_notice_id, u, coalesce(max(anon_no), 0) + 1
+    from public.qe_question_aliases where notice_id = p_notice_id
+    on conflict (notice_id, user_id) do nothing;
+  end if;
   insert into public.qe_posts(kind, user_id, question_notice_id, parent_id, body, author_role)
-  values ('question', u, p_notice_id, p_parent_id, cleaned, public.qe_author_role(u, p_notice_id))
+  values ('question', u, p_notice_id, p_parent_id, cleaned, stamped)
   returning id into new_id;
   return new_id;
 end $$;
@@ -118,7 +163,7 @@ begin
       'detached', p.parent_id is not null and par.id is null) order by p.created_at, p.id), '[]'::jsonb)
     into items
   from visible p
-  join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
+  left join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
   left join visible par on par.id = p.parent_id
   where p.parent_id is null or par.id is not null or p.user_id = u;
   return jsonb_build_object('open', true,
@@ -128,16 +173,42 @@ begin
     'comments', items);
 end $$;
 
+-- 예전 웹용 목록: 표시 있는 댓글은 번호와 함께 내보내지 않는다(같은 사람의 익명 번호와 이어진다).
+create or replace function public.qe_list_questions(p_notice_id text)
+returns table (id uuid, parent_id uuid, body text, anon_no int, created_at timestamptz, mine boolean, hidden boolean, detached boolean)
+language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := public.qe_uid();
+begin
+  return query
+  with visible as materialized (
+    select p.* from public.qe_posts p
+    where p.question_notice_id = p_notice_id and p.author_role is null and public.qe_visible(p, u)
+  )
+  select p.id, par.id, p.body, a.anon_no, p.created_at, p.user_id = u, p.hidden_at is not null,
+    p.parent_id is not null and par.id is null
+  from visible p
+  join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
+  left join visible par on par.id = p.parent_id
+  where p.parent_id is null or par.id is not null or p.user_id = u
+  order by p.created_at, p.id;
+end $$;
+
 create or replace function public.qe_edit(p_post_id uuid, p_body text, p_satisfaction int default null, p_learning int default null,
   p_difficulty int default null, p_participated boolean default false)
 returns void language plpgsql security definer set search_path = '' as $$
-declare u uuid := public.qe_uid(); post_kind text; cleaned text;
+declare u uuid := public.qe_uid(); post_kind text; post_role text; post_notice text; cleaned text;
 begin
   perform public.qe_rate(u, 'edit', 60);
-  select kind into post_kind from public.qe_posts
+  select kind, author_role, question_notice_id into post_kind, post_role, post_notice from public.qe_posts
     where id = p_post_id and user_id = u and deleted_at is null and hidden_at is null
       and (question_notice_id is null or public.qe_notice_open(question_notice_id)) for no key update;
   if not found then raise exception 'qe_not_found' using errcode = 'P0001'; end if;
+  -- 운영진 표시 글은 지금도 운영진일 때만 고친다. 자격 행을 잠가 해제와 겹치지 않게 한다. 지우기는 언제나 된다.
+  if post_role = 'operator' then
+    perform 1 from public.club_operators o join public.notice_club_meta m on m.club_id = o.club_id
+      where m.notice_id = post_notice and o.user_id = u for share of o;
+    if not found then raise exception 'qe_role_ended' using errcode = 'P0001'; end if;
+  end if;
   cleaned := public.qe_checked_body(p_body, post_kind = 'question');
   if post_kind = 'experience' then
     perform public.qe_check_ratings(p_satisfaction, p_learning, p_difficulty);
@@ -231,7 +302,7 @@ create or replace function public.claim_question_reply_push(
 $$;
 
 revoke all on function public.qe_notice_open(text), public.qe_notice_owners(text), public.qe_author_role(uuid, text),
-  public.qe_list_comments(text) from public, anon, authenticated, service_role;
+  public.qe_block_scope(public.qe_posts), public.qe_list_comments(text) from public, anon, authenticated, service_role;
 grant execute on function public.qe_list_comments(text) to authenticated;
 
 commit;

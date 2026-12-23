@@ -8,6 +8,8 @@ const [A, B, C, D] = [1, 2, 3, 4].map((n) => `00000000-0000-0000-0000-0000000000
 const NOW = '2026-12-08T03:00:00Z'; // noon KST
 const dir = new URL('../../supabase/migrations/', import.meta.url);
 const migration = await readFile(new URL('20261208210000_question_reply_push.sql', dir), 'utf8');
+// 댓글 migration이 알림 함수를 다시 정의하므로, 다시 적용할 때도 운영 순서(예전 것 뒤에 댓글)를 지킨다.
+const comments = await readFile(new URL('20261225100000_notice_comments.sql', dir), 'utf8');
 
 test('question reply push database contract', async (t) => {
   const db = new PGlite();
@@ -62,6 +64,7 @@ test('question reply push database contract', async (t) => {
   const existingClaim = await claim(existingQuestion); await mark(existingClaim.claim_token, 'sent'); await admin();
   await db.query('insert into user_preferences(user_id,notify_question_replies) values ($1,false)', [A]);
   await db.exec(migration);
+  await db.exec(comments);
   assert.equal(await value('select notify_question_replies as value from user_preferences where user_id=$1', [A]), false);
   assert.deepEqual(await rows('select status from question_reply_push_history'), [{ status: 'sent' }]);
   await db.exec("delete from platform_notices; delete from platform_sources; delete from user_preferences; delete from user_push_subscriptions");
@@ -110,7 +113,7 @@ test('question reply push database contract', async (t) => {
     const q = await question(); const ids = [await answer(q), await answer(q, C)];
     assert.deepEqual(await list(), [{ user_id: A, subscription_id: dA, question_id: q, answer_count: 2 }]);
     const c = await claim(q);
-    assert.equal(c.answer_count, 2); assert.equal(c.title, '공지 제목'); assert.equal(c.notice_id, 'school/1');
+    assert.equal(c.answer_count, 2); assert.equal(c.kind, 'reply'); assert.equal(c.title, '공지 제목'); assert.equal(c.notice_id, 'school/1');
     assert.ok(!('body' in c) && !('answer_id' in c) && !('author_id' in c));
     assert.equal(await claim(q), null); assert.deepEqual(await list(), []);
     await mark(c.claim_token, 'sent'); await admin();

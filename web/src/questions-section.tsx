@@ -63,12 +63,15 @@ function CommentForm({ model, parentId, post, onDone }: { model: CommentsModel; 
 
 function Actions({ model, comment, onEdit }: { model: CommentsModel; comment: Comment; onEdit?: () => void }) {
   const noun = comment.parentId || comment.detached ? '답글' : '댓글';
+  // 운영진 자격이 끝나면 운영진 댓글은 지우기만 된다(서버도 거부한다).
+  const editable = comment.role !== 'operator' || model.data.viewerRole === 'operator';
+  const blockQuestion = comment.role === 'operator' ? '이 동아리에서 이 운영진을 차단할까요?' : '이 공지에서 이 작성자를 차단할까요?';
   const actions = comment.mine ? [
-    ...(!comment.hidden && onEdit ? [{ label: '고치기', run: onEdit }] : []),
+    ...(!comment.hidden && onEdit && editable ? [{ label: '고치기', run: onEdit }] : []),
     { label: '지우기', confirm: { question: `이 ${noun}을 지울까요?`, label: '지우기' }, run: () => model.remove(comment.id) },
   ] : [
     { label: '신고하기', confirm: { question: `이 ${noun}을 신고할까요?`, label: '신고하기' }, run: () => model.report(comment.id) },
-    { label: '차단하기', confirm: { question: '이 작성자를 차단할까요?', label: '차단하기' }, run: () => model.block(comment.id) },
+    { label: '차단하기', confirm: { question: blockQuestion, label: '차단하기' }, run: () => model.block(comment.id) },
   ];
   return <MoreMenu className="-my-[8px] -mr-[8px] self-start" actions={actions} busy={model.busy} />;
 }
