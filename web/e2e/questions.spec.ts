@@ -2,7 +2,6 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 
 type App = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-// 서버 없이 컨트롤러와 화면의 실제 연결을 본다. 서버 대신 메모리 가짜를 끼운다.
 type Role = 'writer' | 'operator' | null;
 
 // 서버 없이 컨트롤러와 화면의 실제 연결을 본다. 서버 대신 메모리 가짜를 끼운다.
@@ -26,9 +25,10 @@ async function setup(page: Page, options: { other?: boolean; viewerRole?: Role; 
       listBlocks: async () => [],
       unblock: async () => {},
     };
-    app.controller.authUserId = 'account-a';
-    app.controller.requestUpdate();
+    app.profileStatus = 'unavailable'; app.authUserId = 'account-a'; app.onboardingDismissed = true;
+    app.subscriptions = app.sources.map((s: { id: string }) => s.id); app.subscriptionsLoading = false;
   }, options);
+  await page.waitForTimeout(600);
 }
 
 const sectionOf = (page: Page) => page.getByRole('region', { name: /^댓글/ });
