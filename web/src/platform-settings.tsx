@@ -619,14 +619,13 @@ function Notifications({ model }: { model: SettingsModel }) {
     <BoardsSection model={model} />
     {model.userId && model.clubBoards ? <>
       <Section id="s-club-campus" title="동아리·학회">
-        <SwitchRow label="동아리·학회 모집 알림" description="새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
-        <SettingsLink model={model} label="관심 동아리" help="동아리를 찾아 새 모집 글을 받아 보세요" section="clubs" />
+        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
+        <SettingsLink model={model} label="관심 동아리" help="위를 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요" section="clubs" />
         <Setting name="모집 공고 올리기" help="다른 학생에게도 보여요"><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.openClubForm}>올리기</button></Setting>
       </Section>
       {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
-        <p className={SECTION_NOTE}>학교 밖 단체예요. 종교·정치 단체도 있어요.</p>
-        <SwitchRow label="외부 연합 동아리 받기" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
-        {model.clubBoards.federation ? <SwitchRow label="연합 동아리 모집 알림" description="새 모집 글을 알려줘요" checked={model.clubBoards.federationNotify} disabled={model.loading} onChange={model.clubBoards.setFederationNotify} /> : null}
+        <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
+        {model.clubBoards.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={model.clubBoards.federationNotify} disabled={model.loading} onChange={model.clubBoards.setFederationNotify} /> : null}
       </Section> : null}
     </> : null}
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">

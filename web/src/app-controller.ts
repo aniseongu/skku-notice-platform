@@ -152,7 +152,7 @@ export function settingsSubtitle(): string {
     case 'inbox': return '이 기기가 받은 알림을 다시 봐요';
     case 'explore': return '기록한 활동이 어느 영역에 있는지 봐요';
     case 'blocks': return '차단한 작성자를 관리해요';
-    case 'clubs': return '동아리를 찾아 새 모집 글을 받아 보세요';
+    case 'clubs': return '동아리를 찾아 골라요';
     case 'admin': return '사용자와 서버 상태를 봐요';
     default: return '알림과 연결을 정해요';
   }

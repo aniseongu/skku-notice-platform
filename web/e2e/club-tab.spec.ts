@@ -106,23 +106,32 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(apply).toBeVisible();
   await expect(apply).toHaveAttribute('href', APPLY);
   await expect(apply).toHaveAttribute('rel', /noreferrer/);
-  await expect(page.locator('notice-detail-screen').getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
+  await expect(page.locator(detail).getByRole('link', { name: '원문 열기' })).toHaveAttribute('href', 'https://blog.naver.com/club9103/9103');
   await expect(page.locator(detail).getByRole('button', { name: '공유하기' })).toBeVisible();
-  // 보조 단추는 판정·마감 사이가 아니라 본문 뒤에 둔다.
-  const order = await page.locator('notice-detail-screen .detail').first().evaluate((el) => {
-    const kids = [...el.children];
-    const at = (test: (node: Element) => boolean) => kids.findIndex(test);
-    return { deadline: at((n) => n.classList.contains('detail-deadline')), body: at((n) => !!n.textContent?.includes('신입부원을 모집해요') && n.tagName !== 'H2'), link: at((n) => !!n.querySelector('a[href*="blog.naver.com"]')) };
-  });
-  expect(order.link).toBeGreaterThan(order.body);
-  expect(order.body).toBeGreaterThan(order.deadline);
+  // 원문 열기는 지원하기 바로 왼쪽에 같은 높이·글자로 있고, 본문 쪽에는 단추가 없다. 휴대폰 360px과 좁은 PC 상세 칸(1080px)에서도 넘치지 않는다.
+  await expect(page.locator('notice-detail-screen a.ghost-button, notice-detail-screen a.solid-button')).toHaveCount(0);
+  for (const width of mobile ? [360, 412] : [1080, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const pair = page.locator(`${detail} :is(a.ghost-button, a.solid-button)`);
+    await expect(pair).toHaveCount(2);
+    const boxes = await pair.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); const c = getComputedStyle(el); return { name: el.textContent ?? '', top: Math.round(r.top), right: r.right, height: Math.round(r.height), size: c.fontSize, radius: c.borderRadius, clipped: el.scrollWidth > el.clientWidth }; }));
+    expect(boxes[0].name).toContain('원문 열기');
+    expect(boxes[1].name).toContain('지원하기');
+    expect([boxes[1].top, boxes[1].height, boxes[1].size, boxes[1].radius]).toEqual([boxes[0].top, boxes[0].height, boxes[0].size, boxes[0].radius]);
+    expect(boxes.map((box) => box.clipped)).toEqual([false, false]);
+    expect(boxes[1].right).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    if (!mobile) expect(await page.locator('.detail-pane').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
   // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
   await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
   await page.locator('platform-settings-screen').waitFor();
   await page.waitForLoadState('networkidle');
   await signedIn(page, [...SCHOOL, 'club-campus']);
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
-  await expect(page.getByText('학교 밖 단체예요. 종교·정치 단체도 있어요.')).toBeVisible();
+  await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
+  await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toContainText('교내 모든 동아리의 새 모집 글');
+  await expect(page.getByRole('link', { name: /관심 동아리/ })).toContainText('위를 꺼도 고른 동아리의 운영진·블로그 글');
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });

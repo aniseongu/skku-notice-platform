@@ -4,6 +4,7 @@ import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMe
 import type { AppController } from './app-controller';
 import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { Empty } from './empty';
+import { MenuSelect } from './menu-select';
 import { Icon } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
 import { SegmentedChoice } from './segmented-choice';
@@ -21,6 +22,7 @@ export function ClubDirectory({ app }: { app: AppController }) {
   // 검색 글자는 화면에 먼저 반영한다. 앱 상태를 거쳐 돌아오기를 기다리면 한글 조합이 끊긴다.
   const [query, setQuery] = useState(dir.query);
   const ready = app.listReady();
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { if (ready) void app.loadClubDirectory(); }, [app.authUserId, ready]);
   const rows = dir.clubs.filter((row) => matchClub(row, query, dir.kind));
   return <div className="club-directory min-w-0">
@@ -28,8 +30,13 @@ export function ClubDirectory({ app }: { app: AppController }) {
       <label className={SEARCH_BOX}><Icon name="search" />
         <input type="search" placeholder="동아리 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
           onChange={(event) => { setQuery(event.currentTarget.value); app.setClubDirQuery(event.currentTarget.value); }} /></label>
-      <SegmentedChoice label="동아리 분류" options={CLUB_FILTERS} value={dir.kind} onPick={(kind) => app.setClubDirKind(kind)} grid columns={3} wideColumns={5} touchHeight noWrap />
-      <p className={`${NOTE_TEXT} m-0`}>켜면 새 모집 글을 알려줘요</p>
+      <div className="min-[720px]:hidden">
+        <MenuSelect label="분류" toolbar options={CLUB_FILTERS.map(([id, text]) => ({ id, label: id === 'all' ? '모든 분류' : text }))} value={dir.kind} open={menuOpen} setOpen={setMenuOpen} onPick={(kind) => app.setClubDirKind(kind)} />
+      </div>
+      <div className="max-[719px]:hidden">
+        <SegmentedChoice label="동아리 분류" options={CLUB_FILTERS} value={dir.kind} onPick={(kind) => app.setClubDirKind(kind)} grid columns={5} touchHeight noWrap />
+      </div>
+      <p className={`${NOTE_TEXT} m-0`}>켠 동아리의 운영진·블로그 글을 알려줘요</p>
     </div>
     {dir.status === 'loading' || dir.status === 'idle' ? null
       : dir.status === 'error' ? <Empty title="동아리를 불러오지 못했어요" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
@@ -73,7 +80,7 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
       {links.map((link) => <a key={link.href} className={GHOST_BUTTON} href={link.href} target="_blank" rel="noopener noreferrer nofollow">{link.label}</a>)}
     </div> : null}
     <div className="mt-[12px] rounded-md border border-line px-[16px]">
-      <SwitchRow checked={on} disabled={dir.followBusy.has(row.id)} onChange={(next) => { void app.toggleClubFollow(row.id, next); }} label="새 모집 글 알림 받기" description="이 동아리가 모집 글을 올리면 알려줘요" />
+      <SwitchRow checked={on} disabled={dir.followBusy.has(row.id)} onChange={(next) => { void app.toggleClubFollow(row.id, next); }} label="새 모집 글 알림 받기" description="이 동아리의 운영진·블로그 글을 알려줘요" />
     </div>
     <section className="mt-[20px]" aria-labelledby="club-open-title">
       <h3 id="club-open-title" className={SECTION_TITLE}>모집 글</h3>

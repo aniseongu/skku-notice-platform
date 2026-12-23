@@ -13,7 +13,7 @@ import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, d
 import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
-import { CHECKBOX, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON, SEARCH_BOX } from './cls';
+import { CHECKBOX, GHOST_BUTTON, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON, SEARCH_BOX } from './cls';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
@@ -38,6 +38,7 @@ import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, D
 import type { CanvasMode } from './devices';
 import type { NotifyKind } from './preferences';
 import { bodyInterests, recruitmentClosed, withMyDeadline } from './notice-view';
+import { MenuSelect, MENU_TRIGGER, MENU_CHEVRON, MENU_OPTIONS, MENU_OPTION, MENU_CHECK, moveFocus } from './menu-select';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 
 const SavedReorderScreen = lazy(() => import('./saved-reorder'));
@@ -299,7 +300,8 @@ function BottomSheets({ app, blocked }: { app: AppController; blocked: boolean }
 /** 원문 링크 글자. 현장실습은 톨게이트 로그인이 필요한 페이지라서 그 사실이 보이게 한다. */
 const openLabel = (app: AppController, notice: Notice) => app.kindOf(notice) === 'coop' ? '톨게이트에서 신청하기' : '원문 열기';
 
-/** 상세의 주 단추(모든 탭 같은 단추). 동아리·학회 글에 지원 링크가 있으면 "지원하기"로 그곳을, 없으면 원문을 연다. Enter도 같은 주소다. */
+/** 상세의 주 단추(모든 탭 같은 단추). 동아리·학회 글에 지원 링크가 있으면 "지원하기"로 그곳을, 없으면 원문을 연다. Enter도 같은 주소다.
+ *  지원 링크가 있으면 그 앞에 보조 "원문 열기"를 나란히 둔다(주 단추가 맨 끝). */
 function OpenActions({ app, notice, wide = false }: { app: AppController; notice: Notice; wide?: boolean }) {
   const club = app.kindOf(notice) === 'club';
   useEffect(() => { if (club) app.loadClubMeta(notice); }, [club, notice.id]);
@@ -307,7 +309,11 @@ function OpenActions({ app, notice, wide = false }: { app: AppController; notice
   const editing = '[.list-pane:has([data-qe-editing])_&]:bg-sunken [.list-pane:has([data-qe-editing])_&]:text-ink [.list-pane:has([data-qe-editing])_&]:active:bg-hover';
   const url = app.primaryUrl(notice);
   if (!url) return null;
-  return <a className={wide ? SOLID_BUTTON : `${SOLID_BUTTON} ${editing}`} href={url} target="_blank" rel={club ? 'noopener noreferrer' : 'noopener'} aria-keyshortcuts={wide ? 'Enter' : undefined}>{app.applyUrl(notice) ? '지원하기' : openLabel(app, notice)}{kbd}</a>;
+  const apply = app.applyUrl(notice), origin = apply ? safeOriginUrl(notice.url) : null;
+  return <>
+    {origin ? <a className={GHOST_BUTTON} href={origin} target="_blank" rel="noopener noreferrer">{openLabel(app, notice)}</a> : null}
+    <a className={wide ? SOLID_BUTTON : `${SOLID_BUTTON} ${editing}`} href={url} target="_blank" rel={club ? 'noopener noreferrer' : 'noopener'} aria-keyshortcuts={wide ? 'Enter' : undefined}>{apply ? '지원하기' : openLabel(app, notice)}{kbd}</a>
+  </>;
 }
 
 const TOAST_ACTION = '[@media(hover:hover)]:hover:opacity-80 active:opacity-80 inline-flex min-h-[44px] items-center text-inherit [font:inherit]';
@@ -604,21 +610,7 @@ const VIEW_ACTIONS = 'view-actions ml-auto flex items-center gap-[4px] max-[359p
 const VIEW_TOGGLE = `view-toggle ${OPTION_HOVER} group -ml-[8px] inline-flex min-h-[44px] items-center gap-[8px] border-0 bg-transparent py-0 pr-[8px] pl-[8px] text-[14px] font-medium text-ink-2 aria-pressed:font-semibold aria-pressed:text-ink`;
 // 체크 표시(::after의 마스크)는 base.css의 .check-mark가 맡는다.
 const FILTER_CHECK = 'filter-check check-mark relative size-[18px] flex-none rounded-sm border-[1.5px] border-ink-3 group-aria-pressed:border-ink group-aria-pressed:bg-ink';
-const MENU_TRIGGER = `board-trigger ${OPTION_HOVER} group -mr-[8px] inline-flex min-h-[44px] items-center justify-end gap-[7px] border-0 bg-transparent py-0 pr-[8px] pl-[12px] text-[14px] whitespace-nowrap text-ink-2`;
-const MENU_CHEVRON = 'board-chevron size-[7px] border-r-[1.5px] border-b-[1.5px] border-current [transform:translateY(-2px)_rotate(45deg)] group-aria-expanded:[transform:translateY(2px)_rotate(225deg)]';
-const MENU_OPTIONS = 'board-options absolute top-[calc(100%+4px)] right-0 z-[4] rounded-md border border-line bg-surface p-[4px] [box-shadow:var(--shadow-pop)]';
-const MENU_OPTION = 'board-option flex min-h-[44px] w-full items-center justify-between gap-[12px] rounded-sm border-0 bg-transparent px-[12px] py-0 text-left text-[14px] font-medium whitespace-nowrap text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover focus-visible:bg-sunken aria-pressed:bg-sunken aria-pressed:font-semibold aria-pressed:text-ink';
-const MENU_CHECK = 'board-check mr-[3px] h-[12px] w-[7px] border-r-[1.5px] border-b-[1.5px] border-current [transform:rotate(45deg)]';
 
-// 위아래·Home·End로 메뉴 항목 사이를 옮긴다.
-function moveFocus(event: React.KeyboardEvent, selector: string) {
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>(selector)];
-  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === 'ArrowDown' ? (index + 1) % buttons.length
-    : event.key === 'ArrowUp' ? (index + buttons.length - 1) % buttons.length
-      : event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : -1;
-  if (next >= 0) { event.preventDefault(); buttons[next]?.focus(); }
-}
 
 function SortSelect({ app }: { app: AppController }) {
   const sort = app.sortFor(app.tab());
@@ -686,29 +678,14 @@ function StatusSelect({ app }: { app: AppController }) {
   </div>;
 }
 
-/** `toolbar`: 저장 탭 휴대폰의 옵션 줄 왼쪽에 놓는 모양. 왼쪽 끝에 붙고, 폭이 모자라면 이름만 줄여 보이며(낭독 이름은 그대로), 목록은 왼쪽에서 펼친다. */
+/** `toolbar`: 저장 탭 휴대폰의 옵션 줄 왼쪽에 놓는 모양(MenuSelect). */
 function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: boolean }) {
   const boards = boardChoices(app);
-  const current = boards.find((b) => b.id === activeChoice(app))?.label ?? boards[0].label;
+  const value = boards.some((b) => b.id === activeChoice(app)) ? activeChoice(app) : boards[0].id;
   const aria = app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판';
-  return <div className={`board-picker narrow-only relative min-[720px]:hidden! ${toolbar ? 'min-w-[64px] flex-initial' : 'flex-none'}`} onBlur={(event) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) app.boardMenuOpen = false;
-  }}>
-    <button type="button" className={`${MENU_TRIGGER} font-semibold ${toolbar ? 'max-w-full min-w-0 justify-start! -ml-[8px] pl-[8px]!' : ''}`} aria-label={`${aria}: ${current}`} aria-expanded={app.boardMenuOpen}
-      aria-controls="board-options" onClick={() => {
-        app.boardMenuOpen = !app.boardMenuOpen;
-        if (app.boardMenuOpen) void app.updateComplete.then(() => document.querySelector<HTMLButtonElement>('.board-option[aria-pressed="true"]')?.focus());
-      }}>
-      {toolbar ? <span className="min-w-0 truncate">{current}</span> : current}<span className={`${MENU_CHEVRON} ${toolbar ? 'shrink-0' : ''}`} aria-hidden="true" />
-    </button>
-    {app.boardMenuOpen ? <div id="board-options" className={`${MENU_OPTIONS} min-w-[max(100%,180px)] ${toolbar ? 'right-auto! left-0!' : ''} w-max max-w-[calc(100vw-2*var(--gutter))]`} role="group" aria-label={`${aria} 선택`}
-      onKeyDown={(event) => moveFocus(event, '.board-option')}>
-      {boards.map((b) => <button type="button" className={`board-option ${MENU_OPTION} py-[10px]! whitespace-normal! [overflow-wrap:anywhere]`} key={b.id} aria-pressed={activeChoice(app) === b.id}
-        onClick={() => { pickChoice(app, b.id); void app.updateComplete.then(() => document.querySelector<HTMLButtonElement>('.board-picker .board-trigger')?.focus()); }}>
-        <span className="min-w-0">{b.label}</span>{activeChoice(app) === b.id ? <span className={`${MENU_CHECK} flex-none`} aria-hidden="true" /> : null}</button>)}
-      {app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('notifications')}><span>게시판 더 고르기</span></button> : null}
-    </div> : null}
-  </div>;
+  return <MenuSelect label={aria} options={boards} value={value} toolbar={toolbar} open={app.boardMenuOpen} setOpen={(open) => { app.boardMenuOpen = open; }}
+    settled={() => app.updateComplete} onPick={(id) => pickChoice(app, id)}
+    footer={app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('notifications')}><span>게시판 더 고르기</span></button> : null} />;
 }
 
 function Detail({ app, notice }: { app: AppController; notice: Notice }) {
@@ -732,8 +709,7 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
     aiHint: app.aiHintShown() ? { connect: () => app.openSettings('keys') } : undefined, summarizing: app.summarizing === notice.id, interests,
     ai: app.detailAi(notice), rule: judgement?.rule_name ?? null, notified: !!judgement?.notified,
     coop: app.kindOf(notice) === 'coop',
-    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id), ready = meta && meta !== 'loading' ? meta : null; return { alwaysOpen: !!ready && ready.always, origin: safeOriginUrl(notice.url), apply: ready?.apply ?? null,
-      status: ready?.status ?? null, instagram: ready?.instagram ?? null,
+    club: app.kindOf(notice) === 'club' ? (() => { const meta = app.clubMeta.get(notice.id), ready = meta && meta !== 'loading' ? meta : null; return { alwaysOpen: !!ready && ready.always,       status: ready?.status ?? null, instagram: ready?.instagram ?? null,
       operator: ready && ready.official === true && ready.clubId != null && app.clubDir.opClubs.has(ready.clubId) ? { needsConfirm: ready.needsConfirm === true && ready.status !== 'closed',
         onClose: () => { void app.closeClubPost(notice.id); }, onCopy: (channel: 'everytime' | 'instagram') => { void app.copyClubPromo(channel, notice, ready); }, onConfirmOpen: () => { void app.confirmClubOpen(notice.id); } } : undefined, menu: app.authUserId ? { mine: app.clubMine.has(notice.id), onWithdraw: () => { void app.withdrawClub(notice.id); }, onReport: () => { void app.reportClub(notice.id); } } : undefined }; })() : undefined,
     loginOnly: LOGIN_REQUIRED_BOARDS.has(notice.source_id),

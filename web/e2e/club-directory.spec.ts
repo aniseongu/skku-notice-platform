@@ -66,14 +66,27 @@ test('동아리 목록: 전환 → 검색·분류 → 관심 스위치 켜고 �
   await expect(list.getByRole('listitem')).toHaveCount(2);
   await expect(list.getByRole('listitem').filter({ hasText: '코딩 동아리' })).toContainText('모집 중');
   await expect(list.getByRole('listitem').filter({ hasText: '독서 학회' })).toContainText('매주 한 권을 읽어요');   // 운영진 소개가 먼저
-  await page.getByRole('radio', { name: '학회', exact: true }).click();
+  // 휴대폰은 목록 화면과 같은 펼침 고르기, PC는 한 줄 다섯 칸.
+  const mobile = page.viewportSize()!.width < 720;
+  if (mobile) {
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await page.getByRole('button', { name: '분류: 모든 분류' }).click();
+    await page.locator('.board-option', { hasText: '학회' }).click();
+  } else await page.getByRole('radio', { name: '학회', exact: true }).click();
   await expect(list.getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('radio', { name: '전체', exact: true }).click();
+  if (mobile) {
+    await page.getByRole('button', { name: '분류: 학회' }).click();
+    await page.keyboard.press('Escape');   // 펼침만 닫고 설정 쪽은 그대로
+    await expect(page.locator('.board-option')).toHaveCount(0);
+    await expect(page).toHaveURL(/section=clubs/);
+    await page.getByRole('button', { name: '분류: 학회' }).click();
+    await page.locator('.board-option', { hasText: '모든 분류' }).click();
+  } else await page.getByRole('radio', { name: '전체', exact: true }).click();
   await page.getByRole('searchbox', { name: '동아리 검색' }).first().fill('코딩');
   await expect(list.getByRole('listitem')).toHaveCount(1);
   const sw = page.getByRole('switch', { name: '코딩 동아리 알림 받기' });
   await expect(sw).toHaveText('');   // 줄마다 '알림' 글자를 반복하지 않는다
-  await expect(page.getByText('켜면 새 모집 글을 알려줘요')).toHaveCount(1);
+  await expect(page.getByText('켠 동아리의 운영진·블로그 글을 알려줘요')).toHaveCount(1);
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await sw.click();
   await expect(sw).toHaveAttribute('aria-checked', 'true');
@@ -159,9 +172,14 @@ test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중
   // 인턴 공고처럼 제목 위에 따로 붙이는 표지는 없다.
   await expect(detail.getByText('공식', { exact: true })).toHaveCount(0);
   await expect(detail.getByText('모집 중', { exact: true })).toHaveCount(0);
-  await expect(detail.getByRole('link', { name: /인스타그램에서 보기/ })).toHaveAttribute('href', 'https://www.instagram.com/p/Cabc123/');
   await detail.getByRole('button', { name: '모집 중이에요' }).click();
   await expect(detail.getByText('아직 모집 중인가요?')).toHaveCount(0);
+  // 인스타그램은 본문 밑 단추가 아니라 제목 옆 ⋯ 메뉴에 있고, 새 창으로 연다.
+  await expect(detail.locator('a[href*="instagram.com"]')).toHaveCount(0);
+  await page.evaluate(() => { window.open = (url) => { document.body.dataset.opened = String(url); return null; }; });
+  await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
+  await page.getByRole('button', { name: '인스타그램에서 보기' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'https://www.instagram.com/p/Cabc123/');
   await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
   await page.getByRole('button', { name: '에브리타임 홍보 문구 복사' }).click();
   await expect(page.locator('.toast')).toContainText('복사했어요');
