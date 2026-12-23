@@ -4,6 +4,7 @@
 --  * 관리자만 신고된 글 목록을 보고 keep/close/hide로 처리한다(감사 기록). 운영진·다른 사용자는 신고 수·신고자를 볼 수 없다.
 --  * 종교·정치 표시로 숨기는 경로는 closed_via 'flag'로 기록한다.
 begin;
+set local lock_timeout = '3s';
 
 alter table public.notice_club_meta add column if not exists needs_review boolean not null default false;
 alter table public.notice_club_meta drop constraint if exists notice_club_meta_closed_via_check;

@@ -4,6 +4,7 @@
 --  * 운영진 입력도 제보와 같은 걸러내기(주소·전화·메일 제거, 종교·정치 표시)를 거치고, 고치면 다시 표시한다.
 --  * 마감일도 상시 표시도 없는 글은 처음 본 지 60일 뒤 closed.
 begin;
+set local lock_timeout = '3s';
 
 create or replace view public.notice_push_eligible (
   subscription_id, user_id, endpoint, p256dh, auth_secret,

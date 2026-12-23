@@ -5,6 +5,7 @@
 --  * 복원 때 표시 검사를 다시 한다. 걸리면 숨긴 채 둔다.
 --  * 숨김·복원·검토 대기 표시는 모두 감사 기록(행위자 포함)을 남긴다. 운영진은 숨겨진 글을 닫거나 확인할 수 없다.
 begin;
+set local lock_timeout = '3s';
 
 alter table public.club_report_review add column if not exists hidden_source text
   check (hidden_source is null or hidden_source in ('club-campus', 'club-federation'));

@@ -1,5 +1,6 @@
 -- 배포 전 검토 반영: 재수집이 숨김을 풀지 않게, 숨긴·닫은 글의 마감 알림과 모집 정보 읽기를 막는다.
 begin;
+set local lock_timeout = '3s';
 
 create or replace function public.club_upsert_posts(p_rows jsonb)
 returns integer language plpgsql security definer set search_path = public, pg_temp as $$

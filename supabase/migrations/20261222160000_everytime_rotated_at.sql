@@ -1,5 +1,6 @@
 -- 워커가 쿠키 교체(Set-Cookie)를 되저장할 때는 누가·언제 연결했는지(updated_at/updated_by)를 바꾸지 않고 rotated_at만 갱신한다.
 begin;
+set local lock_timeout = '3s';
 
 alter table public.ops_secrets add column if not exists rotated_at timestamptz;
 

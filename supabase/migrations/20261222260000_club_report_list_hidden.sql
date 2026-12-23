@@ -1,5 +1,6 @@
 -- 신고된 동아리 공고 목록에 숨김 여부(hidden)를 더한다. 되살리기(admin_restore_club_post)는 club-flagged 글만 받으므로 같은 기준을 쓴다.
 begin;
+set local lock_timeout = '3s';
 
 drop function if exists public.admin_list_reported_club_posts();
 

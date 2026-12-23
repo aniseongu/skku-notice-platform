@@ -1,4 +1,5 @@
 begin;
+set local lock_timeout = '3s';
 
 -- 공지 id가 출처가 바뀌어도 그대로 남도록, id = source_id/article_no 검사에 club 출처만 예외를 둔다(다른 게시판은 그대로 엄격).
 -- (분류가 바뀌어 게시판을 옮겨도 사용자의 읽음·저장·질문이 지워지지 않게 하려는 것. (source_id, article_no) 유일성은 그대로.)

@@ -6,6 +6,7 @@
 --  O) 운영진: 신청 → 관리자 승인(club_operators) → 프로필·공식 채널 수정, 공식 공고, 지난 공고 재사용, 팔로워 수.
 --     학교 목록 갱신(club_sync_directory)이 덮어쓰지 않도록 운영진 입력은 clubs.op_summary·op_links에 따로 둔다.
 begin;
+set local lock_timeout = '3s';
 
 -- ===== F: 팔로우 =====
 create table if not exists public.user_club_follows (

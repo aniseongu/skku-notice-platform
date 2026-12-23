@@ -4,6 +4,7 @@
 --  * 직접 올리기 RPC club_submit_recruitment, 신고·본인 내리기·내 글 조회 RPC. 작성자는 club_submissions에만 있고
 --    authenticated는 그 표를 읽지 못한다(RLS 켬 + 권한 없음).
 begin;
+set local lock_timeout = '3s';
 
 -- 1) 에브리타임 흔적 정리
 delete from public.platform_notices

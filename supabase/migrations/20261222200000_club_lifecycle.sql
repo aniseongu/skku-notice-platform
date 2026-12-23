@@ -5,6 +5,7 @@
 --  * 상시 모집은 30일이면 확인 필요, 60일이 지나도 확인이 없으면 자동 마감(closed_via 'deadline'). 학생 제보도 60일 뒤 자동 마감한다.
 --    확인 요청은 club_confirm_requests에 쌓고(글당 30일에 한 번), 운영진은 club_pending_confirms()로 본다. 푸시 발송은 아직 이 표를 읽지 않는다.
 begin;
+set local lock_timeout = '3s';
 
 alter table public.notice_club_meta
   add column if not exists closed_at timestamptz,

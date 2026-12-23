@@ -4,6 +4,7 @@
 --  * 공식·블로그 글: 3명 신고 시 검토 대기, 8명 신고 또는 3명 이상이 72시간 넘게 검토 안 되면(매일 정리) 검토 전까지 숨긴다.
 --    관리자가 keep하면 복원하고, keep 이후에 들어온 신고만 다음 기준에 센다(예전 신고 행은 남긴다).
 begin;
+set local lock_timeout = '3s';
 
 create table if not exists public.club_report_review (
   notice_id text primary key references public.platform_notices(id) on delete cascade,

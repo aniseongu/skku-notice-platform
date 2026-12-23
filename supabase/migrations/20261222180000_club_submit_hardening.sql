@@ -1,5 +1,6 @@
 -- 직접 올리기 합치기를 같은 작성자로 한정한다(먼저 올린 사람의 자리 차지 방지). 블로그 글·다른 사람의 글은 건드리지 않는다.
 begin;
+set local lock_timeout = '3s';
 
 create or replace function public.club_submit_recruitment(
   p_club_name text, p_category text, p_deadline timestamptz, p_always_open boolean,

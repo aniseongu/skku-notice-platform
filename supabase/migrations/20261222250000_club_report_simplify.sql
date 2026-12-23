@@ -4,6 +4,7 @@
 --  * 처리는 관리자만, 한 방향: dismiss(신고 무시, 이후 신고만 다시 센다) / close / hide. 되살리기는 admin_restore_club_post로 게시판을 직접 정한다.
 --  * 자동 숨김(8건)·72시간 정리·keep 복원은 없앤다. 운영진 경로와 정리 작업은 숨긴 글을 다시 보이게 하지 않는다.
 begin;
+set local lock_timeout = '3s';
 
 drop function if exists public.club_auto_hide_reported(text, uuid);
 

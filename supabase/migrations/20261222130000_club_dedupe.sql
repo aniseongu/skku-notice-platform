@@ -1,4 +1,5 @@
 begin;
+set local lock_timeout = '3s';
 
 -- 동아리 모집 글의 중복 처리(2026-12-22). 기존 사본 규칙(set_notice_dup_key, dup_loser)을 그대로 쓴다.
 --  A) 에브리타임 글이 같은 동아리의 학교 공지와 같은 글이면, 워커가 학교 공지의 dup_key를 담아 보낸다.

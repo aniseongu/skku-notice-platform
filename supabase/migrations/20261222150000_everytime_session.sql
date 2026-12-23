@@ -1,6 +1,7 @@
 -- 관리자 화면에서 에브리타임 로그인 세션을 다시 연결한다(SSH 없이).
 -- 암호문은 Edge Function `ops`가 service_role로만 쓰고, 수집 워커가 service_role로만 읽는다. 앱 사용자는 어떤 경로로도 읽지 못한다.
 begin;
+set local lock_timeout = '3s';
 
 create table if not exists public.ops_secrets (
   name text primary key check (name ~ '^[a-z][a-z0-9_-]{0,39}$'),
