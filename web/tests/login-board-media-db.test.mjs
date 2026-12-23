@@ -10,7 +10,7 @@ test('login media migration: private bucket and shared authenticated read, servi
     await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
       create schema storage;
       create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint);
-      create table storage.objects(id int primary key, bucket_id text, name text);
+      create table storage.objects(id int primary key, bucket_id text, name text, version text);
       alter table storage.objects enable row level security;
       grant usage on schema storage to anon, authenticated, service_role;
       grant select, insert, update, delete on storage.objects to anon, authenticated;

@@ -3734,7 +3734,8 @@ export class AppController extends Reactive {
     if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
     if (typeof data === 'string' && data) this.clubMine = new Set(this.clubMine).add(data);
     this.clubPosted = true;
-    if (!hasPhotos) this.finishClubForm(true);
+    // 올리는 동안 창을 닫았어도 올라갔다고 알리고 목록을 받는다.
+    if (!hasPhotos || !this.clubFormOpen) this.finishClubForm(!hasPhotos);
     return { ok: true, noticeId: typeof data === 'string' ? data : undefined };
   }
 
@@ -3753,7 +3754,7 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const current = () => !!userId && alive() && this.isCurrentAccount(userId, epoch);
     const result = await uploadClubPhotos(authClient, noticeId, photos, current);
-    if (current() && photos.some((photo) => photo.done)) {
+    if (userId && this.isCurrentAccount(userId, epoch) && photos.some((photo) => photo.done)) {
       // 이미 연 적 있는 글이면 본문을 다시 읽는다.
       this.bodyReadTokens?.delete(noticeId);
       this.bodies.delete(noticeId);

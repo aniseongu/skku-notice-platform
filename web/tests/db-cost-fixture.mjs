@@ -16,7 +16,7 @@ export async function buildFixture() {
     create table auth.users(id uuid primary key);
     create schema storage;
     create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint);
-    create table storage.objects(bucket_id text, name text);
+    create table storage.objects(bucket_id text, name text, version text);
     alter table storage.objects enable row level security;
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid

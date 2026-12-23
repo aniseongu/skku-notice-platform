@@ -246,3 +246,22 @@ test('이름이 같은 동아리는 한 줄이고 관심 등록한 쪽을 남기
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   expect((await calls(page)).map((c) => c.join(':')).sort()).toEqual(['unfollow:11', 'unfollow:12']);
 });
+
+test('운영진: 사진 올리는 중에 창을 닫아도 올렸다고 알린다', async ({ page }) => {
+  await setup(page, { operator: true });
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
+    app.uploadClubPhotos = () => new Promise(() => { (window as unknown as { calls: unknown[][] }).calls.push(['photos']); });
+  });
+  await toDirectory(page);
+  await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
+  const sheet = page.getByRole('dialog', { name: '코딩 동아리' });
+  await sheet.getByRole('button', { name: '공식 공고 올리기' }).click();
+  await sheet.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPg5OQEAAA6ABztCJuOAAAAAElFTkSuQmCC', 'base64') });
+  await expect(sheet.getByRole('img', { name: '고른 사진 1' })).toBeVisible();
+  await sheet.getByRole('switch', { name: '상시 모집' }).click();
+  await sheet.getByRole('button', { name: '올리기' }).click();
+  await expect.poll(async () => (await calls(page)).length).toBe(2);
+  await sheet.getByRole('button', { name: '닫기' }).first().click();
+  await expect(page.locator('.toast')).toContainText('글은 올렸어요. 사진은 다 올라가지 않았어요');
+});

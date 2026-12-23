@@ -23,7 +23,7 @@ async function build() {
     $$;
     create schema storage;
     create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint);
-    create table storage.objects(id int primary key, bucket_id text, name text);
+    create table storage.objects(id int primary key, bucket_id text, name text, version text);
     alter table storage.objects enable row level security;
     grant usage on schema storage to anon, authenticated, service_role;
     insert into auth.users values ('${u1}'), ('${u2}');

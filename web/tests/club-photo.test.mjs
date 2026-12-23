@@ -31,9 +31,9 @@ test('reserve, upload without overwrite, confirm; a retry sends only the photos 
   assert.deepEqual(result, { failed: 1, message: '연결을 확인하고 다시 시도해 주세요', retry: true });
   assert.deepEqual(first.calls.slice(0, 3), [['club_media_reserve', 'image/jpeg'], ['club-media', 'p1.jpg', false], ['club_media_confirm', 'p1.jpg']]);
   // 두 번째는 발급받은 이름을 다시 쓰고, 이미 올라간 객체는 확정만 한다.
-  const second = fake({ uploads: [{ error: { statusCode: '409', message: 'The resource already exists' } }] });
+  const second = fake({ confirms: [{ error: { message: 'club_media_missing' } }], uploads: [{ error: { statusCode: '409', message: 'The resource already exists' } }] });
   assert.equal((await uploadClubPhotos(second.client, 'club-campus/1', list, () => true)).failed, 0);
-  assert.deepEqual(second.calls, [['club-media', 'p2.jpg', false], ['club_media_confirm', 'p2.jpg']]);
+  assert.deepEqual(second.calls, [['club_media_confirm', 'p2.jpg'], ['club-media', 'p2.jpg', false], ['club_media_confirm', 'p2.jpg']]);
 });
 
 test('an expired name is dropped, a final refusal stops, and a closed sheet sends nothing more', async () => {
@@ -50,4 +50,15 @@ test('an expired name is dropped, a final refusal stops, and a closed sheet send
   closed.client.rpc = async (name) => { closed.calls.push([name]); alive = false; return { data: 'x.jpg', error: null }; };
   await uploadClubPhotos(closed.client, 'n', photos(2), () => alive);
   assert.deepEqual(closed.calls, [['club_media_reserve']]);
+});
+
+test('a retry with a name confirms first and uploads only when the object is missing', async () => {
+  const list = photos(1); list[0].path = 'p-x.jpg';
+  const sent = fake();
+  assert.equal((await uploadClubPhotos(sent.client, 'n', list, () => true)).failed, 0);
+  assert.deepEqual(sent.calls, [['club_media_confirm', 'p-x.jpg']]);
+  const again = photos(1); again[0].path = 'p-y.jpg';
+  const missing = fake({ confirms: [{ error: { message: 'club_media_missing' } }] });
+  assert.equal((await uploadClubPhotos(missing.client, 'n', again, () => true)).failed, 0);
+  assert.deepEqual(missing.calls, [['club_media_confirm', 'p-y.jpg'], ['club-media', 'p-y.jpg', false], ['club_media_confirm', 'p-y.jpg']]);
 });

@@ -3,7 +3,7 @@
 --  * 사진: 비공개 버킷 club-media(jpeg·webp, 파일당 1MiB). 올리는 순서는 서버가 정한다.
 --      club_media_reserve(내 글) -> 무작위 32자리 이름 -> Storage insert(그 이름만, 덮어쓰기 없음) -> club_media_confirm.
 --    학생 올리기와 운영진 공식 공고가 같은 함수를 쓴다. 공식 글은 올린 운영진 본인이, 자격이 있는 동안에만 붙인다.
---    붙일 수 있는 때: 글을 올리고 1시간 안, 보이는 중, 마감 전, 신고 없음. 확정은 이름 발급 1시간 안.
+--    붙일 수 있는 때: 보이는 중·마감 전·신고 없음. 학생 글은 올리고 1시간 안, 공식 글은 자격 있는 운영진이면 마감 전까지. 확정은 이름 발급 1시간 안.
 --    상한: 글당 5장, 사용자당 하루 20회, 전체 200MiB. 올린 사람은 경로·공개 행·객체 소유자 열에 남기지 않는다.
 --  * 읽기: 올린 본인, 또는 확정됐고 글이 보이는 상태(club-campus·club-federation, 숨김 아님)일 때 로그인 사용자.
 --  * 버려진 객체(확정 안 됨, 글 삭제, 계정 삭제)는 서버 워커가 Storage API로 지운다(club_media_garbage/purged).
@@ -21,12 +21,13 @@ end $$;
 
 -- 2) 발급한 이름. 앱 사용자는 직접 읽거나 쓰지 못한다.
 create table if not exists public.club_media (
-  storage_path text primary key check (storage_path ~ '^[a-f0-9]{32}\.(jpg|webp)$'),
+  storage_path text primary key check (storage_path ~ '^p-[a-f0-9]{32}\.(jpg|webp)$'),
   notice_id text references public.platform_notices(id) on delete set null,
   uploaded_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   confirmed_at timestamptz,
-  size_bytes int check (size_bytes between 1 and 1048576)
+  size_bytes int check (size_bytes between 1 and 1048576),
+  object_version text
 );
 create index if not exists club_media_notice_idx on public.club_media (notice_id);
 alter table public.club_media enable row level security;
@@ -68,30 +69,49 @@ language sql stable security definer set search_path = '' as $$
      where n.id = p_notice_id and n.source_id in ('club-campus', 'club-federation') and s.hidden_at is null);
 $$;
 
--- 사진을 붙일 수 있는 글: 내가 1시간 안에 올렸고, 보이는 중이며, 마감 전이고, 신고를 받은 적이 없다.
--- 공식 글이면 지금도 그 동아리 운영진이어야 한다. 나중에 사진을 붙여 검토를 피하지 못하게 시간을 좁힌다.
+-- 사진을 붙일 수 있는 글: 보이는 중, 마감 전, 신고를 받은 적 없음. 학생 글은 올린 본인이 1시간 안에,
+-- 공식 글은 지금 그 동아리 운영진이면 마감 전까지(고쳐 올리는 경우). 나중에 붙여 검토를 피하지 못하게 학생 글은 시간을 좁힌다.
 create or replace function public.club_media_can_write(p_notice_id text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select public.club_post_visible(p_notice_id) and exists (
-    select 1 from public.club_submissions s
-      join public.notice_club_meta m on m.notice_id = s.notice_id
-     where s.notice_id = p_notice_id and s.submitted_by = auth.uid() and s.created_at > now() - interval '1 hour'
-       and m.closed_at is null and (m.ends_at is null or m.ends_at > now())
-       and (not m.official or public.club_is_operator(m.club_id))
-       and not exists (select 1 from public.club_reports r where r.notice_id = p_notice_id));
+    select 1 from public.notice_club_meta m
+     where m.notice_id = p_notice_id and m.closed_at is null and (m.ends_at is null or m.ends_at > now())
+       and not exists (select 1 from public.club_reports r where r.notice_id = p_notice_id)
+       and case when m.official then public.club_is_operator(m.club_id)
+                else exists (select 1 from public.club_submissions s where s.notice_id = m.notice_id
+                              and s.submitted_by = auth.uid() and s.created_at > now() - interval '1 hour') end);
 $$;
 
--- 올린 본인, 보이는 글의 확정 사진을 읽는 로그인 사용자, 검토하는 관리자.
-create or replace function public.club_media_visible(p_path text) returns boolean
+-- 올린 본인과 검토하는 관리자는 늘, 다른 로그인 사용자는 보이는 글의 확정 사진이 확정 때 그 객체 그대로일 때만.
+-- 객체의 버전은 호출한 쪽이 넘긴다(저장소 정책 안에서 storage.objects를 다시 읽지 않는다).
+create or replace function public.club_media_visible(p_path text, p_version text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.club_media m
      where m.storage_path = p_path and m.notice_id is not null and m.uploaded_by is not null
        and (m.uploaded_by = auth.uid()
             or (auth.uid() is not null and m.confirmed_at is not null
-                and (public.club_post_visible(m.notice_id)
-                     or exists (select 1 from public.admin_users a where a.user_id = auth.uid())))));
+                and (exists (select 1 from public.admin_users a where a.user_id = auth.uid())
+                     or (p_version = m.object_version and public.club_post_visible(m.notice_id))))));
 $$;
+
+-- 공개 표(platform_notice_media)의 행 정책용: 지금 객체의 버전으로 같은 판단을 한다.
+create or replace function public.club_media_visible(p_path text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from storage.objects o
+    where o.bucket_id = 'club-media' and o.name = p_path and public.club_media_visible(o.name, o.version));
+$$;
+
+-- 관리자 사진 보기: 확정한 사진과, 확정 뒤 바뀌었는지.
+create or replace function public.admin_club_media(p_notice_id text) returns table (storage_path text, changed boolean)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.admin_require();
+  return query
+  select m.storage_path, o.version is distinct from m.object_version
+    from public.club_media m join storage.objects o on o.bucket_id = 'club-media' and o.name = m.storage_path
+   where m.notice_id = p_notice_id and m.confirmed_at is not null order by m.confirmed_at, m.storage_path;
+end $$;
 
 create or replace function public.club_media_uploadable(p_path text) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -107,7 +127,7 @@ using (bucket = 'login-board-media' or public.club_media_visible(storage_path));
 
 drop policy if exists club_media_read on storage.objects;
 create policy club_media_read on storage.objects for select to authenticated
-using (bucket_id = 'club-media' and public.club_media_visible(name));
+using (bucket_id = 'club-media' and public.club_media_visible(name, version));
 drop policy if exists club_media_insert on storage.objects;
 create policy club_media_insert on storage.objects for insert to authenticated
 with check (bucket_id = 'club-media' and public.club_media_uploadable(name));
@@ -132,12 +152,17 @@ begin
        where notice_id = p_notice_id and (confirmed_at is not null or created_at > now() - interval '1 hour')) >= 5 then
     raise exception 'club_media_post_full' using errcode = 'P0001';
   end if;
-  -- 아직 확정 전인 이름은 최대 크기로 센다.
-  if (select coalesce(sum(coalesce(size_bytes, 1048576)), 0) from public.club_media) + 1048576 > 209715200 then
+  if (select count(*) from public.club_media
+       where uploaded_by = u and confirmed_at is null and created_at > now() - interval '1 hour') >= 5 then
+    raise exception 'club_media_pending_full' using errcode = 'P0001';
+  end if;
+  -- 확정 전 이름은 1시간 동안만 최대 크기로 센다(예약만으로 전체 용량을 막지 못하게).
+  if (select coalesce(sum(coalesce(size_bytes, 1048576)), 0) from public.club_media
+       where confirmed_at is not null or created_at > now() - interval '1 hour') + 1048576 > 209715200 then
     raise exception 'club_media_full' using errcode = 'P0001';
   end if;
   perform public.club_rate(u, 'media', 20);
-  path := replace(gen_random_uuid()::text, '-', '') || case p_mime when 'image/webp' then '.webp' else '.jpg' end;
+  path := 'p-' || replace(gen_random_uuid()::text, '-', '') || case p_mime when 'image/webp' then '.webp' else '.jpg' end;
   insert into public.club_media(storage_path, notice_id, uploaded_by) values (path, p_notice_id, u);
   return path;
 end $$;
@@ -152,9 +177,15 @@ declare
   bytes bigint;
   mime text;
   link text;
+  ver text;
 begin
   if u is null then
     raise exception 'club_auth_required' using errcode = '42501';
+  end if;
+  -- 응답을 잃고 다시 부른 경우: 내가 이 글에 이미 확정한 이름이면 성공으로 답한다.
+  if exists (select 1 from public.club_media
+              where storage_path = p_path and notice_id = p_notice_id and uploaded_by = u and confirmed_at is not null) then
+    return;
   end if;
   -- 내리기·관리자 숨김·운영진 취소와 겹치지 않게 잠근다. 기다리는 것은 첫 잠금(글)뿐이고 나머지는 nowait라 교착하지 않는다.
   perform 1 from public.platform_notices where id = p_notice_id for update;
@@ -181,13 +212,13 @@ begin
   if m.created_at <= now() - interval '1 hour' then
     raise exception 'club_media_expired' using errcode = 'P0001';
   end if;
-  select o.metadata into meta from storage.objects o where o.bucket_id = 'club-media' and o.name = p_path;
+  select o.metadata, o.version into meta, ver from storage.objects o where o.bucket_id = 'club-media' and o.name = p_path;
   if not found then
     raise exception 'club_media_missing' using errcode = 'P0001';
   end if;
   bytes := case when meta ->> 'size' ~ '^[0-9]{1,9}$' then (meta ->> 'size')::bigint end;
   mime := case when p_path like '%.webp' then 'image/webp' else 'image/jpeg' end;
-  if bytes is null or bytes < 1 or bytes > 1048576 or (meta ->> 'mimetype') is distinct from mime then
+  if ver is null or bytes is null or bytes < 1 or bytes > 1048576 or (meta ->> 'mimetype') is distinct from mime then
     raise exception 'club_invalid_input' using errcode = '22023';
   end if;
   if (select count(*) from public.club_media where notice_id = p_notice_id and confirmed_at is not null) >= 5 then
@@ -203,7 +234,7 @@ begin
      set images = coalesce(images, '[]'::jsonb) || to_jsonb(link), fetched_at = now(),
          body = case when btrim(coalesce(body, '')) = '' then '사진과 함께 올린 모집 글이에요' else body end
    where id = p_notice_id;
-  update public.club_media set confirmed_at = now(), size_bytes = bytes where storage_path = p_path;
+  update public.club_media set confirmed_at = now(), size_bytes = bytes, object_version = ver where storage_path = p_path;
   -- 객체의 소유자 열에도 올린 사람을 남기지 않는다(권한이 없는 환경이면 건너뛴다).
   begin
     update storage.objects set owner = null, owner_id = null where bucket_id = 'club-media' and name = p_path;
@@ -226,20 +257,27 @@ create trigger club_media_release_owner before delete on auth.users
   for each row execute function public.club_media_release_owner();
 
 -- 6) 정리 대상(서버 워커 전용). 객체는 SQL로 지우지 않고 Storage API로 지운 뒤 purged를 부른다.
-create or replace function public.club_media_garbage(p_limit int default 200) returns setof text
+-- 확정 안 된 이름은 4시간 뒤: 1시간 안에 받은 서명 업로드 주소(2시간 유효)가 모두 끝난 뒤에 지워 주인 없는 객체가 남지 않게 한다.
+-- 내리거나 숨긴 지 7일이 지난 글의 사진도 지운다(그 뒤에 되살리면 글만 돌아온다).
+create or replace function public.club_media_stale(m public.club_media) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select storage_path from public.club_media
-   where notice_id is null or uploaded_by is null or (confirmed_at is null and created_at < now() - interval '2 hours')
-   order by created_at limit least(greatest(coalesce(p_limit, 0), 0), 500);
+  select m.notice_id is null or m.uploaded_by is null
+      or (m.confirmed_at is null and m.created_at < now() - interval '4 hours')
+      or exists (select 1 from public.club_submissions s where s.notice_id = m.notice_id and s.hidden_at < now() - interval '7 days');
+$$;
+
+create or replace function public.club_media_garbage(p_limit int default 500) returns setof text
+language sql stable security definer set search_path = '' as $$
+  select m.storage_path from public.club_media m where public.club_media_stale(m)
+   order by m.created_at limit least(greatest(coalesce(p_limit, 0), 0), 500);
 $$;
 
 create or replace function public.club_media_purged(p_paths text[]) returns int
 language plpgsql security definer set search_path = '' as $$
 declare gone text[]; links text[];
 begin
-  select coalesce(array_agg(storage_path), '{}') into gone from public.club_media
-   where storage_path = any(p_paths)
-     and (notice_id is null or uploaded_by is null or (confirmed_at is null and created_at < now() - interval '2 hours'));
+  select coalesce(array_agg(m.storage_path), '{}') into gone from public.club_media m
+   where m.storage_path = any(p_paths) and public.club_media_stale(m);
   select coalesce(array_agg('https://club-media.invalid/' || x), '{}') into links from unnest(gone) x;
   update public.platform_notices n
      set images = coalesce((select jsonb_agg(e.value order by e.ord) from jsonb_array_elements(n.images) with ordinality e(value, ord)
@@ -447,7 +485,8 @@ begin
     update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
     update public.notice_club_meta set apply_url = p_apply_url, instagram_url = insta, ends_at = p_deadline,
            always_open = coalesce(p_always_open, false) where notice_id = open_id;
-    update public.platform_notices set deadline = p_deadline, body = concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story), fetched_at = now(),
+    update public.platform_notices set deadline = p_deadline, body = coalesce(nullif(concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story), ''),
+                           case when jsonb_array_length(coalesce(images, '[]'::jsonb)) > 0 then '사진과 함께 올린 모집 글이에요' else '' end), fetched_at = now(),
            url = coalesce(link, url) where id = open_id;
     if flag is not null then
       update public.notice_club_meta set flagged = flag where notice_id = open_id;
@@ -497,13 +536,13 @@ revoke all on function public.club_story(text), public.club_media_can_write(text
 grant execute on function public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) to service_role;
 revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) from public, anon;
 grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) to authenticated, service_role;
-revoke all on function public.club_media_visible(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
+revoke all on function public.club_media_visible(text), public.club_media_visible(text, text), public.admin_club_media(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
   public.club_media_confirm(text, text) from public, anon;
-grant execute on function public.club_media_visible(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
+grant execute on function public.club_media_visible(text), public.club_media_visible(text, text), public.admin_club_media(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
   public.club_media_confirm(text, text) to authenticated, service_role;
 revoke all on function public.club_media_release_owner() from public, anon, authenticated;
-revoke all on function public.club_media_garbage(int), public.club_media_purged(text[]) from public, anon, authenticated;
-grant execute on function public.club_media_garbage(int), public.club_media_purged(text[]) to service_role;
+revoke all on function public.club_media_garbage(int), public.club_media_purged(text[]), public.club_media_stale(public.club_media) from public, anon, authenticated;
+grant execute on function public.club_media_garbage(int), public.club_media_purged(text[]), public.club_media_stale(public.club_media) to service_role;
 
 notify pgrst, 'reload schema';
 commit;

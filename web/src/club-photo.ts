@@ -37,7 +37,7 @@ const FINAL: Record<string, string> = {
   club_media_post_full: `사진은 글 하나에 ${CLUB_PHOTO_MAX}장까지예요`,
   club_media_full: '지금은 사진을 더 받을 수 없어요',
   club_rate_limited: '오늘 올릴 수 있는 사진 수를 넘었어요',
-  club_not_available: '이 글에는 사진을 붙일 수 없어요. 사진은 글을 올리고 1시간 안에만 붙일 수 있어요',
+  club_not_available: '이 글에는 사진을 붙일 수 없어요. 마감했거나 올린 지 시간이 지났어요',
 };
 
 /** 남은 사진을 한 장씩 올린다. alive가 거짓이 되면(창 닫기·계정 전환) 다음 요청을 보내지 않는다. photos의 path·done을 채운다. */
@@ -48,7 +48,16 @@ export async function uploadClubPhotos(client: SupabaseClient | null, noticeId: 
     if (photo.done) continue;
     if (!alive() || !client) break;
     try {
-      if (!photo.path) {
+      // 이름이 있으면 앞선 시도에서 올라갔을 수 있어 확정부터 해 본다. 객체가 없을 때만 올린다.
+      if (photo.path) {
+        const { error } = await client.rpc('club_media_confirm', { p_notice_id: noticeId, p_path: photo.path });
+        if (!error) { photo.done = true; continue; }
+        if (!error.message.includes('club_media_missing')) {
+          if (error.message.includes('club_media_expired')) photo.path = undefined;
+          throw error;
+        }
+        if (!alive()) break;
+      } else {
         const { data, error } = await client.rpc('club_media_reserve', { p_notice_id: noticeId, p_mime: 'image/jpeg' });
         if (error) throw error;
         photo.path = String(data);
@@ -57,7 +66,6 @@ export async function uploadClubPhotos(client: SupabaseClient | null, noticeId: 
       const uploaded = await client.storage.from('club-media').upload(photo.path, photo.blob, { contentType: 'image/jpeg', upsert: false });
       if (!alive()) break;
       const failure = uploaded.error as ({ message?: string; statusCode?: string | number } | null);
-      // 앞선 시도에서 이미 올라갔으면 확정만 한다.
       if (failure && !(String(failure.statusCode) === '409' || /already exists|duplicate/i.test(failure.message ?? ''))) {
         if (/row-level security|unauthorized/i.test(failure.message ?? '')) photo.path = undefined; // 발급한 이름의 시간이 지났다
         throw failure;
@@ -72,6 +80,7 @@ export async function uploadClubPhotos(client: SupabaseClient | null, noticeId: 
       const text = (error as { message?: string } | null)?.message ?? '';
       const code = Object.keys(FINAL).find((key) => text.includes(key));
       if (code) { message = FINAL[code]; retry = false; break; }
+      if (text.includes('club_media_pending_full')) { message = '올리는 중인 사진이 많아요. 한 시간 뒤에 다시 올려 주세요'; break; }
       message = '연결을 확인하고 다시 시도해 주세요';
     }
   }

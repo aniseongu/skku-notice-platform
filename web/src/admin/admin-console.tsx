@@ -967,24 +967,33 @@ function ClubQuickRegister() {
 }
 
 /* ── 신고된 동아리 공고 ── */
-/** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽는다. */
+/** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽고, 확정 뒤 바뀐 사진은 표시한다. */
 function ClubReportPhotos({ noticeId }: { noticeId: string }) {
   const client = useContext(AdminClient);
-  const [urls, setUrls] = useState<string[] | null>(null);
+  const [photos, setPhotos] = useState<{ url: string; changed: boolean }[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const show = async () => {
     if (!client) return;
     setBusy(true);
-    const { data } = await client.from('platform_notice_media').select('storage_path,bucket').eq('notice_id', noticeId);
-    const signed = await Promise.all((data ?? []).filter((row) => row.bucket === 'club-media')
-      .map((row) => client.storage.from('club-media').createSignedUrl(row.storage_path as string, 600)));
-    setUrls(signed.flatMap((result) => result.data ? [result.data.signedUrl] : []));
+    setFailed(false);
+    try {
+      const { data, error } = await client.rpc('admin_club_media', { p_notice_id: noticeId });
+      if (error) throw error;
+      setPhotos(await Promise.all(((data ?? []) as { storage_path: string; changed: boolean }[]).map(async (row) => {
+        const signed = await client.storage.from('club-media').createSignedUrl(row.storage_path, 600);
+        if (signed.error) throw signed.error;
+        return { url: signed.data.signedUrl, changed: row.changed };
+      })));
+    } catch { setFailed(true); }
     setBusy(false);
   };
-  if (urls === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>사진 보기</button>;
-  if (!urls.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
-  return <div className="flex flex-wrap gap-[8px]">{urls.map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">
-    <img className="size-[88px] rounded-sm bg-sunken object-cover" src={url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer" /></a>)}</div>;
+  if (failed) return <p className={NOTE_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
+  if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
+  if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
+  return <div className="flex flex-wrap gap-[8px]">{photos.map((photo, index) => <a key={photo.url} href={photo.url} target="_blank" rel="noopener noreferrer" className="grid justify-items-start gap-[2px]">
+    <img className="size-[88px] rounded-sm bg-sunken object-cover" src={photo.url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer" />
+    {photo.changed ? <span className={BADGE_TONE.danger}>올린 뒤 바뀜</span> : null}</a>)}</div>;
 }
 
 interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden: boolean }

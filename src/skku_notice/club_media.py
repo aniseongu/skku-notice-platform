@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 BUCKET = "club-media"
 STATE_KEY = "media-cleanup"
 INTERVAL = timedelta(hours=24)
-LIMIT = 200
+LIMIT = 500
 
 
 def cleanup_club_media(store, now: datetime) -> int:

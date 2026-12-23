@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { deadlineIso, safeApplyUrl, safeInstagramUrl } from './club-apply';
 import { ClubStoryFields, photoFailureText, useClubPhotos } from './club-story-fields';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
@@ -203,7 +203,19 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     } catch (error) { app.showToast(clubOpError(error as { message?: string })); }
   };
   const showFollowers = async () => { setFollowers(await app.clubApi.followerCount(row.id).catch(() => 0)); };
-  const finish = () => { void app.refresh(); void app.loadClubDirectory(true); };
+  const finish = () => { unannounced.current = false; void app.refresh(); void app.loadClubDirectory(true); };
+  // 올리는 동안 창을 닫아도 글이 올라갔으면 알리고 목록을 다시 받는다(계정이 바뀌었으면 말하지 않는다).
+  const open = useRef(true);
+  const unannounced = useRef(false);
+  const account = useRef(app.authUserId);
+  const announce = () => {
+    if (!unannounced.current || app.authUserId !== account.current) return;
+    app.showToast(store.left() ? '글은 올렸어요. 사진은 다 올라가지 않았어요' : '올렸어요');
+    finish();
+  };
+  const announceOnClose = useRef(announce);
+  announceOnClose.current = announce;
+  useEffect(() => { open.current = true; return () => { open.current = false; announceOnClose.current(); }; }, []);
   const sendPhotos = async (noticeId: string) => {
     setBusy(true);
     const all = await store.send(noticeId, (id, photos, alive) => app.uploadClubPhotos(id, photos, alive));
@@ -224,6 +236,8 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     setBusy(true);
     try {
       const noticeId = await app.clubApi.postOfficial(row.id, { body: form.body.trim() || undefined, deadline: form.always ? null : deadlineIso(form.deadline), always: form.always, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: form.summary.trim() || null });
+      unannounced.current = true;
+      if (!open.current) { announceOnClose.current(); return; }
       if (store.photos.length) { setPosted(noticeId); await sendPhotos(noticeId); return; }
       finish();
       await showFollowers();
@@ -258,7 +272,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     {store.result ? <p role="alert" className={ERROR}>{photoFailureText(store)}</p> : null}
     {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
     <div className={FORM_ACTIONS}>
-      <button type="button" className={GHOST_BUTTON} onClick={() => { if (posted) finish(); onDone(); }}>{posted ? '닫기' : '취소'}</button>
+      <button type="button" className={GHOST_BUTTON} onClick={onDone}>{posted ? '닫기' : '취소'}</button>
       {posted && store.result && !store.result.retry ? null : <button type="submit" className={SOLID_BUTTON} disabled={busy || store.preparing} aria-busy={busy}>{posted && !busy ? '사진 다시 올리기' : '올리기'}</button>}
     </div>
   </form>;

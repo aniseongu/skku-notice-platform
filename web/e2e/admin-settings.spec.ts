@@ -122,6 +122,14 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
     if (rpc === 'admin_list_operator_requests' && options.clubReq) return json(clubPending.map((row) => ({ ...row, created_at: ago(3600_000) })));
     if (rpc === 'admin_list_reported_club_posts' && options.clubReports) return json(clubReported.map((row) => ({ ...row, last_reported_at: ago(1800_000) })));
+    if (rpc === 'admin_club_media') {
+      const body = route.request().postDataJSON() as { p_notice_id: string };
+      options.clubCalls?.push(['media', body]);
+      if (body.p_notice_id === 'club-campus/3' && (options.clubCalls ?? []).filter(([name, b]) => name === 'media' && (b as { p_notice_id: string }).p_notice_id === body.p_notice_id).length === 1)
+        return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+      return json(body.p_notice_id === 'club-campus/2' ? [{ storage_path: `p-${'a'.repeat(32)}.jpg`, changed: true }] : []);
+    }
+    if (url.pathname.startsWith('/storage/v1/object/sign/club-media/')) return json({ signedURL: `/object/sign/club-media/x.jpg?token=t` });
     if (rpc === 'admin_restore_club_post') {
       const body = route.request().postDataJSON() as { p_notice_id: string };
       options.clubCalls?.push(['restore', body]);
@@ -1151,4 +1159,21 @@ test('admin console: reported club posts - problem first, dismiss/close/hide eac
   await section.getByRole('button', { name: '다시 보이기 · 외부 연합 동아리' }).last().click();
   await expect(section).toContainText('신고된 동아리 공고가 없어요');
   expect(clubCalls.map(([, b]) => [(b as Record<string, string>).p_notice_id, (b as Record<string, string>).p_action ?? (b as Record<string, string>).p_source_id])).toEqual([['club-campus/2', 'dismiss'], ['club-campus/3', 'close'], ['club-campus/1', 'hide']].concat([['club-flagged/4', 'club-federation']] as never));
+});
+
+test('admin console: reported post photos - shows swapped ones, tells failure from none, and retries', async ({ page }) => {
+  await open(page, 'admin-user', true, '/?api=sample/api/v1&view=settings', 0, { clubReports: true, clubCalls: [] });
+  await row(page).click();
+  await page.getByRole('radio', { name: /^신고/ }).click();
+  const section = page.getByRole('region', { name: '신고된 동아리 공고' });
+  const item = (title: string) => section.locator('p.font-medium', { hasText: title }).locator('xpath=../..');
+  await item('의심스러운 글').getByRole('button', { name: '사진 보기' }).click();
+  await expect(page.getByRole('img', { name: '올린 사진 1' })).toBeAttached();
+  await expect(page.getByText('올린 뒤 바뀜')).toBeVisible();
+  await item('조용한 글').getByRole('button', { name: '사진 보기' }).click();
+  await expect(page.getByText('올린 사진이 없어요')).toHaveCount(1);
+  await item('세 번째 글').getByRole('button', { name: '사진 보기' }).click();
+  await expect(page.getByText('사진을 불러오지 못했어요')).toBeVisible();
+  await page.getByRole('button', { name: '다시 시도' }).click();
+  await expect(page.getByText('올린 사진이 없어요')).toHaveCount(2);
 });

@@ -24,7 +24,7 @@ async function build() {
     create schema storage;
     create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, owner_id text,
-      metadata jsonb, unique (bucket_id, name));
+      metadata jsonb, version text default gen_random_uuid()::text, unique (bucket_id, name));
     alter table storage.objects enable row level security;
     grant usage on schema storage, auth to anon, authenticated, service_role;
     grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
@@ -98,9 +98,9 @@ test('club media: ownership, issued names, limits and object checks', async (t) 
       await assert.rejects(reserve(db, u1, mine, 'image/png'), /club_invalid_input/);
     });
     await t.test('only the issued name, only by its owner, never overwritten', async () => {
-      await assert.rejects(upload(db, u1, `${'a'.repeat(32)}.jpg`), /row-level security/);
+      await assert.rejects(upload(db, u1, `p-${'a'.repeat(32)}.jpg`), /row-level security/);
       const path = await reserve(db, u1, mine);
-      assert.match(path, /^[a-f0-9]{32}\.jpg$/);
+      assert.match(path, /^p-[a-f0-9]{32}\.jpg$/);
       assert.ok(!path.includes(u1.replaceAll('-', '')));
       await assert.rejects(upload(db, u2, path), /row-level security/);
       await assert.rejects(confirm(db, u1, mine, path), /club_media_missing/);
@@ -136,12 +136,15 @@ test('club media: ownership, issued names, limits and object checks', async (t) 
     await t.test('daily limit per user', async () => {
       const posts = [];
       for (let i = 0; i < 5; i++) posts.push(await submit(db, u3));
-      for (let i = 0; i < 20; i++) await reserve(db, u3, posts[Math.floor(i / 5)]);
+      for (let i = 0; i < 20; i++) {
+        await reserve(db, u3, posts[Math.floor(i / 5)]);
+        await db.exec(`update public.club_media set confirmed_at = now(), size_bytes = 1 where uploaded_by = '${u3}'`); // 확정 전 5개 상한 시험이 아니다
+      }
       await assert.rejects(reserve(db, u3, posts[4]), /club_rate_limited/);
     });
     await t.test('total storage cap', async () => {
       await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, confirmed_at, size_bytes)
-        select lpad(to_hex(g), 32, '0') || '.jpg', '${theirs}', '${u2}', now(), 1048576 from generate_series(1, 200) g`);
+        select 'p-' || lpad(to_hex(g), 32, '0') || '.jpg', '${theirs}', '${u2}', now(), 1048576 from generate_series(1, 200) g`);
       await assert.rejects(reserve(db, u4, await submit(db, u4)), /club_media_full/);
     });
   } finally { await db.close(); }
@@ -209,12 +212,12 @@ test('club media: hidden, withdrawn, expired, deleted posts and accounts', async
     const stale = await reserve(db, u1, pending);
     await upload(db, u1, stale);
     await db.exec(`update public.club_media set created_at = now() - interval '90 minutes' where storage_path = '${stale}'`);
-    const late = `${'b'.repeat(32)}.jpg`;
+    const late = `p-${'b'.repeat(32)}.jpg`;
     await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, created_at) values ('${late}', '${pending}', '${u1}', now() - interval '90 minutes')`);
     await assert.rejects(upload(db, u1, late), /row-level security/); // 발급 1시간 뒤에는 못 올린다
     const garbage = () => asService(db, async () => (await rows(db, 'select public.club_media_garbage(200) p')).map((r) => r.p));
     assert.deepEqual(await garbage(), []);
-    await db.exec(`update public.club_media set created_at = now() - interval '3 hours' where storage_path in ('${stale}', '${late}')`);
+    await db.exec(`update public.club_media set created_at = now() - interval '5 hours' where storage_path in ('${stale}', '${late}')`);
     assert.deepEqual((await garbage()).sort(), [stale, late].sort());
     await db.exec(`delete from public.platform_notices where id = '${withdrawn}'`);
     assert.ok((await garbage()).includes(a));
@@ -262,7 +265,9 @@ test('official posts: same body and photo rules, only the posting operator while
     const photo = await attach(db, u1, nid);
     assert.deepEqual(await readable(db, u5, photo), ALL);
     await assert.rejects(reserve(db, u2, nid), /club_not_available/); // 다른 동아리 운영진
-    await assert.rejects(reserve(db, u3, nid), /club_not_available/); // 같은 동아리라도 올린 사람이 아니면 안 된다
+    await attach(db, u3, nid); // 같은 동아리의 다른 운영진도 마감 전까지 붙일 수 있다
+    await db.exec(`update public.club_submissions set created_at = now() - interval '3 days' where notice_id='${nid}'`);
+    await attach(db, u1, nid); // 공식 글은 1시간 제한이 없다
     await assert.rejects(reserve(db, u5, nid), /club_not_available/);
     const pending = await reserve(db, u1, nid);
     await db.exec(`delete from public.club_operators where user_id='${u1}'`);
@@ -273,5 +278,91 @@ test('official posts: same body and photo rules, only the posting operator while
     // 관리자 숨김과 같은 경로
     await db.query("select public.club_hide($1, 'admin')", [nid]);
     assert.deepEqual(await readable(db, u5, photo), NONE);
+  } finally { await db.close(); }
+});
+
+const official = async (db) => {
+  await db.exec(`insert into public.clubs(name,kind,source_url) values ('다 동아리','central','https://x');
+    insert into public.club_operators(club_id,user_id) select id, '${u1}' from public.clubs where name='다 동아리';`);
+  const club = (await rows(db, "select id from public.clubs where name='다 동아리'"))[0].id;
+  const deadline = soon();
+  return (summary, body = null) => as(db, u1, async () => (await db.query('select public.club_post_official($1,$2,false,null,null,$3,$4) id', [club, deadline, summary, body])).rows[0].id);
+};
+const overwrite = (db, path) => db.query('update storage.objects set version = gen_random_uuid()::text where name=$1', [path]);
+const adminMedia = (db, user, notice) => as(db, user, () => rows(db, 'select * from public.admin_club_media($1)', [notice]));
+
+test('review 1: a swapped object is hidden from others and marked for the admin; no version, no confirm', async () => {
+  const db = await build();
+  try {
+    await db.exec(`insert into public.admin_users(user_id) values ('${u4}')`);
+    const nid = await submit(db, u1);
+    const path = await attach(db, u1, nid);
+    assert.deepEqual(await readable(db, u5, path), ALL);
+    assert.deepEqual(await adminMedia(db, u4, nid), [{ storage_path: path, changed: false }]);
+    await overwrite(db, path);
+    assert.deepEqual(await readable(db, u5, path), NONE);
+    assert.deepEqual(await adminMedia(db, u4, nid), [{ storage_path: path, changed: true }]);
+    assert.equal((await readable(db, u4, path)).object, 1);
+    await assert.rejects(adminMedia(db, u5, nid), /admin/);
+    const next = await reserve(db, u1, nid);
+    await upload(db, u1, next);
+    await db.query('update storage.objects set version = null where name=$1', [next]);
+    await assert.rejects(confirm(db, u1, nid, next), /club_invalid_input/);
+  } finally { await db.close(); }
+});
+
+test('review 2: confirming an already confirmed name stays successful after the window closes', async () => {
+  const db = await build();
+  try {
+    const nid = await submit(db, u1);
+    const path = await attach(db, u1, nid);
+    await db.exec(`update public.club_submissions set created_at = now() - interval '2 hours' where notice_id='${nid}'`);
+    await db.exec(`insert into public.club_reports(notice_id, reporter_id) values ('${nid}', '${u3}')`);
+    await confirm(db, u1, nid, path);
+    await assert.rejects(confirm(db, u2, nid, path), /club_not_available/);
+  } finally { await db.close(); }
+});
+
+test('review 5: stale reservations free the total cap; one user holds at most five pending names; cleanup takes 500', async () => {
+  const db = await build();
+  try {
+    const mine = await submit(db, u1);
+    const theirs = await submit(db, u2);
+    await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, created_at)
+      select 'p-' || lpad(to_hex(g), 32, '0') || '.jpg', '${theirs}', '${u2}', now() - interval '61 minutes' from generate_series(1, 600) g`);
+    await reserve(db, u1, mine);
+    for (let i = 0; i < 4; i++) await reserve(db, u1, mine);
+    const other = await submit(db, u1);
+    await assert.rejects(reserve(db, u1, other), /club_media_pending_full/);
+    await db.exec(`update public.club_media set created_at = now() - interval '5 hours' where uploaded_by='${u2}'`);
+    const garbage = await asService(db, () => rows(db, 'select public.club_media_garbage(1000) p'));
+    assert.equal(garbage.length, 500);
+  } finally { await db.close(); }
+});
+
+test('review 6: photos of a post hidden for seven days become garbage', async () => {
+  const db = await build();
+  try {
+    const nid = await submit(db, u1);
+    const path = await attach(db, u1, nid);
+    await as(db, u1, () => db.query('select public.club_withdraw($1)', [nid]));
+    const garbage = () => asService(db, async () => (await rows(db, 'select public.club_media_garbage(500) p')).map((r) => r.p));
+    await db.exec(`update public.club_submissions set hidden_at = now() - interval '6 days' where notice_id='${nid}'`);
+    assert.deepEqual(await garbage(), []);
+    await db.exec(`update public.club_submissions set hidden_at = now() - interval '8 days' where notice_id='${nid}'`);
+    assert.deepEqual(await garbage(), [path]);
+    assert.equal(await asService(db, async () => (await rows(db, 'select public.club_media_purged($1) n', [[path]]))[0].n), 1);
+    assert.deepEqual((await rows(db, 'select images from public.platform_notices where id=$1', [nid]))[0].images, []);
+  } finally { await db.close(); }
+});
+
+test('review 8: updating an official post with nothing written keeps a body for the photos', async () => {
+  const db = await build();
+  try {
+    const post = await official(db);
+    const nid = await post(null);
+    await attach(db, u1, nid);
+    assert.equal(await post(null), nid);
+    assert.equal((await rows(db, 'select body from public.platform_notices where id=$1', [nid]))[0].body, '사진과 함께 올린 모집 글이에요');
   } finally { await db.close(); }
 });
