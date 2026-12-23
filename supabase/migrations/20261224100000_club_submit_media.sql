@@ -1,0 +1,482 @@
+-- 동아리 모집 글 직접 올리기에 모집 글 본문과 사진을 더한다(2026-12-24).
+--  * club_submit_recruitment에 p_body(선택)를 더한다. 인자 7개로 부르는 옛 웹 번들도 기본값으로 그대로 된다(함수는 하나뿐).
+--  * 사진: 비공개 버킷 club-media(jpeg·webp, 파일당 1MiB). 올리는 순서는 서버가 정한다.
+--      club_media_reserve(내 글) -> 무작위 32자리 이름 -> Storage insert(그 이름만, 덮어쓰기 없음) -> club_media_confirm.
+--    학생 올리기와 운영진 공식 공고가 같은 함수를 쓴다. 공식 글은 올린 운영진 본인이, 자격이 있는 동안에만 붙인다.
+--    상한: 글당 5장, 사용자당 하루 20회, 전체 200MiB. 올린 사람은 경로·공개 행·객체 소유자 열에 남기지 않는다.
+--  * 읽기: 올린 본인, 또는 확정됐고 글이 보이는 상태(club-campus·club-federation, 숨김 아님)일 때 로그인 사용자.
+--  * 버려진 객체(확정 안 됨, 글 삭제, 계정 삭제)는 서버 워커가 Storage API로 지운다(club_media_garbage/purged).
+begin;
+set local lock_timeout = '3s';
+
+-- 1) 버킷(시험용 최소 storage 스키마에는 allowed_mime_types 열이 없을 수 있다)
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('club-media', 'club-media', false, 1048576)
+on conflict (id) do update set public = false, file_size_limit = 1048576;
+do $$ begin
+  update storage.buckets set allowed_mime_types = array['image/jpeg', 'image/webp'] where id = 'club-media';
+exception when undefined_column then null;
+end $$;
+
+-- 2) 발급한 이름. 앱 사용자는 직접 읽거나 쓰지 못한다.
+create table if not exists public.club_media (
+  storage_path text primary key check (storage_path ~ '^[a-f0-9]{32}\.(jpg|webp)$'),
+  notice_id text references public.platform_notices(id) on delete set null,
+  uploaded_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  confirmed_at timestamptz,
+  size_bytes int check (size_bytes between 1 and 1048576)
+);
+create index if not exists club_media_notice_idx on public.club_media (notice_id);
+alter table public.club_media enable row level security;
+revoke all on public.club_media from public, anon, authenticated;
+grant all on public.club_media to service_role;
+
+alter table public.club_actions drop constraint if exists club_actions_action_check;
+alter table public.club_actions add constraint club_actions_action_check
+  check (action in ('submit', 'report', 'withdraw', 'op_request', 'op_profile', 'op_post', 'media'));
+
+-- 3) 공개 매핑 행이 어느 버킷인지 구분한다. 기존 행은 login-board-media 그대로다.
+alter table public.platform_notice_media add column if not exists bucket text not null default 'login-board-media';
+alter table public.platform_notice_media drop constraint if exists platform_notice_media_bucket_check;
+alter table public.platform_notice_media add constraint platform_notice_media_bucket_check
+  check (bucket in ('login-board-media', 'club-media'));
+
+-- 모집 글 다듬기(학생 올리기·공식 공고 공통). 줄바꿈은 두고 < >는 꺾쇠 모양 글자로 바꾼 뒤 링크·전화·메일을 지운다.
+create or replace function public.club_story(p text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare story text;
+begin
+  if p is null then return null; end if;
+  if char_length(p) > 3000 then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  story := public.club_clean_text(translate(replace(replace(p, E'\r\n', E'\n'), E'\r', E'\n'), '<>', '〈〉'));
+  return nullif(btrim(regexp_replace(regexp_replace(coalesce(story, ''), '[ \t]+\n', E'\n', 'g'), '\n{3,}', E'\n\n', 'g'), E' \t\n'), '');
+end $$;
+-- 한 줄 소개와 모집 글을 따로 남겨 "지난 공고 불러오기"가 나눠 채운다. club_submissions는 앱 사용자가 읽지 못한다.
+alter table public.club_submissions add column if not exists summary text;
+alter table public.club_submissions add column if not exists story text;
+
+-- 사진을 붙일 수 있는 글: 내가 올렸고 숨김이 아니며, 공식 글이면 지금도 그 동아리 운영진이다.
+create or replace function public.club_media_can_write(p_notice_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.club_submissions s
+      join public.notice_club_meta m on m.notice_id = s.notice_id
+     where s.notice_id = p_notice_id and s.submitted_by = auth.uid() and s.hidden_at is null
+       and (not m.official or public.club_is_operator(m.club_id)));
+$$;
+
+create or replace function public.club_media_visible(p_path text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.club_media m
+     where m.storage_path = p_path and m.notice_id is not null and m.uploaded_by is not null
+       and (m.uploaded_by = auth.uid()
+            or (auth.uid() is not null and m.confirmed_at is not null and exists (
+                  select 1 from public.platform_notices n
+                    left join public.club_submissions s on s.notice_id = n.id
+                   where n.id = m.notice_id and n.source_id in ('club-campus', 'club-federation') and s.hidden_at is null))));
+$$;
+
+create or replace function public.club_media_uploadable(p_path text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.club_media m
+     where m.storage_path = p_path and m.uploaded_by = auth.uid() and public.club_media_can_write(m.notice_id)
+       and m.confirmed_at is null and m.created_at > now() - interval '1 hour');
+$$;
+
+drop policy if exists login_board_media_read on public.platform_notice_media;
+create policy login_board_media_read on public.platform_notice_media for select to authenticated
+using (bucket = 'login-board-media' or public.club_media_visible(storage_path));
+
+drop policy if exists club_media_read on storage.objects;
+create policy club_media_read on storage.objects for select to authenticated
+using (bucket_id = 'club-media' and public.club_media_visible(name));
+drop policy if exists club_media_insert on storage.objects;
+create policy club_media_insert on storage.objects for insert to authenticated
+with check (bucket_id = 'club-media' and public.club_media_uploadable(name));
+-- update·delete 정책은 두지 않는다(덮어쓰기·삭제 불가).
+
+-- 4) 이름 발급
+create or replace function public.club_media_reserve(p_notice_id text, p_mime text default 'image/jpeg') returns text
+language plpgsql security definer set search_path = '' as $$
+declare u uuid := auth.uid(); path text;
+begin
+  if u is null then
+    raise exception 'club_auth_required' using errcode = '42501';
+  end if;
+  if p_mime is null or p_mime not in ('image/jpeg', 'image/webp') then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if not public.club_media_can_write(p_notice_id) then
+    raise exception 'club_not_available' using errcode = 'P0001';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('club_media', 0));
+  if (select count(*) from public.club_media
+       where notice_id = p_notice_id and (confirmed_at is not null or created_at > now() - interval '1 hour')) >= 5 then
+    raise exception 'club_media_post_full' using errcode = 'P0001';
+  end if;
+  -- 아직 확정 전인 이름은 최대 크기로 센다.
+  if (select coalesce(sum(coalesce(size_bytes, 1048576)), 0) from public.club_media) + 1048576 > 209715200 then
+    raise exception 'club_media_full' using errcode = 'P0001';
+  end if;
+  perform public.club_rate(u, 'media', 20);
+  path := replace(gen_random_uuid()::text, '-', '') || case p_mime when 'image/webp' then '.webp' else '.jpg' end;
+  insert into public.club_media(storage_path, notice_id, uploaded_by) values (path, p_notice_id, u);
+  return path;
+end $$;
+
+-- 5) 확정: 실제 객체의 존재·크기·형식을 확인하고 글에 붙인다.
+create or replace function public.club_media_confirm(p_notice_id text, p_path text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  u uuid := auth.uid();
+  m public.club_media;
+  meta jsonb;
+  bytes bigint;
+  mime text;
+  link text;
+begin
+  if u is null then
+    raise exception 'club_auth_required' using errcode = '42501';
+  end if;
+  perform 1 from public.platform_notices where id = p_notice_id for update;
+  if not public.club_media_can_write(p_notice_id) then
+    raise exception 'club_not_available' using errcode = 'P0001';
+  end if;
+  select * into m from public.club_media where storage_path = p_path and notice_id = p_notice_id and uploaded_by = u for update;
+  if not found then
+    raise exception 'club_not_available' using errcode = 'P0001';
+  end if;
+  if m.confirmed_at is not null then
+    return;
+  end if;
+  select o.metadata into meta from storage.objects o where o.bucket_id = 'club-media' and o.name = p_path;
+  if not found then
+    raise exception 'club_media_missing' using errcode = 'P0001';
+  end if;
+  bytes := case when meta ->> 'size' ~ '^[0-9]{1,9}$' then (meta ->> 'size')::bigint end;
+  mime := case when p_path like '%.webp' then 'image/webp' else 'image/jpeg' end;
+  if bytes is null or bytes < 1 or bytes > 1048576 or (meta ->> 'mimetype') is distinct from mime then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if (select count(*) from public.club_media where notice_id = p_notice_id and confirmed_at is not null) >= 5 then
+    raise exception 'club_media_post_full' using errcode = 'P0001';
+  end if;
+  -- 실제로 열리지 않는 주소다. 웹은 매핑(서명 주소)이 있을 때만 그림을 요청한다.
+  link := 'https://club-media.invalid/' || p_path;
+  insert into public.platform_notice_media(notice_id, source_url, storage_path, kind, file_name, mime, size_bytes, bucket)
+  values (p_notice_id, link, p_path, 'image', case mime when 'image/webp' then 'image.webp' else 'image.jpg' end, mime, bytes, 'club-media')
+  on conflict (notice_id, source_url) do nothing;
+  -- 본문이 비면 AI 대기 조건이 읽을 수 없는 그림의 글자 읽기를 기다리므로 한 줄을 채운다.
+  update public.platform_notices
+     set images = coalesce(images, '[]'::jsonb) || to_jsonb(link), fetched_at = now(),
+         body = case when btrim(coalesce(body, '')) = '' then '사진과 함께 올린 모집 글이에요' else body end
+   where id = p_notice_id;
+  update public.club_media set confirmed_at = now(), size_bytes = bytes where storage_path = p_path;
+  -- 객체의 소유자 열에도 올린 사람을 남기지 않는다(권한이 없는 환경이면 건너뛴다).
+  begin
+    update storage.objects set owner = null, owner_id = null where bucket_id = 'club-media' and name = p_path;
+  exception when others then null;
+  end;
+end $$;
+
+-- 확정 전 객체의 소유자가 남아 있으면 Supabase가 계정 삭제를 막을 수 있어, 삭제 직전에 지운다.
+create or replace function public.club_media_release_owner() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  begin
+    update storage.objects set owner = null, owner_id = null where bucket_id = 'club-media' and owner_id = old.id::text;
+  exception when others then null;
+  end;
+  return old;
+end $$;
+drop trigger if exists club_media_release_owner on auth.users;
+create trigger club_media_release_owner before delete on auth.users
+  for each row execute function public.club_media_release_owner();
+
+-- 6) 정리 대상(서버 워커 전용). 객체는 SQL로 지우지 않고 Storage API로 지운 뒤 purged를 부른다.
+create or replace function public.club_media_garbage(p_limit int default 200) returns setof text
+language sql stable security definer set search_path = '' as $$
+  select storage_path from public.club_media
+   where notice_id is null or uploaded_by is null or (confirmed_at is null and created_at < now() - interval '2 hours')
+   order by created_at limit least(greatest(coalesce(p_limit, 0), 0), 500);
+$$;
+
+create or replace function public.club_media_purged(p_paths text[]) returns int
+language plpgsql security definer set search_path = '' as $$
+declare gone text[]; links text[];
+begin
+  select coalesce(array_agg(storage_path), '{}') into gone from public.club_media
+   where storage_path = any(p_paths)
+     and (notice_id is null or uploaded_by is null or (confirmed_at is null and created_at < now() - interval '2 hours'));
+  select coalesce(array_agg('https://club-media.invalid/' || x), '{}') into links from unnest(gone) x;
+  update public.platform_notices n
+     set images = coalesce((select jsonb_agg(e.value order by e.ord) from jsonb_array_elements(n.images) with ordinality e(value, ord)
+                             where not (e.value #>> '{}' = any(links))), '[]'::jsonb), fetched_at = now()
+   where n.id in (select p.notice_id from public.platform_notice_media p where p.bucket = 'club-media' and p.storage_path = any(gone));
+  delete from public.platform_notice_media where bucket = 'club-media' and storage_path = any(gone);
+  delete from public.club_media where storage_path = any(gone);
+  return cardinality(gone);
+end $$;
+
+-- 7) 올리기에 모집 글을 더한다. 7개 인자 함수를 지우고 하나만 둔다(PostgREST가 모호해지지 않게).
+drop function if exists public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text);
+create or replace function public.club_submit_recruitment(
+  p_club_name text, p_category text, p_deadline timestamptz, p_always_open boolean,
+  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  u uuid := auth.uid();
+  name text;
+  key text;
+  summary text;
+  cat text;
+  insta text;
+  matched public.clubs;
+  matches int;
+  flag text;
+  sid text;
+  nid text;
+  no bigint;
+  label text;
+  title text;
+  link text;
+  open_id text;
+  story text;
+  v_summary text;
+  v_story text;
+begin
+  if u is null then
+    raise exception 'club_auth_required' using errcode = '42501';
+  end if;
+  name := public.club_clean_text(p_club_name);
+  if name is null or char_length(name) > 40 or p_club_name ~ '[<>]' then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  cat := coalesce(nullif(btrim(p_category), ''), 'unknown');
+  if cat not in ('central', 'college', 'academic', 'federation', 'unknown') then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if p_apply_url is not null and not public.club_apply_url_ok(p_apply_url) then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  insta := null;
+  if p_instagram_url is not null then
+    if p_instagram_url !~ '^https://www\.instagram\.com/(p|reel)/[A-Za-z0-9_-]{5,30}/?$' then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+    insta := regexp_replace(p_instagram_url, '/?$', '/');
+  end if;
+  summary := null;
+  if p_summary is not null then
+    if char_length(p_summary) > 400 or p_summary ~ '[<>]' then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+    summary := regexp_replace(public.club_clean_text(p_summary), '\s+', ' ', 'g');
+    if summary is not null and char_length(summary) > 80 then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+  end if;
+  story := public.club_story(p_body);   -- 모집 글(선택)
+  if p_deadline is not null and (p_deadline <= now() or p_deadline > now() + interval '400 days') then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if coalesce(p_always_open, false) and p_deadline is not null then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  key := public.club_name_key(name);
+  if char_length(key) < 2 then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+
+  v_summary := coalesce(summary, '');
+  v_story := story;
+  perform public.club_rate(u, 'submit', 5);
+
+  select count(*) into matches from public.clubs c
+   where c.removed_at is null and char_length(public.club_name_key(c.name)) >= 3 and public.club_name_key(c.name) = key;
+  if matches = 1 then
+    select * into matched from public.clubs c
+     where c.removed_at is null and char_length(public.club_name_key(c.name)) >= 3 and public.club_name_key(c.name) = key;
+    cat := case when matched.kind in ('central', 'college', 'academic') then matched.kind else cat end;
+  end if;
+  flag := coalesce(public.club_flag_reason(name || ' ' || coalesce(summary, '') || ' ' || coalesce(story, '')), matched.flagged);
+
+  -- 같은 사람이 같은 동아리·같은 마감으로 이미 올린 열린 모집만 합친다. 다른 사람의 글·블로그 글과는 합치지 않는다
+  -- (먼저 올린 사람이 가짜 링크로 자리를 차지하지 못하게).
+  select n.id into open_id
+    from public.platform_notices n
+    join public.notice_club_meta m on m.notice_id = n.id
+    join public.club_submissions s on s.notice_id = n.id
+   where s.submitted_by = u and s.hidden_at is null
+     and n.source_id in ('club-campus', 'club-federation')
+     and (m.ends_at is null or m.ends_at > now())
+     and ((matches = 1 and m.club_id = matched.id) or s.name_key = key)
+     and ((m.ends_at is null and p_deadline is null and m.always_open = coalesce(p_always_open, false))
+          or (m.ends_at is not null and p_deadline is not null
+              and (m.ends_at at time zone 'Asia/Seoul')::date = (p_deadline at time zone 'Asia/Seoul')::date))
+   order by n.first_seen, n.id limit 1;
+  if open_id is not null then
+    -- 같은 모집을 다시 올리면 글은 늘리지 않고, 새로 적은 모집 글만 바꾼다(표시 검사에 걸리면 숨김 게시판으로).
+    if story is not null then
+      update public.platform_notices
+         set body = concat_ws(E'\n\n', nullif(summary, ''), story), fetched_at = now(),
+             source_id = case when flag is not null then 'club-flagged' else source_id end
+       where id = open_id;
+      update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
+      if flag is not null then
+        update public.notice_club_meta set flagged = flag where notice_id = open_id;
+      end if;
+    end if;
+    return open_id;
+  end if;
+
+  sid := case when flag is not null then 'club-flagged' when cat = 'federation' then 'club-federation' else 'club-campus' end;
+  label := case cat when 'central' then '중앙동아리' when 'college' then '단과대 동아리'
+                    when 'academic' then '학회' when 'federation' then '연합 동아리' else '동아리' end;
+  no := nextval('public.club_submission_seq');
+  nid := sid || '/' || no;
+  title := name || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end;
+  link := coalesce(p_apply_url, insta, 'https://skku-notice-platform.pages.dev/?notice=' || nid);
+  insert into public.platform_notices (id, source_id, article_no, title, category, url, posted_on, deadline, first_seen, fetched_at, body)
+  values (nid, sid, no::text, title, label, link, (now() at time zone 'Asia/Seoul')::date, p_deadline, now(), now(),
+          concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), story));
+  insert into public.notice_club_meta (notice_id, club_id, category, flagged, apply_url, starts_on, ends_at, always_open,
+                                       origin, origin_post_id, instagram_url)
+  values (nid, matched.id, cat, flag, p_apply_url, (now() at time zone 'Asia/Seoul')::date, p_deadline,
+          coalesce(p_always_open, false), 'submitted', no::text, insta);
+  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story) values (nid, u, key, v_summary, v_story);
+  return nid;
+end $$;
+
+
+-- 8) 공식 공고에도 모집 글을 더한다(6개 인자 호출은 기본값으로 그대로 된다).
+drop function if exists public.club_post_official(bigint, timestamptz, boolean, text, text, text);
+create or replace function public.club_post_official(
+  p_club_id bigint, p_deadline timestamptz, p_always_open boolean,
+  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null) returns text
+language plpgsql security definer set search_path = '' as $$
+declare
+  u uuid := auth.uid();
+  club public.clubs;
+  insta text := null;
+  summary text := null;
+  flag text;
+  sid text; nid text; no bigint; label text; open_id text; link text; today date; v_story text; v_summary text;
+begin
+  perform public.club_require_operator(p_club_id);
+  select * into club from public.clubs where id = p_club_id and removed_at is null;
+  if not found then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if p_apply_url is not null and not public.club_apply_url_ok(p_apply_url) then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if p_instagram_url is not null then
+    if p_instagram_url !~ '^https://www\.instagram\.com/(p|reel)/[A-Za-z0-9_-]{5,30}/?$' then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+    insta := regexp_replace(p_instagram_url, '/?$', '/');
+  end if;
+  if p_summary is not null then
+    if char_length(p_summary) > 400 or p_summary ~ '[<>]' then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+    summary := regexp_replace(public.club_clean_text(p_summary), '\s+', ' ', 'g');
+    if summary is not null and char_length(summary) > 80 then
+      raise exception 'club_invalid_input' using errcode = '22023';
+    end if;
+  end if;
+  if p_deadline is not null and (p_deadline <= now() or p_deadline > now() + interval '400 days') then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  if coalesce(p_always_open, false) and p_deadline is not null then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  v_story := public.club_story(p_body);
+  v_summary := coalesce(summary, '');
+  perform public.club_rate(u, 'op_post', 10);
+  flag := coalesce(public.club_flag_reason(club.name || ' ' || coalesce(club.op_summary, '') || ' ' || coalesce(summary, '')), club.flagged);
+  today := (now() at time zone 'Asia/Seoul')::date;
+  link := coalesce(p_apply_url, insta);
+
+  -- 같은 동아리·같은 마감의 열린 공식 공고는 새로 만들지 않고 고친다(다시 올려도 알림이 또 나가지 않는다).
+  select n.id into open_id
+    from public.platform_notices n join public.notice_club_meta m on m.notice_id = n.id
+   where m.official and m.club_id = p_club_id and n.source_id in ('club-campus', 'club-federation')
+     and (m.ends_at is null or m.ends_at > now())
+     and ((m.ends_at is null and p_deadline is null and m.always_open = coalesce(p_always_open, false))
+          or (m.ends_at is not null and p_deadline is not null
+              and (m.ends_at at time zone 'Asia/Seoul')::date = (p_deadline at time zone 'Asia/Seoul')::date))
+   order by n.first_seen, n.id limit 1;
+  if open_id is not null then
+    -- 모집 글을 비워 두고 다시 올리면 앞서 적은 글은 그대로 둔다.
+    v_story := coalesce(v_story, (select s.story from public.club_submissions s where s.notice_id = open_id));
+    flag := coalesce(flag, public.club_flag_reason(coalesce(v_story, '')));
+    update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
+    update public.notice_club_meta set apply_url = p_apply_url, instagram_url = insta, ends_at = p_deadline,
+           always_open = coalesce(p_always_open, false) where notice_id = open_id;
+    update public.platform_notices set deadline = p_deadline, body = concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story), fetched_at = now(),
+           url = coalesce(link, url) where id = open_id;
+    if flag is not null then
+      update public.notice_club_meta set flagged = flag where notice_id = open_id;
+      perform public.club_hide(open_id, 'flag');
+    end if;
+    perform public.club_audit('post_official', p_club_id, open_id, u);
+    return open_id;
+  end if;
+
+  flag := coalesce(flag, public.club_flag_reason(coalesce(v_story, '')));
+  sid := case when flag is not null then 'club-flagged' when club.kind = 'federation' then 'club-federation' else 'club-campus' end;
+  label := case club.kind when 'central' then '중앙동아리' when 'college' then '단과대 동아리'
+                          when 'academic' then '학회' when 'federation' then '연합 동아리' else '동아리' end;
+  no := nextval('public.club_submission_seq');
+  nid := sid || '/' || no;
+  insert into public.platform_notices (id, source_id, article_no, title, category, url, posted_on, deadline, first_seen, fetched_at, body)
+  values (nid, sid, no::text, left(club.name, 60) || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end,
+          label, coalesce(link, 'https://skku-notice-platform.pages.dev/?notice=' || nid), today, p_deadline, now(), now(),
+          concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story));
+  insert into public.notice_club_meta (notice_id, club_id, category, flagged, apply_url, starts_on, ends_at, always_open,
+                                       origin, origin_post_id, instagram_url, official)
+  values (nid, p_club_id, club.kind, flag, p_apply_url, today, p_deadline, coalesce(p_always_open, false),
+          'operator', no::text, insta, true);
+  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story)
+  values (nid, u, public.club_name_key(club.name), coalesce(summary, ''), v_story);
+  perform public.club_audit('post_official', p_club_id, nid, u);
+  return nid;
+end $$;
+
+-- 지난 공고 불러오기: 한 줄 소개와 모집 글을 나눠 돌려준다.
+drop function if exists public.club_last_post(bigint);
+create function public.club_last_post(p_club_id bigint)
+returns table (apply_url text, instagram_url text, summary text, always_open boolean, posted_on date, body text)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform public.club_require_operator(p_club_id);
+  return query
+  select m.apply_url, m.instagram_url, coalesce(s.summary, left(n.body, 80)), m.always_open, n.posted_on, s.story
+    from public.notice_club_meta m join public.platform_notices n on n.id = m.notice_id
+    left join public.club_submissions s on s.notice_id = n.id
+   where m.club_id = p_club_id and m.official order by n.first_seen desc limit 1;
+end $$;
+
+revoke all on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) from public, anon;
+grant execute on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) to authenticated, service_role;
+revoke all on function public.club_story(text), public.club_media_can_write(text) from public, anon, authenticated;
+grant execute on function public.club_story(text), public.club_media_can_write(text) to service_role;
+revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) from public, anon;
+grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) to authenticated, service_role;
+revoke all on function public.club_media_visible(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
+  public.club_media_confirm(text, text) from public, anon;
+grant execute on function public.club_media_visible(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
+  public.club_media_confirm(text, text) to authenticated, service_role;
+revoke all on function public.club_media_release_owner() from public, anon, authenticated;
+revoke all on function public.club_media_garbage(int), public.club_media_purged(text[]) from public, anon, authenticated;
+grant execute on function public.club_media_garbage(int), public.club_media_purged(text[]) to service_role;
+
+notify pgrst, 'reload schema';
+commit;

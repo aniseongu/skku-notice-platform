@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+// 동아리 모집 글의 본문과 사진: 발급한 이름으로만 올리고, 보이는 글의 사진만 다른 사람이 읽는다.
+const migration = '20261224100000_club_submit_media.sql';
+const dir = new URL('../../supabase/migrations/', import.meta.url);
+const id = (n) => `00000000-0000-0000-0000-0000000000${String(n).padStart(2, '0')}`;
+const [u1, u2, u3, u4, u5] = [1, 2, 3, 4, 5].map(id);
+const rows = async (db, sql, params) => (await db.query(sql, params)).rows;
+const as = async (db, user, fn) => {
+  await db.exec(`set role authenticated; set request.jwt.claim.sub = '${user}'`);
+  try { return await fn(); } finally { await db.exec('reset role; reset request.jwt.claim.sub'); }
+};
+const asService = async (db, fn) => { await db.exec('set role service_role'); try { return await fn(); } finally { await db.exec('reset role'); } };
+
+async function build() {
+  const db = new PGlite();
+  // Supabase의 storage 표와 기본 권한(행 접근은 RLS가 정한다).
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create schema extensions; create table auth.users(id uuid primary key, email text);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create schema storage;
+    create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects(id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, owner_id text,
+      metadata jsonb, unique (bucket_id, name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage, auth to anon, authenticated, service_role;
+    grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
+    insert into auth.users(id) values ('${u1}'),('${u2}'),('${u3}'),('${u4}'),('${u5}');`);
+  for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+  return db;
+}
+
+const soon = () => new Date(Date.now() + 10 * 86400e3).toISOString();
+let seq = 0;
+const submit = (db, user, over = {}) => as(db, user, async () => {
+  const a = { name: `시험모임${++seq}`, summary: '신입 부원을 모집해요', body: null, ...over };
+  return (await db.query('select public.club_submit_recruitment($1,$2,$3,false,null,null,$4,$5) id', [a.name, 'central', a.deadline ?? soon(), a.summary, a.body])).rows[0].id;
+});
+const reserve = (db, user, notice, mime = 'image/jpeg') => as(db, user, async () => (await db.query('select public.club_media_reserve($1,$2) p', [notice, mime])).rows[0].p);
+const upload = (db, user, path, meta = { size: 5000, mimetype: 'image/jpeg' }, bucket = 'club-media') => as(db, user, () =>
+  db.query('insert into storage.objects(bucket_id,name,owner,owner_id,metadata) values ($1,$2,$3,$4,$5)', [bucket, path, user, user, meta]));
+const confirm = (db, user, notice, path) => as(db, user, () => db.query('select public.club_media_confirm($1,$2)', [notice, path]));
+const attach = async (db, user, notice) => { const p = await reserve(db, user, notice); await upload(db, user, p); await confirm(db, user, notice, p); return p; };
+const readable = (db, user, path) => as(db, user, async () => ({
+  object: (await rows(db, "select 1 from storage.objects where bucket_id='club-media' and name=$1", [path])).length,
+  row: (await rows(db, 'select 1 from public.platform_notice_media where storage_path=$1', [path])).length,
+}));
+const NONE = { object: 0, row: 0 };
+const ALL = { object: 1, row: 1 };
+
+test('club submit: body is cleaned, keeps line breaks, is screened, and the old 7-argument call still works', async () => {
+  const db = await build();
+  try {
+    const nid = await submit(db, u1, { body: '  첫 줄 <모집>\r\n\r\n\r\n\r\n문의 010-1234-5678 https://evil.example a@b.co\n둘째 줄  ' });
+    const [n] = await rows(db, 'select body, source_id from public.platform_notices where id=$1', [nid]);
+    assert.equal(n.body, '신입 부원을 모집해요\n\n첫 줄 〈모집〉\n\n문의\n둘째 줄');
+    assert.equal(n.source_id, 'club-campus');
+    await assert.rejects(submit(db, u1, { body: 'x'.repeat(3001) }), /club_invalid_input/);
+    const flagged = await submit(db, u1, { body: '매주 성경 공부를 해요' });
+    assert.match(flagged, /^club-flagged\//);
+    const old = await as(db, u2, async () => (await db.query("select public.club_submit_recruitment('옛날 번들','central',$1,false,null,null,null) id", [soon()])).rows[0].id);
+    assert.match(old, /^club-campus\//);
+    const named = await as(db, u2, async () => (await db.query("select public.club_submit_recruitment(p_club_name => '이름 인자', p_category => 'central', p_deadline => null, p_always_open => true, p_apply_url => null, p_instagram_url => null, p_summary => null) id")).rows[0].id);
+    assert.match(named, /^club-campus\//);
+    assert.equal((await rows(db, "select count(*)::int n from pg_proc where proname='club_submit_recruitment'"))[0].n, 1);
+    // 같은 사람이 같은 모집을 다시 올리면 글은 늘지 않고 모집 글만 바뀐다.
+    const deadline = soon();
+    const first = await submit(db, u3, { name: '되풀이', deadline, body: null });
+    assert.equal(await submit(db, u3, { name: '되풀이', deadline, body: '새로 적은 글' }), first);
+    assert.equal((await rows(db, 'select body from public.platform_notices where id=$1', [first]))[0].body, '신입 부원을 모집해요\n\n새로 적은 글');
+    await db.exec((await readFile(new URL(migration, dir), 'utf8'))); // 다시 실행해도 된다
+  } finally { await db.close(); }
+});
+
+test('club media: ownership, issued names, limits and object checks', async (t) => {
+  const db = await build();
+  try {
+    const mine = await submit(db, u1);
+    const theirs = await submit(db, u2);
+    await t.test('anon has nothing', async () => {
+      await db.exec('set role anon');
+      for (const sql of ["select public.club_media_reserve('x')", "select public.club_media_confirm('x','y')", "select public.club_media_visible('x')", 'select * from public.club_media', 'select * from public.platform_notice_media', 'select public.club_media_garbage(1)'])
+        await assert.rejects(db.query(sql), /permission denied/);
+      assert.equal((await rows(db, 'select 1 from storage.objects')).length, 0);
+      await assert.rejects(db.query("insert into storage.objects(bucket_id,name) values ('club-media','a')"), /row-level security|permission denied/);
+      await db.exec('reset role');
+    });
+    await t.test('authenticated cannot read the reservation table or call worker functions', async () => {
+      for (const sql of ['select * from public.club_media', 'select public.club_media_garbage(1)', "select public.club_media_purged('{}')"])
+        await assert.rejects(as(db, u1, () => db.query(sql)), /permission denied/);
+    });
+    await t.test('cannot attach to someone else’s post or a non-submitted post', async () => {
+      await assert.rejects(reserve(db, u1, theirs), /club_not_available/);
+      await assert.rejects(reserve(db, u1, 'club-campus/999999'), /club_not_available/);
+      await assert.rejects(reserve(db, u1, mine, 'image/png'), /club_invalid_input/);
+    });
+    await t.test('only the issued name, only by its owner, never overwritten', async () => {
+      await assert.rejects(upload(db, u1, `${'a'.repeat(32)}.jpg`), /row-level security/);
+      const path = await reserve(db, u1, mine);
+      assert.match(path, /^[a-f0-9]{32}\.jpg$/);
+      assert.ok(!path.includes(u1.replaceAll('-', '')));
+      await assert.rejects(upload(db, u2, path), /row-level security/);
+      await assert.rejects(confirm(db, u1, mine, path), /club_media_missing/);
+      await assert.rejects(upload(db, u1, path, {}, 'login-board-media'), /row-level security/);
+      await upload(db, u1, path);
+      await assert.rejects(upload(db, u1, path), /duplicate key|unique/);
+      assert.equal((await as(db, u1, () => rows(db, "update storage.objects set name='x' returning id"))).length, 0);
+      assert.equal((await as(db, u1, () => rows(db, 'delete from storage.objects returning id'))).length, 0);
+      // 확정 전에는 본인만 객체를 읽는다.
+      assert.deepEqual(await readable(db, u1, path), { object: 1, row: 0 });
+      assert.deepEqual(await readable(db, u2, path), NONE);
+      await assert.rejects(confirm(db, u2, mine, path), /club_not_available/);
+      await assert.rejects(confirm(db, u2, theirs, path), /club_not_available/);
+      await confirm(db, u1, mine, path);
+      await confirm(db, u1, mine, path); // 두 번 확정해도 한 장
+      const [n] = await rows(db, 'select images, body from public.platform_notices where id=$1', [mine]);
+      assert.deepEqual(n.images, [`https://club-media.invalid/${path}`]);
+      assert.deepEqual(await readable(db, u2, path), ALL);
+      assert.deepEqual((await rows(db, 'select owner, owner_id from storage.objects where name=$1', [path]))[0], { owner: null, owner_id: null });
+      assert.deepEqual(Object.keys((await as(db, u2, () => rows(db, 'select * from public.platform_notice_media')))[0]).filter((k) => /user|upload|owner/.test(k)), []);
+    });
+    await t.test('object size and type are checked at confirm', async () => {
+      for (const meta of [{ size: 2000000, mimetype: 'image/jpeg' }, { size: 10, mimetype: 'image/png' }, { mimetype: 'image/jpeg' }]) {
+        const p = await reserve(db, u2, theirs); await upload(db, u2, p, meta);
+        await assert.rejects(confirm(db, u2, theirs, p), /club_invalid_input/);
+      }
+    });
+    await t.test('a sixth photo is refused', async () => {
+      for (let i = 0; i < 4; i++) await attach(db, u1, mine);
+      await assert.rejects(reserve(db, u1, mine), /club_media_post_full/);
+      assert.equal((await rows(db, 'select jsonb_array_length(images) n from public.platform_notices where id=$1', [mine]))[0].n, 5);
+    });
+    await t.test('daily limit per user', async () => {
+      const posts = [];
+      for (let i = 0; i < 5; i++) posts.push(await submit(db, u3));
+      for (let i = 0; i < 20; i++) await reserve(db, u3, posts[Math.floor(i / 5)]);
+      await assert.rejects(reserve(db, u3, posts[4]), /club_rate_limited/);
+    });
+    await t.test('total storage cap', async () => {
+      await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, confirmed_at, size_bytes)
+        select lpad(to_hex(g), 32, '0') || '.jpg', '${theirs}', '${u2}', now(), 1048576 from generate_series(1, 200) g`);
+      await assert.rejects(reserve(db, u4, await submit(db, u4)), /club_media_full/);
+    });
+  } finally { await db.close(); }
+});
+
+test('club media: hidden, withdrawn, expired, deleted posts and accounts', async () => {
+  const db = await build();
+  try {
+    const withdrawn = await submit(db, u1);
+    const reported = await submit(db, u1);
+    const pending = await submit(db, u1);
+    const [a, b] = [await attach(db, u1, withdrawn), await attach(db, u1, reported)];
+    assert.deepEqual(await readable(db, u5, a), ALL);
+    await as(db, u1, () => db.query('select public.club_withdraw($1)', [withdrawn]));
+    for (const u of [u2, u3, u4]) await as(db, u, () => db.query('select public.club_report($1)', [reported]));
+    for (const p of [a, b]) {
+      assert.deepEqual(await readable(db, u5, p), NONE);
+      assert.deepEqual(await readable(db, u1, p), ALL);
+    }
+    await assert.rejects(reserve(db, u1, withdrawn), /club_not_available/);
+    // 숨김 게시판에 처음부터 올라간 글도 본인만 본다.
+    const flagged = await submit(db, u1, { body: '교회에서 모여요' });
+    const f = await attach(db, u1, flagged);
+    assert.deepEqual(await readable(db, u5, f), NONE);
+    assert.deepEqual(await readable(db, u1, f), ALL);
+
+    const stale = await reserve(db, u1, pending);
+    await upload(db, u1, stale);
+    await db.exec(`update public.club_media set created_at = now() - interval '90 minutes' where storage_path = '${stale}'`);
+    const late = `${'b'.repeat(32)}.jpg`;
+    await db.exec(`insert into public.club_media(storage_path, notice_id, uploaded_by, created_at) values ('${late}', '${pending}', '${u1}', now() - interval '90 minutes')`);
+    await assert.rejects(upload(db, u1, late), /row-level security/); // 발급 1시간 뒤에는 못 올린다
+    const garbage = () => asService(db, async () => (await rows(db, 'select public.club_media_garbage(200) p')).map((r) => r.p));
+    assert.deepEqual(await garbage(), []);
+    await db.exec(`update public.club_media set created_at = now() - interval '3 hours' where storage_path in ('${stale}', '${late}')`);
+    assert.deepEqual((await garbage()).sort(), [stale, late].sort());
+    await db.exec(`delete from public.platform_notices where id = '${withdrawn}'`);
+    assert.ok((await garbage()).includes(a));
+    assert.deepEqual(await readable(db, u1, a), NONE);
+    const purged = await asService(db, async () => (await rows(db, 'select public.club_media_purged($1) n', [[stale, late, a, f]]))[0].n);
+    assert.equal(purged, 3); // 아직 쓰는 사진(f)은 남는다
+    assert.equal((await rows(db, 'select count(*)::int n from public.platform_notice_media where storage_path=$1', [a]))[0].n, 0);
+    assert.equal((await rows(db, 'select count(*)::int n from public.club_media where storage_path=$1', [f]))[0].n, 1);
+
+    // 계정 삭제: 확정 전 객체의 소유자를 풀고, 사진은 바로 안 보이며 정리 대상이 된다.
+    const post = await submit(db, u2);
+    const kept = await attach(db, u2, post);
+    const open = await reserve(db, u2, post);
+    await upload(db, u2, open);
+    await db.exec(`delete from auth.users where id = '${u2}'`);
+    assert.equal((await rows(db, 'select count(*)::int n from storage.objects where owner_id=$1', [u2]))[0].n, 0);
+    assert.deepEqual(await readable(db, u5, kept), NONE);
+    assert.ok((await garbage()).includes(kept));
+    await asService(db, () => db.query('select public.club_media_purged($1)', [[kept, open]]));
+    assert.deepEqual((await rows(db, 'select images from public.platform_notices where id=$1', [post]))[0].images, []);
+  } finally { await db.close(); }
+});
+
+test('official posts: same body and photo rules, only the posting operator while still an operator', async () => {
+  const db = await build();
+  try {
+    await db.exec(`insert into public.clubs(name,kind,source_url) values ('가 동아리','central','https://x'),('나 동아리','central','https://x');
+      insert into public.club_operators(club_id,user_id) select id, '${u1}' from public.clubs where name='가 동아리';
+      insert into public.club_operators(club_id,user_id) select id, '${u2}' from public.clubs where name='나 동아리';
+      insert into public.club_operators(club_id,user_id) select id, '${u3}' from public.clubs where name='가 동아리';`);
+    const club = (await rows(db, "select id from public.clubs where name='가 동아리'"))[0].id;
+    const deadline = soon();
+    const post = (user, body, summary = '한 줄') => as(db, user, async () => (await db.query('select public.club_post_official($1,$2,false,null,null,$3,$4) id', [club, deadline, summary, body])).rows[0].id);
+    const body = async (n) => (await rows(db, 'select body from public.platform_notices where id=$1', [n]))[0].body;
+    const last = (user) => as(db, user, async () => (await rows(db, 'select summary, body from public.club_last_post($1)', [club]))[0]);
+    await assert.rejects(post(u2, '남의 동아리'), /club_operator_only/);
+    const nid = await post(u1, '우리를 <소개>해요 010-1234-5678');
+    assert.equal(await body(nid), '한 줄\n\n우리를 〈소개〉해요');
+    assert.deepEqual(await last(u1), { summary: '한 줄', body: '우리를 〈소개〉해요' });
+    // 옛 6인자 호출은 그대로 되고, 앞서 적은 모집 글을 지우지 않는다.
+    const again = await as(db, u1, async () => (await db.query('select public.club_post_official($1,$2,false,null,null,$3) id', [club, deadline, '바뀐 줄'])).rows[0].id);
+    assert.equal(again, nid);
+    assert.equal(await body(nid), '바뀐 줄\n\n우리를 〈소개〉해요');
+    assert.equal((await rows(db, "select count(*)::int n from pg_proc where proname='club_post_official'"))[0].n, 1);
+    const photo = await attach(db, u1, nid);
+    assert.deepEqual(await readable(db, u5, photo), ALL);
+    await assert.rejects(reserve(db, u2, nid), /club_not_available/); // 다른 동아리 운영진
+    await assert.rejects(reserve(db, u3, nid), /club_not_available/); // 같은 동아리라도 올린 사람이 아니면 안 된다
+    await assert.rejects(reserve(db, u5, nid), /club_not_available/);
+    const pending = await reserve(db, u1, nid);
+    await db.exec(`delete from public.club_operators where user_id='${u1}'`);
+    await assert.rejects(upload(db, u1, pending), /row-level security/);
+    await assert.rejects(confirm(db, u1, nid, pending), /club_not_available/);
+    await assert.rejects(reserve(db, u1, nid), /club_not_available/);
+    assert.deepEqual(await readable(db, u5, photo), ALL); // 이미 붙인 사진은 글과 함께 남는다
+    // 관리자 숨김과 같은 경로
+    await db.query("select public.club_hide($1, 'admin')", [nid]);
+    assert.deepEqual(await readable(db, u5, photo), NONE);
+  } finally { await db.close(); }
+});
