@@ -3,6 +3,7 @@
 --  * 사진: 비공개 버킷 club-media(jpeg·webp, 파일당 1MiB). 올리는 순서는 서버가 정한다.
 --      club_media_reserve(내 글) -> 무작위 32자리 이름 -> Storage insert(그 이름만, 덮어쓰기 없음) -> club_media_confirm.
 --    학생 올리기와 운영진 공식 공고가 같은 함수를 쓴다. 공식 글은 올린 운영진 본인이, 자격이 있는 동안에만 붙인다.
+--    붙일 수 있는 때: 글을 올리고 1시간 안, 보이는 중, 마감 전, 신고 없음. 확정은 이름 발급 1시간 안.
 --    상한: 글당 5장, 사용자당 하루 20회, 전체 200MiB. 올린 사람은 경로·공개 행·객체 소유자 열에 남기지 않는다.
 --  * 읽기: 올린 본인, 또는 확정됐고 글이 보이는 상태(club-campus·club-federation, 숨김 아님)일 때 로그인 사용자.
 --  * 버려진 객체(확정 안 됨, 글 삭제, 계정 삭제)는 서버 워커가 Storage API로 지운다(club_media_garbage/purged).
@@ -58,26 +59,38 @@ end $$;
 alter table public.club_submissions add column if not exists summary text;
 alter table public.club_submissions add column if not exists story text;
 
--- 사진을 붙일 수 있는 글: 내가 올렸고 숨김이 아니며, 공식 글이면 지금도 그 동아리 운영진이다.
-create or replace function public.club_media_can_write(p_notice_id text) returns boolean
+-- "남에게 보이는 모집 글" 판단은 이 함수 한 곳에만 둔다(게시판과 숨김 표시). 승인 대기 같은 상태도 여기에 더한다.
+create or replace function public.club_post_visible(p_notice_id text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
-    select 1 from public.club_submissions s
-      join public.notice_club_meta m on m.notice_id = s.notice_id
-     where s.notice_id = p_notice_id and s.submitted_by = auth.uid() and s.hidden_at is null
-       and (not m.official or public.club_is_operator(m.club_id)));
+    select 1 from public.platform_notices n
+      left join public.club_submissions s on s.notice_id = n.id
+     where n.id = p_notice_id and n.source_id in ('club-campus', 'club-federation') and s.hidden_at is null);
 $$;
 
+-- 사진을 붙일 수 있는 글: 내가 1시간 안에 올렸고, 보이는 중이며, 마감 전이고, 신고를 받은 적이 없다.
+-- 공식 글이면 지금도 그 동아리 운영진이어야 한다. 나중에 사진을 붙여 검토를 피하지 못하게 시간을 좁힌다.
+create or replace function public.club_media_can_write(p_notice_id text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.club_post_visible(p_notice_id) and exists (
+    select 1 from public.club_submissions s
+      join public.notice_club_meta m on m.notice_id = s.notice_id
+     where s.notice_id = p_notice_id and s.submitted_by = auth.uid() and s.created_at > now() - interval '1 hour'
+       and m.closed_at is null and (m.ends_at is null or m.ends_at > now())
+       and (not m.official or public.club_is_operator(m.club_id))
+       and not exists (select 1 from public.club_reports r where r.notice_id = p_notice_id));
+$$;
+
+-- 올린 본인, 보이는 글의 확정 사진을 읽는 로그인 사용자, 검토하는 관리자.
 create or replace function public.club_media_visible(p_path text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.club_media m
      where m.storage_path = p_path and m.notice_id is not null and m.uploaded_by is not null
        and (m.uploaded_by = auth.uid()
-            or (auth.uid() is not null and m.confirmed_at is not null and exists (
-                  select 1 from public.platform_notices n
-                    left join public.club_submissions s on s.notice_id = n.id
-                   where n.id = m.notice_id and n.source_id in ('club-campus', 'club-federation') and s.hidden_at is null))));
+            or (auth.uid() is not null and m.confirmed_at is not null
+                and (public.club_post_visible(m.notice_id)
+                     or exists (select 1 from public.admin_users a where a.user_id = auth.uid())))));
 $$;
 
 create or replace function public.club_media_uploadable(p_path text) returns boolean
@@ -143,7 +156,17 @@ begin
   if u is null then
     raise exception 'club_auth_required' using errcode = '42501';
   end if;
+  -- 내리기·관리자 숨김·운영진 취소와 겹치지 않게 잠근다. 기다리는 것은 첫 잠금(글)뿐이고 나머지는 nowait라 교착하지 않는다.
   perform 1 from public.platform_notices where id = p_notice_id for update;
+  begin
+    perform 1 from public.club_submissions where notice_id = p_notice_id for share nowait;
+    perform 1 from public.notice_club_meta where notice_id = p_notice_id for share nowait;
+    perform 1 from public.club_operators o
+      join public.notice_club_meta t on t.club_id = o.club_id
+     where t.notice_id = p_notice_id and t.official and o.user_id = u for share of o nowait;
+  exception when lock_not_available then
+    raise exception 'club_media_busy' using errcode = 'P0001';
+  end;
   if not public.club_media_can_write(p_notice_id) then
     raise exception 'club_not_available' using errcode = 'P0001';
   end if;
@@ -153,6 +176,10 @@ begin
   end if;
   if m.confirmed_at is not null then
     return;
+  end if;
+  -- 발급 1시간 안에만 확정한다. 정리는 2시간부터라 지우는 중인 이름이 확정되지 않는다.
+  if m.created_at <= now() - interval '1 hour' then
+    raise exception 'club_media_expired' using errcode = 'P0001';
   end if;
   select o.metadata into meta from storage.objects o where o.bucket_id = 'club-media' and o.name = p_path;
   if not found then
@@ -466,8 +493,8 @@ end $$;
 
 revoke all on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) from public, anon;
 grant execute on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) to authenticated, service_role;
-revoke all on function public.club_story(text), public.club_media_can_write(text) from public, anon, authenticated;
-grant execute on function public.club_story(text), public.club_media_can_write(text) to service_role;
+revoke all on function public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) from public, anon, authenticated;
+grant execute on function public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) to service_role;
 revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) from public, anon;
 grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) to authenticated, service_role;
 revoke all on function public.club_media_visible(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),

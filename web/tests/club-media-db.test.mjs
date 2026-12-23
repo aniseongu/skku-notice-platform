@@ -162,11 +162,49 @@ test('club media: hidden, withdrawn, expired, deleted posts and accounts', async
       assert.deepEqual(await readable(db, u1, p), ALL);
     }
     await assert.rejects(reserve(db, u1, withdrawn), /club_not_available/);
-    // 숨김 게시판에 처음부터 올라간 글도 본인만 본다.
+    // 숨김 게시판에 처음부터 올라간 글, 게시판만 바꿔 숨긴 글에는 붙일 수 없다.
     const flagged = await submit(db, u1, { body: '교회에서 모여요' });
-    const f = await attach(db, u1, flagged);
+    await assert.rejects(reserve(db, u1, flagged), /club_not_available/);
+    const moved = await submit(db, u1);
+    const f = await attach(db, u1, moved);
+    const half = await reserve(db, u1, moved);
+    await upload(db, u1, half);
+    await db.exec(`update public.platform_notices set source_id='club-flagged' where id='${moved}'`);
+    await assert.rejects(reserve(db, u1, moved), /club_not_available/);
+    await assert.rejects(confirm(db, u1, moved, half), /club_not_available/);
     assert.deepEqual(await readable(db, u5, f), NONE);
     assert.deepEqual(await readable(db, u1, f), ALL);
+    await db.exec(`insert into public.admin_users(user_id) values ('${u4}')`);
+    assert.deepEqual(await readable(db, u4, f), ALL); // 검토하는 관리자
+    assert.deepEqual(await readable(db, u4, half), NONE);
+    // 내린 뒤에는 올려 둔 객체도 확정되지 않는다.
+    const gone = await submit(db, u2);
+    const waiting = await reserve(db, u2, gone);
+    await upload(db, u2, waiting);
+    await as(db, u2, () => db.query('select public.club_withdraw($1)', [gone]));
+    await assert.rejects(confirm(db, u2, gone, waiting), /club_not_available/);
+    assert.deepEqual(await readable(db, u5, waiting), NONE);
+    // 올린 지 1시간 지난 글, 마감한 글, 신고를 받은 글에는 못 붙인다.
+    for (const change of [
+      (n) => `update public.club_submissions set created_at = now() - interval '61 minutes' where notice_id='${n}'`,
+      (n) => `update public.notice_club_meta set closed_at = now(), closed_via = 'admin' where notice_id='${n}'`,
+      (n) => `update public.notice_club_meta set ends_at = now() - interval '1 minute' where notice_id='${n}'`,
+      (n) => `insert into public.club_reports(notice_id, reporter_id) values ('${n}', '${u3}')`,
+    ]) {
+      const n = await submit(db, u2);
+      await db.exec(change(n));
+      await assert.rejects(reserve(db, u2, n), /club_not_available/);
+    }
+    await db.exec("delete from public.club_actions where action = 'submit'"); // 하루 올리기 상한 시험이 아니다
+    // 발급 1시간이 지나면 올라간 객체도 확정되지 않는다.
+    const recent = await submit(db, u2);
+    const late1 = await reserve(db, u2, recent);
+    await upload(db, u2, late1);
+    await db.exec(`update public.club_media set created_at = now() - interval '61 minutes' where storage_path='${late1}'`);
+    await assert.rejects(confirm(db, u2, recent, late1), /club_media_expired/);
+    await db.exec(`update public.club_media set created_at = now() - interval '59 minutes' where storage_path='${late1}'`);
+    await confirm(db, u2, recent, late1);
+    await db.exec(`delete from public.club_media where storage_path in ('${half}', '${waiting}')`);
 
     const stale = await reserve(db, u1, pending);
     await upload(db, u1, stale);
