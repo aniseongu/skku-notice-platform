@@ -1,5 +1,6 @@
 // 설정 화면. 구조와 문구는 원본(첫 쪽 → 하위 쪽)을 따르고, 계정·게시판·내 정보는 다중 사용자 구조에 맞췄다.
 // 스위치는 바로 반영되는 설정에만 쓰고(role="switch"), 켜짐·꺼짐을 글자로도 알린다(색에만 의존하지 않는다).
+import { SiteNote } from './site-note';
 import { applyUpdate, updateAvailable } from './app-update';
 import { warmIfCurrent } from './load-recovery';
 import { createRoot, type Root } from 'react-dom/client';
@@ -347,6 +348,8 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section> : null}
     {/* 계정 삭제는 되돌릴 수 없어서 설정의 가장 아래에 따로 둔다. */}
     {model.userId ? <DeleteAccount model={model} /> : null}
+    {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
+    <SiteNote className="mt-[24px]" />
   </div>;
 }
 
