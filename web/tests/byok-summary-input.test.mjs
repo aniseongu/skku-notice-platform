@@ -28,7 +28,11 @@ test('summarize sends the private body and picture text to Gemini and to Groq', 
     const query = (table) => {
       const chain = new Proxy({}, { get: (_, name) => name === 'then'
         ? (resolve) => resolve({ data: table === 'user_ai_keys' ? tables[table] : tables[table] ?? null, error: null })
-        : () => chain });
+        : (row) => {
+          // 저장할 때 DB가 문장을 자를 수 있다. 화면에는 저장된 값이 가야 한다.
+          if (name === 'upsert' && table === 'user_notice_summaries') tables[table] = { ...row, summary: `저장됨 ${row.summary}` };
+          return chain;
+        } });
       return chain;
     };
     globalThis.__supabase = {
@@ -55,6 +59,8 @@ test('summarize sends the private body and picture text to Gemini and to Groq', 
         headers: { Origin: 'https://skku-notice-platform.pages.dev', Authorization: 'Bearer good' },
         body: JSON.stringify({ action: 'summarize', noticeId: 'linkareer-intern/1' }) }));
       assert.equal(response.status, 200, provider);
+      assert.match(JSON.stringify(await response.json()), /저장됨 /, provider);
+      delete tables.user_notice_summaries;
       assert.equal(sent[0][0], provider === 'groq' ? 'api.groq.com' : 'generativelanguage.googleapis.com');
       assert.match(sent[0][1], /PRIVBODY/);
       assert.match(sent[0][1], /PRIVOCR/);
