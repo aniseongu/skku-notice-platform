@@ -228,3 +228,18 @@ test('keyword alerts and reminders never match the body or picture text of a pri
     assert.doesNotMatch(JSON.stringify(reminders), /파이썬|그림|PRIVBODY|PRIVOCR/);
   } finally { await db.close(); }
 });
+
+test('the rest state of a refused source is written by the worker only', async () => {
+  const db = await database();
+  try {
+    await db.exec('set role service_role');
+    await db.exec(`insert into platform_source_rest(source_id, blocked_until) values ('linkareer-intern', now())
+      on conflict (source_id) do update set blocked_until = null`);
+    assert.equal((await rows(db, 'select 1 from platform_source_rest')).length, 1);
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec(`reset role; set role ${role}`);
+      await assert.rejects(db.query('select * from platform_source_rest'), /permission denied/);
+      await assert.rejects(db.query('update platform_source_rest set blocked_until = null'), /permission denied/);
+    }
+  } finally { await db.close(); }
+});

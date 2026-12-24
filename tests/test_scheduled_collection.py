@@ -33,6 +33,13 @@ class MemoryStore:
         self.rows = {}
         self.writes = []
         self.important = set()
+        self.rest = {}
+
+    def rest_until(self, source_id):
+        return self.rest.get(source_id)
+
+    def set_rest(self, source_id, until):
+        self.rest[source_id] = until
 
     def recheck_pool(self, source_ids, now):
         rows = [r.copy() for r in self.rows.values() if r["source_id"] in source_ids and r.get("fetched_at")]

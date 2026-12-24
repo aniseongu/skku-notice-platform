@@ -21,6 +21,16 @@ revoke all on function public.set_source_body_private() from public, anon, authe
 create trigger platform_sources_body_private before insert on public.platform_sources
   for each row execute function public.set_source_body_private();
 
+-- 외부 출처가 요청을 거절(403·429)했을 때 언제까지 쉬는지. 워커(service_role)만 읽고 쓴다.
+-- 출처 표와 나눠 두어 출처 upsert가 덮지 않고, 화면 사용자 권한도 그대로다.
+create table public.platform_source_rest (
+  source_id text primary key,
+  blocked_until timestamptz
+);
+alter table public.platform_source_rest enable row level security;
+revoke all on public.platform_source_rest from public, anon, authenticated;
+grant select, insert, update on public.platform_source_rest to service_role;
+
 create function public.notice_body_private(p_notice_id text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select coalesce((select s.body_private from public.platform_notices n

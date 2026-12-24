@@ -528,6 +528,21 @@ class NoticeStore:
                 headers={"Prefer": "return=minimal"},
             )
 
+    def rest_until(self, source_id: str) -> datetime | None:
+        """거절 응답을 받아 쉬는 시각. 표가 없거나 못 읽으면 StoreError(호출한 쪽은 요청하지 않는다)."""
+        rows = self._request(
+            "GET", "platform_source_rest",
+            params={"source_id": f"eq.{source_id}", "select": "blocked_until"},
+        ).json()
+        return _when(rows[0].get("blocked_until")) if rows else None
+
+    def set_rest(self, source_id: str, until: datetime | None) -> None:
+        self._request(
+            "POST", "platform_source_rest", params={"on_conflict": "source_id"},
+            json=[{"source_id": source_id, "blocked_until": until and until.isoformat()}],
+            headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+        )
+
     def sync_paused(self, paused: list[str]) -> None:
         """설정의 paused를 platform_sources.paused에 맞춘다(관리자 '수집 늦음'에서 뺀다).
         값이 다른 행만 걸러 고치므로 같으면 아무것도 쓰지 않는다."""
@@ -1049,6 +1064,8 @@ def run_external_collection(
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
 
     linkareer가 403·429로 답하면 다음 날(한국 시각) 0시까지 요청하지 않고 실패로 센다.
+    요청하기 전에 "내일까지 쉼"을 먼저 저장하고, 거절이 없었을 때만 지운다. 저장이나 읽기에 실패하면
+    요청하지 않는 쪽으로 남는다.
     """
     sources = [
         s for s in settings["sources"]
@@ -1072,10 +1089,11 @@ def run_external_collection(
         if getattr(store, "restricted", False):
             break
         source_id = source["id"]
-        refused, source_row = None, None
+        refused, leased = None, False
         try:
             previous_source = store.source(source_id) or {}
-            resting = _when(previous_source.get("blocked_until"))
+            external_api = source["kind"] in COLLECTORS
+            resting = store.rest_until(source_id) if external_api else None
             if resting is not None and now < resting:
                 failed += 1
                 board_failed(failures, source_id, BlockedError("resting"))
@@ -1087,6 +1105,9 @@ def run_external_collection(
                     continue
             except (TypeError, ValueError):
                 pass
+            if external_api:
+                store.set_rest(source_id, _next_kst_midnight(now))
+                leased = True
             pace()
             if source["kind"] == "skku-career-intern":
                 postings = skku_career_list(fetch_list(source["url"], agent, timeout), now, source_id)
@@ -1188,7 +1209,6 @@ def run_external_collection(
             store.upsert("platform_notices", written)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
             if refused is not None:
-                _rest_until_tomorrow(store, {**source_row, "last_success_at": stamp}, now)
                 failed += 1
                 board_failed(failures, source_id, refused)
             total += len(rows)
@@ -1198,21 +1218,20 @@ def run_external_collection(
             board_failed(failures, source_id, exc)
             print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__})", flush=True)
             if isinstance(exc, BlockedError):
-                _rest_until_tomorrow(store, source_row or {
-                    "id": source_id, "name": source["name"], "url": source["url"], "external": True,
-                    "last_success_at": previous_source.get("last_success_at"),
-                }, now)
+                refused = exc
+        finally:
+            if leased and refused is None:
+                try:
+                    store.set_rest(source_id, None)
+                except StoreError as exc:
+                    name = type(exc).__name__
+                    print(f"{source_id}: 쉼 해제 저장 실패, 내일까지 쉬어요 ({name})", flush=True)
     return total, failed
 
 
-def _rest_until_tomorrow(store, source_row: dict, now: datetime) -> None:
-    """한국 시각 다음 날 0시까지 이 출처를 쉰다. 저장에 실패해도 수집 결과는 그대로 둔다."""
+def _next_kst_midnight(now: datetime) -> datetime:
     today = now.astimezone(KST)
-    until = datetime(today.year, today.month, today.day, tzinfo=KST) + timedelta(days=1)
-    try:
-        store.upsert("platform_sources", [{**source_row, "blocked_until": until.isoformat()}])
-    except StoreError as exc:
-        print(f"{source_row['id']}: 쉬는 시간 저장 실패 ({type(exc).__name__})", flush=True)
+    return datetime(today.year, today.month, today.day, tzinfo=KST) + timedelta(days=1)
 
 
 def _first_posted_on(old: dict, listed: date) -> date:

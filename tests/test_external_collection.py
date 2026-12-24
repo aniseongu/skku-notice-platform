@@ -1,9 +1,13 @@
+import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 
 from skku_notice import scheduled_collection as collection
+from skku_notice.fetch import FetchError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -33,8 +37,23 @@ CAREER = {"id": "skku-career-intern", "kind": "skku-career-intern", "name": "학
           "url": "https://job.skku.edu/Recruit/RecruitInternList.aspx?rp=1", "external": True}
 
 
+def _columns(table: str) -> set[str]:
+    """migration에 실제로 있는 열. 가짜 저장소가 없는 열을 받아 주지 않게 한다."""
+    columns: set[str] = set()
+    for path in sorted((Path(__file__).parents[1] / "supabase" / "migrations").glob("*.sql")):
+        sql = re.sub(r"--.*", "", path.read_text())
+        create = rf"create table (?:if not exists )?public\.{table} \((.*?)\n\);"
+        for body in re.findall(create, sql, re.S):
+            names = re.findall(r"^\s+([a-z_]+) ", body, re.M)
+            columns |= {name for name in names if name not in ("primary", "constraint")}
+        for body in re.findall(rf"alter table (?:only )?public\.{table}\b(.*?);", sql, re.S):
+            columns |= set(re.findall(r"add column (?:if not exists )?([a-z_]+)", body))
+    return columns
+
+
 class MemoryStore:
     def __init__(self, sources=None, notices=None):
+        self.rest = {}
         self.sources = sources or {}
         self.rows = notices or {}
         self.upserts = []
@@ -53,7 +72,17 @@ class MemoryStore:
     def unfetched_external(self, source_id, limit=50):
         return [r for r in self.rows.values() if r["source_id"] == source_id and not r.get("fetched_at")]
 
+    def rest_until(self, source_id):
+        assert {"source_id", "blocked_until"} <= _columns("platform_source_rest")
+        return self.rest.get(source_id)
+
+    def set_rest(self, source_id, until):
+        self.rest[source_id] = until
+
     def upsert(self, table, rows):
+        if table == "platform_sources":
+            unknown = {key for row in rows for key in row} - _columns(table)
+            assert not unknown, f"없는 열: {unknown}"
         self.upserts.append((table, rows))
         for row in rows:
             (self.sources if table == "platform_sources" else self.rows)[row["id"]] = row
@@ -169,54 +198,88 @@ def test_jasoseol_is_paused_in_the_real_config_and_never_requested():
     assert "jasoseol-intern" not in store.sources
 
 
-@pytest.mark.parametrize("status", [403, 429])
-def test_refused_external_source_is_asked_once_and_rests_until_tomorrow(monkeypatch, status):
-    import httpx
+def _linkareer_only():
+    return {**SETTINGS, "sources": [SETTINGS["sources"][1]]}
 
+
+def _real_fetch(monkeypatch, status, *, at: str):
+    """실제 fetch 코드에 상태 코드를 돌려준다. at="list"는 목록부터, "detail"은 본문에서 거절한다."""
     from skku_notice import fetch
 
     sent = []
     real_client = httpx.Client
+    listing = fake_post(count=3)
 
     def respond(request):
         sent.append(request)
+        body = json.loads(request.content)
+        if at == "detail" and "activities" in body["query"]:
+            return httpx.Response(200, json=listing(None, body, None))
         return httpx.Response(status)
 
     monkeypatch.setattr(fetch, "_resolve_addresses", lambda _: {"8.8.8.8"})
     monkeypatch.setattr(fetch.httpx, "Client",
                         lambda **kwargs: real_client(transport=httpx.MockTransport(respond)))
-    settings = {**SETTINGS, "sources": [SETTINGS["sources"][1]]}
+    monkeypatch.setattr(collection.time, "sleep", lambda _: None)
+    return sent
+
+
+MIDNIGHT = datetime(2026, 11, 7, 15, 0, tzinfo=UTC)   # NOW의 한국 시각 다음 날 0시
+
+
+@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("at,first_requests", [("list", 1), ("detail", 2)])
+def test_refused_source_sends_nothing_more_until_tomorrow(monkeypatch, status, at, first_requests):
+    sent = _real_fetch(monkeypatch, status, at=at)
     store = MemoryStore()
     failures = {}
-    assert collection.run_external_collection(settings, store, NOW, failures=failures) == (0, 1)
-    assert len(sent) == 1 and failures == {"linkareer-intern": "FetchError"}
-    until = datetime.fromisoformat(store.sources["linkareer-intern"]["blocked_until"])
-    assert until == datetime(2026, 11, 7, 15, 0, tzinfo=UTC)   # 한국 시각 다음 날 0시
-    later = {}
-    assert collection.run_external_collection(
-        settings, store, until - timedelta(minutes=1), failures=later) == (0, 1)
-    assert len(sent) == 1 and later == {"linkareer-intern": "FetchError"}
-    collection.run_external_collection(settings, store, until + timedelta(minutes=1))
-    assert len(sent) == 2
+    _, failed = collection.run_external_collection(_linkareer_only(), store, NOW, failures=failures)
+    assert (failed, len(sent)) == (1, first_requests) and "linkareer-intern" in failures
+    assert store.rest["linkareer-intern"] == MIDNIGHT
+    if at == "detail":
+        assert len(store.rows) == 3   # 받은 목록은 남긴다
+    for later in (NOW + timedelta(minutes=30), MIDNIGHT - timedelta(seconds=1)):
+        assert collection.run_external_collection(_linkareer_only(), store, later) == (0, 1)
+    assert len(sent) == first_requests
+    collection.run_external_collection(_linkareer_only(), store, MIDNIGHT)
+    assert len(sent) > first_requests
 
 
-def test_refused_detail_stops_the_remaining_bodies_and_keeps_the_list():
-    from skku_notice.fetch import BlockedError
+def test_success_and_ordinary_failure_leave_no_rest_behind():
+    store = MemoryStore()
+    collection.run_external_collection(_linkareer_only(), store, NOW, fake_post(count=1))
+    assert store.rest == {"linkareer-intern": None}
 
-    listing = fake_post(count=4)
-    details = []
-
-    def post(url, body, headers):
-        if "activities" in body["query"]:
-            return listing(url, body, headers)
-        details.append(body)
-        raise BlockedError("api.linkareer.com: HTTP 429")
+    def broken(url, body, headers):
+        raise FetchError("boom")
 
     store = MemoryStore()
-    total, failed = collection.run_external_collection(
-        {**SETTINGS, "sources": [SETTINGS["sources"][1]]}, store, NOW, post)
-    assert (total, failed, len(details)) == (4, 1, 1)
-    assert len(store.rows) == 4 and store.sources["linkareer-intern"]["blocked_until"]
+    assert collection.run_external_collection(_linkareer_only(), store, NOW, broken) == (0, 1)
+    assert store.rest == {"linkareer-intern": None}
+
+
+@pytest.mark.parametrize("broken", ["read_missing_table", "read_error", "save"])
+def test_rest_state_that_cannot_be_read_or_saved_means_no_request(broken):
+    """표가 없는 migration 전 상태(PostgREST 404)를 포함해, 실제 NoticeStore로 확인한다."""
+    seen = []
+
+    def respond(request):
+        seen.append((request.method, request.url.path))
+        if request.url.path.endswith("platform_source_rest"):
+            if broken == "read_missing_table":
+                return httpx.Response(404, json={"code": "PGRST205"})
+            if broken == "read_error" or (broken == "save" and request.method == "POST"):
+                return httpx.Response(500)
+        return httpx.Response(200, json=[])
+
+    store = collection.NoticeStore("https://db.supabase.co", "sb_secret_test")
+    store.client = httpx.Client(transport=httpx.MockTransport(respond), base_url="https://db.supabase.co/rest/v1/")
+
+    def no_request(*_args):
+        raise AssertionError("쉼 상태를 모르면 요청하지 않는다")
+
+    assert collection.run_external_collection(_linkareer_only(), store, NOW, no_request) == (0, 1)
+    assert any(path.endswith("platform_source_rest") for _, path in seen)
 
 
 def _stored(number, **over):
