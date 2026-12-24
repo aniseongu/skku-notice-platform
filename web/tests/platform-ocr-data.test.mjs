@@ -4,14 +4,14 @@ import { loadPublicBody } from '../src/platform-data.ts';
 
 function clientFor(ocr) {
   const body = { data: { id: 'school/1', body: '본문', body_html: null, attachments: [], images: ['https://www.skku.edu/a.png'], fetched_at: '2026-11-07T00:00:00Z' }, error: null };
-  return { from(table) {
-    const query = {
-      select() { return query; }, eq() { return query; }, limit() { return Promise.resolve(ocr); },
-      maybeSingle() { return Promise.resolve(body); },
-    };
-    if (!['platform_notices', 'platform_notice_images'].includes(table)) throw new Error('unexpected table');
-    return query;
-  } };
+  const query = {
+    select() { return query; }, eq() { return query; }, limit() { return Promise.resolve(ocr); },
+    maybeSingle() { return Promise.resolve(body); },
+  };
+  return {
+    rpc(name) { if (name !== 'get_notice_body') throw new Error('unexpected function'); return query; },
+    from(table) { if (table !== 'platform_notice_images') throw new Error('unexpected table'); return query; },
+  };
 }
 
 test('detail includes only current image OCR and keeps body when OCR is unavailable', async () => {

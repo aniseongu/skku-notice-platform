@@ -340,18 +340,6 @@ def test_workers_exit_with_tempfail_on_402(monkeypatch, capsys):
     assert capsys.readouterr().out.count("Supabase 요금제 제한(402)") == 3   # 워커마다 한 줄
 
 
-def test_jasoseol_only_path_exits_with_tempfail_on_402(monkeypatch, capsys):
-    _force_402(monkeypatch)
-
-    def fake(settings, store, now, **kw):
-        _hit(store)
-        return 0, 0
-
-    monkeypatch.setattr(job, "run_external_collection", fake)
-    assert job.main(["--jasoseol-only"]) == 75
-    assert "Supabase 요금제 제한(402)" in capsys.readouterr().out
-
-
 def _hit(store):
     try:
         store.source("a")

@@ -45,7 +45,7 @@ const STAGE: Record<string, string> = {
   snapshot_collect: '상태 수집', snapshot_save: '상태 저장', systemd: '서비스 실행', sample: '서버 측정',
 };
 const KIND: Record<string, string> = {
-  StoreError: 'DB 오류', StoreTimeout: '시간 초과', StoreTransportError: 'DB 연결 오류', FetchError: '불러오기 실패', ParseError: '해석 실패',
+  StoreError: 'DB 오류', StoreTimeout: '시간 초과', StoreTransportError: 'DB 연결 오류', FetchError: '불러오기 실패', BlockedError: '접속 거절', RestingError: '거절 뒤 쉬는 중', ParseError: '해석 실패',
   BoardProbeError: '게시판 확인 실패', ValueError: '값 오류', TypeError: '값 형식 오류', KeyError: '필드 누락', OSError: '시스템 오류',
   YAMLError: '설정 파일 오류', OtherError: '알 수 없는 오류', BoardFailures: '게시판 수집 실패', DeliveryFailed: '전송 실패', Timeout: '실행 시간 초과',
   Killed: '강제 종료', ExitCode: '비정상 종료', UnitFailure: '서비스 실패', SampleMissing: '측정 누락',

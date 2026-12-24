@@ -33,6 +33,13 @@ class MemoryStore:
         self.rows = {}
         self.writes = []
         self.important = set()
+        self.rest = {}
+
+    def rest_until(self, source_id):
+        return self.rest.get(source_id)
+
+    def set_rest(self, source_id, until):
+        self.rest[source_id] = until
 
     def recheck_pool(self, source_ids, now):
         rows = [r.copy() for r in self.rows.values() if r["source_id"] in source_ids and r.get("fetched_at")]
@@ -1183,3 +1190,19 @@ def test_tollgate_keeps_collecting_when_the_deleted_notice_lookup_fails(monkeypa
         body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
     assert job.run_collection(TOLLGATE_SETTINGS, store, NOW, {"tollgate-notice"}) == (1, 0)
     assert "tollgate-notice/1" in store.rows
+
+
+def test_sync_paused_only_patches_rows_whose_flag_differs():
+    store = job.NoticeStore.__new__(job.NoticeStore)   # 요청만 가로챈다
+    sent = []
+    store._request = lambda method, path, **kw: sent.append((method, path, kw["params"], kw["json"]))
+    store.sync_paused(["jasoseol-intern"])
+    assert sent == [
+        ("PATCH", "platform_sources",
+         {"id": "in.(jasoseol-intern)", "paused": "is.false"}, {"paused": True}),
+        ("PATCH", "platform_sources",
+         {"id": "not.in.(jasoseol-intern)", "paused": "is.true"}, {"paused": False}),
+    ]
+    sent.clear()
+    store.sync_paused([])
+    assert sent == [("PATCH", "platform_sources", {"paused": "is.true"}, {"paused": False})]

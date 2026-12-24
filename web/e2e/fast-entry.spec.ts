@@ -27,7 +27,7 @@ test('an unlisted, unsubscribed notice uses the full detail, can be saved, and k
 
   expect(fixture.requests.filter((request) => request.args?.action === 'summarize')).toHaveLength(1);
   expect(fixture.requests.some((request) => /^set_notice_saved(_v2)?$/.test(request.endpoint) && request.args.p_notice_id === sharedId)).toBe(true);
-  expect(fixture.requests.filter((request) => request.endpoint === 'platform_notices' && request.id === sharedId)
+  expect(fixture.requests.filter((request) => request.endpoint === 'get_notice_body' && request.args.p_id === sharedId)
     .some((request) => request.columns.split(',').includes('body'))).toBe(false);
 });
 

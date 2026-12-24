@@ -2,13 +2,10 @@
 """Network access to public list pages, with bounded retries."""
 
 import ipaddress
-import json
 import logging
 import re
 import socket
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,6 +44,18 @@ class FetchError(RuntimeError):
 
 class UnsafeURL(FetchError):
     """An untrusted notice URL was rejected before a request."""
+
+
+# 외부 API가 거절(403)하거나 너무 잦다(429)고 답하면 다시 묻지 않는다.
+BLOCKED_STATUS = {403, 429}
+
+
+class BlockedError(FetchError):
+    """외부 출처가 요청을 거절했다. 다시 보내지 않고 그날은 쉰다."""
+
+
+class RestingError(FetchError):
+    """쉼 상태라 이번에는 요청하지 않았다."""
 
 
 def _source_hosts() -> set[str]:
@@ -297,8 +306,8 @@ def fetch_images(
     return images
 
 
-# 외부 인턴 공고 API(D-026). 학교 주소가 아니라서 이 둘만 따로 허용한다.
-EXTERNAL_API_HOSTS = frozenset({"api.linkareer.com", "jasoseol.com"})
+# 외부 인턴 공고 API(D-026). 학교 주소가 아니라서 이 호스트만 따로 허용한다.
+EXTERNAL_API_HOSTS = frozenset({"api.linkareer.com"})
 
 
 def _check_external_api_url(url: str) -> str:
@@ -332,78 +341,11 @@ def fetch_json_post(url: str, body: dict, user_agent: str, timeout_seconds: floa
                         return response.json()
                     except ValueError as exc:
                         raise FetchError(f"{host}: invalid JSON") from exc
+                if response.status_code in BLOCKED_STATUS:
+                    raise BlockedError(f"{host}: HTTP {response.status_code}")
                 if response.status_code not in RETRY_STATUS:
                     raise FetchError(f"{host}: HTTP {response.status_code}")
                 error = FetchError(f"{host}: HTTP {response.status_code}")
             if attempt < 2:
                 time.sleep(2**attempt)
     raise FetchError(f"{host}: failed after 3 attempts ({error})") from error
-
-
-# ── 표준 라이브러리(urllib) 전송: GitHub Actions의 자소설 중계 전용 ──
-# 2026-12-01 임시 저장소 실험(2회 x 6변형): Actions 실행기에서 자소설닷컴은 httpx로는 헤더와 상관없이
-# Cloudflare 403, urllib.request로는 우리 UA만 보내도 200이었다. 그래서 중계 쪽 요청만 urllib을 쓴다.
-STDLIB_MAX_BYTES = 8 * 1024 * 1024
-STDLIB_ATTEMPTS = 3
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # 리디렉션을 따라가지 않는다(3xx는 HTTPError로 올라온다).
-
-
-def _stdlib_open(request: urllib.request.Request, timeout: float) -> tuple[int, bytes]:
-    """(상태 코드, 본문 최대 STDLIB_MAX_BYTES+1바이트). 시험에서 바꿔 끼운다."""
-    opener = urllib.request.build_opener(_NoRedirect)
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            return response.status, response.read(STDLIB_MAX_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        with exc:
-            return exc.code, b""
-
-
-def _stdlib_request(request: urllib.request.Request, host: str, timeout_seconds: float) -> bytes:
-    error: Exception | None = None
-    for attempt in range(STDLIB_ATTEMPTS):
-        try:
-            status, data = _stdlib_open(request, timeout_seconds)
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-            error = exc
-        else:
-            if status == 200:
-                if len(data) > STDLIB_MAX_BYTES:
-                    raise FetchError(f"{host}: response too large")
-                return data
-            if status not in RETRY_STATUS:
-                raise FetchError(f"{host}: HTTP {status}")
-            error = FetchError(f"{host}: HTTP {status}")
-        if attempt < STDLIB_ATTEMPTS - 1:
-            time.sleep(2**attempt)
-    raise FetchError(f"{host}: failed after {STDLIB_ATTEMPTS} attempts ({type(error).__name__})") from error
-
-
-def fetch_json_post_stdlib(url: str, body: dict, user_agent: str, timeout_seconds: float,
-                           headers: dict[str, str] | None = None) -> dict:
-    host = _check_external_api_url(url)
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"User-Agent": user_agent, "Content-Type": "application/json", **(headers or {})},
-        method="POST",
-    )
-    data = _stdlib_request(request, host, timeout_seconds)
-    try:
-        return json.loads(data.decode("utf-8"))
-    except ValueError as exc:
-        raise FetchError(f"{host}: invalid JSON") from exc
-
-
-def fetch_detail_stdlib(url: str, user_agent: str, timeout_seconds: float) -> str:
-    _validate_notice_url(url)
-    request = urllib.request.Request(
-        url, headers={"User-Agent": user_agent, "Accept-Language": "ko"}, method="GET"
-    )
-    host = (urlsplit(url).hostname or "").lower()
-    encoding = "cp949" if med.is_origin(urlsplit(url)) else "utf-8"
-    return _stdlib_request(request, host, timeout_seconds).decode(encoding, errors="replace")

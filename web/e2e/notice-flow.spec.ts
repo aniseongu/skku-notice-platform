@@ -38,6 +38,19 @@ test('React notice list opens the detail and settings', async ({ page }, testInf
   expect(errors).toEqual([]);
 });
 
+test('a private notice shows one line that points to the original instead of the body', async ({ page }) => {
+  await page.goto('/?api=sample/api/v1');
+  await page.waitForFunction(() => !!customElements.get('notice-detail-screen'));
+  await page.evaluate(() => {
+    const el = document.createElement('notice-detail-screen') as HTMLElement & { model: unknown };
+    el.id = 'private-check';
+    document.body.append(el);
+    el.model = { notice: { id: 'linkareer-intern/1', source_id: 'linkareer-intern', article_no: '1', title: 'test', category: null, url: 'https://linkareer.com/activity/1', posted_on: '2026-11-01', pinned: false, deadline: null, first_seen: null }, source: 'test', today: '2026-11-07', body: { version: 1, id: 'linkareer-intern/1', summary: null, body: null, body_html: null, body_private: true, attachments: [], images: [], fetched_at: '2026-11-01' }, interests: [], ai: null, rule: null, notified: false, retry() {} };
+  });
+  await expect(page.locator('#private-check')).toContainText('자세한 내용은 원문에서 확인해 주세요');
+  await expect(page.locator('#private-check .body-text')).toHaveCount(0);
+});
+
 test('notice HTML is sanitized in React detail', async ({ page }) => {
   await page.goto('/?api=sample/api/v1');
   await page.waitForFunction(() => !!customElements.get('notice-detail-screen'));

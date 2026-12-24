@@ -30,28 +30,8 @@ def test_linkareer_open_internships_with_deadline():
     assert deadline.startswith("2027-")
 
 
-def test_jasoseol_keeps_open_interns_newest_first():
-    def post(url, body, headers):
-        assert url == jobs.JSS_CAL and "start_time" in body
-        return {"employment": [
-            {"id": 1, "name": "모두닥", "title": "채용전환형 인턴", "employments": [{"division": 3}],
-             "start_time": "2026-10-28T00:00:00.000+09:00", "end_time": "2026-11-20T23:59:00.000+09:00"},
-            {"id": 2, "name": "B", "title": "신입 공채", "employments": [{"division": 1}],
-             "start_time": "2026-10-30T00:00:00.000+09:00", "end_time": "2026-11-20T23:59:00.000+09:00"},
-            {"id": 3, "name": "C", "title": "겨울 인턴", "employments": [],
-             "start_time": "2026-10-31T00:00:00.000+09:00", "end_time": "2026-11-01T23:59:00.000+09:00"},
-        ]}
-
-    postings = jobs.jasoseol(post, NOW, "jasoseol-intern")
-    assert [n.article_no for n, _ in postings] == ["1"]
-    assert postings[0][0].title == "[모두닥] 채용전환형 인턴"
-    assert postings[0][1] == "2026-11-20T23:59:00+09:00"
-
-
-
-
-@pytest.mark.parametrize("url", ["http://jasoseol.com/x", "https://evil.example/graphql", "https://jasoseol.com:8443/x"])
-def test_external_fetch_only_allows_the_two_apis(url):
+@pytest.mark.parametrize("url", ["http://api.linkareer.com/x", "https://jasoseol.com/x", "https://api.linkareer.com:8443/x"])
+def test_external_fetch_only_allows_the_api(url):
     with pytest.raises(fetch.UnsafeURL):
         fetch.fetch_json_post(url, {}, "ua", 1)
 
@@ -73,30 +53,25 @@ def test_public_job_details_keep_text_and_image():
     fixtures = Path(__file__).parent / "fixtures"
     linkareer = jobs.parse_job_detail((fixtures / "linkareer_view_public.html").read_text(),
                                       "linkareer", "361618", "https://linkareer.com/activity/361618")
-    jasoseol = jobs.parse_job_detail((fixtures / "jasoseol_view_public.html").read_text(),
-                                     "jasoseol", "107002", "https://jasoseol.com/recruit/107002")
     assert len(linkareer.body_text) > 100 and "<p" in linkareer.body_html
-    assert jasoseol.images and "<img" in jasoseol.body_html
-    assert not jasoseol.body_text
-    with pytest.raises(jobs.ParseError):
-        jobs.parse_job_detail((fixtures / "jasoseol_view_public.html").read_text(),
-                              "jasoseol", "999", "https://jasoseol.com/recruit/999")
 
 
 def test_job_detail_rejects_unsafe_markup_and_empty_data():
     import json
 
-    page = {"props": {"pageProps": {"initialEmploymentCompany": {
-        "id": 7, "content": ('<p onclick="evil()">본문<script>evil()</script></p>'
-                             '<a href="javascript:evil()">링크</a>')
+    markup = ('<p onclick="evil()">본문<script>evil()</script></p>'
+              '<a href="javascript:evil()">링크</a>')
+    page = {"props": {"pageProps": {"__APOLLO_STATE__": {
+        "Activity:7": {"detailText": {"__ref": "ActivityText:7"}},
+        "ActivityText:7": {"text": markup},
     }}}}
     payload = json.dumps(page).replace("</", "<\\/")
     html = '<script id="__NEXT_DATA__" type="application/json">' + payload + "</script>"
-    detail = jobs.parse_job_detail(html, "jasoseol", "7", "https://jasoseol.com/recruit/7")
+    detail = jobs.parse_job_detail(html, "linkareer", "7", "https://linkareer.com/activity/7")
     assert "본문" in detail.body_text
     assert not any(word in detail.body_html for word in ("onclick", "javascript:", "<script"))
     with pytest.raises(jobs.ParseError):
-        jobs.parse_job_detail('<script id="__NEXT_DATA__">{}</script>', "jasoseol", "7", "https://jasoseol.com/recruit/7")
+        jobs.parse_job_detail('<script id="__NEXT_DATA__">{}</script>', "linkareer", "7", "https://linkareer.com/activity/7")
 
 
 
@@ -120,8 +95,6 @@ def test_external_api_malformed_json_is_a_recoverable_fetch_error(monkeypatch):
 @pytest.mark.parametrize('collector,response', [
     (jobs.linkareer, {'errors': [{'message': 'temporary'}]}),
     (jobs.linkareer, {'data': {'activities': {}}}),
-    (jobs.jasoseol, {}),
-    (jobs.jasoseol, {'employment': None}),
 ])
 def test_external_invalid_response_is_not_success(collector, response):
     with pytest.raises((KeyError, ValueError)):

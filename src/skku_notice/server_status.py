@@ -21,7 +21,6 @@ from skku_notice.scheduled_collection import NoticeStore, WorkerRun, error_kind
 # 관리자 화면에 보일 워커. 타이머가 있는 것은 다음 실행 시각도 읽는다.
 UNITS: tuple[tuple[str, str, bool], ...] = (
     ("crawl", "skku-notice-crawl", True),
-    ("jasoseol", "skku-notice-jasoseol", True),
     ("ocr", "skku-notice-ocr", True),
     ("judge", "skku-notice-judge", True),
     ("push", "skku-notice-push", True),
