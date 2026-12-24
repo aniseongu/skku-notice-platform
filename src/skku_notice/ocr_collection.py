@@ -131,6 +131,17 @@ def skips_as_duplicate(store: "OCRStore", notice: dict) -> bool:
 
 class OCRStore(NoticeStore):
     _external_ids: set[str] | None = None
+    _linkareer_resting: bool | None = None
+
+    def linkareer_resting(self) -> bool:
+        """수집이 linkareer를 쉬는 중인지. 모르면 쉬는 것으로 본다. 한 실행에 한 번만 읽는다."""
+        if self._linkareer_resting is None:
+            try:
+                until = self.rest_until("linkareer-intern")
+                self._linkareer_resting = until is not None and datetime.now(UTC) < until
+            except StoreError:
+                self._linkareer_resting = True
+        return self._linkareer_resting
 
     def duplicate_losers(self, notice_ids: list[str]) -> set[str]:
         """dup_loser가 참인 글 번호를 한 번에(글마다 호출하지 않는다). 함수가 없으면 하나씩 묻는다."""
@@ -269,6 +280,13 @@ class OCRStore(NoticeStore):
             )
 
     def candidate(self, cutoff: datetime) -> dict | None:
+        row = self._candidate(cutoff)
+        # 그림 차례가 linkareer일 때만 쉼 상태를 읽는다. 쉬는 중이면 그 그림은 그대로 두고 다음 것을 고른다.
+        if row and row["notice_id"].startswith("linkareer-intern/") and self.linkareer_resting():
+            return self._candidate(cutoff, {"and": "(notice_id.not.like.linkareer-intern/*)"})
+        return row
+
+    def _candidate(self, cutoff: datetime, extra: dict[str, str] | None = None) -> dict | None:
         rows = self._request(
             "GET",
             "platform_notice_images",
@@ -277,6 +295,7 @@ class OCRStore(NoticeStore):
                 "or": f"(last_attempt_at.is.null,last_attempt_at.lt.{cutoff.isoformat()})",
                 "order": "priority.asc,last_attempt_at.asc.nullsfirst,notice_seen_at.desc.nullslast",
                 "limit": "1",
+                **(extra or {}),
             },
         ).json()
         return rows[0] if rows else None
