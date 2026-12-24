@@ -39,6 +39,31 @@ test('cached first paint already hides AI-waiting notices (no late row removal)'
   expect(firstPaint).toBe(settled);
 });
 
+// 기기 저장소가 느려 서버 목록이 저장된 목록보다 먼저 와도, AI가 확인 중인 공지가 잠깐 보였다 사라지면 안 된다(실제로 드물게 실패하던 순서를 고정한다).
+test('a live feed that beats the slow device cache does not flash AI-waiting notices', async ({ page }) => {
+  const feed = JSON.parse(readFileSync('sample/api/v1/notices.json', 'utf8'));
+  const list = Array.isArray(feed) ? feed : feed.notices;
+  await mockAccount(page, list.slice(0, 3).map((n: { id: string }) => n.id));
+  await page.addInitScript(() => {
+    localStorage.setItem('platform:onboarded:a', '1');
+    const w = window as unknown as { __rows: number[] }; w.__rows = [];
+    const seen = () => { const n = document.querySelectorAll('notice-rows-screen a.row').length; if (n && w.__rows.at(-1) !== n) w.__rows.push(n); requestAnimationFrame(seen); };
+    requestAnimationFrame(seen);
+    const delay = Number(localStorage.getItem('idb-delay') || 0); if (!delay) return;
+    const own = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess')!;
+    Object.defineProperty(IDBRequest.prototype, 'onsuccess', { ...own, set(fn) { own.set!.call(this, fn && ((event: Event) => setTimeout(() => fn.call(this, event), delay))); } });
+  });
+  await page.goto('/?api=sample/api/v1');
+  const rows = page.locator('notice-rows-screen a.row');
+  await expect(rows.first()).toBeVisible();
+  await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
+  await page.evaluate(() => { localStorage.setItem('rpc-delay', '1500'); localStorage.setItem('idb-delay', '200'); });
+  await page.reload();
+  await expect(rows.first()).toBeVisible();
+  await page.waitForTimeout(2200);
+  expect(await page.evaluate(() => (window as unknown as { __rows: number[] }).__rows)).toHaveLength(1);   // 줄 수가 한 번도 바뀌지 않는다
+});
+
 // 휴대폰에서 다시 열 때 머리줄(기준 시각 + AI 확인 전 N건)이 "불러오고 있어요" 한 줄에서 두 줄로 바뀌며 아래가 밀리면 안 된다.
 test('cached reopen on a phone does not shift the layout after the header line settles', async ({ page }) => {
   const feed = JSON.parse(readFileSync('sample/api/v1/notices.json', 'utf8'));
