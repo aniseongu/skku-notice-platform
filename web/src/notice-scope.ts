@@ -3,8 +3,8 @@ interface ScopeSource { external?: boolean; coop?: boolean; club?: boolean }
 interface ScopeNotice { deadline: string | null; expires_at?: string | null }
 
 /** 일시 중지한 게시판(config/sources.yaml의 paused: true와 같게 둔다). 서버는 수집하지 않고 화면은 목록·게시판 고르기·기준 시각에서 뺀다.
- * 저장해 둔 공지는 저장 탭에 그대로 남는다. 지금 멈춘 게시판은 없다(자소설닷컴은 GitHub Actions 중계로 다시 켰다). */
-export const PAUSED_SOURCES: ReadonlySet<string> = new Set<string>();
+ * 저장해 둔 공지는 저장 탭에 그대로 남는다. 자소설닷컴은 이용약관에 따라 허락 전에는 수집하지 않는다. */
+export const PAUSED_SOURCES: ReadonlySet<string> = new Set<string>(['jasoseol-intern']);
 
 /** 기준 시각("N시 이후 새 공지를 못 가져왔어요") 계산에서만 뺄 게시판. 공지는 계속 보여 준다.
  * 자소설닷컴은 GitHub Actions 중계라 한 출처의 지연이나 실패가 앱 전체의 기준 시각을 끌어내리지 않게 한다. */

@@ -15,6 +15,7 @@ import { BrandLockup } from './notice-layout';
 import { NoticeExample } from './notice-example';
 import { AlertIcon } from './alert-icon';
 import { BoardRequest } from './board-request';
+import { snoozePushSheet } from './push-sheet';
 import { installMode, isStandalone, MANUAL_INSTALL_HINT } from './install-hint';
 import { BackToGroups, Card, ChipGroup, ChoiceList, GroupGrid, Segmented, SwitchRow } from './ui';
 
@@ -338,7 +339,7 @@ export function Onboarding({ app }: { app: AppController }) {
     foot = <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={app.onboardingBusy} onClick={() => { void save(); }}>
       {app.onboardingBusy ? '저장하고 있어요' : app.onboardingError ? '다시 시도하기' : '다음'}</button>;
   } else {
-    // 알림은 첫 설정에서 꼭 켠다(사용자 지시 2026-11-16). 켤 수 없는 기기(지원 안 함, 브라우저가 막음, 반복 실패)만 이 기기에서 건너뛸 수 있고, 건너뛴 기기에는 알림 패널이 다시 권한다.
+    // 알림은 권하되 필수가 아니다(사용자 결정 2026-12-23, 앱 스토어 기준과도 같다). 미룬 기기에는 알림 패널이 나중에 다시 권한다.
     const SOLID = 'solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
     const GHOST = 'ghost-button [@media(hover:hover)]:hover:bg-hover active:bg-hover inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border border-line bg-surface text-ink text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
     const HINT = 'hint m-0 rounded-md bg-sunken px-[12px] py-[10px] text-left text-[14px] leading-[20px] text-ink-2 break-keep text-pretty';
@@ -360,16 +361,16 @@ export function Onboarding({ app }: { app: AppController }) {
         {failed && app.sendPushReport ? <button type="button" className="text-button [@media(hover:hover)]:hover:bg-hover active:bg-hover -mx-[8px] inline-flex min-h-[44px] w-fit items-center rounded-sm border-0 bg-transparent px-[8px] py-0 text-[14px] font-semibold text-accent" onClick={() => { void app.sendPushReport(); }}>문제 알려 주기</button> : null}
       </div> : null}
     </div>;
-    const skip = <button type="button" className={GHOST} onClick={afterNotify}>다음에 할게요</button>;
+    const skip = <button type="button" className={GHOST} onClick={() => { snoozePushSheet(); afterNotify(); }}>다음에 할게요</button>;
     foot = <>
-      {status === 'off' && !failed || waiting ? <p className="m-0 text-center text-[14px] text-ink-2 break-keep text-pretty">설정에서 언제든 끌 수 있어요</p> : null}
+      {status === 'off' && !failed || waiting ? <p className="m-0 text-center text-[14px] text-ink-2 break-keep text-pretty">설정에서 언제든 켜고 끌 수 있어요</p> : null}
       {status === 'on' || status === 'unsupported'
         ? <button type="button" className={SOLID} onClick={afterNotify}>{status === 'unsupported' ? '계속하기' : '끝내기'}</button>
         : status === 'denied'
           ? <button type="button" className={SOLID} onClick={() => { void app.recheckPush(); }}>다시 확인하기</button>
           : <button type="button" className={SOLID} disabled={waiting} onClick={() => { void app.enablePush(); }}>
             {waiting ? '확인하고 있어요' : app.pushRetry ? '다시 시도하기' : '알림 받기'}</button>}
-      {failed || status === 'denied' ? skip : null}
+      {status === 'on' || status === 'unsupported' ? null : skip}
     </>;
   }
 
