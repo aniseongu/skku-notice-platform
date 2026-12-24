@@ -51,6 +51,8 @@ import { CLUB_KINDS, clubPlace } from './club-kinds';
 import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
 import { focusFromSearch, focusFromValue, isNoticeId, loadPublicNotice, noticeIdFromSearch, type DeepFocus, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
+import { firstPage, loadPage, pageEnd, pagedTab, PAGE_ROWS, storePage } from './list-page';
+import { hideBars } from './scroll-bars';
 import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScroll, skipPagehideScroll, type ScrollSnapshot } from './scroll-memory';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { retryFeed } from './load-recovery';
@@ -289,7 +291,7 @@ export class AppController extends Reactive {
     subscriptions: { state: true }, subscriptionsLoading: { state: true }, subscriptionsError: { state: true },
     boardOrder: { state: true }, boardOrderStatus: { state: true }, savedOrder: { state: true }, savedOrderStatus: { state: true }, savedOrderAccount: { state: true }, reordering: { state: true }, statusMenuOpen: { state: true },
     preferencesLoading: { state: true }, preferencesError: { state: true }, preferencesUnavailable: { state: true },
-    unreadOnly: { state: true }, selecting: { state: true }, selectedReads: { state: true },
+    unreadOnly: { state: true }, internScope: { state: true }, selecting: { state: true }, selectedReads: { state: true },
   };
 
   preferencesLoading = false;
@@ -505,6 +507,12 @@ export class AppController extends Reactive {
   clubKind = remember('club-kind') ?? 'all';
   savedSort: SavedSort = ((v) => v === 'deadline' || v === 'custom' ? v : 'latest')(remember('saved-sort'));
   unreadOnly = remember('view-unread') === '1';
+  /** 인턴 공고에서 무엇을 보일지. 기본은 AI가 맞지 않다고 한 공고를 뺀 '나와 맞는 공고'이고, 고른 값을 기억한다. */
+  internScope: 'matched' | 'all' = remember('intern-scope') === 'all' ? 'all' : 'matched';
+  /** 목록을 어디까지 그렸는지. */
+  private page = loadPage();
+  /** 방금 펼치거나 키보드로 옮겨서 그려지는 대로 초점·스크롤을 받을 줄. */
+  pendingRow: { id: string; focus: boolean } | null = null;
   selecting = savedSelection() !== null;
   selectedReads: string[] = savedSelection()?.ids ?? [];
   private selectionReady = !authClient;   // 로그인 확인이 없는 환경은 처음부터, 있는 환경은 계정을 확인한 뒤부터 기억한다
@@ -4115,7 +4123,65 @@ export class AppController extends Reactive {
   byTab(list: Notice[], tab: Tab, allKinds = false): Notice[] {
     if (tab === 'saved') return list;
     // AI 판정을 기다리는 공지는 끝날 때까지 목록에 두지 않는다(열어 둔 글은 남긴다).
-    return this.scopeTab(list, tab, allKinds).filter((n) => !this.isWaiting(n));
+    const ready = this.scopeTab(list, tab, allKinds).filter((n) => !this.isWaiting(n));
+    return tab === 'intern' && this.internScope === 'matched' && this.internScopeApplies(allKinds) ? ready.filter((n) => this.matchesMe(n)) : ready;
+  }
+
+  /** 검색과 관심 키워드는 직접 고른 것이라 전체에서 찾는다. 다른 탭의 숫자는 키워드를 쓰지 않는다. */
+  private internScopeApplies(allKinds: boolean): boolean {
+    return !this.query.trim() && (allKinds || !this.keyword);
+  }
+
+  /** 목록에서 흐리게 보이는 줄(AI가 '해당 없음'이고 관심 키워드도 졸업요건 충족도 없는 공고)만 빼고 모두 맞는 공고다.
+   *  판정이 없는 공고는 남기고(판정을 기다리는 공고는 byTab이 먼저 뺀다), 읽고 있거나 공유 링크로 연 글도 남긴다. */
+  private matchesMe(notice: Notice): boolean {
+    const verdict = this.judgement(notice)?.ai?.verdict;
+    if (verdict !== 'not_relevant' || this.keepReading(notice.id) || this.sharedDetail === notice.id) return true;
+    const grad = this.gradPartsFor(notice, verdict);
+    return grad.some((part) => part.met) || this.shownInterests(notice, grad.length > 0).length > 0;
+  }
+
+  /** 지금 인턴 목록에서 '나와 맞는 공고'가 빼는 수(전체 보기일 때도 같은 수). 나눌 것이 없으면 0. */
+  internOtherCount(): number {
+    if (this.tab() !== 'intern' || !this.userDataReady() || !this.internScopeApplies(false)) return 0;
+    return this.scopeTab(this.filtered(this.decorated(this.notices)), 'intern').filter((n) => !this.isWaiting(n) && !this.matchesMe(n)).length;
+  }
+
+  setInternScope(scope: 'matched' | 'all') {
+    this.internScope = scope; this.selectedReads = []; remember('intern-scope', scope);
+    this.listChanged();
+  }
+
+  /** `ids`는 화면에 그리는 순서. 앞에서 몇 줄을 그릴지 돌려준다. */
+  listEnd(ids: readonly string[]): number {
+    const tab = this.tab();
+    if (!pagedTab(tab)) return ids.length;
+    if (this.page.tab !== tab) this.page = firstPage(tab);
+    // 펼쳤거나 내려 본 뒤에는 위에 새 글이 와도 보던 줄을 남긴다. 맨 위에서는 처음 묶음 그대로다.
+    const anchor = this.page.limit > PAGE_ROWS || window.scrollY > 0 || (qsel('.list-pane')?.scrollTop ?? 0) > 0;
+    const before = this.page.limit;
+    const end = pageEnd(ids, this.page, anchor);
+    if (this.page.limit !== before) storePage(this.page);
+    return end;
+  }
+
+  /** 지금 다 그리지 않은 목록인지(전체 선택이 보이는 것보다 많은지 알리는 데 쓴다). */
+  listCut(total: number): boolean {
+    return pagedTab(this.tab()) && total > (this.page.tab === this.tab() ? this.page.limit : PAGE_ROWS);
+  }
+
+  /** "더 보기": 30줄을 더 그리고 새로 나온 첫 줄에 초점을 둔다. */
+  showMoreRows(shown: number, nextId: string) {
+    this.page.limit = shown + PAGE_ROWS;
+    storePage(this.page);
+    this.pendingRow = { id: nextId, focus: true };
+    this.requestUpdate();
+  }
+
+  private resetPage() {
+    this.pendingRow = null;
+    this.page = firstPage(this.tab());
+    storePage(this.page);
   }
 
   /** 왼쪽 메뉴의 탭 숫자. 지금 보고 있는 탭은 고른 게시판·키워드·기관 구분이 걸린 지금 목록의 개수(눈에 보이는 개수),
@@ -4236,6 +4302,7 @@ export class AppController extends Reactive {
     remember('board', 'all'); remember('coop-kind', 'all'); remember('club-kind', 'all');
     remember('view-unread', '0'); remember('view-grad', '0');
     this.setView(tab);
+    this.resetPage();
   }
 
   /** 설정 첫 쪽을 거치지 않고 하위 쪽으로 바로 들어왔는지. 이때 X는 설정을 닫는다. */
@@ -4467,7 +4534,8 @@ export class AppController extends Reactive {
     }
     if (shared) { this.detailOpen = true; this.selectedId = isNoticeId(shared) ? shared : null; }
     if (wasReading && !this.openedId && view !== 'settings' && typeof history.state?.listScroll === 'number') {
-      restoreListScroll(history.state.listScroll);
+      // 위 막대가 물러난 채로 열었으면 그대로 돌아온다. 막대가 다시 나오면 보던 맨 윗줄을 가린다.
+      restoreListScroll(history.state.listScroll, history.state.barsHidden === true ? hideBars : undefined);
     }
     this.handoffInboxOpen();
   };
@@ -4475,6 +4543,7 @@ export class AppController extends Reactive {
   /** 목록 조건(보기, 게시판, 키워드, 필터, 정렬)이 바뀌면 상세 칸은 닫힌 채로 새 목록을 보여 준다.
    *  첫 공지가 저절로 열려 읽은 글로 오해되지 않게 하며, 사용자가 정해 둔 열림 설정(remember)은 건드리지 않고 이번만 닫는다. */
   listChanged() {
+    this.resetPage();
     this.sharedDetail = null;
     this.selectedId = null;
     this.detailOpen = false;
@@ -4613,15 +4682,19 @@ export class AppController extends Reactive {
     const onShownRow = !!focusedRow && this.isWide && this.detailOpen && focusedRow.dataset.id === this.shownId;
     if (event.key === 'Enter' && target?.closest(INTERACTIVE) && !onShownRow) return;
     const list = this.visible();
-    const index = list.findIndex((n) => n.id === (this.selectedId ?? this.shownId));
+    // "더 보기" 뒤에는 고른 글이 없어도 초점이 있는 줄에서 이어 간다.
+    const index = list.findIndex((n) => n.id === (this.selectedId ?? focusedRow?.dataset.id ?? this.shownId));
     const move = (step: number) => {
       const next = list[Math.max(0, Math.min(list.length - 1, index + step))];
       if (!next) return;
       this.clearDeepLink();
+      // 다음 묶음으로 넘어가면 먼저 펼치고, 줄이 그려진 뒤에 화면에 들인다.
+      this.page.reveal = next.id;
+      this.pendingRow = { id: next.id, focus: false };
       this.sharedDetail = null;
       this.selectedId = next.id;
       if (this.isWide) { this.setDetail(true); this.markRead(next); }
-      this.updateComplete.then(() => qsel(`[data-id="${CSS.escape(next.id)}"]`)?.scrollIntoView({ block: 'nearest' }));
+      this.requestUpdate();
     };
     const actions: Record<string, () => void> = {
       '/': () => qs<HTMLInputElement>('.search input')?.focus(),
@@ -4653,7 +4726,7 @@ export class AppController extends Reactive {
       this.selectedId = notice.id; this.setDetail(true); return;
     }
     const pane = qsel('.list-pane');
-    history.replaceState({ ...history.state, listScroll: innerWidth < 720 ? scrollY : pane?.scrollTop ?? 0 }, '');
+    history.replaceState({ ...history.state, listScroll: innerWidth < 720 ? scrollY : pane?.scrollTop ?? 0, barsHidden: document.documentElement.dataset.bars === 'hidden' }, '');
     this.openedId = notice.id;
     history.pushState({ notice: notice.id }, '');
     window.scrollTo({ top: 0 });

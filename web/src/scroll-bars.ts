@@ -27,6 +27,10 @@ export function nextBars(prev: BarState, scrollY: number, max: number, canHide: 
   return { bars, y, travel };
 }
 
+const HIDE = 'bars:hide';
+/** 물러난 상태로 떠났던 목록에 돌아왔을 때 다시 물린다. */
+export function hideBars(): void { window.dispatchEvent(new Event(HIDE)); }
+
 /** `locked`인 동안은 숨기지 않는다. `resetKey`가 바뀌면(탭, 상세, 거르기) 다시 보인다. */
 export function useScrollBars(locked: boolean, resetKey: string): void {
   const lockedRef = useRef(locked);
@@ -47,6 +51,11 @@ export function useScrollBars(locked: boolean, resetKey: string): void {
       apply({ bars: y > 4 ? 'float' : 'top', y, travel: 0 });
     };
     reset.current = show;
+    const hide = () => {
+      const y = Math.max(window.scrollY, 0);
+      if (!lockedRef.current && y > TOP_ZONE) apply({ bars: 'hidden', y, travel: 0 });
+    };
+    window.addEventListener(HIDE, hide);
     const arm = () => { armed = true; };
     const onScroll = () => {
       const typing = document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select');
@@ -63,6 +72,7 @@ export function useScrollBars(locked: boolean, resetKey: string): void {
     window.addEventListener('touchmove', arm, passive);
     window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener(HIDE, hide);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', arm);
       window.removeEventListener('touchmove', arm);

@@ -259,6 +259,7 @@ export function NoticeShell({ app }: { app: AppController }) {
               </div>
             </div>
             <ViewFilters app={app} />
+            <InternScope app={app} count={list.length} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
           </>}
         </div> : null}
@@ -451,6 +452,20 @@ function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[]
   useEffect(() => { if (key) app.loadClubAlways(list); }, [key, app.authUserId]);
   return null;
 }
+const MORE_ROWS = `more-rows ${OPTION_HOVER} flex min-h-[52px] w-full cursor-pointer rounded-none items-center justify-center gap-[8px] border-0 border-t border-line bg-transparent px-[16px] py-0 text-[15px] font-semibold text-ink-2 focus-visible:outline-offset-[-2px]`;
+
+/** 인턴 공고에서 무엇을 보고 있는지와 빠진 수. 한 번 눌러 바꾸고, 단추는 같은 자리(오른쪽 끝)에 남는다. */
+function InternScope({ app, count }: { app: AppController; count: number }) {
+  const others = app.internOtherCount();
+  const matched = app.internScope === 'matched';
+  // 맞는 공고가 0건이면 빈 화면의 단추가 같은 일을 한다.
+  if (!others || (matched && !count)) return null;
+  return <div className="intern-scope flex min-h-[44px] items-center justify-between gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px]">
+    <p className="min-w-0 truncate text-[13px] leading-[18px] text-ink-2 tabular-nums">{matched ? `나와 맞는 공고 · ${others}건 숨김` : `전체 공고 · 안 맞는 ${others}건 포함`}</p>
+    <button type="button" className={`${OPTION_ACTION} flex-none font-semibold! text-ink!`} onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '맞는 공고만'}</button>
+  </div>;
+}
+
 const noticeWord = (app: AppController) => ['intern', 'coop', 'club'].includes(app.tab()) ? '공고' : '공지';
 
 // 목록 기준 시각과 AI 확인 상태를 함께 보여 주고 공간이 부족하면 줄을 바꾼다.
@@ -485,6 +500,9 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     const word = noticeWord(app);
     const note = (() => {
       if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
+      // 맞는 공고가 하나도 없으면 빈 화면에서 바로 전체로 간다.
+      const others = app.internScope === 'matched' ? app.internOtherCount() : 0;
+      if (others > 0) return <Empty title="나와 맞는 공고가 아직 없어요" body={`AI가 맞지 않다고 본 공고 ${others}건은 전체 보기에 있어요`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
       if (waiting > 0 && !app.query && !app.keyword) return <Empty title={word === '공고' ? `AI가 공고 ${waiting}건을 확인하고 있어요` : `AI가 공지 ${waiting}개를 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
@@ -528,11 +546,22 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       : app.sortFor(app.tab()) === 'deadline'
       ? tracking(notice) ? '지원 진행 중' : closed ? '마감 지난 글' : !notice.deadline ? '마감일 미정' : deadlineGroup(notice.deadline, today)
       : saved ? (app.sortFor('saved') === 'latest' ? postedGroup(savedDay.get(notice.id) ?? notice.posted_on, today) : '저장한 공지') : postedGroup(notice.posted_on, today);
-    groups.set(key, [...(groups.get(key) ?? []), notice]);
+    const group = groups.get(key);
+    if (group) group.push(notice); else groups.set(key, [notice]);
   }
   const closedGroup = groups.get('마감 지난 글');
   if (closedGroup) { groups.delete('마감 지난 글'); groups.set('마감 지난 글', closedGroup); }
-  return <>{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
+  // 화면에 그리는 순서대로 자른다(날짜 묶음을 먼저 만들어야 더 보기가 위에 줄을 끼워 넣지 않는다).
+  const ordered = [...groups.values()].flat();
+  const end = app.listEnd(ordered.map((notice) => notice.id));
+  let left = end;
+  const drawn: [string, Notice[]][] = [];
+  for (const [heading, items] of groups) {
+    if (!left) break;
+    drawn.push([heading, items.length > left ? items.slice(0, left) : items]);
+    left -= Math.min(left, items.length);
+  }
+  return <>{drawn.map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
     <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' && (index > 0 || app.reordering) ? 'max-[719px]:hidden!' : ''}`}><h2 className={`shrink-0 text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && !app.reordering ? <BoardSelect app={app} /> : null}</div>
     {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
     <ClubAlways app={app} list={list} />
@@ -555,8 +584,12 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       today, selecting: app.selecting, savedView: app.view === 'saved',
       open: (event: MouseEvent, notice: Notice) => app.onRow(event, notice),
       toggleSelection: (id: string) => app.toggleReadSelection(id),
+      target: app.pendingRow,
+      reached: () => { app.pendingRow = null; },
     }} />
-  </section>)}</>;
+  </section>)}
+    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={() => app.showMoreRows(end, ordered[end].id)}>더 보기<span className="text-ink-3 tabular-nums">{ordered.length - end}{noticeWord(app) === '공고' ? '건' : '개'} 남음</span></button> : null}
+  </>;
 }
 
 function ViewFilters({ app }: { app: AppController }) {
@@ -575,7 +608,7 @@ function ViewFilters({ app }: { app: AppController }) {
     return <div className="view-options select-options flex items-center justify-between gap-x-[4px] px-[var(--gutter)] min-[720px]:px-[24px] min-[720px]:bg-surface min-[720px]:sticky min-[720px]:top-[var(--head-h)] min-[720px]:z-[2] flex-wrap gap-y-[8px] min-h-[48px] py-[4px] max-[719px]:min-h-[44px] max-[719px]:py-0 min-[720px]:pt-[4px] min-[720px]:pb-0" role="group" aria-label="공지 선택">
       <label className={`select-all order-1 inline-flex min-h-[44px] cursor-pointer items-center gap-[8px] text-[14px] font-medium ${count ? 'text-ink' : 'text-ink-2'}`}><input className={CHECKBOX} type="checkbox" ref={allBox} checked={everyone} disabled={!list.length}
         onChange={(event) => { app.selectedReads = event.currentTarget.checked ? list.map((notice) => notice.id) : []; }} />
-        <span aria-live="polite">{count ? `${count}개 선택됨` : '전체 선택'}</span>
+        <span aria-live="polite">{count ? `${count}개 선택됨` : app.listCut(list.length) ? `전체 ${list.length}개 선택` : '전체 선택'}</span>
 </label>
       <button type="button" className={`${SELECT_BAR_TEXT} order-2 ml-auto min-[720px]:ml-0 min-[720px]:order-3 min-[720px]:ml-[4px]`} onClick={() => app.closeSelection()}><Icon name="close" />선택 끝내기</button>
       <div className={`order-3 flex gap-[8px] min-[720px]:gap-[4px] min-[720px]:order-2 min-[720px]:ml-auto ${count ? '' : 'max-[719px]:hidden'} max-[719px]:fixed max-[719px]:inset-x-0 max-[719px]:bottom-0 max-[719px]:pb-[calc(16px+env(safe-area-inset-bottom))] max-[719px]:z-[3] max-[719px]:bg-[var(--glass)] max-[719px]:backdrop-blur-[20px] max-[719px]:backdrop-saturate-[1.6] max-[719px]:border-t max-[719px]:border-line max-[719px]:px-[var(--gutter)] max-[719px]:pt-[8px] min-[720px]:order-2 min-[720px]:ml-auto`}>

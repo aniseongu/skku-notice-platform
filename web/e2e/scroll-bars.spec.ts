@@ -12,6 +12,8 @@ async function open(page: Page) {
     const base = app.notices.find((n: any) => app.kindOf(n) === 'all');
     app.notices = [...app.notices, ...Array.from({ length: 60 }, (_, i) => ({ ...base, id: `${base.source_id}/bars-${i}`, article_no: `bars-${i}`, title: `긴 목록 시험 공지 ${i}`, deadline: null, dup_key: null, dup_text_key: null }))];
   });
+  // 긴 목록을 다 그려 놓고 시험한다("더 보기"를 여러 번 누른 상태).
+  await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.controller.page = { tab: 'all', limit: 300, last: null, reveal: null }; app.controller.requestUpdate(); });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeGreaterThan(2000);
 }
 const bars = (page: Page) => page.evaluate(() => document.documentElement.dataset.bars);
@@ -69,7 +71,28 @@ test.describe('phone', () => {
     expect(await bars(page)).toBe('hidden');
   });
 
-  test('tab change and reading a notice bring the bars back and keep the list position', async ({ page }) => {
+  test('coming back from a notice does not let the returning header cover the top row', async ({ page }) => {
+    await open(page);
+    await hide(page);
+    // 막대가 물러난 화면 맨 윗줄을 연다.
+    const id = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('notice-rows-screen a.row')].find((row) => row.getBoundingClientRect().top >= 0)!.dataset.id!);
+    const row = page.locator(`notice-rows-screen a.row[data-id="${id}"]`);
+    const top = () => row.evaluate((element) => element.getBoundingClientRect().top);
+    const before = await top();
+    expect(before).toBeLessThan(72);
+    // locator.click()은 누르기 전에 줄을 옮길 수 있어 보이는 자리를 그대로 누른다.
+    await page.mouse.click(200, before + 30);
+    await expect(page.locator('.reading')).toBeVisible();
+    await page.goBack();
+    await expect(row).toBeVisible();
+    await expect.poll(top).toBe(before);
+    await expect.poll(() => bars(page)).toBe('hidden');
+    await expect.poll(() => gone(page)).toBe(true);
+    await wheel(page, -20);
+    await expect.poll(() => back(page)).toBe(true);
+  });
+
+  test('tab change brings the bars back, and reading a notice returns to the screen as it was left', async ({ page }) => {
     await open(page);
     await hide(page);
     await wheel(page, -20);
@@ -86,7 +109,8 @@ test.describe('phone', () => {
     await page.goBack();
     await expect(page.locator(tabbar)).toBeVisible();
     await expect.poll(async () => Math.abs((await scrollTop(page)) - saved)).toBeLessThan(3);
-    await expect.poll(() => back(page)).toBe(true);
+    // 떠날 때처럼 위 막대는 물러나 있어 맨 윗줄이 가려지지 않는다.
+    await expect.poll(() => bars(page)).toBe('hidden');
   });
 
   test('selecting, searching and keyboard focus keep the bars', async ({ page }) => {

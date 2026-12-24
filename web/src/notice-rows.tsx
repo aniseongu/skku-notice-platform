@@ -1,4 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client';
+import { useLayoutEffect, useRef } from 'react';
 import { recruitmentClosed } from './notice-view';
 import { cleanTitle, deadlinePassed, deadlineText, daysLeft, safeUrl, type Notice, type Verdict } from './data';
 import { Reason } from './reason';
@@ -34,6 +35,9 @@ export interface NoticeRowsModel {
   savedView: boolean;
   open: (event: MouseEvent, notice: Notice) => void;
   toggleSelection: (id: string) => void;
+  /** 그려지면 화면에 들이거나(키보드 이동) 초점을 줄(더 보기) 줄. */
+  target?: { id: string; focus: boolean } | null;
+  reached?: () => void;
 }
 
 // 줄 배치: 휴대폰은 [메타 | D-day] > 제목 > 판정, 720px부터는 [메타 열 120px] [제목과 판정] [D-day 48px].
@@ -56,7 +60,17 @@ export function SavedRowStatus({ status, className = '' }: { status?: Opportunit
 }
 
 function NoticeRows({ model }: { model: NoticeRowsModel }) {
-  return <ol className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const target = model.target;
+    const row = target ? list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(target.id)}"]`) : null;
+    if (!target || !row) return;
+    model.reached?.();
+    // 새로 나온 줄은 "더 보기"가 있던 자리에서 이어지므로 화면을 옮기지 않는다.
+    if (target.focus) row.focus({ preventScroll: true });
+    else row.scrollIntoView({ block: 'nearest' });
+  });
+  return <ol ref={list} className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
     const n = row.notice;
     const title = cleanTitle(n.title_ko || n.title);
     const tags = [row.category === undefined ? n.category : row.category, n.pinned ? '고정' : '', n.changed_at ? '수정됨' : '', !model.savedView && row.saved ? '저장함' : ''].filter(Boolean).join(', ');
