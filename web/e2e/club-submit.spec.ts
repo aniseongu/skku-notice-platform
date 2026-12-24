@@ -62,7 +62,7 @@ test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기
   // 칸 순서: 제목 → 고르는 정보 → 본문 → 사진.
   const order = await sheet.locator('input:not([type=file]):not([type=hidden]), textarea, [role=radiogroup], [role=switch], [role=group][aria-label="사진"]').evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute('aria-label') ?? node.closest('label')?.childNodes[0]?.textContent?.trim() ?? node.textContent?.trim()));
-  expect(order).toEqual(['제목', '동아리 이름', '분류', '상시 모집', '마감일', '지원 링크 (선택)', '인스타그램 게시물 링크 (선택)', '본문', '사진']);
+  expect(order).toEqual(['제목', '동아리 이름', '분류', '상시 모집', '마감일', '본문', '사진', '지원 링크 (선택)', '인스타그램 게시물 링크 (선택)']);
   await expect(sheet.getByLabel('한 줄 소개 (선택)')).toHaveCount(0);
   // 빈 채로 올리면 고칠 곳이 안내되고 서버로 가지 않는다.
   await sheet.getByRole('button', { name: '올리기' }).click();

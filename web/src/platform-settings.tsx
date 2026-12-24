@@ -281,6 +281,7 @@ function Overview({ model }: { model: SettingsModel }) {
     <Section id="s-preferences" title="내 설정">
       <SettingsLink model={model} label="알림" help="받을 게시판과 이 기기 알림" section="notifications" />
       <SettingsLink model={model} label="관심 키워드" help={model.keywords.length ? `${model.keywords.length}개 키워드를 쓰고 있어요` : '관심 있는 공지를 골라 봐요'} section="keywords" />
+      <SettingsLink model={model} label="동아리·학회" help="모집 알림, 관심 동아리, 내가 올린 글" section="club" />
     </Section>
     <Section id="s-account" title="계정">
       {model.userId ? <>
@@ -306,7 +307,6 @@ function Overview({ model }: { model: SettingsModel }) {
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />
       <SettingsLink model={model} label="아이캠퍼스" help="과제 마감과 하루 요약 알림" section="canvas" />
       <SettingsLink model={model} label="구글 캘린더" help={model.calendar?.connected ? '저장한 공지의 마감을 캘린더에 넣고 있어요' : '저장한 공지의 마감을 구글 캘린더에 넣어요'} section="calendar" />
-      <SettingsLink model={model} label="동아리·학회" help="모집 알림, 관심 동아리, 내가 올린 글" section="club" />
     </Section>
     <Section id="s-view" title="화면">
       <Setting name="화면 모드" help="자동은 휴대폰과 PC 설정을 따라요">
@@ -1138,8 +1138,8 @@ function ClubSettings({ model }: { model: SettingsModel }) {
         <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
         {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
       </Section> : null}
-      <Section id="s-club-follows" label="관심 동아리">
-        <SettingsLink model={model} label="관심 동아리" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 운영진·블로그 글은 알려줘요` : '모집 알림을 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요'} section="clubs" />
+      <Section id="s-club-follows" title="관심 동아리">
+        <SettingsLink model={model} label="동아리 고르기" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 알려줘요` : '모집 알림을 꺼도 알려줘요'} section="clubs" />
       </Section>
       {clubs?.hasFederation ? <Section id="s-club-view" title="볼 글">
         <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={clubs.federation} disabled={model.loading} onChange={clubs.setFederation} />

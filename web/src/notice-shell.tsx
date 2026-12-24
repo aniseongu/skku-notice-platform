@@ -474,7 +474,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     // 저장 탭의 게시판 고르기는 위쪽 옵션 줄에 있다(같은 id가 두 번 생기지 않게 여기서는 두지 않는다).
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
     const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
-    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
+    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} ${CLUB_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
@@ -606,7 +606,7 @@ function ViewFilters({ app }: { app: AppController }) {
         {saved ? <StatusSelect app={app} /> : null}
       </div>
       <div className={VIEW_ACTIONS}>
-        {canPostClub(app) ? <button type="button" className={`${OPTION_ACTION} min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : null}
+        {canPostClub(app) ? <button type="button" className={`${OPTION_ACTION} ${CLUB_ACTION} min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : null}
         {frozen ? <button type="button" className={`${OPTION_ACTION} font-semibold! text-ink!`} onClick={() => { app.reordering = false; }}>완료</button> : select}
         <SortSelect app={app} />
       </div>
@@ -615,6 +615,8 @@ function ViewFilters({ app }: { app: AppController }) {
 }
 
 const CLUB_POST = '공고 올리기';
+/** 옆의 "선택"과 구분되게 글자만 강조색이다. */
+const CLUB_ACTION = 'font-semibold! text-accent!';
 /** 로그인한 사람은 누구나 올릴 수 있다. 버튼은 동아리·학회 탭에만 둔다. */
 const canPostClub = (app: AppController) => !!app.authUserId && app.view !== 'settings' && app.tab() === 'club';
 const OPTION_ACTION = `select-trigger ${OPTION_HOVER} -mx-[4px] inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]`;

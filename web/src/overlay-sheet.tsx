@@ -2,6 +2,9 @@ import { useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type R
 import { BOTTOM_SHEET, BOTTOM_SHEET_CARD, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BUTTON } from './cls';
 
 const ANCHORED_SHEET = `overlay-sheet ${BOTTOM_SHEET} mt-auto p-0 pb-[env(safe-area-inset-bottom)] min-[720px]:inset-x-auto min-[720px]:top-[var(--overlay-top)] min-[720px]:right-[var(--overlay-right)] min-[720px]:bottom-auto min-[720px]:mt-0 min-[720px]:max-h-[min(70dvh,calc(100dvh-var(--overlay-top)-8px))] min-[720px]:w-[400px] min-[720px]:rounded-lg min-[720px]:pb-0 min-[720px]:animate-none`;
+/** 긴 양식: PC에서는 누른 단추 옆에 두되, 높이가 모자라지 않게 위로 올려 붙인다. 휴대폰은 아래 창 그대로다. */
+const TALL_WIDTH = 480;
+const TALL_SHEET = `overlay-sheet ${BOTTOM_SHEET} mt-auto p-0 pb-[env(safe-area-inset-bottom)] min-[720px]:inset-x-auto min-[720px]:top-[var(--overlay-top)] min-[720px]:right-[var(--overlay-right)] min-[720px]:bottom-auto min-[720px]:mt-0 min-[720px]:max-h-[calc(100dvh-var(--overlay-top)-8px)] min-[720px]:w-[480px] min-[720px]:rounded-lg min-[720px]:pb-0 min-[720px]:animate-none`;
 const ENTRY_SHEET = `${BOTTOM_SHEET_CARD} ${BOTTOM_SHEET_PADDING} top-auto min-[720px]:pb-[20px]`;
 
 function isBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
@@ -10,9 +13,11 @@ function isBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
     && (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
 }
 
-export function OverlaySheet({ title, trigger, descriptionId, onClose, children }: {
+export function OverlaySheet({ title, trigger, tall = false, descriptionId, onClose, children }: {
   title: string;
   trigger?: RefObject<HTMLButtonElement | null>;
+  /** 긴 양식(trigger와 함께). */
+  tall?: boolean;
   descriptionId?: string;
   onClose: () => void;
   children: ReactNode;
@@ -32,8 +37,11 @@ export function OverlaySheet({ title, trigger, descriptionId, onClose, children 
     const position = () => {
       if (!anchor) return;
       const { right, bottom } = anchor.getBoundingClientRect();
-      dialog.style.setProperty('--overlay-top', `${bottom + 8}px`);
-      dialog.style.setProperty('--overlay-right', `${Math.max(8, root.clientWidth - right)}px`);
+      const top = tall ? Math.max(8, Math.min(bottom + 8, window.innerHeight - 728)) : bottom + 8;
+      const gap = Math.max(8, root.clientWidth - right);
+      dialog.style.setProperty('--overlay-top', `${top}px`);
+      // 단추가 화면 왼쪽에 있어도 창이 밖으로 나가지 않는다.
+      dialog.style.setProperty('--overlay-right', `${tall ? Math.max(8, Math.min(gap, root.clientWidth - TALL_WIDTH - 8)) : gap}px`);
     };
     if (anchor) {
       position();
@@ -50,11 +58,11 @@ export function OverlaySheet({ title, trigger, descriptionId, onClose, children 
     };
   }, [trigger]);
 
-  return <dialog ref={ref} className={`${trigger ? ANCHORED_SHEET : ENTRY_SHEET} ${BOTTOM_SHEET_MOTION} m-0 w-full max-w-none overscroll-contain text-ink backdrop:bg-[oklch(0.15_0.01_var(--h)/0.4)]`}
+  return <dialog ref={ref} className={`${trigger ? tall ? TALL_SHEET : ANCHORED_SHEET : ENTRY_SHEET} ${BOTTOM_SHEET_MOTION} m-0 w-full max-w-none overscroll-contain text-ink backdrop:bg-[oklch(0.15_0.01_var(--h)/0.4)]`}
     aria-labelledby={headingId} aria-describedby={descriptionId}
     onClose={trigger ? (event) => { if (!event.currentTarget.open) onClose(); } : undefined}
     onCancel={trigger ? undefined : (event) => { event.preventDefault(); onClose(); }}
-    onKeyDown={trigger ? undefined : (event) => event.stopPropagation()}
+    onKeyDown={trigger && !tall ? undefined : (event) => event.stopPropagation()}
     onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
     onClick={(event) => {
       if (pressedBackdrop.current && isBackdrop(event)) {

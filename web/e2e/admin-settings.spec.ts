@@ -9,8 +9,30 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; queue?: Queue; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+/** 확인할 모집 글 더미. fail: 다음 처리 요청 하나를 끊거나('offline') 그사이 바뀐 것으로('changed') 답한다. */
+interface Queue { rows: PendingRow[]; calls: [string, Record<string, unknown>][]; fail?: 'offline' | 'changed'; delay?: number }
+interface PendingRow { ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string; next: Record<string, unknown>; prev: Record<string, unknown> | null; photos?: number; hidden?: boolean }
+const post = (n: number, title: string, more: Partial<PendingRow> = {}, next: Record<string, unknown> = {}): PendingRow => ({
+  ref: `review/${n}`, notice_id: null, version: 1, club_name: `가상 동아리 ${n}`, category: '중앙동아리', official: false, flagged: false, updated_at: ago(n * 60_000), prev: null, ...more,
+  next: { title, body: '함께할 부원을 찾아요.', deadline: null, always_open: true, apply_url: null, instagram_url: null, ...next },
+});
+const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#4a8c6f"/><circle cx="300" cy="300" r="160" fill="#f2d27a"/></svg>';
+const LONG_BODY = Array.from({ length: 8 }, (_, i) => `${i + 1}. 매주 수요일 저녁에 모여 로봇을 만들어요. 처음이어도 선배가 옆에서 알려 줘요. 문의는 가상 연락처 010-0000-0000으로 해 주세요.`).join('\n');
+const LONG_NAME = '아주긴이름을가진가상의융합창업로봇인공지능연구학술동아리와친구들';
+function dummyQueue(): PendingRow[] {
+  const before = { title: '독서 부원 모집', body: '책을 읽어요.', deadline: '2027-03-02T14:59:00Z', always_open: false, apply_url: null, instagram_url: null };
+  return [
+    post(1, '로봇 동아리 부원 모집', { photos: 3 }, { body: LONG_BODY, apply_url: 'https://forms.gle/example', instagram_url: 'https://www.instagram.com/p/Cexample/' }),
+    post(2, '산책 모임'),
+    post(3, '독서 부원 추가 모집', { notice_id: 'club-campus/3', version: 4, category: '학회', prev: before, photos: 1 }, { title: '독서 부원 추가 모집', body: '책을 읽고 이야기해요.\n신입도 좋아요.', deadline: '2027-03-09T14:59:00Z', always_open: false }),
+    post(4, '말씀 읽기 모임', { flagged: true, category: '연합 동아리' }),
+    post(5, '밴드 새 공연 팀', { official: true }),
+    post(6, `${LONG_NAME} 2027년 1학기 신입 부원 및 운영진 통합 모집 안내`, { club_name: LONG_NAME }),
+    ...Array.from({ length: 6 }, (_, i) => post(7 + i, `가상 모집 글 ${i + 1}`)),
+  ];
+}
 const MORE = () => ({
   workers: {
     push: { interval_seconds: 1800, duration_ms: 312, candidate_ms: 140, overdue: false, last_success_at: ago(3 * 3600_000), last_failure: { at: ago(600_000), stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014', candidate_ms: 8001 } },
@@ -125,6 +147,32 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
       { notice_id: 'club-campus/8', title: '로봇 부원 모집', club_name: '로봇동아리', category: '중앙동아리', body: '같이 만들어요', flagged: false, hidden: false, official: false, created_at: ago(600_000) },
       { notice_id: 'club-flagged/9', title: '성경읽기 모임', club_name: '성경읽기', category: '연합 동아리', body: '성경 공부', flagged: true, hidden: true, restorable: true, official: false, created_at: ago(1200_000) },
     ] : []);
+    if (options.queue) {
+      const queue = options.queue;
+      if (rpc === 'admin_list_club_pending') return json(queue.rows);
+      if (rpc === 'admin_approve_club_post' || rpc === 'admin_reject_club_post') {
+        const body = route.request().postDataJSON() as { p_ref: string };
+        queue.calls.push([rpc === 'admin_approve_club_post' ? 'approve' : 'reject', body]);
+        if (queue.delay) await new Promise((resolve) => setTimeout(resolve, queue.delay));
+        const fail = queue.fail; queue.fail = undefined;
+        if (fail === 'offline') return route.abort('internetdisconnected');
+        if (fail === 'changed') {
+          queue.rows = queue.rows.map((row) => row.ref === body.p_ref ? { ...row, version: row.version + 1, next: { ...row.next, body: '올린 사람이 방금 고친 글이에요.' } } : row);
+          return json({ code: 'P0001', message: 'club_changed' }, 400);
+        }
+        queue.rows = queue.rows.filter((row) => row.ref !== body.p_ref);
+        return json(rpc === 'admin_approve_club_post' ? 'club-campus/11' : null);
+      }
+      if (rpc === 'admin_club_media') {
+        const { p_notice_id: ref } = route.request().postDataJSON() as { p_notice_id: string };
+        const count = queue.rows.find((row) => row.ref === ref)?.photos ?? 0;
+        return json(Array.from({ length: count }, (_, i) => ({ storage_path: `${ref}-${i + 1}.svg`, changed: false })));
+      }
+      if (url.pathname.startsWith('/storage/v1/object/sign/club-media/')) {
+        if (route.request().method() === 'GET') return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO });
+        return json({ signedURL: url.pathname.replace('/storage/v1', '') + '?token=t' });
+      }
+    }
     if (rpc === 'admin_list_club_pending' && options.pendingClubs) {
       const done = new Set((options.clubCalls ?? []).filter(([name]) => name === 'approve' || name === 'reject').map(([, b]) => (b as { p_ref: string }).p_ref));
       const next = { title: '로봇 부원 모집', body: '같이 만들어요', deadline: null, always_open: true, apply_url: null, instagram_url: null };
@@ -1112,7 +1160,8 @@ test('admin console: operator requests - approve existing, approve new with a cl
   await section.getByRole('button', { name: '승인' }).click();
   await section.getByRole('button', { name: '승인하기' }).click();
   await expect(section.getByRole('alert')).toContainText('연결할 동아리');
-  await section.getByLabel('연결할 동아리').selectOption({ label: '독서 학회 (학회)' });
+  await section.getByRole('button', { name: /^연결할 동아리:/ }).click();
+  await section.getByRole('button', { name: '독서 학회 (학회)' }).click();
   await section.getByRole('button', { name: '승인하기' }).click();
   await expect(section).toContainText('대기 중인 신청이 없어요');
   expect(clubCalls.map(([name, body]) => [name, (body as Record<string, unknown>).p_id, (body as Record<string, unknown>).p_approve, (body as Record<string, unknown>).p_club_id])).toEqual([['decide', 11, true, null], ['decide', 12, true, 2]]);
@@ -1132,12 +1181,13 @@ test('admin console: rejecting an operator request sends the reason, and quick r
   const quick = page.getByRole('region', { name: '동아리 빠른 등록' });
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('alert')).toContainText('동아리를 골라');
-  await quick.locator('select').selectOption({ label: '코딩 동아리 (중앙동아리)' });
+  await quick.getByRole('button', { name: /^동아리:/ }).click();
+  await quick.getByRole('button', { name: '코딩 동아리 (중앙동아리)' }).click();
   await quick.getByLabel('인스타그램 게시물 주소').fill('https://example.com/p/abc');
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('alert')).toContainText('인스타그램');
   await quick.getByLabel('인스타그램 게시물 주소').fill('https://www.instagram.com/p/Cabc123/');
-  await quick.getByLabel('상시 모집').check();
+  await quick.getByRole('switch', { name: '상시 모집' }).click();
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('status')).toContainText('제보로 올렸어요');
   expect(clubCalls[1][1]).toMatchObject({ p_club_name: '코딩 동아리', p_category: 'central', p_always_open: true, p_deadline: null, p_instagram_url: 'https://www.instagram.com/p/Cabc123/' });
@@ -1224,10 +1274,98 @@ test('admin console: a waiting club post is approved in one confirm, an edit sho
   await fresh.getByRole('button', { name: '올리기' }).last().click();
   await expect.poll(() => clubCalls.filter(([name]) => name === 'approve')).toEqual([['approve', { p_ref: 'review/11', p_version: 1 }]]);
   await expect(section.getByText('전: 앞 글')).toBeVisible();
+  await edited.getByRole('button', { name: '돌려보내기' }).click();   // 이유 고르기를 펼친다
   await expect(edited.getByRole('button', { name: '돌려보내기' })).toBeDisabled();
-  await edited.getByRole('combobox', { name: '돌려보내는 이유' }).selectOption('ad');
+  await expect(edited.getByText('이유를 고르면 돌려보낼 수 있어요')).toBeVisible();
+  await edited.getByRole('radio', { name: '광고·홍보성 글이에요' }).click();
   await edited.getByRole('button', { name: '돌려보내기' }).click();
-  await edited.getByRole('button', { name: '돌려보내기' }).last().click();
   await expect.poll(() => clubCalls.filter(([name]) => name === 'reject')).toEqual([['reject', { p_ref: 'review/12', p_version: 4, p_reason: 'ad' }]]);
-  await expect(section).toHaveCount(0);
+  await expect(section.getByText('확인할 모집 글이 없어요')).toBeVisible();
+});
+
+/* ── 동아리 모집 글 승인(더미 데이터) ── */
+const ALERT_URL = '/?api=sample/api/v1&view=settings&section=admin&tab=reports';   // 관리자 알림이 여는 주소
+async function openQueue(page: Page, queue: Queue) {
+  await mock(page, true, 0, { queue });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-user'))]);
+  await page.goto(ALERT_URL);
+  return page.getByRole('region', { name: '확인할 모집 글' });
+}
+const item = (section: ReturnType<Page['getByRole']>, name: string) => section.getByRole('group', { name, exact: true });
+
+test('approval queue: from the alert link, photos open large and approving takes two presses, then the count drops', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [] };
+  const section = await openQueue(page, queue);
+  await expect(section.getByText('12건')).toBeVisible();
+  const first = item(section, '로봇 동아리 부원 모집');
+  await expect(first).toBeInViewport();
+  await expect(first.getByRole('img')).toHaveCount(3);
+  // 사진을 누르면 새 탭에서 원본 크기로 열린다.
+  const photo = first.getByRole('link', { name: '올린 사진 1' });
+  await expect(photo).toHaveAttribute('target', '_blank');
+  await page.context().route('https://mock-admin.supabase.co/storage/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO }));
+  const popup = page.waitForEvent('popup');
+  await photo.click();
+  const opened = await popup;
+  await opened.waitForLoadState();
+  expect(opened.url()).toContain('review/1-1.svg');
+  await opened.close();
+  await first.getByRole('button', { name: '올리기', exact: true }).click();
+  await first.getByRole('button', { name: '올리기', exact: true }).click();
+  await expect(section.getByRole('status').filter({ hasText: '글을 올렸어요' })).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await expect(section.getByText('11건')).toBeVisible();
+  expect(queue.calls).toEqual([['approve', { p_ref: 'review/1', p_version: 1 }]]);
+  await noOverflow(page);
+});
+
+test('approval queue: rejecting needs a reason, and the keyboard can do both actions', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [] };
+  const section = await openQueue(page, queue);
+  const walk = item(section, '산책 모임');
+  await walk.getByRole('button', { name: '돌려보내기' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(walk.getByRole('group', { name: '돌려보내기' })).toBeFocused();
+  await expect(walk.getByText('이유를 고르면 돌려보낼 수 있어요')).toBeVisible();
+  await expect(walk.getByRole('button', { name: '돌려보내기', exact: true })).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(walk.getByRole('radio', { name: '내용이 부족해요' })).toBeChecked();
+  await walk.getByRole('button', { name: '돌려보내기', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(walk).toHaveCount(0);
+  const band = item(section, '밴드 새 공연 팀');
+  await band.getByRole('button', { name: '올리기', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(band.getByRole('group', { name: '올리기' })).toBeFocused();   // Enter를 누르고 있어도 확인까지 가지 않는다
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(band).toHaveCount(0);
+  expect(queue.calls).toEqual([['reject', { p_ref: 'review/2', p_version: 1, p_reason: 'info' }], ['approve', { p_ref: 'review/5', p_version: 1 }]]);
+});
+
+test('approval queue: a changed post says so on its row, a network failure can be retried, a double press sends once', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [], fail: 'changed' };
+  const section = await openQueue(page, queue);
+  const walk = item(section, '산책 모임');
+  const approve = async () => {
+    await walk.getByRole('button', { name: '올리기', exact: true }).click();
+    await walk.getByRole('button', { name: '올리기', exact: true }).click();
+  };
+  await approve();
+  await expect(walk.getByRole('alert')).toHaveText('그사이 내용이 바뀌었어요. 다시 확인해 주세요');
+  await expect(walk.getByText('올린 사람이 방금 고친 글이에요.')).toBeVisible();
+  queue.fail = 'offline';
+  await approve();
+  await expect(walk.getByRole('alert')).toHaveText('처리하지 못했어요. 다시 시도해 주세요');
+  queue.delay = 400;
+  await walk.getByRole('button', { name: '올리기', exact: true }).click();
+  await walk.getByRole('button', { name: '올리기', exact: true }).dblclick();
+  await expect(walk).toHaveCount(0);
+  expect(queue.calls.map(([name, body]) => [name, body.p_version])).toEqual([['approve', 1], ['approve', 2], ['approve', 2]]);
+});
+
+test('approval queue: nothing waiting is said in words', async ({ page }) => {
+  const section = await openQueue(page, { rows: [], calls: [] });
+  await expect(section.getByText('확인할 모집 글이 없어요')).toBeVisible();
 });
