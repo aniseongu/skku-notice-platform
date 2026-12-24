@@ -18,6 +18,7 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
+import { contactHref } from '../team';
 import { deadlineDate, deadlineIso, REJECT_REASONS, safeInstagramUrl } from '../club-apply';
 import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
 import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
@@ -985,6 +986,13 @@ function pendingValue(row: Record<string, unknown>, key: string): string {
   if (key === 'deadline') return row.always_open === true ? '상시 모집' : deadlineDate(row.deadline == null ? null : String(row.deadline)) || '없음';
   return typeof row[key] === 'string' && row[key] ? String(row[key]) : '없음';
 }
+/** 올린 사람이 적은 링크. http(s)만 새 탭으로 열고, 그 밖의 형식은 글자로만 보인다. 글자에 속지 않게 실제 도메인을 함께 적는다. */
+function PendingLink({ value, prefix }: { value: string; prefix: string }) {
+  const href = contactHref(value);
+  if (!href) return <>{prefix}{value}</>;
+  return <>{prefix}<a className="contact-link flex min-h-[44px] flex-col justify-center break-all text-accent underline underline-offset-[3px]" href={href} target="_blank" rel="noopener noreferrer">{value}</a>
+    <span className={`${NOTE_TEXT} block`}>실제 도메인 {new URL(href).hostname}</span></>;
+}
 function usePendingClubPosts(enabled = true) {
   const client = useContext(AdminClient);
   return useQuery({
@@ -1040,6 +1048,13 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     if (rejecting) panel.current?.focus();
     else if (cancelled.current) { cancelled.current = false; opener.current?.focus(); }
   }, [rejecting]);
+  // 그사이 바뀐 글은 바뀐 내용을 처음부터 다시 보게 카드 처음으로 옮긴다.
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice) return;
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView({ block: 'start' });
+  }, [notice]);
   const title = pendingValue(row.next, 'title');
   const act = async (rpc: string, params: Record<string, unknown>, done: string) => {
     if (sending.current || !client) return;
@@ -1062,14 +1077,16 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     ? pendingValue(row.prev, key) !== pendingValue(row.next, key)
     // 새 글의 제목은 줄 머리에 이미 있다.
     : key !== 'title' && pendingValue(row.next, key) !== '없음');
-  return <div role="group" aria-label={title} className={`${ROW} min-[1280px]:flex! min-[1280px]:items-stretch!`}>
+  const shown = (key: string, from: Record<string, unknown>, prefix: string) => key === 'apply_url' || key === 'instagram_url'
+    ? <PendingLink value={pendingValue(from, key)} prefix={prefix} /> : <>{prefix}{pendingValue(from, key)}</>;
+  return <div ref={card} tabIndex={-1} role="group" aria-label={title} className={`${ROW} scroll-mt-[72px] min-[1280px]:flex! min-[1280px]:items-stretch!`}>
     <div className={ROW_MAIN}>
       <p className={ROW_TITLE}>{title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
       <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
       <dl className="m-0 mt-[8px] grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
         <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
-        {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-3 [overflow-wrap:anywhere]">전: {pendingValue(row.prev, key)}</dd> : null}
-        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm border border-accent px-[8px] py-[6px] font-medium' : ''}`}>{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
+        {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{shown(key, row.prev, '전: ')}</dd> : null}
+        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm border border-accent px-[8px] py-[6px] font-medium' : ''}`}>{shown(key, row.next, row.prev ? '후: ' : '')}</dd>
       </div>)}</dl>
       {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} /></div> : null}
       {!row.hidden && photoState !== 'ready' ? <p className={`${photoState === 'failed' ? ERROR_TEXT : NOTE_TEXT} mt-[8px]`}>{photoState === 'failed' ? '사진을 다시 불러와야 올릴 수 있어요' : '사진을 다 불러오면 올릴 수 있어요'}</p> : null}
@@ -1086,7 +1103,7 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
       </div>
     </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-start">
       <button ref={opener} type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
-      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={`${row.club_name} · ${title}`} danger={false}
+      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={`${title} · ${row.club_name}`} danger={false}
         disabled={busy || photoState !== 'ready'} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
     </div>}
   </div>;

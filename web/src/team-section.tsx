@@ -48,10 +48,10 @@ export function Confirm({ label, question, danger = true, onConfirm, disabled, t
     else if (returned.current) { returned.current = false; trigger.current?.focus(); }
   }, [asking]);
   if (!asking) return <button ref={trigger} type="button" className={triggerClass} disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
-  // 무엇을 하는지 적어야 하는 물음(detail): 대상(긴 이름은 줄임)과 물음을 위에, 주 단추를 아래에 둔다.
+  // 무엇을 하는지 적어야 하는 물음(detail): 대상(두 줄까지)과 물음을 위에, 주 단추를 아래에 둔다.
   // 처음 단추 자리에는 글이 와서 두 번 눌러도 바로 실행되지 않는다.
   if (detail !== undefined) return <span ref={group} tabIndex={-1} className="grid w-full gap-[8px] rounded-sm" role="group" aria-label={label}>
-    <span className="grid gap-[2px]"><span className="truncate text-[13px] leading-[19px] text-ink-2">{detail}</span><span className="text-[14px] font-medium leading-[20px] text-ink">{question}</span></span>
+    <span className="grid gap-[2px]"><span className="line-clamp-2 text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{detail}</span><span className="text-[14px] font-medium leading-[20px] text-ink">{question}</span></span>
     <span className="flex justify-end gap-[8px] min-[720px]:justify-start">
       <button type="button" className={SOLID_BUTTON} disabled={disabled} onClick={() => { setAsking(false); onConfirm(); }}>{label}</button>
       <button type="button" className={GHOST_BUTTON} onClick={() => { returned.current = true; setAsking(false); }}>취소</button>
