@@ -1349,7 +1349,8 @@ test('approval queue: rejecting needs a reason, and the keyboard can do both act
   await band.getByRole('button', { name: '올리기', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(band.getByRole('group', { name: '올리기' })).toBeFocused();   // Enter를 누르고 있어도 확인까지 가지 않는다
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');   // 취소
+  await page.keyboard.press('Tab');   // 올리기
   await page.keyboard.press('Enter');
   await expect(band).toHaveCount(0);
   expect(queue.calls).toEqual([['reject', { p_ref: 'review/2', p_version: 1, p_reason: 'info' }], ['approve', { p_ref: 'review/5', p_version: 1 }]]);
@@ -1392,8 +1393,9 @@ test('approval queue: photos must load before approving, a flagged post says why
   const section = page.getByRole('region', { name: '확인할 모집 글' });
   const first = item(section, '로봇 동아리 부원 모집');
   const approve = first.getByRole('button', { name: '올리기', exact: true });
-  const why = first.getByText('사진을 다시 불러와야 올릴 수 있어요');
+  const why = first.getByText('사진을 불러오지 못했어요. 다시 불러와야 올릴 수 있어요');
   await expect(why).toBeVisible();
+  await expect(first.locator('p').filter({ hasText: '불러' })).toHaveCount(1);   // 같은 뜻의 안내는 한 줄
   await expect(approve).toBeDisabled();
   expect(await why.evaluate((el) => getComputedStyle(el).color)).not.toBe(await first.getByText('본문', { exact: true }).evaluate((el) => getComputedStyle(el).color));
   broken = false;
@@ -1403,7 +1405,7 @@ test('approval queue: photos must load before approving, a flagged post says why
   const flagged = item(section, '말씀 읽기 모임');
   await flagged.getByRole('button', { name: '올리기', exact: true }).click();
   await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
-  await expect(flagged.getByText('말씀 읽기 모임 · 가상 동아리 4')).toBeVisible();
+  await expect(flagged.getByText('가상 동아리 4', { exact: true })).toBeVisible();
   await noOverflow(page);
 });
 
@@ -1421,10 +1423,52 @@ test('approval queue: links open only when http(s) and show their real domain, a
   await expect(first.getByText('javascript:alert(1)')).toBeVisible();
   await expect(first.locator('a[href^="javascript" i]')).toHaveCount(0);
   await first.getByRole('button', { name: '올리기', exact: true }).click();
-  const detail = first.getByText(`로봇 동아리 부원 모집 · ${longName}`);
-  await expect(detail).toBeVisible();
-  // 한 줄에서 잘리지 않고 두 줄까지 넘어간다. 앞에 둔 제목은 첫 줄에 남는다.
-  expect(await detail.evaluate((el) => getComputedStyle(el).whiteSpace)).not.toBe('nowrap');
+  // 동아리 이름은 제목과 다른 줄이라 잘리지 않는다.
+  const name = first.getByRole('group', { name: '올리기' }).getByText(longName, { exact: true });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 || el.clientHeight === 0)).toBe(true);
+  await noOverflow(page);
+});
+
+test('approval queue: buttons stay together and 44px tall, the question fits on screen, and a double press does not approve', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [] };
+  const section = await openQueue(page, queue);
+  const walk = item(section, '산책 모임');
+  const reject = walk.getByRole('button', { name: '돌려보내기', exact: true });
+  const approve = walk.getByRole('button', { name: '올리기', exact: true });
+  const pair = async (a: typeof reject, b: typeof reject) => {
+    const [x, y] = [(await a.boundingBox())!, (await b.boundingBox())!];
+    const gap = y.x - (x.x + x.width);
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(16);
+  };
+  const tall = async () => {
+    const short = await section.locator('button, a[href]').evaluateAll((list) => list.filter((el) => el.getClientRects().length && el.getBoundingClientRect().height < 43.5).map((el) => el.textContent));
+    expect(short).toEqual([]);
+  };
+  await tall();
+  await pair(reject, approve);
+  // 화면 맨 아래(탭 막대 바로 위)에서 눌러도 물음이 다 보인다.
+  await approve.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.evaluate(() => window.scrollBy(0, -70));
+  await approve.dblclick();
+  const ask = walk.getByRole('group', { name: '올리기' });
+  const confirm = ask.getByRole('button', { name: '올리기' });
+  await expect(ask).toBeInViewport({ ratio: 1 });
+  expect(await confirm.evaluate((el) => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2)); })).toBe(true);
+  await expect(reject).toBeHidden();
+  await pair(ask.getByRole('button', { name: '취소' }), confirm);
+  await tall();
+  expect(queue.calls).toEqual([]);
+  await ask.getByRole('button', { name: '취소' }).click();
+  await reject.click();
+  await walk.getByRole('radio', { name: '내용이 부족해요' }).click();
+  await walk.getByRole('button', { name: '취소' }).click();
+  await reject.click();
+  await expect(walk.getByRole('radio', { checked: true })).toHaveCount(0);   // 다시 열면 아무것도 골라져 있지 않다
+  await expect(walk.getByRole('button', { name: '돌려보내기', exact: true })).toBeDisabled();
+  await pair(walk.getByRole('button', { name: '취소' }), walk.getByRole('button', { name: '돌려보내기', exact: true }));
+  await tall();
   await noOverflow(page);
 });
 
