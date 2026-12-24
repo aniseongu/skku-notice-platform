@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { CLUB_CATEGORIES, CLUB_NAME_MAX, EMPTY_CLUB_FORM, clubTitle, validateClubForm, type ClubCategory, type ClubForm, type ClubFormErrors } from './club-apply';
 import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, SOLID_BUTTON } from './cls';
 import { CLUB_ERROR, CLUB_LABEL, ClubPostFields } from './club-post-fields';
@@ -30,12 +30,14 @@ export function ClubSubmitSheet({ names, own, onSubmit, onOfficial, onLoadLast, 
   const listId = useId();
   const store = useClubPhotos();
   const [posted, setPosted] = useState('');
-  // 고르기 전: 내 동아리가 하나뿐이고 아직 이름을 적지 않았으면 그 동아리를 미리 고른다.
+  // 고르기 전: 내 동아리가 하나뿐이고 아직 아무것도 적지 않았으면 그 동아리를 미리 고른다. 적기 시작하면 그때의 선택을 지킨다
+  // (내 동아리 목록이 늦게 와도 학생 올리기가 저절로 공식 공고로 바뀌지 않는다).
   const [picked, setPicked] = useState<string | null>(null);
   const choice = picked ?? (own.length === 1 && !form.name ? String(own[0].id) : OTHER);
+  useEffect(() => { if (store.photos.length) setPicked((current) => current ?? choice); }, [store.photos.length]);
   const mine = own.find((club) => String(club.id) === choice);
   const value: ClubForm = mine ? { ...form, name: mine.name } : form;
-  const set = <K extends keyof ClubForm>(key: K, next: ClubForm[K]) => { setForm((current) => ({ ...current, [key]: next })); setErrors((current) => ({ ...current, [key]: undefined })); setServerError(''); };
+  const set = <K extends keyof ClubForm>(key: K, next: ClubForm[K]) => { setPicked((current) => current ?? choice); setForm((current) => ({ ...current, [key]: next })); setErrors((current) => ({ ...current, [key]: undefined })); setServerError(''); };
   const sendPhotos = async (noticeId: string) => {
     setBusy(true);
     const all = await store.send(noticeId, onPhotos);

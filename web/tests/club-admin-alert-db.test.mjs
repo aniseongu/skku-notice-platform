@@ -55,7 +55,7 @@ test('admin alerts: only admins, once per post, grouped, never for posts before 
     const out = await claim(db);
     assert.equal(out.pushes.length, 1);
     assert.equal(out.pushes[0].user_id, admin);
-    assert.deepEqual(out.pushes[0].posts.map((p) => [p.notice_id, p.name, p.category, p.flagged]), [[a, '로봇동아리', '중앙동아리', false], [b, '성경읽기', '중앙동아리', true]]);
+    assert.deepEqual(out.pushes[0].posts.map((p) => [p.notice_id, p.name, p.category, p.flagged]), [[a, '로봇동아리', '중앙동아리', false], [b, '동아리', '중앙동아리', true]]);
     assert.doesNotMatch(JSON.stringify(out), /함께해요|성경 공부|0000000000-0000-0000-0000-000000000003/);
     assert.deepEqual(out.mail, []);
     await mark(db, out);

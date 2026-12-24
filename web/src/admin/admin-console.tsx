@@ -967,7 +967,7 @@ function ClubQuickRegister() {
 }
 
 /* ── 새로 올라온 모집 글 ── */
-interface NewClubPost { notice_id: string; title: string; club_name: string | null; category: string | null; body: string | null; flagged: boolean; hidden: boolean; official: boolean; created_at: string }
+interface NewClubPost { restorable?: boolean; notice_id: string; title: string; club_name: string | null; category: string | null; body: string | null; flagged: boolean; hidden: boolean; official: boolean; created_at: string }
 const NEW_CLUB_KEY = ['admin', 'club-new-posts'] as const;
 /** 관리자 알림을 누르면 오는 곳. 표시 검사에 걸려 숨은 글은 앱에서 열리지 않아 여기서 본다. */
 function NewClubPostsSection() {
@@ -1003,7 +1003,7 @@ function NewClubPostsSection() {
       </div>
       <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
         {row.hidden
-          ? <><span className={BADGE_TONE.danger}>숨김</span>{CLUB_BOARDS.map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void act('admin_restore_club_post', { p_notice_id: row.notice_id, p_source_id: id }); }} />)}</>
+          ? <><span className={BADGE_TONE.danger}>숨김</span>{(row.restorable ? CLUB_BOARDS : []).map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void act('admin_restore_club_post', { p_notice_id: row.notice_id, p_source_id: id }); }} />)}</>
           : <Confirm label="숨기기" question="이 글을 숨길까요?" disabled={busy} onConfirm={() => { void act('admin_resolve_club_report', { p_notice_id: row.notice_id, p_action: 'hide' }); }} />}
       </div>
     </div>)}</div>
@@ -1040,7 +1040,7 @@ function ClubReportPhotos({ noticeId }: { noticeId: string }) {
     {photo.changed ? <span className={BADGE_TONE.danger}>올린 뒤 바뀜</span> : null}</a>)}</div>;
 }
 
-interface ClubReportRow { notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden: boolean }
+interface ClubReportRow { restorable?: boolean; notice_id: string; title: string; club_name: string | null; official: boolean; origin: string; report_count: number; last_reported_at: string | null; needs_review: boolean; hidden: boolean }
 const CLUB_REPORT_KEY = ['admin', 'club-reported-posts'] as const;
 function useClubReports(enabled = true) {
   const client = useContext(AdminClient);
@@ -1090,7 +1090,7 @@ function ClubReportsSection() {
         </div>
         <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
           {row.hidden
-            ? <><span className={BADGE_TONE.danger}>숨김</span>{CLUB_BOARDS.map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void restore(row, id); }} />)}</>
+            ? <><span className={BADGE_TONE.danger}>숨김</span>{(row.restorable ? CLUB_BOARDS : []).map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void restore(row, id); }} />)}</>
             : CLUB_ACTIONS.map(([action, label, question]) => <Confirm key={action} label={label} question={question} danger={action === 'hide'} disabled={busy} onConfirm={() => { void resolve(row, action); }} />)}
         </div>
       </div>)}</div>}

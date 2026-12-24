@@ -58,7 +58,7 @@ begin
 
   with posts as (
     -- 작성자가 스스로 내린 글은 빼고, 표시 검사에 걸려 숨은 글은 넣는다.
-    select q.notice_id, q.submitted_by, coalesce(c.name, s.club_name, '동아리') as name, n.category,
+    select q.notice_id, q.submitted_by, case when m.flagged is not null then '동아리' else coalesce(c.name, s.club_name, '동아리') end as name, n.category,
            m.flagged is not null as flagged, q.created_at
       from public.club_admin_alerts q
       join public.platform_notices n on n.id = q.notice_id
@@ -98,7 +98,7 @@ begin
   select coalesce(jsonb_agg(to_jsonb(grouped)), '[]'::jsonb) into v_pushes from grouped;
 
   -- 메일: 받을 관리자는 있는데 어느 기기에도 못 보냈고, 남은 기기가 없거나 모두 한 번은 실패한 글.
-  select coalesce(jsonb_agg(jsonb_build_object('notice_id', q.notice_id, 'name', coalesce(c.name, s.club_name, '동아리'),
+  select coalesce(jsonb_agg(jsonb_build_object('notice_id', q.notice_id, 'name', case when m.flagged is not null then '동아리' else coalesce(c.name, s.club_name, '동아리') end,
            'category', n.category, 'flagged', m.flagged is not null) order by q.created_at, q.notice_id), '[]'::jsonb) into v_mail
     from public.club_admin_alerts q
     join public.platform_notices n on n.id = q.notice_id
