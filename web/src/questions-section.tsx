@@ -153,7 +153,7 @@ export function QuestionsSection({ model }: { model: CommentsModel }) {
           <p className={NOTE_TEXT}>원래 댓글을 볼 수 없어요</p>
           <Replies model={model} replies={detached} />
         </div> : null}
-        {hasOperator ? <p className={NOTE_TEXT}>댓글은 로그인한 사람 모두와 운영진이 볼 수 있어요</p> : null}
+        {hasOperator ? <p className={NOTE_TEXT}>댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있어요</p> : null}
         <CommentForm model={model} />
       </> : null}
     </div>

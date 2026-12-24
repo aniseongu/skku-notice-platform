@@ -70,6 +70,8 @@ export const TEXT_BUTTON_DANGER = `${TEXT_BUTTON_BASE} py-0 text-[14px] font-sem
 export const TEXT_BUTTON_BODY = `${TEXT_BUTTON_BASE} py-[8px] text-left text-[15px] font-normal text-ink underline decoration-ink-3 underline-offset-[3px] whitespace-pre-wrap [overflow-wrap:anywhere]`;
 /** 구역·카드 안의 안내 한 줄(13px). 구역 제목(13px ink-3)보다 진하되 크지 않다. */
 export const NOTE_TEXT = 'm-0 text-[13px] leading-[19px] text-ink-2';
+/** 오류 한 줄. NOTE_TEXT에 text-danger를 더하면 NOTE_TEXT의 회색이 이겨 따로 둔다. */
+export const ERROR_TEXT = 'm-0 text-[13px] leading-[19px] text-danger';
 /** 고르는 칩(상태·인원 등 하나를 고르는 것). 고른 것은 채움이 아니라 중립 면+굵기+체크다. aria-checked로 정한다. */
 export const OPTION_CHIP = 'inline-flex min-h-[44px] items-center justify-center gap-[4px] rounded-pill border border-line bg-surface px-[14px] py-0 text-[14px] font-medium text-ink-2 [@media(hover:hover)]:[&:hover:not([aria-checked=true])]:bg-hover active:[&:not([aria-checked=true])]:bg-hover aria-checked:border-ink-3 aria-checked:bg-sunken aria-checked:font-semibold aria-checked:text-ink';
 /** 접히는 구역의 머리 한 줄(제목 ··· 현재 값 ⌄). h3 안에 넣는 단추다. */

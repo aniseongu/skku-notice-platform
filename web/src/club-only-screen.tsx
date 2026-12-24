@@ -4,7 +4,7 @@ import type { AppController } from './app-controller';
 import type { MyClubPost } from './club-apply';
 import { ClubFormHost } from './club-form-host';
 import { MyClubPosts } from './club-my-posts';
-import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL } from './cls';
+import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL, ERROR_TEXT } from './cls';
 import { BrandLockup } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
 import { UpdateBar } from './update-bar';
@@ -17,9 +17,9 @@ function ResultNotice({ app }: { app: AppController }) {
     {app.pushStatus === 'off' || app.pushStatus === 'busy' ? <>
       <p className="m-0 text-[15px] leading-[22px]">올라가면 알려 드릴까요?</p>
       <button type="button" className={GHOST_BUTTON} disabled={app.pushStatus === 'busy'} onClick={() => { void app.enablePush(); }}>알림 받기</button>
-      {app.pushError ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{app.pushError}</p> : null}
+      {app.pushError ? <p className={ERROR_TEXT} role="alert">{app.pushError}</p> : null}
     </> : null}
-    <p className={NOTE_TEXT}>결과는 이 화면에서도 볼 수 있어요</p>
+    <p className={NOTE_TEXT}>결과는 이 화면에서 볼 수 있어요</p>
   </div>;
 }
 

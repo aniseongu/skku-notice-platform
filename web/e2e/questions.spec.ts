@@ -99,7 +99,7 @@ test('nothing overflows at 360px, even with a long unbroken comment', async ({ p
 test('club posts tell the writer how they appear, and mention operators only when there are some', async ({ page }) => {
   await setup(page, { viewerRole: 'writer', hasOperator: true });
   const section = await openSection(page);
-  await expect(section.getByText('댓글은 로그인한 사람 모두와 운영진이 볼 수 있어요')).toBeVisible();
+  await expect(section.getByText('댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있어요')).toBeVisible();
   const form = section.getByRole('form', { name: '댓글 남기기' });
   await expect(form.getByText('글쓴이로 표시돼요')).toBeVisible();   // 쓰기 전에 알린다
   await post(section, '제가 올렸어요');

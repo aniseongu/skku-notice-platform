@@ -3,7 +3,7 @@ import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/reac
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
 import { SegmentedChoice } from '../segmented-choice';
@@ -718,7 +718,7 @@ function ReportsPage() {
   <PendingClubPostsSection /><ClubReportsSection /><NewClubPostsSection />
   <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
-    {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
+    {error ? <p className={ERROR_TEXT} role="alert">{error}</p> : null}
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <EmptyLoading />
       : rows.length === 0 ? <Empty>신고된 글이 없어요</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={`${row.kind}-${row.post_id}`} className={`${ROW} min-[720px]:items-start`}>
@@ -816,7 +816,7 @@ function RequestsPage() {
   );
   const feedbackSection = (
     <Section title="문의">
-      {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
+      {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
       {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <EmptyLoading />
         : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요</Empty>
         : <>
@@ -916,7 +916,7 @@ function OperatorRequestItem({ row }: { row: OperatorRequestRow }) {
       {mode === 'approve' && fresh ? <div className="mt-[8px]"><ClubPicker label="연결할 동아리" clubs={clubs} value={clubId} onPick={setClubId} /></div> : null}
       {mode === 'reject' ? <label className="mt-[8px] grid gap-[4px] text-[13px] font-medium text-ink-2">거절 이유 (선택)
         <input className={`${SETTINGS_INPUT} w-full`} maxLength={REJECT_MAX} value={reason} onChange={(event) => setReason(event.currentTarget.value)} /></label> : null}
-      {error ? <p className={`${NOTE_TEXT} mt-[4px] text-danger`} role="alert">{error}</p> : null}
+      {error ? <p className={`${ERROR_TEXT} mt-[4px]`} role="alert">{error}</p> : null}
     </div>
     <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
       {mode === null ? <>
@@ -964,7 +964,7 @@ function ClubQuickRegister() {
       <SwitchRow checked={form.always} onChange={(always) => set({ always })} label="상시 모집" />
       {form.always ? null : <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">마감일
         <input type="date" className={`${SETTINGS_INPUT} w-full`} min={tomorrow} value={form.deadline} onChange={(event) => set({ deadline: event.currentTarget.value })} /></label>}
-      {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
+      {error ? <p className={ERROR_TEXT} role="alert">{error}</p> : null}
       {done ? <p className={NOTE_TEXT} role="status">제보로 올렸어요</p> : null}
       <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
     </form>
@@ -1004,8 +1004,16 @@ function PendingClubPostsSection() {
   // 처리하면 줄이 빠지고, 내용이 바뀌면 줄이 새 버전으로 다시 그려진다. 결과 안내는 줄이 아니라 여기에 둔다.
   const [result, setResult] = useState<PendingResult | null>(null);
   const changedRow = !!result?.changed && rows.some((row) => row.ref === result.changed);
+  const toast = result && !result.changed ? result.text : '';
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setResult(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   return <Section title="확인할 모집 글" action={rows.length ? <span className={SIDE_INFO}>{rows.length}건</span> : undefined}>
-    {result && !changedRow ? <p className={`${NOTE_TEXT} mb-[8px] ${result.changed ? 'text-danger' : ''}`} role={result.changed ? 'alert' : 'status'}>{result.text}</p> : null}
+    {result?.changed && !changedRow ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{result.text}</p> : null}
+    {/* 어느 줄에서 눌러도 보이게 앱의 토스트 자리에 둔다. */}
+    <div className={`toast ${TOAST_SHELL} ${TOAST_PLACE}`} role="status" hidden={!toast}>{toast}</div>
     {query.data === undefined ? query.isError ? <Failed onRetry={() => { void query.refetch(); }} /> : <EmptyLoading />
       : rows.length === 0 ? <Empty>확인할 모집 글이 없어요</Empty>
         : <div className={BOX}>{rows.map((row) => <PendingClubRow key={`${row.ref}:${row.version}`} row={row} onResult={setResult}
@@ -1021,6 +1029,8 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
   const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 사진이 있는 글은 다 보인 뒤에만 올린다.
+  const [photoState, setPhotoState] = useState<PhotoState>(row.photos ? 'loading' : 'ready');
   // 다시 그려지기 전에 두 번 눌러도 한 번만 보낸다.
   const sending = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -1052,18 +1062,19 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     ? pendingValue(row.prev, key) !== pendingValue(row.next, key)
     // 새 글의 제목은 줄 머리에 이미 있다.
     : key !== 'title' && pendingValue(row.next, key) !== '없음');
-  return <div role="group" aria-label={title} className={`${ROW} min-[720px]:items-start`}>
+  return <div role="group" aria-label={title} className={`${ROW} min-[1280px]:flex! min-[1280px]:items-stretch!`}>
     <div className={ROW_MAIN}>
       <p className={ROW_TITLE}>{title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
       <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
       <dl className="m-0 mt-[8px] grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
         <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
-        {row.prev ? <dd className={`${NOTE_TEXT} m-0 whitespace-pre-line [overflow-wrap:anywhere]`}>전: {pendingValue(row.prev, key)}</dd> : null}
-        <dd className="m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere]">{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
+        {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-3 [overflow-wrap:anywhere]">전: {pendingValue(row.prev, key)}</dd> : null}
+        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm border border-accent px-[8px] py-[6px] font-medium' : ''}`}>{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
       </div>)}</dl>
-      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto /></div> : null}
-      {row.hidden ? <p className={`${NOTE_TEXT} mt-[8px] text-danger`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
-      {notice || error ? <p className={`${NOTE_TEXT} mt-[8px] text-danger`} role="alert">{error || notice}</p> : null}
+      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} /></div> : null}
+      {!row.hidden && photoState !== 'ready' ? <p className={`${photoState === 'failed' ? ERROR_TEXT : NOTE_TEXT} mt-[8px]`}>{photoState === 'failed' ? '사진을 다시 불러와야 올릴 수 있어요' : '사진을 다 불러오면 올릴 수 있어요'}</p> : null}
+      {row.hidden ? <p className={`${ERROR_TEXT} mt-[8px]`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
+      {notice || error ? <p className={`${ERROR_TEXT} mt-[8px]`} role="alert">{error || notice}</p> : null}
     </div>
     {rejecting ? <div ref={panel} tabIndex={-1} role="group" aria-label="돌려보내기" className="grid w-full gap-[8px]">
       <p className="m-0 text-[13px] font-medium text-ink-2">돌려보내는 이유</p>
@@ -1073,9 +1084,10 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
         <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setRejecting(false); }}>취소</button>
         <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈어요'); }}>돌려보내기</button>
       </div>
-    </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-end">
+    </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-start">
       <button ref={opener} type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
-      {row.hidden ? null : <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
+      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={`${row.club_name} · ${title}`} danger={false}
+        disabled={busy || photoState !== 'ready'} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
     </div>}
   </div>;
 }
@@ -1103,7 +1115,7 @@ function NewClubPostsSection() {
   };
   if (!rows.length) return null;
   return <Section title="새 모집 글" action={<span className={SIDE_INFO}>{rows.length}건</span>}>
-    {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
+    {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
     <div className={BOX}>{rows.map((row) => <div key={row.notice_id} className={`${ROW} min-[720px]:items-start`}>
       <div className={ROW_MAIN}>
         <p className={ROW_TITLE}>{row.title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>확인 필요</span> : null}</p>
@@ -1122,33 +1134,45 @@ function NewClubPostsSection() {
 
 /* ── 신고된 동아리 공고 ── */
 /** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽고, 확정 뒤 바뀐 사진은 표시한다. */
-function ClubReportPhotos({ noticeId, auto = false }: { noticeId: string; auto?: boolean }) {
+type PhotoState = 'loading' | 'failed' | 'ready';
+function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState }: { noticeId: string; auto?: boolean; expected?: number; onState?: (state: PhotoState) => void }) {
   const client = useContext(AdminClient);
   const [photos, setPhotos] = useState<{ url: string; changed: boolean }[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const state: PhotoState = failed ? 'failed' : photos && loaded >= photos.length ? 'ready' : 'loading';
+  useEffect(() => { onState?.(state); }, [state]);   // eslint-disable-line react-hooks/exhaustive-deps
   const show = async () => {
     if (!client) return;
     setBusy(true);
     setFailed(false);
+    setPhotos(null);
+    setLoaded(0);
+    setAttempt((value) => value + 1);
     try {
       const { data, error } = await client.rpc('admin_club_media', { p_notice_id: noticeId });
       if (error) throw error;
-      setPhotos(await Promise.all(((data ?? []) as { storage_path: string; changed: boolean }[]).map(async (row) => {
+      const found = await Promise.all(((data ?? []) as { storage_path: string; changed: boolean }[]).map(async (row) => {
         const signed = await client.storage.from('club-media').createSignedUrl(row.storage_path, 600);
         if (signed.error) throw signed.error;
         return { url: signed.data.signedUrl, changed: row.changed };
-      })));
+      }));
+      if (found.length < expected) throw new Error('photos_missing');
+      setPhotos(found);
     } catch { setFailed(true); }
     setBusy(false);
   };
   // 확인할 글의 사진은 누르지 않아도 보인다(사진을 못 본 채 올리지 않게).
   useEffect(() => { if (auto) void show(); }, [client, noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (failed) return <p className={NOTE_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
+  if (failed) return <p className={ERROR_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
+  if (photos === null && auto) return <p className={NOTE_TEXT} role="status">사진을 불러오고 있어요</p>;
   if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
   if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
-  return <div className="flex flex-wrap gap-[8px]">{photos.map((photo, index) => <a key={photo.url} href={photo.url} target="_blank" rel="noopener noreferrer" className="grid justify-items-start gap-[2px]">
-    <img className="size-[88px] rounded-sm bg-sunken object-cover" src={photo.url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer" />
+  return <div className="flex flex-wrap gap-[8px]">{photos.map((photo, index) => <a key={`${attempt}:${photo.url}`} href={photo.url} target="_blank" rel="noopener noreferrer" className="grid justify-items-start gap-[2px]">
+    <img className="size-[88px] rounded-sm bg-sunken object-cover" src={photo.url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer"
+      onLoad={() => setLoaded((value) => value + 1)} onError={onState ? () => setFailed(true) : undefined} />
     {photo.changed ? <span className={BADGE_TONE.danger}>올린 뒤 바뀜</span> : null}</a>)}</div>;
 }
 
@@ -1192,7 +1216,7 @@ function ClubReportsSection() {
     void queryClient.invalidateQueries({ queryKey: CLUB_REPORT_KEY });
   };
   return <Section title="신고된 동아리 공고" action={rows.length ? <span className={SIDE_INFO}>{rows.length}건</span> : undefined}>
-    {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
+    {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
     {rows.length === 0 ? <Empty>신고된 동아리 공고가 없어요</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={row.notice_id} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>

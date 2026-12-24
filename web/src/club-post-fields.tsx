@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { CLUB_TITLE_MAX, clubTitle, type ClubForm, type ClubFormErrors } from './club-apply';
 import { ClubStoryFields, type useClubPhotos } from './club-story-fields';
-import { SETTINGS_INPUT, TEXT_BUTTON } from './cls';
+import { SETTINGS_INPUT, TEXT_BUTTON, ERROR_TEXT } from './cls';
 import { SwitchRow } from './ui';
 
 export const CLUB_LABEL = 'grid gap-[4px] text-[13px] font-medium text-ink-2';
-export const CLUB_ERROR = 'm-0 text-[13px] leading-[19px] text-danger';
+export const CLUB_ERROR = ERROR_TEXT;
 
 /** 학생 올리기와 공식 공고가 함께 쓰는 입력 칸. 순서는 제목 → 고르는 정보 → 본문 → 사진 → 선택 링크다.
  *  club은 동아리를 정하는 칸(이름·분류·내 동아리)이고 고르는 정보의 맨 앞에 온다. posted면 글은 올라갔고 사진만 남았다. */

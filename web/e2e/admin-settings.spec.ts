@@ -1369,3 +1369,28 @@ test('approval queue: nothing waiting is said in words', async ({ page }) => {
   const section = await openQueue(page, { rows: [], calls: [] });
   await expect(section.getByText('확인할 모집 글이 없어요')).toBeVisible();
 });
+
+test('approval queue: photos must load before approving, a flagged post says why, errors are red and buttons sit under the content', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [] };
+  await mock(page, true, 0, { queue });
+  let broken = true;
+  await page.route('**/storage/v1/object/sign/club-media/**', (route) => broken && route.request().method() === 'GET' ? route.fulfill({ status: 404, body: '' }) : route.fallback());
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-user'))]);
+  await page.goto(ALERT_URL);
+  const section = page.getByRole('region', { name: '확인할 모집 글' });
+  const first = item(section, '로봇 동아리 부원 모집');
+  const approve = first.getByRole('button', { name: '올리기', exact: true });
+  const why = first.getByText('사진을 다시 불러와야 올릴 수 있어요');
+  await expect(why).toBeVisible();
+  await expect(approve).toBeDisabled();
+  expect(await why.evaluate((el) => getComputedStyle(el).color)).not.toBe(await first.getByText('본문', { exact: true }).evaluate((el) => getComputedStyle(el).color));
+  broken = false;
+  await first.getByRole('button', { name: '다시 시도' }).click();
+  await expect(approve).toBeEnabled();
+  expect((await approve.boundingBox())!.y).toBeGreaterThan((await first.getByRole('img').last().boundingBox())!.y);
+  const flagged = item(section, '말씀 읽기 모임');
+  await flagged.getByRole('button', { name: '올리기', exact: true }).click();
+  await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
+  await expect(flagged.getByText('가상 동아리 4 · 말씀 읽기 모임')).toBeVisible();
+  await noOverflow(page);
+});
