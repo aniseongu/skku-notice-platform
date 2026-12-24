@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from skku_notice import jasoseol_relay
 from skku_notice import scheduled_collection as collection
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -155,19 +154,20 @@ def test_paused_external_board_is_not_requested_and_is_listed_for_clearing():
     assert collection.paused_sources(settings) == ["x-intern"]
 
 
-def test_jasoseol_is_active_in_the_real_config_with_relay_settings():
+def test_jasoseol_is_paused_in_the_real_config_and_never_requested():
     import yaml
     config = yaml.safe_load((Path(__file__).parents[1] / "config" / "sources.yaml").read_text())
-    assert collection.paused_sources(config) == []
+    assert collection.paused_sources(config) == ["jasoseol-intern"]
     source = next(s for s in config["sources"] if s["id"] == "jasoseol-intern")
-    assert source["relay"]["workflow"] == "jasoseol-relay.yml"
-    assert source["relay"]["enabled"] is False
-    assert jasoseol_relay.relay_enabled(source) is False
-    assert jasoseol_relay.relay_enabled({**source, "relay": {**source["relay"], "enabled": True}}) is True
-    assert jasoseol_relay.load_config(source, {jasoseol_relay.TOKEN_ENV: "t"}) is None
-    cfg = jasoseol_relay.load_config({**source, "relay": {**source["relay"], "enabled": True}},
-                                     {jasoseol_relay.TOKEN_ENV: "t"})
-    assert cfg is not None and cfg.workflow == "jasoseol-relay.yml"
+    settings = {**SETTINGS, "sources": [source]}
+    store = MemoryStore()
+
+    def no_request(*_args, **_kwargs):
+        raise AssertionError("멈춘 출처에 요청을 보냈다")
+
+    for mode in ("include", "skip", "only"):
+        assert collection.run_external_collection(settings, store, NOW, no_request, jasoseol=mode) == (0, 0)
+    assert "jasoseol-intern" not in store.sources
 
 
 JSS_DIRECT = {"id": "jasoseol-intern", "kind": "jasoseol", "name": "자소설닷컴", "url": "https://jasoseol.com/recruit",
