@@ -133,7 +133,8 @@ class PushStore(NoticeStore):
         })
 
     def club_admin_alerts(self) -> dict:
-        return self._request("POST", "rpc/claim_club_admin_alerts", json={}).json()
+        response = self._request("POST", "rpc/claim_club_admin_alerts", json={})
+        return response.json() if response.content else {}
 
     def mark_club_admin_push(self, claim: dict, status: str) -> None:
         self._request(
@@ -771,9 +772,9 @@ def run_club_admin_batch(
     기기가 없거나 모두 실패한 글은 운영자 메일로 한 번 알린다(설정이 없으면 건너뜀).
     """
     counts = {"sent": 0, "expired": 0, "retry": 0, "mailed": 0}
-    alerts = store.club_admin_alerts()
+    alerts = store.club_admin_alerts() or {}
     url = club_admin_url(app_url)
-    for claim in alerts["pushes"]:
+    for claim in alerts.get("pushes", []):
         outcome = "retry"
         if url and claim["posts"]:
             title, body = compose_club_admin(claim["posts"])
@@ -786,7 +787,7 @@ def run_club_admin_batch(
         else:
             store.mark_club_admin_push(claim, "sent" if outcome == "sent" else "failed")
         counts[outcome] += 1
-    posts = alerts["mail"]
+    posts = alerts.get("mail", [])
     if not posts or not api_key or not EMAIL_RE.match(to):
         return counts
     title, body = compose_club_admin(posts)
