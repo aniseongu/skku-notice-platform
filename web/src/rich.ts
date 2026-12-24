@@ -5,6 +5,7 @@ import { allowAiBootcampBodyUrl } from './aibootcamp-url.ts';
 import { allowMedBodyUrl } from './med-url.ts';
 import { allowPharmBodyUrl } from './pharm-url.ts';
 import { allowStartupBodyUrl } from './startup-url.ts';
+import { frameTables, safeSpan, URI_RULES } from './rich-table.ts';
 import { IMAGE_MISSING_CLASS } from './cls';
 
 const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
@@ -15,6 +16,9 @@ const ALLOWED_ATTR = ['href', 'src', 'alt', 'colspan', 'rowspan'];
 export const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
+  const span = safeSpan(attr.attrName, attr.attrValue);
+  if (span === null) { attr.keepAttr = false; return; }
+  attr.attrValue = span;
   if (/^\s*data:/i.test(attr.attrValue)) {
     if (!(attr.attrName === 'src' && node.nodeName === 'IMG' && DATA_IMAGE.test(attr.attrValue))) attr.keepAttr = false;
     return;
@@ -39,10 +43,7 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 });
 
 export function cleanHtml(html: string): string {
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS, ALLOWED_ATTR,
-    ALLOWED_URI_REGEXP: /^(?:https?:|mailto:)/i,
-  });
+  return frameTables(DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR, ...URI_RULES }));
 }
 
 // 첨부 형식은 확장자를 글자로 보여 준다(아이콘 대신, docs/DESIGN.md).
