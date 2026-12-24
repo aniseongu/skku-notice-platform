@@ -146,7 +146,7 @@ test('worker queues and the summary input still carry the private body and pictu
   try {
     await applyRevoke(db);
     await db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status) values ('${A}','linkareer-intern/1','PENDING') on conflict do nothing;
-      update platform_notices set title = 'Backend engineering internship program', body = 'PRIVBODY We build Python servers for students across the whole winter term.' where id = 'linkareer-intern/1';
+      update platform_notices set body = 'PRIVBODY We build Python servers for students across the whole winter term.' where id = 'linkareer-intern/1';
       delete from user_notice_translations; set role service_role;`);
     for (const sql of [
       `select body from list_byok_pending('${A}',6) where notice_id = 'linkareer-intern/1'`,
@@ -156,8 +156,6 @@ test('worker queues and the summary input still carry the private body and pictu
       const [row] = await rows(db, sql);
       assert.match(row?.body ?? '', /PRIVBODY[\s\S]*PRIVOCR/, sql);
     }
-    const [translation] = await rows(db, `select body from list_byok_pending_translation('${A}',3) where notice_id = 'linkareer-intern/1'`);
-    assert.match(translation?.body ?? '', /PRIVBODY/);
     assert.match((await rows(db, `select body from platform_notices where id = 'linkareer-intern/1'`))[0].body, /PRIVBODY/);
   } finally { await db.close(); }
 });
@@ -253,4 +251,54 @@ test('the admin status keeps refused and resting boards apart', async () => {
   const [row] = (await db.query('select board_failures from public.admin_ops_run_events')).rows;
   assert.deepEqual(row.board_failures, { 'linkareer-intern': 'BlockedError', 'other-board': 'RestingError' });
   await db.close();
+});
+
+const ENGLISH = 'We build Python servers for students across the whole winter term and you will join us.';
+const pendingTranslations = async (db) => Object.fromEntries((await rows(db,
+  `select notice_id, body from list_byok_pending_translation('${A}',3)`)).map((r) => [r.notice_id, r.body]));
+// 판정·졸업요건이 끝난 상태에서 남는 대기는 번역뿐이다.
+const waiting = async (db, id) => [
+  (await rows(db, `select notice_ai_waiting('${A}','${id}') as w`))[0].w,
+  (await rows(db, `select 1 from notice_ai_waiting_pairs(array['${A}'::uuid], array['${id}'])`)).length === 1,
+];
+const judged = (db, id) => db.exec(`
+  insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','${id}','relevant','r','m');
+  insert into user_notice_graduation_assessments(user_id,notice_id,status,assessed_at) values ('${A}','${id}','READY',now())
+    on conflict (user_id,notice_id) do update set status = 'READY', assessed_at = now();`);
+
+test('a private posting is translated by its title only, and waits only when the title needs it', async () => {
+  const db = await database();
+  try {
+    await db.exec(`delete from user_notice_translations;
+      update platform_notices set title = 'Backend engineering internship program', body = '${ENGLISH}'
+        where id in ('linkareer-intern/1','cse-notice/3');
+      update platform_notices set body = '${ENGLISH}' where id = 'skku-career-intern/2';`);
+    await judged(db, 'linkareer-intern/1');
+    await db.exec('set role service_role');
+    const queued = await pendingTranslations(db);
+    assert.equal(queued['linkareer-intern/1'], '');
+    assert.equal(queued['cse-notice/3'], ENGLISH);
+    assert.deepEqual(await waiting(db, 'linkareer-intern/1'), [true, true]);
+    // 제목이 한국어면 본문이 영어여도 번역하지도, 기다리지도 않는다.
+    await db.exec(`reset role; update platform_notices set title = '백엔드 인턴 모집' where id = 'linkareer-intern/1'`);
+    await judged(db, 'linkareer-intern/1').catch(() => {});
+    await db.exec('set role service_role');
+    assert.equal((await rows(db, `select is_english from platform_notices where id = 'linkareer-intern/1'`))[0].is_english, false);
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+  } finally { await db.close(); }
+});
+
+test('purging a closed posting never puts it into the translation queue', async () => {
+  const db = await database();
+  try {
+    await db.exec(`delete from user_notice_translations;
+      update platform_notices set title = 'Backend engineering internship program', deadline = now() - interval '1 day'
+        where id = 'linkareer-intern/1';`);
+    await db.exec('set role service_role');
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+    await db.query('select purge_expired_data()');
+    // 본문이 사라지면 영어 글로 바뀌어 보이지만 대기열에는 넣지 않는다.
+    assert.equal((await rows(db, `select is_english from platform_notices where id = 'linkareer-intern/1'`))[0].is_english, true);
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+  } finally { await db.close(); }
 });

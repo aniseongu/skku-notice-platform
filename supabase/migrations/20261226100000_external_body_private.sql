@@ -565,3 +565,154 @@ end $$;
 revoke all on function public.admin_record_ops_run(text, timestamptz, timestamptz, jsonb)
   from public, anon, authenticated, service_role;
 grant execute on function public.admin_record_ops_run(text, timestamptz, timestamptz, jsonb) to service_role;
+
+-- 비공개 공고는 번역 결과의 본문을 버리므로 제목만 번역한다(제목이 영어일 때만). 본문을 지운 공고는 영어로 바뀌어 보여도 빼고,
+-- 기다리는 쪽(목록·알림)도 같은 규칙이다. 나머지 조건은 그대로다.
+create or replace function public.list_byok_pending_translation(p_user_id uuid, p_limit integer default 3)
+returns table (notice_id text, title text, body text, attempts integer)
+language sql stable set search_path = '' as $$
+  select n.id, n.title, case when coalesce(s.body_private, false) then '' else n.body end, coalesce(t.attempts, 0)
+  from public.user_byok_keys k
+  join public.platform_notices n on n.fetched_at is not null and n.is_english and n.body_purged_at is null
+    and not exists (select 1 from public.platform_sources cs where cs.id = n.source_id and cs.club)
+  left join public.platform_sources s on s.id = n.source_id
+  left join public.user_notice_translations t on t.user_id = k.user_id and t.notice_id = n.id
+  where k.user_id = p_user_id and k.disabled_at is null
+    and t.title is null and coalesce(t.attempts, 0) < 2
+    and (not coalesce(s.body_private, false)
+         or (n.title !~ '[ᄀ-ᇿ㄰-㆏가-힣]' and length(regexp_replace(n.title, '[^A-Za-z]', '', 'g')) >= 20))
+    -- 같은 공지를 먼저 감지한 사본이 있으면 번역하지 않는다(대표 글 하나만)
+    and not public.dup_loser(n.id, p_user_id)
+  order by n.first_seen desc, n.id
+  limit least(greatest(coalesce(p_limit, 3), 1), 3);
+$$;
+CREATE OR REPLACE FUNCTION public.notice_ai_waiting(p_user uuid, p_notice text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE COST 500
+ SET search_path TO ''
+AS $function$
+  select coalesce((
+    select
+      (not coalesce(s.club, false) or public.club_ai_target(p_user, n.id)) and not (
+        n.first_seen < now() - interval '24 hours'
+        or (n.deadline is not null and n.deadline < now() + interval '24 hours')
+        or public.dup_loser(n.id, p_user)
+      )
+      and (
+        -- 학교 글 판정
+        (
+          not coalesce(s.external, false)
+          and exists (select 1 from public.user_byok_keys k where k.user_id = p_user and k.disabled_at is null)
+          and coalesce((select pref.ai_enabled from public.user_ai_preferences pref where pref.user_id = p_user), true)
+          and (n.deadline >= now() or (n.deadline is null and n.first_seen >= now() - interval '30 days'))
+          and not exists (select 1 from public.user_notice_judgments j where j.user_id = p_user and j.notice_id = n.id)
+        )
+        -- 외부 공고 판정(list_byok_pending): 키는 Gemini·Groq 어느 쪽이든
+        or (
+          coalesce(s.external, false)
+          and n.first_seen >= now() - interval '14 days'
+          and (n.deadline is null or n.deadline >= now())
+          and public.active_ai_key_since(p_user) is not null
+          and coalesce((select pref.ai_enabled from public.user_ai_preferences pref where pref.user_id = p_user), true)
+          and not exists (select 1 from public.user_notice_judgments j where j.user_id = p_user and j.notice_id = n.id)
+        )
+        -- 아래 졸업요건·번역은 동아리 글에 없다.
+        -- 졸업요건: AI 한도·장애로 AI 없이 끝난 결과는 다시 확인할 때까지 기다린다(판정 워커가 12시간 뒤 재시도).
+        or (not coalesce(s.club, false) and (
+        (
+          exists (select 1 from public.user_notice_graduation_assessments a
+                  where a.user_id = p_user and a.notice_id = n.id and a.ai_status in ('limit', 'unavailable'))
+          and public.active_ai_key_since(p_user) is not null
+          and coalesce((select pref.ai_enabled from public.user_ai_preferences pref where pref.user_id = p_user), true)
+        )
+        -- 졸업요건: 진행 중인 요청
+        or exists (select 1 from public.user_notice_graduation_assessments a
+                   where a.user_id = p_user and a.notice_id = n.id and a.status = 'PENDING' and a.assessed_at is null)
+        -- 졸업요건: 곧 요청이 만들어질 글
+        or (
+          not exists (select 1 from public.user_notice_graduation_assessments a
+                      where a.user_id = p_user and a.notice_id = n.id)
+          and exists (
+            select 1 from public.user_profiles p
+            where p.user_id = p_user and p.onboarded_at is not null
+              and public.is_graduation_candidate_notice(n.title, n.source_id, coalesce(s.external, false))
+              and (n.deadline is null or n.deadline >= now())
+              and (coalesce(s.external, false)
+                   or exists (select 1 from public.user_source_subscriptions sub
+                              where sub.user_id = p.user_id and sub.source_id = n.source_id))
+              and (
+                (p.programs->0->>'college' = '소프트웨어융합대학' and p.programs->0->>'department' = '소프트웨어학과'
+                  and p.dept_internship_done is not true)
+                or (p.university_3p_internship_done is not true and p.university_3p_internship_selected is not false)
+              )
+          )
+        )
+        -- 번역: 영어 공지를 Gemini 키 사용자가 아직 번역하지 않았을 때
+        or (
+          n.fetched_at is not null
+          and exists (select 1 from public.user_byok_keys k where k.user_id = p_user and k.disabled_at is null)
+          and coalesce((select pref.ai_enabled from public.user_ai_preferences pref where pref.user_id = p_user), true)
+          and not exists (select 1 from public.user_notice_translations t
+                          where t.user_id = p_user and t.notice_id = n.id and (t.title is not null or t.attempts >= 2))
+          and n.is_english and n.body_purged_at is null
+          and (not coalesce(s.body_private, false)
+               or (n.title !~ '[ᄀ-ᇿ㄰-㆏가-힣]' and length(regexp_replace(n.title, '[^A-Za-z]', '', 'g')) >= 20))
+        )
+        ))
+      )
+    from public.platform_notices n
+    left join public.platform_sources s on s.id = n.source_id
+    where n.id = p_notice
+  ), false);
+$function$;
+create or replace function public.notice_ai_waiting_pairs(p_users uuid[], p_notices text[])
+returns table (user_id uuid, notice_id text)
+language sql stable set search_path = '' as $$
+  select pair.user_id, pair.notice_id
+  from unnest(p_users, p_notices) as pair(user_id, notice_id)
+  join public.platform_notices n on n.id = pair.notice_id
+  left join public.platform_sources s on s.id = n.source_id
+  left join public.user_ai_preferences pref on pref.user_id = pair.user_id
+  left join public.user_byok_keys k on k.user_id = pair.user_id and k.disabled_at is null
+  left join public.user_notice_judgments j on j.user_id = pair.user_id and j.notice_id = n.id
+  left join public.user_notice_graduation_assessments a on a.user_id = pair.user_id and a.notice_id = n.id
+  left join public.user_profiles profile on profile.user_id = pair.user_id
+  -- 이 공통 24시간 조건을 만족하면 각 판정의 기존 기간 제한과 마감 전 조건도 충족한다.
+  where n.first_seen >= now() - interval '24 hours'
+    and (not coalesce(s.club, false) or public.club_ai_target(pair.user_id, n.id))
+    and (n.deadline is null or n.deadline >= now() + interval '24 hours')
+    and not public.dup_loser(n.id, pair.user_id)
+    and (
+      -- 학교 글 판정
+      (not coalesce(s.external, false) and k.user_id is not null and coalesce(pref.ai_enabled, true)
+       and j.user_id is null)
+      -- 외부 공고 판정
+      or (coalesce(s.external, false) and coalesce(pref.ai_enabled, true) and j.user_id is null
+          and public.active_ai_key_since(pair.user_id) is not null)
+      -- 아래 졸업요건·번역은 동아리 글에 없다.
+      -- 졸업요건 재시도, 진행 중인 요청, 곧 요청이 만들어질 글
+      or (not coalesce(s.club, false) and (
+      (a.ai_status in ('limit', 'unavailable') and coalesce(pref.ai_enabled, true)
+          and public.active_ai_key_since(pair.user_id) is not null)
+      or (a.status = 'PENDING' and a.assessed_at is null)
+      or (a.user_id is null and profile.onboarded_at is not null
+          and public.is_graduation_candidate_notice(n.title, n.source_id, coalesce(s.external, false))
+          and (coalesce(s.external, false)
+               or exists (select 1 from public.user_source_subscriptions sub
+                          where sub.user_id = pair.user_id and sub.source_id = n.source_id))
+          and ((profile.programs->0->>'college' = '소프트웨어융합대학'
+                and profile.programs->0->>'department' = '소프트웨어학과'
+                and profile.dept_internship_done is not true)
+               or (profile.university_3p_internship_done is not true
+                   and profile.university_3p_internship_selected is not false)))
+      -- 번역
+      or (n.fetched_at is not null and k.user_id is not null and coalesce(pref.ai_enabled, true)
+          and not exists (select 1 from public.user_notice_translations t
+                          where t.user_id = pair.user_id and t.notice_id = n.id and (t.title is not null or t.attempts >= 2))
+          and n.is_english and n.body_purged_at is null
+          and (not coalesce(s.body_private, false)
+               or (n.title !~ '[ᄀ-ᇿ㄰-㆏가-힣]' and length(regexp_replace(n.title, '[^A-Za-z]', '', 'g')) >= 20)))
+      ))
+    );
+$$;
