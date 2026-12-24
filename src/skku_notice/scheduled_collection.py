@@ -624,7 +624,7 @@ DETAIL_BUDGET = 60
 TOLLGATE_DETAILS = 5
 PURGE_COUNTS = (
     "notices", "expired", "ocr_cache", "canvas_alerts", "old_tombstones", "team", "qe",
-    "saved_deadline_reminders", "ops_run_events", "ops_ai_days",
+    "saved_deadline_reminders", "ops_run_events", "ops_ai_days", "private_bodies",
 )
 
 
