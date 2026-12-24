@@ -58,8 +58,6 @@ def test_raw_euc_kr_fixtures_decode_through_fetch_and_parse(monkeypatch):
     assert all(bad not in detail.body_html for bad in ("<script", "<style", "style=", "제목없음"))
     assert "이메일무단수집거부" not in detail.body_text
     assert requests == [med.LIST_URL, ARTICLE]
-    monkeypatch.setattr(fetch, "_stdlib_request", lambda *_: raw("detail"))
-    assert "의과대학" in fetch.fetch_detail_stdlib(ARTICLE, "agent", 10)
 
 
 UNSAFE_ORIGINS = [

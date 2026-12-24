@@ -1183,3 +1183,20 @@ def test_tollgate_keeps_collecting_when_the_deleted_notice_lookup_fails(monkeypa
         body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
     assert job.run_collection(TOLLGATE_SETTINGS, store, NOW, {"tollgate-notice"}) == (1, 0)
     assert "tollgate-notice/1" in store.rows
+
+
+def test_sync_paused_only_patches_rows_whose_flag_differs():
+    store = job.NoticeStore("https://x.supabase.co", "key")
+    sent = []
+    store._request = lambda method, path, **kw: sent.append((method, path, kw["params"], kw["json"]))
+    store.sync_paused(["jasoseol-intern"])
+    assert sent == [
+        ("PATCH", "platform_sources",
+         {"id": "in.(jasoseol-intern)", "paused": "is.false"}, {"paused": True}),
+        ("PATCH", "platform_sources",
+         {"id": "not.in.(jasoseol-intern)", "paused": "is.true"}, {"paused": False}),
+    ]
+    sent.clear()
+    store.sync_paused([])
+    assert sent == [("PATCH", "platform_sources", {"paused": "is.true"}, {"paused": False})]
+    store.close()

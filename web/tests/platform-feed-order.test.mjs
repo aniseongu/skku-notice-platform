@@ -12,7 +12,7 @@ test('the public feed asks for notices by posting date, first-seen time and id, 
   assert.deepEqual(orders, [['posted_on', false], ['first_seen', false], ['id', false]]);
 });
 
-test('a failing active board still drags the feed time back, but the jasoseol relay board does not', async () => {
+test('a failing active board still drags the feed time back, but the paused jasoseol board does not', async () => {
   const feedWith = async (rows) => {
     const notices = { select: () => notices, order: () => notices, range: async () => ({ data: [{ id: 'a/1' }], error: null }) };
     const sources = { select: () => sources, order: async () => ({ data: rows, error: null }) };

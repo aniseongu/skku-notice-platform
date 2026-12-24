@@ -13,16 +13,15 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, club_blog, jasoseol_relay, startup
+from skku_notice import aibootcamp, club_blog, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
+    BlockedError,
     FetchError,
     fetch_detail,
-    fetch_detail_stdlib,
     fetch_json_post,
-    fetch_json_post_stdlib,
     fetch_list,
 )
 from skku_notice.jobs import (
@@ -529,6 +528,18 @@ class NoticeStore:
                 headers={"Prefer": "return=minimal"},
             )
 
+    def sync_paused(self, paused: list[str]) -> None:
+        """설정의 paused를 platform_sources.paused에 맞춘다(관리자 '수집 늦음'에서 뺀다).
+        값이 다른 행만 걸러 고치므로 같으면 아무것도 쓰지 않는다."""
+        ids = ",".join(s for s in paused if re.fullmatch(r"[a-z0-9-]+", s))
+        changes = [({"paused": "is.true"}, False)]
+        if ids:
+            changes = [({"id": f"in.({ids})", "paused": "is.false"}, True),
+                       ({"id": f"not.in.({ids})", "paused": "is.true"}, False)]
+        for params, value in changes:
+            self._request("PATCH", "platform_sources", params=params, json={"paused": value},
+                          headers={"Prefer": "return=minimal"})
+
     def purge_expired(self) -> dict:
         """보관 기간이 지난 공지와 딸린 데이터를 지운다(마감 30일 뒤, 마감 없으면 90일 뒤, 저장한 공지 제외).
         배치라 수집 때마다 불러도 가볍다. 지운 번호는 기록해, 다시 수집돼도 새 글로 들어오지 않는다."""
@@ -1026,7 +1037,7 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
 
 
 def run_external_collection(
-    settings: dict, store: NoticeStore, now: datetime, post=None, jasoseol: str = "include",
+    settings: dict, store: NoticeStore, now: datetime, post=None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
 ) -> tuple[int, int]:
     """Collect approved external internship boards like the original service.
@@ -1037,33 +1048,19 @@ def run_external_collection(
     only because
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
 
-    jasoseol: "include"(기본) / "skip"(학교 수집 서비스: Actions 중계가 켜진 자소설만 뺀다) /
-    "only"(자소설 중계 서비스: 중계가 켜진 자소설만 다룬다). 중계가 꺼져 있으면(sources.yaml의
-    relay.enabled: false) 자소설도 링커리어처럼 학교 수집 서비스가 직접 받되, Cloudflare가 httpx를
-    막으므로 표준 urllib 요청(fetch_*_stdlib)으로 보낸다.
+    linkareer가 403·429로 답하면 다음 날(한국 시각) 0시까지 요청하지 않고 실패로 센다.
     """
-    def uses_relay(s: dict) -> bool:
-        return s.get("kind") == "jasoseol" and jasoseol_relay.relay_enabled(s)
-
-
     sources = [
         s for s in settings["sources"]
         if s.get("external") and not s.get("paused")
-        and (jasoseol == "include" or uses_relay(s) == (jasoseol == "only"))
         and (s.get("kind") in COLLECTORS or s.get("kind") == "skku-career-intern")
     ]
     stamp = now.astimezone(KST).isoformat()
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
-    injected_post = post
     post = post or (lambda url, body, headers: fetch_json_post(url, body, agent, timeout, headers))
-    stdlib_post = injected_post or (
-        lambda url, body, headers: fetch_json_post_stdlib(url, body, agent, timeout, headers))
     last_request = None
     total, failed = 0, 0
-    if jasoseol == "only" and not any(uses_relay(s) for s in settings["sources"]
-                                      if s.get("external") and not s.get("paused")):
-        print("자소설 중계가 꺼져 있어 건너뛰어요", flush=True)
 
     def pace():
         nonlocal last_request
@@ -1075,28 +1072,26 @@ def run_external_collection(
         if getattr(store, "restricted", False):
             break
         source_id = source["id"]
+        refused, source_row = None, None
         try:
             previous_source = store.source(source_id) or {}
+            resting = _when(previous_source.get("blocked_until"))
+            if resting is not None and now < resting:
+                failed += 1
+                board_failed(failures, source_id, BlockedError("resting"))
+                print(f"{source_id}: 거절 응답을 받아 오늘은 쉬어요", flush=True)
+                continue
             try:
                 age = now - datetime.fromisoformat(previous_source.get("last_success_at") or "")
                 if age.total_seconds() >= 0 and age < EXTERNAL_INTERVAL:
                     continue
             except (TypeError, ValueError):
                 pass
-            source_post, source_detail = post, fetch_detail
-            if source["kind"] == "jasoseol" and not uses_relay(source):
-                source_post, source_detail = stdlib_post, fetch_detail_stdlib
-            elif source["kind"] == "jasoseol":
-                # 서버 IP는 Cloudflare가 막는다. GitHub Actions를 거쳐 목록과 본문을 한 번에 받는다.
-                relayed = _relay_jasoseol(source, store, previous_source, now)
-                if relayed is None:
-                    continue
-                source_post, source_detail = relayed.post, relayed.detail
             pace()
             if source["kind"] == "skku-career-intern":
                 postings = skku_career_list(fetch_list(source["url"], agent, timeout), now, source_id)
             else:
-                postings = COLLECTORS[source["kind"]](source_post, now, source_id)
+                postings = COLLECTORS[source["kind"]](post, now, source_id)
             numbers = [notice.article_no for notice, _ in postings]
             previous = store.notices(source_id, numbers)
             source_row = {
@@ -1157,7 +1152,6 @@ def run_external_collection(
             stale = stale[: EXTERNAL_DETAILS_PER_RUN - len(waiting)]
             rows.extend(stale)
             waiting = waiting + stale
-            relayed_ok = 0
             # 다시 쓰는 글(바뀌었거나 본문을 받는 글)만 저장된 본문류를 그 글에 한해 읽어 채운다.
             waiting_ids = {r["id"] for r in waiting}
             written = [r for r in rows if r["id"] not in unchanged or r["id"] in waiting_ids]
@@ -1170,9 +1164,8 @@ def run_external_collection(
                         data = post(LK_API, query, LK_HEADERS)
                         detail = parse_linkareer_detail(data, row["article_no"], row["url"])
                     else:
-                        html = source_detail(row["url"], agent, timeout)
+                        html = fetch_detail(row["url"], agent, timeout)
                         detail = parse_job_detail(html, source["kind"], row["article_no"], row["url"])
-                    relayed_ok += 1
                     row.update(
                         {
                             "body": detail.body_text,
@@ -1188,43 +1181,38 @@ def run_external_collection(
                 except (FetchError, ParseError, ValueError) as exc:
                     count_notice_failure(detail_failures, source_id)
                     detail_failure(row["id"], "본문", exc)
-            if source["kind"] == "jasoseol" and uses_relay(source) and waiting and not relayed_ok:
-                print(f"{source_id}: 본문 중계 {len(waiting)}건 모두 실패", flush=True)
+                    if isinstance(exc, BlockedError):
+                        refused = exc   # 남은 본문은 요청하지 않는다. 받은 목록은 저장하고 그날은 쉰다.
+                        break
             written = [r for r in written if r["id"] not in missing or r.get("fetched_at") == stamp]
             store.upsert("platform_notices", written)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
+            if refused is not None:
+                _rest_until_tomorrow(store, {**source_row, "last_success_at": stamp}, now)
+                failed += 1
+                board_failed(failures, source_id, refused)
             total += len(rows)
             print(f"{source_id}: 외부 목록 {len(rows)}건, 본문 {len(waiting)}건 시도", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
             failed += 1
             board_failed(failures, source_id, exc)
-            # 자소설 중계 오류 문구는 토큰·응답 본문을 넣지 않게 만들어 두었으므로 원인을 같이 남긴다.
-            reason = f": {exc}" if source.get("kind") == "jasoseol" and isinstance(exc, FetchError) else ""
-            print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__}{reason})", flush=True)
+            print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__})", flush=True)
+            if isinstance(exc, BlockedError):
+                _rest_until_tomorrow(store, source_row or {
+                    "id": source_id, "name": source["name"], "url": source["url"], "external": True,
+                    "last_success_at": previous_source.get("last_success_at"),
+                }, now)
     return total, failed
 
 
-def _relay_jasoseol(source: dict, store: NoticeStore, previous_source: dict, now: datetime):
-    """Actions 중계 결과. 토큰이 없으면 None(건너뜀), 실패는 FetchError로 올린다."""
+def _rest_until_tomorrow(store, source_row: dict, now: datetime) -> None:
+    """한국 시각 다음 날 0시까지 이 출처를 쉰다. 저장에 실패해도 수집 결과는 그대로 둔다."""
+    today = now.astimezone(KST)
+    until = datetime(today.year, today.month, today.day, tzinfo=KST) + timedelta(days=1)
     try:
-        cfg = jasoseol_relay.load_config(source)
-    except ValueError as exc:
-        raise FetchError("중계 설정 오류") from exc
-    if cfg is None:
-        print(f"{source['id']}: 중계 토큰이 없어 건너뛰어요", flush=True)
-        return None
-    source_id = source["id"]
-    stored = store.unfetched_external(source_id)
-    have_rows = store.fetched_external_numbers(source_id, jasoseol_relay.MAX_HAVE_IDS)
-    have = [n for n in have_rows if jasoseol_relay.ID_RE.fullmatch(str(n))]
-    extra = [r["article_no"] for r in _stale_unfetched(stored, set(), now)
-             if jasoseol_relay.ID_RE.fullmatch(str(r["article_no"]))][:EXTERNAL_DETAILS_PER_RUN]
-    try:
-        return jasoseol_relay.run_relay(cfg, have, extra)
-    except jasoseol_relay.RelayError as exc:
-        raise FetchError(str(exc)) from None
-    except Exception as exc:  # 예상 밖 예외도 그 소스만 실패로 센다(토큰·응답은 남기지 않음).
-        raise FetchError(f"중계 실패 ({type(exc).__name__})") from None
+        store.upsert("platform_sources", [{**source_row, "blocked_until": until.isoformat()}])
+    except StoreError as exc:
+        print(f"{source_row['id']}: 쉬는 시간 저장 실패 ({type(exc).__name__})", flush=True)
 
 
 def _first_posted_on(old: dict, listed: date) -> date:
@@ -1377,9 +1365,8 @@ def recently_collected(
 
 
 def main(argv: list[str] | None = None) -> int:
-    only = "--jasoseol-only" in (argv if argv is not None else sys.argv[1:])
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", "")
-    ops = WorkerRun("jasoseol" if only else "crawl")
+    ops = WorkerRun("crawl")
     store = None
     board_failures: dict[str, str] = {}
     detail_failures: dict[str, int] = {}
@@ -1393,20 +1380,12 @@ def main(argv: list[str] | None = None) -> int:
             settings = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))
             now = datetime.now(KST)
             ops.stage = "board_collection"
-            if only:
-                # 자소설 중계 서비스: 학교 수집·재확인·정리는 하지 않는다. 중계가 실패하면 exit 1로 끝나
-                # OnSuccess(글자 읽기·판정)가 불필요하게 돌지 않고 서비스 실패로 눈에 띈다.
-                count, failed = run_external_collection(
-                    settings, store, now, jasoseol="only",
-                    failures=board_failures, detail_failures=detail_failures,
-                )
-                if getattr(store, "restricted", False):
-                    return RESTRICTED_EXIT
-                if failed:
-                    ops.fail("BoardFailures")
-                print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
-                return int(failed > 0)
             register_catalog(settings, store)
+            try:
+                store.sync_paused(paused_sources(settings))
+            except StoreError:
+                # 열이 아직 없으면(migration 전) 건너뛴다.
+                print("멈춘 출처 표시를 건너뛰었어요", flush=True)
             try:
                 store.mark_on_demand(school_sources(settings))
             except StoreError:
@@ -1433,7 +1412,7 @@ def main(argv: list[str] | None = None) -> int:
             # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
             # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
             external_count, external_failed = run_external_collection(
-                settings, store, now, jasoseol="skip",
+                settings, store, now,
                 failures=board_failures, detail_failures=detail_failures,
             )
             count += external_count

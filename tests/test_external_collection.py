@@ -165,52 +165,58 @@ def test_jasoseol_is_paused_in_the_real_config_and_never_requested():
     def no_request(*_args, **_kwargs):
         raise AssertionError("멈춘 출처에 요청을 보냈다")
 
-    for mode in ("include", "skip", "only"):
-        assert collection.run_external_collection(settings, store, NOW, no_request, jasoseol=mode) == (0, 0)
+    assert collection.run_external_collection(settings, store, NOW, no_request) == (0, 0)
     assert "jasoseol-intern" not in store.sources
 
 
-JSS_DIRECT = {"id": "jasoseol-intern", "kind": "jasoseol", "name": "자소설닷컴", "url": "https://jasoseol.com/recruit",
-              "external": True, "relay": {"enabled": False, "repo": "o/r", "workflow": "jasoseol-relay.yml"}}
+@pytest.mark.parametrize("status", [403, 429])
+def test_refused_external_source_is_asked_once_and_rests_until_tomorrow(monkeypatch, status):
+    import httpx
 
+    from skku_notice import fetch
 
-def _direct_setup(monkeypatch):
-    calls = {"stdlib_post": 0, "stdlib_detail": 0, "httpx_post": 0}
+    sent = []
+    real_client = httpx.Client
 
-    def stdlib_post(url, body, agent, timeout, headers=None):
-        calls["stdlib_post"] += 1
-        return {"employment": []}
+    def respond(request):
+        sent.append(request)
+        return httpx.Response(status)
 
-    def stdlib_detail(url, agent, timeout):
-        calls["stdlib_detail"] += 1
-        return "<html></html>"
-
-    def httpx_post(url, body, agent, timeout, headers=None):
-        calls["httpx_post"] += 1
-        return fake_post(count=1)(url, body, headers)
-
-    monkeypatch.setattr(collection, "fetch_json_post_stdlib", stdlib_post)
-    monkeypatch.setattr(collection, "fetch_detail_stdlib", stdlib_detail)
-    monkeypatch.setattr(collection, "fetch_json_post", httpx_post)
-    return calls
-
-
-def test_relay_off_skip_mode_collects_jasoseol_directly_with_stdlib(monkeypatch):
-    calls = _direct_setup(monkeypatch)
-    settings = {**SETTINGS, "sources": [JSS_DIRECT, SETTINGS["sources"][1]]}
+    monkeypatch.setattr(fetch, "_resolve_addresses", lambda _: {"8.8.8.8"})
+    monkeypatch.setattr(fetch.httpx, "Client",
+                        lambda **kwargs: real_client(transport=httpx.MockTransport(respond)))
+    settings = {**SETTINGS, "sources": [SETTINGS["sources"][1]]}
     store = MemoryStore()
-    collection.run_external_collection(settings, store, NOW, jasoseol="skip")
-    assert calls["stdlib_post"] == 1 and calls["httpx_post"] >= 1
-    assert "jasoseol-intern" in store.sources and "linkareer-intern" in store.sources
+    failures = {}
+    assert collection.run_external_collection(settings, store, NOW, failures=failures) == (0, 1)
+    assert len(sent) == 1 and failures == {"linkareer-intern": "FetchError"}
+    until = datetime.fromisoformat(store.sources["linkareer-intern"]["blocked_until"])
+    assert until == datetime(2026, 11, 7, 15, 0, tzinfo=UTC)   # 한국 시각 다음 날 0시
+    later = {}
+    assert collection.run_external_collection(
+        settings, store, until - timedelta(minutes=1), failures=later) == (0, 1)
+    assert len(sent) == 1 and later == {"linkareer-intern": "FetchError"}
+    collection.run_external_collection(settings, store, until + timedelta(minutes=1))
+    assert len(sent) == 2
 
 
-def test_relay_off_only_mode_does_nothing(monkeypatch):
-    calls = _direct_setup(monkeypatch)
-    settings = {**SETTINGS, "sources": [JSS_DIRECT, SETTINGS["sources"][1]]}
+def test_refused_detail_stops_the_remaining_bodies_and_keeps_the_list():
+    from skku_notice.fetch import BlockedError
+
+    listing = fake_post(count=4)
+    details = []
+
+    def post(url, body, headers):
+        if "activities" in body["query"]:
+            return listing(url, body, headers)
+        details.append(body)
+        raise BlockedError("api.linkareer.com: HTTP 429")
+
     store = MemoryStore()
-    assert collection.run_external_collection(settings, store, NOW, jasoseol="only") == (0, 0)
-    assert calls == {"stdlib_post": 0, "stdlib_detail": 0, "httpx_post": 0}
-    assert store.sources == {}
+    total, failed = collection.run_external_collection(
+        {**SETTINGS, "sources": [SETTINGS["sources"][1]]}, store, NOW, post)
+    assert (total, failed, len(details)) == (4, 1, 1)
+    assert len(store.rows) == 4 and store.sources["linkareer-intern"]["blocked_until"]
 
 
 def _stored(number, **over):
