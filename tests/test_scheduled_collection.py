@@ -1206,3 +1206,39 @@ def test_sync_paused_only_patches_rows_whose_flag_differs():
     sent.clear()
     store.sync_paused([])
     assert sent == [("PATCH", "platform_sources", {"paused": "is.true"}, {"paused": False})]
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_an_extended_old_posting_gets_its_purged_body_back(monkeypatch, listed):
+    """본문을 지운 뒤 마감이 연장된 글은 45일이 넘었어도 다시 받는다. 상한은 그대로다."""
+    store = MemoryStore()
+    later, earlier = "2026-11-30T23:59:00+09:00", "2026-11-07T01:00:00+09:00"
+
+    def saved(number, **values):
+        store.rows[f"intern/{number}"] = {
+            "id": f"intern/{number}", "source_id": "intern", "article_no": number, "title": "인턴",
+            "category": "인턴", "url": f"https://x.test/{number}", "posted_on": "2026-08-01", "pinned": False,
+            "first_seen": "2026-08-01T00:00:00+09:00", "fetched_at": None, "deadline": later, **values}
+
+    purged = "2026-09-01T00:00:00+09:00"
+    for n in range(1, 8):
+        saved(str(n), body_purged_at=purged)
+    saved("8", body_purged_at=purged, deadline=earlier)   # 마감이 지남(오늘 새벽)
+    saved("9")                                            # 비운 적 없는 옛 글
+
+    def collect(post, now, source_id):
+        rows = list(store.rows.values()) if listed else []
+        return [(Notice("intern", r["article_no"], "인턴", "인턴", r["url"], date(2026, 8, 1), False),
+                 r["deadline"]) for r in rows]
+
+    monkeypatch.setitem(job.COLLECTORS, "linkareer", collect)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "parse_linkareer_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    asked = []
+    settings = {"sources": [SOURCES[1]], "user_agent": "test", "timeout_seconds": 2}
+    job.run_external_collection(settings, store, NOW,
+                                post=lambda _u, query, _h: asked.append(query["variables"]["id"]))
+    assert len(asked) == job.EXTERNAL_DETAILS_PER_RUN == 5
+    assert set(asked) <= {str(n) for n in range(1, 8)}
+    assert all(store.rows[f"intern/{n}"]["fetched_at"] == NOW.isoformat() for n in asked)

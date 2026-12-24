@@ -67,7 +67,7 @@ HEAVY_NOTICE_COLUMNS = ("body", "body_html", "attachments", "images")
 UNFETCHED_COLUMNS = ",".join((
     "id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
     "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
-    "change_kind", "previous_title",
+    "change_kind", "previous_title", "body_purged_at",
 ))
 
 
@@ -314,7 +314,8 @@ class NoticeStore:
             raise ValueError("invalid source id")
         return self._request("GET", "platform_notices", params={
             "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": UNFETCHED_COLUMNS,
-            "order": "first_seen.desc", "limit": str(limit)}).json()
+            # 지웠다가 마감이 늘어난 옛 글이 상한 밖으로 밀리지 않게 먼저 읽는다.
+            "order": "body_purged_at.desc.nullslast,first_seen.desc", "limit": str(limit)}).json()
 
     def fetched_external_numbers(self, source_id: str, limit: int = 300) -> list[str]:
         """본문을 이미 읽은 이 게시판의 최근 글 번호."""
@@ -1166,13 +1167,17 @@ def run_external_collection(
                 )
             # Newest postings without a body first; a failed body stays empty and is retried next run.
             by_number = {r["article_no"]: r for r in rows}
+            unfetched = store.unfetched_external(source_id)
+            purged = {r.get("id"): r.get("body_purged_at") for r in unfetched}
             picked = pick_detail_numbers(
                 [(r["article_no"], r["posted_on"]) for r in rows],
-                {r["article_no"] for r in rows if r["fetched_at"]}, [], now)
+                {r["article_no"] for r in rows if r["fetched_at"]}, [], now,
+                revived={r["article_no"] for r in rows if _revived(
+                    {**r, "body_purged_at": purged.get(r["id"])}, now)})
             waiting = [by_number[number] for number in picked]
             # 목록에서 빠진 뒤에도 본문이 빈 저장 글은 남는 몫으로 다시 읽는다(판정 대기열은 본문이 필요).
             listed_ids = {r["id"] for r in rows}
-            stale = _stale_unfetched(store.unfetched_external(source_id), listed_ids, now)
+            stale = _stale_unfetched(unfetched, listed_ids, now)
             stale = stale[: EXTERNAL_DETAILS_PER_RUN - len(waiting)]
             rows.extend(stale)
             waiting = waiting + stale
@@ -1255,6 +1260,14 @@ def _first_posted_on(old: dict, listed: date) -> date:
         return listed
 
 
+def _revived(row: dict, now: datetime) -> bool:
+    """본문을 지웠는데 마감이 늘어 다시 받아야 하는 글(fetched_at이 비고 아직 마감 전)."""
+    if not row.get("body_purged_at") or row.get("fetched_at"):
+        return False
+    closes = _when(row.get("deadline"))
+    return not row.get("deadline") or (closes is not None and closes > now)
+
+
 def _stale_unfetched(stored: list[dict], listed_ids: set[str], now: datetime) -> list[dict]:
     keep = ("id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
             "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
@@ -1269,7 +1282,7 @@ def _stale_unfetched(stored: list[dict], listed_ids: set[str], now: datetime) ->
             continue
         seen = _when(old.get("first_seen"))
         fresh = seen is not None and now - seen <= timedelta(days=14)
-        if not (fresh or _recent(str(old.get("posted_on") or ""), now)):
+        if not (fresh or _recent(str(old.get("posted_on") or ""), now) or _revived(old, now)):
             continue
         out.append({k: old.get(k) for k in keep})
     return sorted(out, key=lambda r: (str(r["posted_on"]), str(r["first_seen"])), reverse=True)
