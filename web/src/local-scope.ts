@@ -10,3 +10,9 @@ export function localKey(key: string): string {
 export function localKeyFor(userId: string, key: string): string {
   return `platform:user:${userId}:${key}`;
 }
+/** 계정을 삭제했을 때 이 기기에 남은 그 계정의 기록(저장·읽음·키워드·화면 설정)만 지운다. 다른 계정과 로그인 전 기록은 그대로 둔다. */
+export function clearLocalFor(userId: string): void {
+  if (!userId) return;
+  const prefix = localKeyFor(userId, '');
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key); } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ }
+}

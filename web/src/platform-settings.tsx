@@ -1,5 +1,6 @@
 // 설정 화면. 구조와 문구는 원본(첫 쪽 → 하위 쪽)을 따르고, 계정·게시판·내 정보는 다중 사용자 구조에 맞췄다.
 // 스위치는 바로 반영되는 설정에만 쓰고(role="switch"), 켜짐·꺼짐을 글자로도 알린다(색에만 의존하지 않는다).
+import { SiteNote } from './site-note';
 import { applyUpdate, updateAvailable } from './app-update';
 import { warmIfCurrent } from './load-recovery';
 import { createRoot, type Root } from 'react-dom/client';
@@ -323,7 +324,12 @@ function Overview({ model }: { model: SettingsModel }) {
       </Setting>
     </Section>
     <Section id="s-info" title="안내">
-        <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="privacy.html">
+      <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="terms.html">
+        <span><span className="setting-name text-[15px] leading-[22px] font-medium">이용약관</span>
+          <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">서비스를 쓸 때 서로 지킬 일을 알려 드려요</span></span>
+        <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
+      </a>
+      <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="privacy.html">
         <span><span className="setting-name text-[15px] leading-[22px] font-medium">개인정보 처리방침</span>
           <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">어떤 정보를 어디에 쓰고 어떻게 지우는지 알려 드려요</span></span>
         <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
@@ -342,6 +348,8 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section> : null}
     {/* 계정 삭제는 되돌릴 수 없어서 설정의 가장 아래에 따로 둔다. */}
     {model.userId ? <DeleteAccount model={model} /> : null}
+    {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
+    <SiteNote className="mt-[24px]" />
   </div>;
 }
 
@@ -474,7 +482,7 @@ function DeleteAccount({ model }: { model: SettingsModel }) {
   return <div className="delete-account mt-[8px] flex flex-col items-start gap-[10px] pt-[8px] pb-[24px] [&_.text-button]:text-[13px] [&_.text-button]:font-medium [&_.text-button]:text-ink-3">
     {confirming ? <div className="delete-confirm mt-[16px] flex w-full flex-col items-stretch gap-[8px] rounded-lg bg-surface px-[var(--gutter)] py-[16px] [&_.inline-row]:mt-[4px] [&_.inline-row]:grid [&_.inline-row]:grid-cols-[1fr_1fr] min-[720px]:mt-[8px] min-[720px]:items-start min-[720px]:rounded-none min-[720px]:border-t min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-0 min-[720px]:pt-[16px] min-[720px]:pb-0 min-[720px]:[&_.setting-help]:max-w-[34rem] min-[720px]:[&_.inline-row]:flex min-[720px]:[&_.inline-row_button]:min-w-[120px]" role="group" aria-labelledby="delete-account-title" aria-describedby="delete-account-help" aria-busy={account.busy}>
       <p id="delete-account-title" className="delete-title m-0 text-[15px] leading-[22px] font-semibold text-ink">계정을 삭제할까요?</p>
-      <p id="delete-account-help" className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">구독, 키워드, 저장한 공지까지 계정 정보가 모두 삭제돼요. 삭제한 뒤에는 되돌릴 수 없어요</p>
+      <p id="delete-account-help" className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">구독, 키워드, 저장한 공지 같은 계정 정보가 삭제되고 되돌릴 수 없어요. 공개된 모집 글은 남으니, 지우려면 먼저 내려 주세요</p>
       <div className="inline-row flex flex-wrap gap-[8px] [&_.input]:min-w-0 [&_.input]:flex-[1_1_200px]">
         <button type="button" className={GHOST_BUTTON} ref={closeRef} disabled={account.busy} onClick={() => setConfirming(false)}>닫기</button>
         <button type="button" className="solid-button danger [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-danger-fill text-[oklch(0.99_0.005_25)] text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:opacity-60" disabled={account.busy} onClick={account.remove}>{account.busy ? '삭제하고 있어요' : '삭제하기'}</button>

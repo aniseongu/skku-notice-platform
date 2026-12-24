@@ -174,7 +174,7 @@ const LONG_BOARD = '차세대 인공지능 융합전공 및 산학협력 교육�
 // 공유 게시판 이름이 길어도 저장 탭 도구 줄의 게시판 목록이 화면 밖으로 나가지 않는다. 화면 이름은 boardName이 끝의 '공지'를 뗀 값이다.
 const LONG_BOARD_LABEL = LONG_BOARD.replace(/\s*공지$/, '');
 for (const width of [360, 412]) {
-  test(`phone saved tab puts the board picker on its own row like other tabs, the toolbar row keeps filter, status, select and sort, and a long board name wraps inside the popup (${width}px)`, async ({ page }) => {
+  test(`phone saved tab puts the board picker below the toolbar like other tabs, the toolbar row keeps filter, status, select and sort, and a long board name wraps inside the popup (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await setup(page, []);
     const longName = LONG_BOARD_LABEL;
@@ -200,7 +200,7 @@ for (const width of [360, 412]) {
     await expect(status).toBeVisible();                            // 네 조작이 모두 보인다
     await expect(page.locator('.board-picker')).toHaveCount(1);
     const [p, s, st, o] = await Promise.all([picker.boundingBox(), select.boundingBox(), status.boundingBox(), sort.boundingBox()]);
-    expect(p!.y + p!.height).toBeLessThanOrEqual(s!.y + 1);        // 게시판은 다른 탭처럼 도구 줄 위 자기 줄
+    expect(p!.y).toBeGreaterThanOrEqual(s!.y + s!.height - 1);     // 게시판은 다른 탭처럼 도구 줄 아래, 첫 묶음 머리 오른쪽
     expect(Math.abs(st!.y - s!.y)).toBeLessThan(2);
     expect(Math.abs(o!.y - s!.y)).toBeLessThan(2);
     expect(p!.height).toBeGreaterThanOrEqual(44);

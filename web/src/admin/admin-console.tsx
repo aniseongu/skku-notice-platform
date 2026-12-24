@@ -3,9 +3,10 @@ import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/reac
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
+import { Pager } from '../pager';
 import { SegmentedChoice } from '../segmented-choice';
 import { SwitchRow } from '../ui';
 import { Confirm } from '../team-section';
@@ -18,6 +19,7 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
+import { contactHref } from '../team';
 import { deadlineDate, deadlineIso, REJECT_REASONS, safeInstagramUrl } from '../club-apply';
 import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
 import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
@@ -663,17 +665,39 @@ function UsersPage() {
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<UsersOnly>('all');
   const [page, setPage] = useState(1);
-  useEffect(() => { const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [draft]);
+  // 검색어가 실제로 바뀔 때만 첫 쪽으로 간다(화면을 연 직후 넘긴 쪽을 타이머가 되돌리지 않게).
+  useEffect(() => {
+    if (draft.trim() === query) return undefined;
+    const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [draft, query]);
   const pick = (next: UsersOnly) => { setOnly(next); setPage(1); };
   const list = useAdminUsers(only, query, page, PAGE_SIZE);
   const rows = (list.data?.data ?? []) as unknown as UserRow[];
   const total = list.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // 다른 쪽을 받지 못해도 쪽 넘김은 남아 되돌아갈 수 있게, 같은 조건에서 마지막으로 받은 쪽 수를 기억한다.
+  const known = useRef({ key: '', pages: 1 });
+  const key = `${only}|${query}`;
+  if (list.data && !list.isPlaceholderData) known.current = { key, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  const pages = known.current.key === key || list.isPlaceholderData ? known.current.pages : 1;
+  // 넘긴 뒤 새 쪽(또는 실패 안내)이 그려지면 목록 처음을 보여 준다. 받는 동안에는 화면을 움직이지 않는다.
+  const listTop = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  const turn = (next: number) => { turned.current = true; setPage(next); };
+  useEffect(() => {
+    if (!turned.current || list.isPlaceholderData || !(list.data || list.isError)) return;
+    turned.current = false;
+    listTop.current?.scrollIntoView({ block: 'start' });
+  }, [page, list.data, list.isError, list.isPlaceholderData]);
+  // 보는 사이 사용자가 줄어 빈 쪽이 되면 첫 쪽으로 돌아간다.
+  const gone = page > 1 && !!list.data && !list.isPlaceholderData && rows.length === 0;
+  useEffect(() => { if (gone) setPage(1); }, [gone]);
   return <Section title={list.data ? `사용자 ${total}명` : '사용자'}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
     <div className="mb-[8px]"><SegmentedChoice label="사용자 거르기" options={USER_FILTERS} value={only} onPick={pick} grid columns={3} touchHeight /></div>
+    <div ref={listTop} className="scroll-mt-[72px]">
     {list.isError && !list.data ? <Failed onRetry={() => { void list.refetch(); }} /> : !list.data ? <Loading rows={6} />
       : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
       : <div className={BOX}>{rows.map((user) => { const longIdle = isLongIdle(user); return <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
@@ -691,11 +715,8 @@ function UsersPage() {
         <p className={`${ROW_META} mt-0`}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>; })}</div>}
-    {pages > 1 ? <div className="mt-[8px] flex items-center justify-between gap-[8px]">
-      <button type="button" className={TEXT_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
-      <span className="text-[13px] text-ink-2 tabular-nums">{page} / {pages}</span>
-      <button type="button" className={TEXT_BUTTON} disabled={page >= pages} onClick={() => setPage(page + 1)}>다음</button>
-    </div> : null}
+    </div>
+    <Pager label="사용자 목록 쪽" page={page} pages={pages} busy={list.isPlaceholderData} onPage={turn} />
   </Section>;
 }
 
@@ -985,6 +1006,13 @@ function pendingValue(row: Record<string, unknown>, key: string): string {
   if (key === 'deadline') return row.always_open === true ? '상시 모집' : deadlineDate(row.deadline == null ? null : String(row.deadline)) || '없음';
   return typeof row[key] === 'string' && row[key] ? String(row[key]) : '없음';
 }
+/** 올린 사람이 적은 링크. http(s)만 새 탭으로 열고, 그 밖의 형식은 글자로만 보인다. 글자에 속지 않게 실제 도메인을 함께 적는다. */
+function PendingLink({ value, prefix }: { value: string; prefix: string }) {
+  const href = contactHref(value);
+  if (!href) return <>{prefix}{value}</>;
+  return <>{prefix}<a className="contact-link flex min-h-[44px] flex-col justify-center break-all text-accent no-underline" href={href} target="_blank" rel="noopener noreferrer">
+    <span className="underline underline-offset-[3px]">{value}</span><span className={NOTE_TEXT}>실제 도메인 {new URL(href).hostname}</span></a></>;
+}
 function usePendingClubPosts(enabled = true) {
   const client = useContext(AdminClient);
   return useQuery({
@@ -1020,6 +1048,8 @@ function PendingClubPostsSection() {
           notice={result?.changed === row.ref ? result.text : ''} />)}</div>}
   </Section>;
 }
+/** 두 누름 줄은 같은 순서(왼쪽 보조, 오른쪽 주 동작)로 모은다. 휴대폰은 엄지 쪽(오른쪽), PC는 내용 시작선. */
+const PENDING_ACTIONS = 'flex w-full flex-wrap items-center justify-end gap-[8px] min-[720px]:justify-start';
 /** changed: 그사이 바뀌어 처리하지 못한 글. */
 interface PendingResult { text: string; changed?: string }
 function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notice: string; onResult: (result: PendingResult | null) => void }) {
@@ -1040,6 +1070,13 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     if (rejecting) panel.current?.focus();
     else if (cancelled.current) { cancelled.current = false; opener.current?.focus(); }
   }, [rejecting]);
+  // 그사이 바뀐 글은 바뀐 내용을 처음부터 다시 보게 카드 처음으로 옮긴다.
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice) return;
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView({ block: 'start' });
+  }, [notice]);
   const title = pendingValue(row.next, 'title');
   const act = async (rpc: string, params: Record<string, unknown>, done: string) => {
     if (sending.current || !client) return;
@@ -1062,17 +1099,20 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     ? pendingValue(row.prev, key) !== pendingValue(row.next, key)
     // 새 글의 제목은 줄 머리에 이미 있다.
     : key !== 'title' && pendingValue(row.next, key) !== '없음');
-  return <div role="group" aria-label={title} className={`${ROW} min-[1280px]:flex! min-[1280px]:items-stretch!`}>
+  const shown = (key: string, from: Record<string, unknown>, prefix: string) => key === 'apply_url' || key === 'instagram_url'
+    ? <PendingLink value={pendingValue(from, key)} prefix={prefix} /> : <>{prefix}{pendingValue(from, key)}</>;
+  // 글과 글 사이는 띠로 나누고, PC에서 내용은 720px 안에 둔다.
+  return <div ref={card} tabIndex={-1} role="group" aria-label={title} className={`${ROW} scroll-mt-[72px] py-[20px]! [.setting+&]:border-t-[8px]! [.setting+&]:border-sunken! min-[720px]:[&>*]:max-w-[720px] min-[1280px]:flex! min-[1280px]:items-stretch!`}>
     <div className={ROW_MAIN}>
-      <p className={ROW_TITLE}>{title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
-      <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
+      <p className={ROW_TITLE}>{title}{row.notice_id ? <span className={`${BADGE_TONE.accent} ml-[6px]`}>수정</span> : null}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
+      <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? null : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].filter(Boolean).join(' · ')}</p>
       <dl className="m-0 mt-[8px] grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
         <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
-        {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-3 [overflow-wrap:anywhere]">전: {pendingValue(row.prev, key)}</dd> : null}
-        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm border border-accent px-[8px] py-[6px] font-medium' : ''}`}>{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
+        {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{shown(key, row.prev, '전: ')}</dd> : null}
+        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-[8px] py-[6px] font-medium' : ''}`}>{shown(key, row.next, row.prev ? '후: ' : '')}</dd>
       </div>)}</dl>
-      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} /></div> : null}
-      {!row.hidden && photoState !== 'ready' ? <p className={`${photoState === 'failed' ? ERROR_TEXT : NOTE_TEXT} mt-[8px]`}>{photoState === 'failed' ? '사진을 다시 불러와야 올릴 수 있어요' : '사진을 다 불러오면 올릴 수 있어요'}</p> : null}
+      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} failNote={row.hidden ? undefined : '다시 불러와야 올릴 수 있어요'} /></div> : null}
+      {!row.hidden && photoState === 'loading' ? <p className={`${NOTE_TEXT} mt-[8px]`}>사진을 다 불러오면 올릴 수 있어요</p> : null}
       {row.hidden ? <p className={`${ERROR_TEXT} mt-[8px]`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
       {notice || error ? <p className={`${ERROR_TEXT} mt-[8px]`} role="alert">{error || notice}</p> : null}
     </div>
@@ -1080,14 +1120,14 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
       <p className="m-0 text-[13px] font-medium text-ink-2">돌려보내는 이유</p>
       <SegmentedChoice label="돌려보내는 이유" options={REJECT_REASONS} value={reason || null} onPick={setReason} disabled={busy} grid columns={2} touchHeight />
       <p className={NOTE_TEXT}>{reason ? '올린 사람에게 돌려보낼까요?' : '이유를 고르면 돌려보낼 수 있어요'}</p>
-      <div className={FORM_ACTIONS}>
-        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setRejecting(false); }}>취소</button>
+      <div className={PENDING_ACTIONS}>
+        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setReason(''); setRejecting(false); }}>취소</button>
         <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈어요'); }}>돌려보내기</button>
       </div>
-    </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-start">
-      <button ref={opener} type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
-      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={`${row.club_name} · ${title}`} danger={false}
-        disabled={busy || photoState !== 'ready'} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
+    </div> : <div className={`${PENDING_ACTIONS} has-[[role=group]]:[&>button]:hidden`}>
+      <button ref={opener} type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
+      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={title} detailNote={row.club_name} danger={false}
+        disabled={busy || photoState !== 'ready'} triggerClass={SOLID_BUTTON} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
     </div>}
   </div>;
 }
@@ -1135,7 +1175,7 @@ function NewClubPostsSection() {
 /* ── 신고된 동아리 공고 ── */
 /** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽고, 확정 뒤 바뀐 사진은 표시한다. */
 type PhotoState = 'loading' | 'failed' | 'ready';
-function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState }: { noticeId: string; auto?: boolean; expected?: number; onState?: (state: PhotoState) => void }) {
+function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState, failNote }: { noticeId: string; auto?: boolean; expected?: number; onState?: (state: PhotoState) => void; failNote?: string }) {
   const client = useContext(AdminClient);
   const [photos, setPhotos] = useState<{ url: string; changed: boolean }[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1166,7 +1206,8 @@ function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState }: { n
   };
   // 확인할 글의 사진은 누르지 않아도 보인다(사진을 못 본 채 올리지 않게).
   useEffect(() => { if (auto) void show(); }, [client, noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (failed) return <p className={ERROR_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
+  if (failed) return <div className="grid justify-items-start gap-[8px]" role="alert"><p className={ERROR_TEXT}>사진을 불러오지 못했어요.{failNote ? ` ${failNote}` : ''}</p>
+    <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></div>;
   if (photos === null && auto) return <p className={NOTE_TEXT} role="status">사진을 불러오고 있어요</p>;
   if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
   if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;

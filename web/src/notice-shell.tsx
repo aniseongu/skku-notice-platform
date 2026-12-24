@@ -478,10 +478,9 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     return <Empty title="목록을 불러오지 못했어요" body="공지 데이터를 연결하는 중이에요. 잠시 뒤 다시 확인해 주세요" action="다시 불러오기" onAction={() => { void app.refresh(); }} />;
   }
   if (!list.length) {
-    // 저장 탭의 게시판 고르기는 위쪽 옵션 줄에 있다(같은 id가 두 번 생기지 않게 여기서는 두지 않는다).
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
     const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
-    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} ${CLUB_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
+    const picker = (app.tab() === 'all' && app.noBoards()) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} ${CLUB_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
@@ -534,7 +533,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   const closedGroup = groups.get('마감 지난 글');
   if (closedGroup) { groups.delete('마감 지난 글'); groups.set('마감 지난 글', closedGroup); }
   return <>{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
-    <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' ? 'max-[719px]:hidden!' : ''}`}><h2 className={`text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && app.view !== 'saved' ? <BoardSelect app={app} /> : null}</div>
+    <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' && (index > 0 || app.reordering) ? 'max-[719px]:hidden!' : ''}`}><h2 className={`shrink-0 text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && !app.reordering ? <BoardSelect app={app} /> : null}</div>
     {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
     <ClubAlways app={app} list={list} />
     <notice-rows-screen model={{
@@ -604,11 +603,10 @@ function ViewFilters({ app }: { app: AppController }) {
   const toggle = (label: string, narrow: string, wide: string, pressed: boolean, onClick: () => void) => <button type="button" className={`${VIEW_TOGGLE} disabled:text-ink-3`} aria-label={label} aria-pressed={pressed} disabled={frozen} onClick={onClick}>
     <span className={FILTER_CHECK} aria-hidden="true"></span><span aria-hidden="true" className="min-[520px]:hidden">{narrow}</span><span aria-hidden="true" className="max-[519px]:hidden">{wide}</span></button>;
   return <>
-    {saved && !frozen ? <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:hidden"><BoardSelect app={app} /></div> : null}
     <div className={`view-options ${saved ? 'saved-options ' : ''}${VIEW_ROW} justify-between`} role="group" aria-label="공지 보기 조건">
       {/* 두 조건이 다 있어도 선택·정렬과 한 줄에 둔다. 520px 미만에서는 조건 이름을 줄여 한 줄에 들어가게 하고, 그래도 모자라는 아주 좁은 폭에서만 다음 줄로 간다. */}
       <div className={`view-filters flex min-w-0 flex-wrap items-center gap-x-[4px] gap-y-0 min-[520px]:gap-x-[12px]`}>
-        {toggle(unreadWide, club || app.gradEnabled() || saved ? '안 읽음' : unreadWide, unreadWide, app.unreadOnly, () => { app.unreadOnly = !app.unreadOnly; app.listChanged(); remember('view-unread', app.unreadOnly ? '1' : '0'); })}
+        {toggle(unreadWide, '안 읽음', unreadWide, app.unreadOnly, () => { app.unreadOnly = !app.unreadOnly; app.listChanged(); remember('view-unread', app.unreadOnly ? '1' : '0'); })}
         {app.gradEnabled() && !club ? toggle('인턴십 충족만', '인턴십 충족', '인턴십 충족만', app.graduationOnly, () => { app.graduationOnly = !app.graduationOnly; app.listChanged(); remember('view-grad', app.graduationOnly ? '1' : '0'); }) : null}
         {saved ? <StatusSelect app={app} /> : null}
       </div>

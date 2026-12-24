@@ -1,0 +1,24 @@
+// 끝이 있는 화면(로그인, 비로그인 공유, 설정) 맨 아래의 안내 한 줄과 링크.
+// 긴 공지 목록과 아래 탭 막대에는 두지 않는다. 운영자 메일은 적지 않고 처리방침의 문의 절로 잇는다.
+export const UNOFFICIAL_NOTE = '성균관대 공식 서비스가 아닙니다';
+
+const LINKS = {
+  terms: { label: '이용약관', href: './terms.html' },
+  privacy: { label: '개인정보 처리방침', href: './privacy.html', strong: true },
+  // 처리방침 9번(문의와 개인정보 보호책임자). 로그인하지 않아도 문의할 곳을 찾을 수 있다.
+  contact: { label: '문의', href: './privacy.html#s9' },
+  source: { label: '오픈소스', href: 'https://github.com/aniseongu/skku-notice-platform', external: true },
+} as const;
+
+export function SiteNote({ links = [], className = '' }: { links?: (keyof typeof LINKS)[]; className?: string }) {
+  return <footer className={`site-note text-center text-[12px] leading-[18px] text-ink-3 break-keep ${className}`}>
+    <p className="m-0">{UNOFFICIAL_NOTE}</p>
+    {links.length ? <div className="flex flex-wrap items-center justify-center gap-x-[8px]">
+      {links.map((key) => {
+        const link = LINKS[key];
+        return <a key={key} className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 ${'strong' in link ? 'font-semibold text-ink-2' : 'text-ink-3'} active:bg-hover [@media(hover:hover)]:hover:bg-hover`} href={link.href}
+          {...('external' in link ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.label}</a>;
+      })}
+    </div> : null}
+  </footer>;
+}

@@ -43,15 +43,15 @@ export function MenuSelect({ label, options, value, onPick, open, setOpen, settl
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
-  return <div ref={root} className={`board-picker relative ${wide ? '' : 'narrow-only min-[720px]:hidden!'} ${toolbar ? 'min-w-[64px] flex-initial' : 'flex-none'}`} onBlur={(event) => {
+  return <div ref={root} className={`board-picker relative ${wide ? '' : 'narrow-only min-[720px]:hidden!'} ${toolbar ? 'min-w-[64px] flex-initial' : wide ? 'flex-none' : 'min-w-0 flex-initial'}`} onBlur={(event) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
   }} onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); focus('.board-trigger'); } }}>
-    <button type="button" className={`${MENU_TRIGGER} font-semibold ${toolbar ? 'max-w-full min-w-0 justify-start! -ml-[8px] pl-[8px]!' : ''}`} aria-label={`${label}: ${current}`} aria-expanded={open}
+    <button type="button" className={`${MENU_TRIGGER} font-semibold ${toolbar ? 'max-w-full min-w-0 justify-start! -ml-[8px] pl-[8px]!' : wide ? '' : 'max-w-[calc(100%+8px)] min-w-0'}`} aria-label={`${label}: ${current}`} aria-expanded={open}
       aria-controls="board-options" onClick={() => {
         setOpen(!open);
         if (!open) focus('.board-option[aria-pressed="true"]');
       }}>
-      {toolbar ? <span className="min-w-0 truncate">{current}</span> : current}<span className={`${MENU_CHEVRON} ${toolbar ? 'shrink-0' : ''}`} aria-hidden="true" />
+      {wide ? current : <span className="min-w-0 truncate">{current}</span>}<span className={`${MENU_CHEVRON} ${wide ? '' : 'shrink-0'}`} aria-hidden="true" />
     </button>
     {open ? <div id="board-options" className={`${MENU_OPTIONS} min-w-[max(100%,180px)] ${toolbar ? 'right-auto! left-0!' : ''} w-max max-w-[calc(100vw-2*var(--gutter))] ${wide ? 'max-h-[min(280px,40vh)] overflow-y-auto' : ''}`} role="group" aria-label={`${label} 선택`}
       onKeyDown={(event: KeyboardEvent) => moveFocus(event, '.board-option')}>

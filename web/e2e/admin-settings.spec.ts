@@ -9,10 +9,12 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; queue?: Queue; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; queue?: Queue; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean }; pager?: Pages }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** 확인할 모집 글 더미. fail: 다음 처리 요청 하나를 끊거나('offline') 그사이 바뀐 것으로('changed') 답한다. */
 interface Queue { rows: PendingRow[]; calls: [string, Record<string, unknown>][]; fail?: 'offline' | 'changed'; delay?: number }
+/** 쪽 넘김 더미: 사용자 total명. failOffset 쪽은 500, delay는 사용자 목록만 늦춘다. */
+interface Pages { total: number; offsets: number[]; failOffset?: number; delay?: number }
 interface PendingRow { ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string; next: Record<string, unknown>; prev: Record<string, unknown> | null; photos?: number; hidden?: boolean }
 const post = (n: number, title: string, more: Partial<PendingRow> = {}, next: Record<string, unknown> = {}): PendingRow => ({
   ref: `review/${n}`, notice_id: null, version: 1, club_name: `가상 동아리 ${n}`, category: '중앙동아리', official: false, flagged: false, updated_at: ago(n * 60_000), prev: null, ...more,
@@ -124,6 +126,15 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1, limited_24h: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
+    if (rpc === 'admin_list_users' && options.pager) {
+      const pager = options.pager;
+      const { p_offset: offset = 0, p_limit: limit = 50, p_filter: filter } = route.request().postDataJSON() as { p_offset?: number; p_limit?: number; p_filter?: string };
+      pager.offsets.push(offset);
+      if (pager.delay) await new Promise((resolve) => setTimeout(resolve, pager.delay));
+      if (offset === pager.failOffset) return json({ code: 'XX000', message: 'boom' }, 500);
+      const total = filter ? Math.ceil(pager.total / 2) : pager.total;
+      return json(Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => ({ user_id: `p${offset + i}`, email: `user${offset + i}@example.com`, name: `사람${offset + i + 1}`, created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 1, devices: 1, saved: 0, ai_providers: [], ai_key_error: false, total })));
+    }
     if (rpc === 'admin_list_users' && options.users) {
       const body = route.request().postDataJSON() as { p_filter?: string | null; p_query?: string; p_offset?: number };
       options.users.calls.push({ filter: body.p_filter ?? null, query: body.p_query ?? '', offset: body.p_offset ?? 0, at: Date.now() });
@@ -1338,7 +1349,8 @@ test('approval queue: rejecting needs a reason, and the keyboard can do both act
   await band.getByRole('button', { name: '올리기', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(band.getByRole('group', { name: '올리기' })).toBeFocused();   // Enter를 누르고 있어도 확인까지 가지 않는다
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');   // 취소
+  await page.keyboard.press('Tab');   // 올리기
   await page.keyboard.press('Enter');
   await expect(band).toHaveCount(0);
   expect(queue.calls).toEqual([['reject', { p_ref: 'review/2', p_version: 1, p_reason: 'info' }], ['approve', { p_ref: 'review/5', p_version: 1 }]]);
@@ -1355,6 +1367,7 @@ test('approval queue: a changed post says so on its row, a network failure can b
   await approve();
   await expect(walk.getByRole('alert')).toHaveText('그사이 내용이 바뀌었어요. 다시 확인해 주세요');
   await expect(walk.getByText('올린 사람이 방금 고친 글이에요.')).toBeVisible();
+  await expect(walk).toBeFocused();   // 카드 처음부터 다시 본다
   queue.fail = 'offline';
   await approve();
   await expect(walk.getByRole('alert')).toHaveText('처리하지 못했어요. 다시 시도해 주세요');
@@ -1380,8 +1393,9 @@ test('approval queue: photos must load before approving, a flagged post says why
   const section = page.getByRole('region', { name: '확인할 모집 글' });
   const first = item(section, '로봇 동아리 부원 모집');
   const approve = first.getByRole('button', { name: '올리기', exact: true });
-  const why = first.getByText('사진을 다시 불러와야 올릴 수 있어요');
+  const why = first.getByText('사진을 불러오지 못했어요. 다시 불러와야 올릴 수 있어요');
   await expect(why).toBeVisible();
+  await expect(first.locator('p').filter({ hasText: '불러' })).toHaveCount(1);   // 같은 뜻의 안내는 한 줄
   await expect(approve).toBeDisabled();
   expect(await why.evaluate((el) => getComputedStyle(el).color)).not.toBe(await first.getByText('본문', { exact: true }).evaluate((el) => getComputedStyle(el).color));
   broken = false;
@@ -1391,6 +1405,164 @@ test('approval queue: photos must load before approving, a flagged post says why
   const flagged = item(section, '말씀 읽기 모임');
   await flagged.getByRole('button', { name: '올리기', exact: true }).click();
   await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
-  await expect(flagged.getByText('가상 동아리 4 · 말씀 읽기 모임')).toBeVisible();
+  await expect(flagged.getByText('가상 동아리 4', { exact: true })).toBeVisible();
   await noOverflow(page);
+});
+
+test('approval queue: links open only when http(s) and show their real domain, and a long club name keeps the title in the question', async ({ page }) => {
+  const rows = dummyQueue();
+  const longName = '아주긴이름을가진가상의융합창업로봇인공지능연구학술동아리와친구들';
+  rows[0] = { ...rows[0]!, club_name: longName, photos: 0, next: { ...rows[0]!.next, apply_url: 'https://forms.gle@evil.example/x', instagram_url: 'javascript:alert(1)' } };
+  const section = await openQueue(page, { rows, calls: [] });
+  const first = item(section, '로봇 동아리 부원 모집');
+  const link = first.getByRole('link', { name: 'https://forms.gle@evil.example/x' });
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(first.getByText('실제 도메인 evil.example')).toBeVisible();
+  await expect(first.getByText('javascript:alert(1)')).toBeVisible();
+  await expect(first.locator('a[href^="javascript" i]')).toHaveCount(0);
+  await first.getByRole('button', { name: '올리기', exact: true }).click();
+  // 동아리 이름은 제목과 다른 줄이라 잘리지 않는다.
+  const name = first.getByRole('group', { name: '올리기' }).getByText(longName, { exact: true });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 || el.clientHeight === 0)).toBe(true);
+  await noOverflow(page);
+});
+
+test('approval queue: buttons stay together and 44px tall, the question fits on screen, and a double press does not approve', async ({ page }) => {
+  const queue: Queue = { rows: dummyQueue(), calls: [] };
+  const section = await openQueue(page, queue);
+  const walk = item(section, '산책 모임');
+  const reject = walk.getByRole('button', { name: '돌려보내기', exact: true });
+  const approve = walk.getByRole('button', { name: '올리기', exact: true });
+  const pair = async (a: typeof reject, b: typeof reject) => {
+    const [x, y] = [(await a.boundingBox())!, (await b.boundingBox())!];
+    const gap = y.x - (x.x + x.width);
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(gap).toBeLessThanOrEqual(16);
+  };
+  const tall = async () => {
+    const short = await section.locator('button, a[href]').evaluateAll((list) => list.filter((el) => el.getClientRects().length && el.getBoundingClientRect().height < 43.5).map((el) => el.textContent));
+    expect(short).toEqual([]);
+  };
+  await tall();
+  await pair(reject, approve);
+  // 화면 맨 아래(탭 막대 바로 위)에서 눌러도 물음이 다 보인다.
+  await approve.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.evaluate(() => window.scrollBy(0, -70));
+  await approve.dblclick();
+  const ask = walk.getByRole('group', { name: '올리기' });
+  const confirm = ask.getByRole('button', { name: '올리기' });
+  await expect(ask).toBeInViewport({ ratio: 1 });
+  expect(await confirm.evaluate((el) => { const box = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 2)); })).toBe(true);
+  await expect(reject).toBeHidden();
+  await pair(ask.getByRole('button', { name: '취소' }), confirm);
+  await tall();
+  expect(queue.calls).toEqual([]);
+  await ask.getByRole('button', { name: '취소' }).click();
+  await reject.click();
+  await walk.getByRole('radio', { name: '내용이 부족해요' }).click();
+  await walk.getByRole('button', { name: '취소' }).click();
+  await reject.click();
+  await expect(walk.getByRole('radio', { checked: true })).toHaveCount(0);   // 다시 열면 아무것도 골라져 있지 않다
+  await expect(walk.getByRole('button', { name: '돌려보내기', exact: true })).toBeDisabled();
+  await pair(walk.getByRole('button', { name: '취소' }), walk.getByRole('button', { name: '돌려보내기', exact: true }));
+  await tall();
+  await noOverflow(page);
+});
+
+const openPages = async (page: Page, pager: Pages) => {
+  await open(page, 'admin-pages', true, '/?api=sample/api/v1&view=settings', 0, { pager });
+  await row(page).click();
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('user0@example.com', { exact: true })).toBeVisible();
+};
+const pagerOf = (page: Page) => page.getByRole('navigation', { name: '사용자 목록 쪽' });
+const first = (page: Page, n: number) => page.getByText(`user${(n - 1) * 50}@example.com`, { exact: true });
+
+test('admin pager: one page hides it, two pages move between first and last', async ({ page }) => {
+  const pager: Pages = { total: 10, offsets: [] };
+  await openPages(page, pager);
+  await expect(pagerOf(page)).toHaveCount(0);
+  pager.total = 51;
+  await page.getByRole('radio', { name: '제재', exact: true }).click();
+  await page.getByRole('radio', { name: '전체', exact: true }).click();
+  await page.reload();
+  await expect(first(page, 1)).toBeVisible({ timeout: 15000 });
+  const nav = pagerOf(page);
+  await expect(nav.getByRole('button', { name: '이전 쪽' })).toBeDisabled();
+  await nav.getByRole('button', { name: '다음 쪽' }).click();
+  await expect(first(page, 2)).toBeInViewport();
+  await expect(nav.getByRole('status')).toHaveText('2쪽 중 2쪽');
+  await expect(nav.getByRole('button', { name: '다음 쪽' })).toBeDisabled();
+});
+
+test('admin pager: twelve pages keep the next button in place, show a short number row on wide screens, and filters go back to page 1', async ({ page }) => {
+  const pager: Pages = { total: 600, offsets: [] };
+  await openPages(page, pager);
+  const nav = pagerOf(page);
+  const next = nav.getByRole('button', { name: '다음 쪽' });
+  const prev = nav.getByRole('button', { name: '이전 쪽' });
+  const wide = (page.viewportSize()?.width ?? 0) >= 1024;
+  await next.scrollIntoViewIfNeeded();
+  const at = async () => { const box = (await next.boundingBox())!; const left = (await prev.boundingBox())!; return { x: box.x, width: box.width, height: box.height, gap: box.x - left.x - left.width }; };
+  const start = await at();
+  expect(start.height).toBeGreaterThanOrEqual(44);
+  expect(start.width).toBeGreaterThanOrEqual(44);
+  expect(start.gap).toBeLessThan(wide ? 380 : 120);   // 화면 양 끝으로 벌어지지 않는다
+  // 키보드: 초점은 다음에 남고 Enter로 넘긴다. 넘긴 뒤 목록 처음이 보인다.
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(first(page, 2)).toBeInViewport();
+  await expect(next).toBeFocused();
+  expect((await at()).x).toBeCloseTo(start.x, 0);
+  if (wide) {
+    for (const n of [5, 7, 12]) {
+      await nav.getByRole('button', { name: `${n === 7 ? 6 : n}쪽`, exact: true }).click();
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(String(n === 7 ? 6 : n));
+      await expect(nav.locator('li')).toHaveCount(7);
+      await next.scrollIntoViewIfNeeded();
+      expect((await at()).x).toBeCloseTo(start.x, 0);
+    }
+  } else {
+    await expect(nav.locator('ul')).toBeHidden();
+    await expect(nav.getByText('2 / 12')).toBeVisible();
+    for (let n = 3; n <= 12; n += 1) { await next.click(); await expect(first(page, n)).toBeVisible(); }
+    await next.scrollIntoViewIfNeeded();
+    expect((await at()).x).toBeCloseTo(start.x, 0);
+  }
+  await expect(next).toBeDisabled();
+  const calls = pager.offsets.length;
+  await next.click({ force: true });   // 끝 쪽에서는 눌러도 아무것도 안 한다
+  expect(pager.offsets.length).toBe(calls);
+  await page.getByRole('radio', { name: '휴면', exact: true }).click();
+  await expect(first(page, 1)).toBeVisible();
+  await expect(nav.getByRole('status')).toHaveText('6쪽 중 1쪽');
+  expect(pager.offsets.at(-1)).toBe(0);
+  await noOverflow(page);
+});
+
+test('admin pager: a fast double click moves one page and keeps the previous rows while loading', async ({ page }) => {
+  const pager: Pages = { total: 600, offsets: [] };
+  await openPages(page, pager);
+  pager.delay = 600;
+  const nav = pagerOf(page);
+  await nav.getByRole('button', { name: '다음 쪽' }).dblclick();
+  await expect(nav).toHaveAttribute('aria-busy', 'true');
+  await expect(first(page, 1)).toBeVisible();
+  await expect(first(page, 2)).toBeVisible();
+  await expect(nav.getByRole('status')).toHaveText('12쪽 중 2쪽');
+  expect(pager.offsets.filter((offset) => offset > 0)).toEqual([50]);
+});
+
+test('admin pager: when a page fails to load the pager stays and goes back', async ({ page }) => {
+  const pager: Pages = { total: 120, offsets: [], failOffset: 50 };
+  await openPages(page, pager);
+  const nav = pagerOf(page);
+  await nav.getByRole('button', { name: '다음 쪽' }).click();
+  await expect(page.getByText('불러오지 못했어요.')).toBeVisible({ timeout: 15000 });
+  await expect(nav.getByRole('status')).toHaveText('3쪽 중 2쪽');
+  await nav.getByRole('button', { name: '이전 쪽' }).click();
+  await expect(first(page, 1)).toBeVisible();
 });

@@ -967,7 +967,11 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   const heads = await screen.locator('h2.settings-head').allInnerTexts();
   expect(heads).toEqual(['내 설정', '계정', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
   const info = screen.getByRole('region', { name: '안내' });
-  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['개인정보 처리방침', '문의하기', '오픈소스']);
+  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['이용약관', '개인정보 처리방침', '문의하기', '오픈소스']);
+  // 약관은 로그인한 뒤에도 설정에서 한 번에 열린다.
+  const terms = info.getByRole('link', { name: '이용약관' });
+  expect((await terms.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(terms).toHaveAttribute('href', 'terms.html');
   const mine = screen.getByRole('region', { name: '내 설정' }), conn = screen.getByRole('region', { name: '연결' });
   expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드', '동아리·학회']);
   expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
@@ -1922,7 +1926,8 @@ test('delete account needs two steps, says what goes away, and shows a failure w
   await row.getByRole('button', { name: '계정 삭제' }).click();                      // 1단계: 결과 설명과 확인 문구가 나온다
   expect(await calls(page)).toEqual([]);
   const confirm = row.getByRole('group', { name: '계정을 삭제할까요?' });              // 질문이 제목이고 지워지는 것을 알려 준다
-  await expect(confirm).toContainText('계정 정보가 모두 삭제돼요');
+  await expect(confirm).toContainText('계정 정보가 삭제되고');
+  await expect(confirm).toContainText('공개된 모집 글은 남으니');
   await expect(confirm).toContainText('되돌릴 수 없어요');
   await expect(row.getByRole('alert')).toHaveCount(0);                               // 오류가 아니므로 경고로 읽히지 않는다
   await expect(row.getByRole('button', { name: '닫기' })).toBeFocused();              // Enter로 바로 지워지지 않게 안전한 단추에 포커스
