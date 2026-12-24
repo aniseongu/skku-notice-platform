@@ -967,7 +967,11 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   const heads = await screen.locator('h2.settings-head').allInnerTexts();
   expect(heads).toEqual(['내 설정', '계정', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
   const info = screen.getByRole('region', { name: '안내' });
-  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['개인정보 처리방침', '문의하기', '오픈소스']);
+  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['이용약관', '개인정보 처리방침', '문의하기', '오픈소스']);
+  // 약관은 로그인한 뒤에도 설정에서 한 번에 열린다.
+  const terms = info.getByRole('link', { name: '이용약관' });
+  expect((await terms.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(terms).toHaveAttribute('href', 'terms.html');
   const mine = screen.getByRole('region', { name: '내 설정' }), conn = screen.getByRole('region', { name: '연결' });
   expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드', '동아리·학회']);
   expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
