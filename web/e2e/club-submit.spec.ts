@@ -11,6 +11,9 @@ const NOTICES = [post(9201, '[시험동아리] 내가 올린 모집'), post(9202
 const DEADLINE = new Date(Date.now() + 9 * 3600_000 + 30 * 86_400_000).toISOString().slice(0, 10);
 const SCHOOL = ['skku-notice01', 'cse-notice'];
 
+// 끝난 뒤에 도착한 가로채기 요청(route.fetch)이 시험 밖 오류가 되지 않게 한다.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function setup(page: Page) {
   await page.route('**/notices.json', async (route) => {
     const res = await route.fetch();
@@ -34,7 +37,8 @@ async function setup(page: Page) {
       w.calls.push(['submit', form]);
       const id = 'club-campus/9300';
       const c = (app as unknown as { controller: Record<string, unknown> & { notices: Record<string, unknown>[]; finishClubForm(all: boolean): void } }).controller;
-      c.notices = [{ ...template, title: form.title }, ...c.notices];
+      // 제목을 직접 적지 않으면 서버가 자동 제목을 붙인다.
+      c.notices = [{ ...template, title: form.title || `${form.name} 부원 모집` }, ...c.notices];
       c.refresh = () => Promise.resolve();
       c.clubMine = new Set([...(c.clubMine as Set<string>), id]);
       c.clubPosted = id;

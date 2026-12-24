@@ -2623,7 +2623,9 @@ export class AppController extends Reactive {
     if (!ask) return;
     const epoch = this.subscriptionsEpoch;
     void this.loadClubPosts().then(() => {
-      if (this.isCurrentAccount(userId, epoch) && this.clubOnly && this.clubPosts.status === 'ready' && !this.clubPosts.rows.length) this.openClubForm();
+      // 아직 읽는 중이거나 못 읽었으면 올린 글이 있는지 모른다. 올리기 단추는 화면에 늘 있다.
+      const { status, rows } = this.clubPosts;
+      if (this.isCurrentAccount(userId, epoch) && this.clubOnly && status !== 'loading' && status !== 'error' && !rows.length) this.openClubForm();
     });
   }
   /** 첫 설정의 "모집 공고만 올릴래요". */
