@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CLUB_NAME_MAX, CLUB_SUMMARY_MAX, EMPTY_CLUB_FORM, clubErrorMessage, deadlineIso, safeApplyUrl, safeInstagramUrl, safeOriginUrl, validateClubForm } from '../src/club-apply.ts';
+import { CLUB_NAME_MAX, CLUB_TITLE_MAX, EMPTY_CLUB_FORM, clubErrorMessage, clubTitle, deadlineIso, safeApplyUrl, safeInstagramUrl, safeOriginUrl, validateClubForm } from '../src/club-apply.ts';
 
 test('지원서 주소는 허용한 폼 사이트만 연다', () => {
   for (const ok of ['https://forms.gle/abc123', 'https://docs.google.com/forms/d/e/1FAIpQLSx/viewform', 'https://forms.office.com/r/abc', 'https://form.naver.com/response/xyz', 'https://tally.so/r/abc', 'https://club.typeform.com/to/abc']) {
@@ -28,7 +28,7 @@ test('원문 주소는 인스타그램 게시물과 네이버 블로그·티스�
 });
 
 const future = (days) => new Date(Date.now() + days * 86_400_000 + 9 * 3600_000).toISOString().slice(0, 10);
-const form = (patch = {}) => ({ ...EMPTY_CLUB_FORM, name: '시험동아리', deadline: future(7), ...patch });
+const form = (patch = {}) => ({ ...EMPTY_CLUB_FORM, name: '시험동아리', deadline: future(7), body: '함께해요', ...patch });
 
 test('올리기 입력 검사는 서버 허용 목록과 같은 기준으로 거절한다', () => {
   assert.deepEqual(validateClubForm(form()), {});
@@ -48,8 +48,15 @@ test('올리기 입력 검사는 서버 허용 목록과 같은 기준으로 거
     assert.ok(validateClubForm(form({ instagramUrl: bad })).instagramUrl, bad);
   }
   assert.equal(validateClubForm(form({ instagramUrl: 'https://www.instagram.com/reel/Cabc123/' })).instagramUrl, undefined);
-  assert.ok(validateClubForm(form({ summary: 'a'.repeat(CLUB_SUMMARY_MAX + 1) })).summary);
-  assert.ok(validateClubForm(form({ summary: '<script>' })).summary);
+  // 제목은 자동으로 채워지고, 고친 제목은 그대로 둔다. 본문은 사진이 있으면 비워도 된다.
+  assert.equal(clubTitle(form()), '시험동아리 부원 모집');
+  assert.equal(clubTitle(form({ alwaysOpen: true })), '시험동아리 상시 모집');
+  assert.equal(clubTitle(form({ title: '새 제목' })), '새 제목');
+  assert.ok(validateClubForm(form({ title: ' ' })).title);
+  assert.ok(validateClubForm(form({ title: 'a'.repeat(CLUB_TITLE_MAX + 1) })).title);
+  assert.ok(validateClubForm(form({ title: '<script>' })).title);
+  assert.ok(validateClubForm(form({ body: ' ' })).body);
+  assert.equal(validateClubForm(form({ body: '' }), Date.now(), true).body, undefined);
 });
 
 test('마감일은 한국 시간 밤 11시 59분으로 바꾸고 서버 오류는 쉬운 말로 바꾼다', () => {

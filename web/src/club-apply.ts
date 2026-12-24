@@ -44,12 +44,20 @@ export function safeOriginUrl(value: string | null | undefined): string | null {
 export const CLUB_CATEGORIES = CLUB_KINDS.map((kind) => [kind.id, kind.label] as const);
 export type ClubCategory = typeof CLUB_KINDS[number]['id'];
 export const CLUB_NAME_MAX = 40;
-export const CLUB_SUMMARY_MAX = 80;
+export const CLUB_TITLE_MAX = 60;
 export const CLUB_BODY_MAX = 3000;
 
-export interface ClubForm { name: string; category: ClubCategory; deadline: string; alwaysOpen: boolean; applyUrl: string; instagramUrl: string; summary: string; body: string }
-export const EMPTY_CLUB_FORM: ClubForm = { name: '', category: 'central', deadline: '', alwaysOpen: false, applyUrl: '', instagramUrl: '', summary: '', body: '' };
-export type ClubFormErrors = Partial<Record<'name' | 'deadline' | 'applyUrl' | 'instagramUrl' | 'summary', string>>;
+/** title이 null이면 아직 고치지 않은 것이라 동아리 이름으로 자동으로 채운다. */
+export interface ClubForm { title: string | null; name: string; category: ClubCategory; deadline: string; alwaysOpen: boolean; applyUrl: string; instagramUrl: string; body: string }
+export const EMPTY_CLUB_FORM: ClubForm = { title: null, name: '', category: 'central', deadline: '', alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '' };
+export type ClubFormErrors = Partial<Record<'title' | 'name' | 'deadline' | 'applyUrl' | 'instagramUrl' | 'body', string>>;
+
+/** 화면에 보이고 보낼 제목. 사용자가 고친 뒤에는 덮어쓰지 않는다. */
+export function clubTitle(form: Pick<ClubForm, 'title' | 'name' | 'alwaysOpen'>): string {
+  if (form.title !== null) return form.title;
+  const name = form.name.trim();
+  return name ? `${name} ${form.alwaysOpen ? '상시' : '부원'} 모집` : '';
+}
 
 /** 마감 날짜(YYYY-MM-DD)를 그날 밤 11시 59분(한국 시간)으로 바꾼다. */
 export function deadlineIso(date: string): string | null {
@@ -57,9 +65,12 @@ export function deadlineIso(date: string): string | null {
 }
 
 /** 서버가 거절할 입력을 미리 알려 준다. 문구는 고칠 방법 중심으로 짧게. */
-export function validateClubForm(form: ClubForm, now = Date.now()): ClubFormErrors {
+export function validateClubForm(form: ClubForm, now = Date.now(), hasPhotos = false): ClubFormErrors {
   const errors: ClubFormErrors = {};
   const name = form.name.trim();
+  const title = clubTitle(form).trim();
+  if (!title) errors.title = '제목을 적어 주세요';
+  else if (title.length > CLUB_TITLE_MAX || /[<>]/.test(title)) errors.title = `제목은 ${CLUB_TITLE_MAX}자 안에서 < > 없이 적어 주세요`;
   if (name.replace(/[\s\-_.·]/g, '').length < 2) errors.name = '동아리 이름을 2자 이상 적어 주세요';
   else if (name.length > CLUB_NAME_MAX || /[<>]/.test(name)) errors.name = `이름은 ${CLUB_NAME_MAX}자 안에서 < > 없이 적어 주세요`;
   if (!form.alwaysOpen) {
@@ -71,10 +82,15 @@ export function validateClubForm(form: ClubForm, now = Date.now()): ClubFormErro
   }
   if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) errors.applyUrl = '구글·네이버·오피스 폼, Tally, Typeform 주소만 쓸 수 있어요';
   if (form.instagramUrl.trim() && !safeInstagramUrl(form.instagramUrl.trim())) errors.instagramUrl = 'https://www.instagram.com/p/… 또는 /reel/… 주소만 쓸 수 있어요';
-  const summary = form.summary.trim();
-  if (summary.length > CLUB_SUMMARY_MAX || /[<>]/.test(summary)) errors.summary = `소개는 ${CLUB_SUMMARY_MAX}자 안에서 < > 없이 적어 주세요`;
+  if (!form.body.trim() && !hasPhotos) errors.body = '본문을 적거나 사진을 골라 주세요';
   return errors;
 }
+
+/** 공식 공고(club_post_official)에 보낼 값. */
+export const officialInput = (form: ClubForm) => ({
+  title: clubTitle(form).trim() || undefined, body: form.body.trim() || undefined, deadline: form.alwaysOpen ? null : deadlineIso(form.deadline),
+  always: form.alwaysOpen, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: null,
+});
 
 /** 서버 오류 코드를 사용자가 고칠 수 있는 말로 바꾼다. */
 export function clubErrorMessage(error: { message?: string } | null | undefined): string {

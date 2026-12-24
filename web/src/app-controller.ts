@@ -62,7 +62,7 @@ import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
-import { clubErrorMessage, deadlineIso as clubDeadlineIso, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
+import { clubErrorMessage, clubTitle, officialInput, deadlineIso as clubDeadlineIso, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
 import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
 import { clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
@@ -267,7 +267,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -783,7 +783,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null;
+          this.clubNotify = {}; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = [];
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -3708,8 +3708,9 @@ export class AppController extends Reactive {
   clubNames: { name: string; kind: string }[] | null = null;
   openClubForm(): void {
     this.clubFormOpen = true;
-    this.clubPosted = false;
+    this.clubPosted = '';
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (authClient && userId) void this.loadOwnClubs(userId, epoch);
     if (!authClient || !userId || this.clubNames) return;
     void (async () => {
       try {
@@ -3720,6 +3721,42 @@ export class AppController extends Reactive {
     })();
   }
 
+  /** 내가 운영진인 동아리(이름까지). 올리기 창이 공식 공고로 이어 준다. */
+  clubOwn: { id: number; name: string }[] = [];
+  private async loadOwnClubs(userId: string, epoch: number): Promise<void> {
+    try {
+      const ids = await this.clubApi.myOperatorClubs();
+      let own: { id: number; name: string }[] = [];
+      if (ids.length) {
+        const { data, error } = await authClient!.from('clubs').select('id, name').in('id', ids);
+        if (error) throw error;
+        own = (data ?? []).map((row) => ({ id: Number(row.id), name: String(row.name) }));
+      }
+      if (this.isCurrentAccount(userId, epoch)) this.clubOwn = own;
+    } catch { /* 못 읽으면 학생 올리기 양식만 보인다 */ }
+  }
+
+  /** 지난 공식 공고를 올리기 칸에 채울 값으로 돌려준다. */
+  async loadLastClubPost(clubId: number): Promise<Partial<ClubForm> | null> {
+    try {
+      const last = await this.clubApi.lastPost(clubId);
+      if (!last) { this.showToast('불러올 지난 공고가 없어요'); return null; }
+      return { title: last.title ?? null, alwaysOpen: last.always_open === true, applyUrl: last.apply_url ?? '', instagramUrl: last.instagram_url ?? '', body: [last.summary, last.body].filter(Boolean).join('\n\n') };
+    } catch (error) { this.showToast(clubOpError(error as { message?: string })); return null; }
+  }
+
+  /** 운영진의 공식 공고(올리기 창). submitClub과 같은 방식으로 돌려준다. */
+  async submitOfficialClub(clubId: number, form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    let noticeId: string;
+    try { noticeId = await this.clubApi.postOfficial(clubId, officialInput(form)); } catch (error) { return { ok: false, message: clubOpError(error as { message?: string }) }; }
+    if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
+    this.clubPosted = noticeId;
+    if (!hasPhotos || !this.clubFormOpen) this.finishClubForm(!hasPhotos);
+    return { ok: true, noticeId };
+  }
+
   /** 모집 공고 올리기. 성공하면 목록을 한 번 다시 받는다(따로 폴링하지 않는다). 실패는 창 안에 보일 문구로 돌려준다. */
   async submitClub(form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
@@ -3727,26 +3764,42 @@ export class AppController extends Reactive {
     const { data, error } = await authClient.rpc('club_submit_recruitment', {
       p_club_name: form.name.trim(), p_category: form.category,
       p_deadline: form.alwaysOpen ? null : clubDeadlineIso(form.deadline), p_always_open: form.alwaysOpen,
-      p_apply_url: form.applyUrl.trim() || null, p_instagram_url: form.instagramUrl.trim() || null, p_summary: form.summary.trim() || null,
-      ...(form.body.trim() ? { p_body: form.body.trim() } : {}),
+      p_apply_url: form.applyUrl.trim() || null, p_instagram_url: form.instagramUrl.trim() || null, p_summary: null,
+      ...(form.body.trim() ? { p_body: form.body.trim() } : {}), ...(clubTitle(form).trim() ? { p_title: clubTitle(form).trim() } : {}),
     });
     if (error) return { ok: false, message: clubErrorMessage(error) };
     if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
     if (typeof data === 'string' && data) this.clubMine = new Set(this.clubMine).add(data);
-    this.clubPosted = true;
+    this.clubPosted = typeof data === 'string' && data ? data : ' ';
     // 올리는 동안 창을 닫았어도 올라갔다고 알리고 목록을 받는다.
     if (!hasPhotos || !this.clubFormOpen) this.finishClubForm(!hasPhotos);
     return { ok: true, noticeId: typeof data === 'string' ? data : undefined };
   }
 
-  /** 올리기 창을 닫는다. 글이 올라갔으면 목록을 한 번 다시 받고, 사진이 남았으면 그 사실을 알린다. */
-  private clubPosted = false;
+  /** 올리기 창을 닫는다. 글이 올라갔으면 목록을 한 번 다시 받고 올린 글을 연다. 사진이 남았으면 그 사실을 알린다. */
+  private clubPosted = '';
   finishClubForm(all: boolean): void {
     this.clubFormOpen = false;
-    if (!this.clubPosted) return;
-    this.clubPosted = false;
-    this.showToast(all ? '올렸어요' : '글은 올렸어요. 사진은 다 올라가지 않았어요');
+    const noticeId = this.clubPosted;
+    if (!noticeId) return;
+    this.clubPosted = '';
+    const hidden = noticeId.startsWith('club-flagged/');
+    this.showToast(!all ? '글은 올렸어요. 사진은 다 올라가지 않았어요' : hidden ? '올렸어요. 확인한 뒤에 보여요' : '올렸어요');
     void this.refresh();
+    if (!hidden) void this.showPostedClub(noticeId.trim());
+  }
+
+  /** 방금 올린 글의 상세를 연다. 그 게시판을 받지 않아도 보이게 한 건만 받아 목록에 넣는다. */
+  private async showPostedClub(noticeId: string): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId || !noticeId) return;
+    const [fresh] = authClient ? await loadSavedNoticeDetails(authClient, [noticeId], () => this.isCurrentAccount(userId, epoch)).catch(() => []) : [];
+    const notice = fresh ?? this.notices.find((item) => item.id === noticeId);
+    if (!notice || !this.isCurrentAccount(userId, epoch) || this.view === 'settings') return;
+    this.notices = [notice, ...this.notices.filter((item) => item.id !== notice.id)];
+    this.bodies.delete(notice.id);
+    this.deepId = notice.id; this.deepFocus = null;
+    this.resumeDeepLink();
   }
 
   /** 모집 글 사진 올리기(학생 올리기·공식 공고). 창이 닫히거나 계정이 바뀌면 멈춘다. */

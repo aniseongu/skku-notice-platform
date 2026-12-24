@@ -375,3 +375,27 @@ test('review 8: updating an official post with nothing written keeps a body for 
     assert.equal((await rows(db, 'select body from public.platform_notices where id=$1', [nid]))[0].body, '사진과 함께 올린 모집 글이에요');
   } finally { await db.close(); }
 });
+
+test('club title: the writer title is cleaned and checked, screened, and replaces the title when posted again', async () => {
+  const db = await build();
+  try {
+    const post = (user, title, over = {}) => as(db, user, async () => (await db.query(
+      'select public.club_submit_recruitment(p_club_name => $1, p_category => $2, p_deadline => $3, p_always_open => false, p_apply_url => null, p_instagram_url => null, p_summary => null, p_body => $4, p_title => $5) id',
+      [over.name ?? `제목모임${++seq}`, 'central', over.deadline ?? soon(), over.body ?? '함께해요', title])).rows[0].id);
+    const notice = async (nid) => (await rows(db, 'select title, source_id, body from public.platform_notices where id=$1', [nid]))[0];
+    const deadline = soon();
+    const nid = await post(u1, '  봄 신입 모집  010-1234-5678 https://x.example ', { name: '제목동아리', deadline });
+    assert.equal((await notice(nid)).title, '봄 신입 모집');
+    for (const bad of ['a'.repeat(61), '<b>모집', '첫 줄\n둘째 줄', 'https://only.example', '   ']) await assert.rejects(post(u2, bad), /club_invalid_input/);
+    // 다시 올리면 글은 늘지 않고 새 제목과 본문이 반영된다.
+    assert.equal(await post(u1, '추가 모집', { name: '제목동아리', deadline, body: '바뀐 글' }), nid);
+    assert.deepEqual(await notice(nid), { title: '추가 모집', source_id: 'club-campus', body: '바뀐 글' });
+    // 제목만으로도 표시 검사에 걸린다(새 글과 다시 올린 글 모두).
+    assert.match(await post(u3, '성경 공부 모임원'), /^club-flagged\//);
+    assert.equal(await post(u1, '교회 봉사 모집', { name: '제목동아리', deadline }), nid);
+    assert.equal((await notice(nid)).source_id, 'club-flagged');
+    // 제목을 안 보내는 옛 웹은 자동 제목.
+    const old = await submit(db, u4, { name: '옛제목' });
+    assert.equal((await notice(old)).title, '옛제목 부원 모집');
+  } finally { await db.close(); }
+});

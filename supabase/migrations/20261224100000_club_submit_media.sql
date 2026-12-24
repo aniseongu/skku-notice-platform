@@ -59,6 +59,26 @@ end $$;
 -- 한 줄 소개와 모집 글을 따로 남겨 "지난 공고 불러오기"가 나눠 채운다. club_submissions는 앱 사용자가 읽지 못한다.
 alter table public.club_submissions add column if not exists summary text;
 alter table public.club_submissions add column if not exists story text;
+-- 화면에 적는 동아리 이름(관리자 알림이 쓴다. name_key는 비교용으로 다듬은 값이라 그대로 못 쓴다).
+alter table public.club_submissions add column if not exists club_name text;
+
+-- 사용자가 쓴 제목: 링크·메일·전화번호는 지우고, < >·줄바꿈·60자 넘는 것은 거절한다. null이면 자동 제목(옛 웹).
+create or replace function public.club_title(p text) returns text
+language plpgsql immutable set search_path = '' as $$
+declare t text;
+begin
+  if p is null then
+    return null;
+  end if;
+  if char_length(p) > 200 or p ~ E'[<>\n\r\t]' then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  t := btrim(regexp_replace(public.club_clean_text(p), ' {2,}', ' ', 'g'));
+  if t is null or t = '' or char_length(t) > 60 then
+    raise exception 'club_invalid_input' using errcode = '22023';
+  end if;
+  return t;
+end $$;
 
 -- "남에게 보이는 모집 글" 판단은 이 함수 한 곳에만 둔다(게시판과 숨김 표시). 승인 대기 같은 상태도 여기에 더한다.
 create or replace function public.club_post_visible(p_notice_id text) returns boolean
@@ -295,12 +315,14 @@ end $$;
 
 -- 7) 올리기에 모집 글을 더한다. 7개 인자 함수를 지우고 하나만 둔다(PostgREST가 모호해지지 않게).
 drop function if exists public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text);
+drop function if exists public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text);
 create or replace function public.club_submit_recruitment(
   p_club_name text, p_category text, p_deadline timestamptz, p_always_open boolean,
-  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null) returns text
+  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null, p_title text default null) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   u uuid := auth.uid();
+  v_title text;
   name text;
   key text;
   summary text;
@@ -352,6 +374,7 @@ begin
     end if;
   end if;
   story := public.club_story(p_body);   -- 모집 글(선택)
+  v_title := public.club_title(p_title);
   if p_deadline is not null and (p_deadline <= now() or p_deadline > now() + interval '400 days') then
     raise exception 'club_invalid_input' using errcode = '22023';
   end if;
@@ -374,7 +397,7 @@ begin
      where c.removed_at is null and char_length(public.club_name_key(c.name)) >= 3 and public.club_name_key(c.name) = key;
     cat := case when matched.kind in ('central', 'college', 'academic') then matched.kind else cat end;
   end if;
-  flag := coalesce(public.club_flag_reason(name || ' ' || coalesce(summary, '') || ' ' || coalesce(story, '')), matched.flagged);
+  flag := coalesce(public.club_flag_reason(name || ' ' || coalesce(v_title, '') || ' ' || coalesce(summary, '') || ' ' || coalesce(story, '')), matched.flagged);
 
   -- 같은 사람이 같은 동아리·같은 마감으로 이미 올린 열린 모집만 합친다. 다른 사람의 글·블로그 글과는 합치지 않는다
   -- (먼저 올린 사람이 가짜 링크로 자리를 차지하지 못하게).
@@ -391,13 +414,16 @@ begin
               and (m.ends_at at time zone 'Asia/Seoul')::date = (p_deadline at time zone 'Asia/Seoul')::date))
    order by n.first_seen, n.id limit 1;
   if open_id is not null then
-    -- 같은 모집을 다시 올리면 글은 늘리지 않고, 새로 적은 모집 글만 바꾼다(표시 검사에 걸리면 숨김 게시판으로).
-    if story is not null then
-      update public.platform_notices
-         set body = concat_ws(E'\n\n', nullif(summary, ''), story), fetched_at = now(),
+    -- 같은 모집을 다시 올리면 글은 늘리지 않고, 새로 적은 제목·모집 글만 바꾼다(표시 검사에 걸리면 숨김 게시판으로).
+    if story is not null or v_title is not null then
+      update public.platform_notices p
+         set title = coalesce(v_title, p.title),
+             body = case when story is null then body else concat_ws(E'\n\n', nullif(summary, ''), story) end, fetched_at = now(),
              source_id = case when flag is not null then 'club-flagged' else source_id end
        where id = open_id;
-      update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
+      if story is not null then
+        update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
+      end if;
       if flag is not null then
         update public.notice_club_meta set flagged = flag where notice_id = open_id;
       end if;
@@ -410,7 +436,7 @@ begin
                     when 'academic' then '학회' when 'federation' then '연합 동아리' else '동아리' end;
   no := nextval('public.club_submission_seq');
   nid := sid || '/' || no;
-  title := name || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end;
+  title := coalesce(v_title, name || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end);
   link := coalesce(p_apply_url, insta, 'https://skku-notice-platform.pages.dev/?notice=' || nid);
   insert into public.platform_notices (id, source_id, article_no, title, category, url, posted_on, deadline, first_seen, fetched_at, body)
   values (nid, sid, no::text, title, label, link, (now() at time zone 'Asia/Seoul')::date, p_deadline, now(), now(),
@@ -419,19 +445,21 @@ begin
                                        origin, origin_post_id, instagram_url)
   values (nid, matched.id, cat, flag, p_apply_url, (now() at time zone 'Asia/Seoul')::date, p_deadline,
           coalesce(p_always_open, false), 'submitted', no::text, insta);
-  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story) values (nid, u, key, v_summary, v_story);
+  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story, club_name) values (nid, u, key, v_summary, v_story, name);
   return nid;
 end $$;
 
 
 -- 8) 공식 공고에도 모집 글을 더한다(6개 인자 호출은 기본값으로 그대로 된다).
 drop function if exists public.club_post_official(bigint, timestamptz, boolean, text, text, text);
+drop function if exists public.club_post_official(bigint, timestamptz, boolean, text, text, text, text);
 create or replace function public.club_post_official(
   p_club_id bigint, p_deadline timestamptz, p_always_open boolean,
-  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null) returns text
+  p_apply_url text, p_instagram_url text, p_summary text, p_body text default null, p_title text default null) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   u uuid := auth.uid();
+  v_title text;
   club public.clubs;
   insta text := null;
   summary text := null;
@@ -468,9 +496,10 @@ begin
     raise exception 'club_invalid_input' using errcode = '22023';
   end if;
   v_story := public.club_story(p_body);
+  v_title := public.club_title(p_title);
   v_summary := coalesce(summary, '');
   perform public.club_rate(u, 'op_post', 10);
-  flag := coalesce(public.club_flag_reason(club.name || ' ' || coalesce(club.op_summary, '') || ' ' || coalesce(summary, '')), club.flagged);
+  flag := coalesce(public.club_flag_reason(club.name || ' ' || coalesce(club.op_summary, '') || ' ' || coalesce(v_title, '') || ' ' || coalesce(summary, '')), club.flagged);
   today := (now() at time zone 'Asia/Seoul')::date;
   link := coalesce(p_apply_url, insta);
 
@@ -490,7 +519,7 @@ begin
     update public.club_submissions set summary = v_summary, story = v_story where notice_id = open_id;
     update public.notice_club_meta set apply_url = p_apply_url, instagram_url = insta, ends_at = p_deadline,
            always_open = coalesce(p_always_open, false) where notice_id = open_id;
-    update public.platform_notices set deadline = p_deadline, body = coalesce(nullif(concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story), ''),
+    update public.platform_notices set deadline = p_deadline, title = coalesce(v_title, title), body = coalesce(nullif(concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story), ''),
                            case when jsonb_array_length(coalesce(images, '[]'::jsonb)) > 0 then '사진과 함께 올린 모집 글이에요' else '' end), fetched_at = now(),
            url = coalesce(link, url) where id = open_id;
     if flag is not null then
@@ -508,15 +537,15 @@ begin
   no := nextval('public.club_submission_seq');
   nid := sid || '/' || no;
   insert into public.platform_notices (id, source_id, article_no, title, category, url, posted_on, deadline, first_seen, fetched_at, body)
-  values (nid, sid, no::text, left(club.name, 60) || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end,
+  values (nid, sid, no::text, coalesce(v_title, left(club.name, 60) || case when coalesce(p_always_open, false) then ' 상시 모집' else ' 부원 모집' end),
           label, coalesce(link, 'https://skku-notice-platform.pages.dev/?notice=' || nid), today, p_deadline, now(), now(),
           concat_ws(E'\n\n', nullif(left(coalesce(summary, ''), 80), ''), v_story));
   insert into public.notice_club_meta (notice_id, club_id, category, flagged, apply_url, starts_on, ends_at, always_open,
                                        origin, origin_post_id, instagram_url, official)
   values (nid, p_club_id, club.kind, flag, p_apply_url, today, p_deadline, coalesce(p_always_open, false),
           'operator', no::text, insta, true);
-  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story)
-  values (nid, u, public.club_name_key(club.name), coalesce(summary, ''), v_story);
+  insert into public.club_submissions (notice_id, submitted_by, name_key, summary, story, club_name)
+  values (nid, u, public.club_name_key(club.name), coalesce(summary, ''), v_story, club.name);
   perform public.club_audit('post_official', p_club_id, nid, u);
   return nid;
 end $$;
@@ -524,23 +553,23 @@ end $$;
 -- 지난 공고 불러오기: 한 줄 소개와 모집 글을 나눠 돌려준다.
 drop function if exists public.club_last_post(bigint);
 create function public.club_last_post(p_club_id bigint)
-returns table (apply_url text, instagram_url text, summary text, always_open boolean, posted_on date, body text)
+returns table (apply_url text, instagram_url text, summary text, always_open boolean, posted_on date, body text, title text)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform public.club_require_operator(p_club_id);
   return query
-  select m.apply_url, m.instagram_url, coalesce(s.summary, left(n.body, 80)), m.always_open, n.posted_on, s.story
+  select m.apply_url, m.instagram_url, coalesce(s.summary, left(n.body, 80)), m.always_open, n.posted_on, s.story, n.title
     from public.notice_club_meta m join public.platform_notices n on n.id = m.notice_id
     left join public.club_submissions s on s.notice_id = n.id
    where m.club_id = p_club_id and m.official order by n.first_seen desc limit 1;
 end $$;
 
-revoke all on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) from public, anon;
-grant execute on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text), public.club_last_post(bigint) to authenticated, service_role;
-revoke all on function public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) from public, anon, authenticated;
-grant execute on function public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) to service_role;
-revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) from public, anon;
-grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text) to authenticated, service_role;
+revoke all on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text, text), public.club_last_post(bigint) from public, anon;
+grant execute on function public.club_post_official(bigint, timestamptz, boolean, text, text, text, text, text), public.club_last_post(bigint) to authenticated, service_role;
+revoke all on function public.club_title(text), public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) from public, anon, authenticated;
+grant execute on function public.club_title(text), public.club_story(text), public.club_media_can_write(text), public.club_post_visible(text) to service_role;
+revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text, text) from public, anon;
+grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text, text) to authenticated, service_role;
 revoke all on function public.club_media_visible(text), public.club_media_visible(text, text), public.admin_club_media(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),
   public.club_media_confirm(text, text) from public, anon;
 grant execute on function public.club_media_visible(text), public.club_media_visible(text, text), public.admin_club_media(text), public.club_media_uploadable(text), public.club_media_reserve(text, text),

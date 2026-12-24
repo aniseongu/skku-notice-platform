@@ -83,9 +83,9 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await expect(rows).toHaveCount(3);
   await expect(rows.filter({ hasText: '연합' })).toHaveCount(0);
   await expect(rows.first().locator('.meta > span')).toHaveText(['교내', '중앙동아리']);   // 교내 글은 '교내'와 분류
-  // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환도, 올리기 단추도 없고 거르기 이름만 '공고'다.
+  // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환은 없고 "공고 올리기" 글자 단추 하나만 있다.
   await expect(page.getByRole('radio', { name: /^(모집 공고|동아리)$/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '공고 올리기', exact: true }).locator('visible=true')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '읽지 않은 공고만' })).toBeVisible();
   await expect(page.getByRole('button', { name: '인턴십 충족만' })).toHaveCount(0);
   // 2. 분류: 휴대폰은 첫 묶음 머리의 고르기, PC는 왼쪽 메뉴. 연합을 켜기 전에도 분류는 같고, 빈 목록에 켜는 길을 보인다.

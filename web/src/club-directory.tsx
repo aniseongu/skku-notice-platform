@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
-import { deadlineIso, safeApplyUrl, safeInstagramUrl } from './club-apply';
-import { ClubStoryFields, photoFailureText, useClubPhotos } from './club-story-fields';
+import { EMPTY_CLUB_FORM, officialInput, validateClubForm, type ClubForm, type ClubFormErrors } from './club-apply';
+import { ClubPostFields } from './club-post-fields';
+import { photoFailureText, useClubPhotos } from './club-story-fields';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
 import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
@@ -187,20 +188,17 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
 }
 
 function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDone: () => void }) {
-  const [form, setForm] = useState({ always: false, deadline: '', applyUrl: '', instagramUrl: '', summary: '', body: '' });
+  const [form, setForm] = useState<ClubForm>({ ...EMPTY_CLUB_FORM, name: row.name });
   const store = useClubPhotos();
   const [posted, setPosted] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<ClubFormErrors>({});
+  const [serverError, setServerError] = useState('');
   const [busy, setBusy] = useState(false);
   const [followers, setFollowers] = useState<number | null>(null);
-  const tomorrow = new Date(Date.now() + 9 * 3600_000 + 86_400_000).toISOString().slice(0, 10);
-  const set = (patch: Partial<typeof form>) => { setForm((cur) => ({ ...cur, ...patch })); setErrors({}); };
+  const set = <K extends keyof ClubForm>(key: K, value: ClubForm[K]) => { setForm((cur) => ({ ...cur, [key]: value })); setErrors({}); setServerError(''); };
   const loadLast = async () => {
-    try {
-      const last = await app.clubApi.lastPost(row.id);
-      if (!last) { app.showToast('불러올 지난 공고가 없어요'); return; }
-      set({ always: last.always_open === true, applyUrl: last.apply_url ?? '', instagramUrl: last.instagram_url ?? '', summary: last.summary ?? '', body: last.body ?? '' });
-    } catch (error) { app.showToast(clubOpError(error as { message?: string })); }
+    const last = await app.loadLastClubPost(row.id);
+    if (last) { setForm((cur) => ({ ...cur, ...last })); setErrors({}); setServerError(''); }
   };
   const showFollowers = async () => { setFollowers(await app.clubApi.followerCount(row.id).catch(() => 0)); };
   const finish = () => { unannounced.current = false; void app.refresh(); void app.loadClubDirectory(true); };
@@ -226,51 +224,28 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
   const submit = async () => {
     if (busy || store.preparing) return;
     if (posted) { await sendPhotos(posted); return; }
-    const next: Record<string, string> = {};
-    if (!form.always && !(deadlineIso(form.deadline) && form.deadline >= tomorrow)) next.deadline = '마감일은 내일부터 고를 수 있어요';
-    if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) next.applyUrl = '구글 폼, 네이버 폼 같은 지원서 주소만 쓸 수 있어요';
-    if (form.instagramUrl.trim() && !safeInstagramUrl(form.instagramUrl.trim())) next.instagramUrl = '인스타그램 게시물 주소(www.instagram.com/p/…)만 쓸 수 있어요';
-    if (form.summary.trim().length > 200) next.summary = '소개는 200자까지 쓸 수 있어요';
-    setErrors(next);
-    if (Object.keys(next).length) return;
+    const found = validateClubForm(form, Date.now(), store.photos.length > 0);
+    delete found.name;
+    setErrors(found);
+    if (Object.keys(found).length) return;
     setBusy(true);
     try {
-      const noticeId = await app.clubApi.postOfficial(row.id, { body: form.body.trim() || undefined, deadline: form.always ? null : deadlineIso(form.deadline), always: form.always, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: form.summary.trim() || null });
+      const noticeId = await app.clubApi.postOfficial(row.id, officialInput(form));
       unannounced.current = true;
       if (!open.current) { announceOnClose.current(); return; }
       if (store.photos.length) { setPosted(noticeId); await sendPhotos(noticeId); return; }
       finish();
       await showFollowers();
-    } catch (error) { setErrors({ form: clubOpError(error as { message?: string }) }); } finally { setBusy(false); }
+    } catch (error) { setServerError(clubOpError(error as { message?: string })); } finally { setBusy(false); }
   };
   if (followers !== null) return <div className="grid gap-[12px]">
     <p className="m-0 text-[15px] leading-[23px]" role="status">올렸어요. 관심 등록한 {followers}명에게 알림이 가요</p>
     <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>
   </div>;
-  return <form className="grid gap-[12px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-    <fieldset className="m-0 grid min-w-0 gap-[12px] border-0 p-0" disabled={!!posted}>
-    <div className="flex justify-end"><button type="button" className={`${TEXT_BUTTON} -mr-[8px]`} onClick={() => { void loadLast(); }}>지난 공고 불러오기</button></div>
-    <SwitchRow checked={form.always} onChange={(always) => set({ always })} label="상시 모집" />
-    {form.always ? null : <label className={LABEL}>마감일
-      <input type="date" className={`${SETTINGS_INPUT} w-full`} value={form.deadline} min={tomorrow} onChange={(event) => set({ deadline: event.currentTarget.value })} />
-      {errors.deadline ? <span role="alert" className={ERROR}>{errors.deadline}</span> : null}
-    </label>}
-    <label className={LABEL}>지원 링크 (선택)
-      <input type="url" inputMode="url" className={`${SETTINGS_INPUT} w-full`} placeholder="https://forms.gle/…" autoComplete="off" value={form.applyUrl} onChange={(event) => set({ applyUrl: event.currentTarget.value })} />
-      {errors.applyUrl ? <span role="alert" className={ERROR}>{errors.applyUrl}</span> : null}
-    </label>
-    <label className={LABEL}>인스타그램 게시물 링크 (선택)
-      <input type="url" inputMode="url" className={`${SETTINGS_INPUT} w-full`} placeholder="https://www.instagram.com/p/…" autoComplete="off" value={form.instagramUrl} onChange={(event) => set({ instagramUrl: event.currentTarget.value })} />
-      {errors.instagramUrl ? <span role="alert" className={ERROR}>{errors.instagramUrl}</span> : null}
-    </label>
-    <label className={LABEL}>한 줄 소개 (선택)
-      <input className={`${SETTINGS_INPUT} w-full`} maxLength={200} autoComplete="off" value={form.summary} onChange={(event) => set({ summary: event.currentTarget.value })} />
-      {errors.summary ? <span role="alert" className={ERROR}>{errors.summary}</span> : null}
-    </label>
-    </fieldset>
-    <ClubStoryFields body={form.body} onBody={(body) => set({ body })} store={store} posted={!!posted} />
+  return <form lang="ko" className="grid gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <ClubPostFields form={form} set={set} errors={errors} store={store} posted={!!posted} onLoadLast={() => { void loadLast(); }} />
     {store.result ? <p role="alert" className={ERROR}>{photoFailureText(store)}</p> : null}
-    {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
+    {serverError ? <p role="alert" className={ERROR}>{serverError}</p> : null}
     <div className={FORM_ACTIONS}>
       <button type="button" className={GHOST_BUTTON} onClick={onDone}>{posted ? '닫기' : '취소'}</button>
       {posted && store.result && !store.result.retry ? null : <button type="submit" className={SOLID_BUTTON} disabled={busy || store.preparing} aria-busy={busy}>{posted && !busy ? '사진 다시 올리기' : '올리기'}</button>}

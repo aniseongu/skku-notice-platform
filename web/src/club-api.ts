@@ -7,7 +7,7 @@ const ok = <T>(result: { data: T; error: { message?: string } | null }): T => { 
 const list = (data: unknown): Record<string, unknown>[] => Array.isArray(data) ? data as Record<string, unknown>[] : [];
 const STATUSES = new Set(['upcoming', 'open', 'closing_soon', 'closed']);
 
-export interface LastPost { apply_url: string | null; instagram_url: string | null; summary: string | null; always_open: boolean; posted_on: string | null; body?: string | null }
+export interface LastPost { apply_url: string | null; instagram_url: string | null; summary: string | null; always_open: boolean; posted_on: string | null; body?: string | null; title?: string | null }
 export interface ClubApi {
   loadClubs(): Promise<ClubRow[]>;
   loadFollows(): Promise<number[]>;
@@ -21,7 +21,7 @@ export interface ClubApi {
   myOperatorRequests(): Promise<ClubOpRequest[]>;
   requestOperator(clubId: number | null, newName: string | null, message: string): Promise<number>;
   updateProfile(clubId: number, summary: string, links: { type: string; url: string }[]): Promise<void>;
-  postOfficial(clubId: number, input: { deadline: string | null; always: boolean; applyUrl: string | null; instagramUrl: string | null; summary: string | null; body?: string }): Promise<string>;
+  postOfficial(clubId: number, input: { deadline: string | null; always: boolean; applyUrl: string | null; instagramUrl: string | null; summary: string | null; body?: string; title?: string }): Promise<string>;
   lastPost(clubId: number): Promise<LastPost | null>;
   followerCount(clubId: number): Promise<number>;
   closeRecruitment(noticeId: string): Promise<void>;
@@ -70,7 +70,7 @@ export function makeClubApi(get: () => Client): ClubApi {
     async requestOperator(clubId, newName, message) { return Number(await rpc('club_request_operator', { p_club_id: clubId, p_new_club_name: newName, p_message: message })); },
     async updateProfile(clubId, summary, links) { await rpc('club_update_profile', { p_club_id: clubId, p_summary: summary, p_links: links }); },
     async postOfficial(clubId, input) {
-      return String(await rpc('club_post_official', { p_club_id: clubId, p_deadline: input.deadline, p_always_open: input.always, p_apply_url: input.applyUrl, p_instagram_url: input.instagramUrl, p_summary: input.summary, ...(input.body ? { p_body: input.body } : {}) }));
+      return String(await rpc('club_post_official', { p_club_id: clubId, p_deadline: input.deadline, p_always_open: input.always, p_apply_url: input.applyUrl, p_instagram_url: input.instagramUrl, p_summary: input.summary, ...(input.body ? { p_body: input.body } : {}), ...(input.title ? { p_title: input.title } : {}) }));
     },
     async lastPost(clubId) { return list(await rpc('club_last_post', { p_club_id: clubId }))[0] as unknown as LastPost ?? null; },
     async followerCount(clubId) { return Number(await rpc('club_follower_count', { p_club_id: clubId })); },

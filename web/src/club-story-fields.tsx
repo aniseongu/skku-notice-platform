@@ -57,14 +57,15 @@ export function useClubPhotos() {
   return { photos, preparing, note, result, add, remove, send, left: () => list.current.filter((photo) => !photo.done).length };
 }
 
-/** 모집 글과 사진 칸(둘 다 선택). posted면 글은 이미 올라갔으므로 사진 빼기만 된다. */
-export function ClubStoryFields({ body, onBody, store, posted }: { body: string; onBody: (value: string) => void; store: ReturnType<typeof useClubPhotos>; posted: boolean }) {
+/** 본문과 사진 칸(사진이 있으면 본문은 비워도 된다). posted면 글은 이미 올라갔으므로 사진 빼기만 된다. */
+export function ClubStoryFields({ body, onBody, error, store, posted }: { body: string; onBody: (value: string) => void; error?: string; store: ReturnType<typeof useClubPhotos>; posted: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   return <>
-    <label className={LABEL}>모집 글 (선택)
-      <textarea className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y leading-[22px]`} rows={5} maxLength={CLUB_BODY_MAX} disabled={posted} value={body}
+    <label className={LABEL}>본문
+      <textarea aria-invalid={error ? true : undefined} aria-describedby={error ? 'club-body-error' : undefined} className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y leading-[22px]`} rows={5} maxLength={CLUB_BODY_MAX} disabled={posted} value={body}
         placeholder="어떤 활동을 하는지, 어떤 사람을 찾는지 적어 주세요" onChange={(event) => onBody(event.currentTarget.value)} />
       <span className="font-normal text-ink-3">링크와 전화번호, 메일 주소는 지워져요</span>
+      {error ? <span id="club-body-error" role="alert" className="text-[13px] leading-[19px] text-danger">{error}</span> : null}
     </label>
     <div className="grid gap-[8px]" role="group" aria-label="사진">
       <span className="text-[13px] font-medium text-ink-2">사진 (선택) · {store.photos.length}/{CLUB_PHOTO_MAX}장</span>

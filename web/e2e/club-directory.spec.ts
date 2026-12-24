@@ -149,8 +149,8 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await sheet.getByRole('button', { name: '공식 공고 올리기' }).click();
   await sheet.getByRole('button', { name: '지난 공고 불러오기' }).click();
   await expect(sheet.getByLabel('지원 링크 (선택)')).toHaveValue('https://forms.gle/last1');
-  await expect(sheet.getByLabel('한 줄 소개 (선택)')).toHaveValue('지난번 소개');
-  await expect(sheet.getByRole('textbox', { name: /^모집 글/ })).toHaveValue('지난번 모집 글');
+  await expect(sheet.getByRole('textbox', { name: /^본문/ })).toHaveValue('지난번 소개\n\n지난번 모집 글');
+  await expect(sheet.getByRole('textbox', { name: /^제목/ })).toHaveValue('코딩 동아리 부원 모집');
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect(sheet.getByRole('alert').filter({ hasText: '마감일' })).toBeVisible();
   await sheet.getByRole('switch', { name: '상시 모집' }).click();
@@ -158,7 +158,7 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 가요');
   const [[name, id, input]] = await calls(page) as [string, number, Record<string, unknown>][];
   expect([name, id]).toEqual(['post', 1]);
-  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: '지난번 소개', body: '지난번 모집 글' });
+  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', title: '코딩 동아리 상시 모집', summary: null, body: '지난번 소개\n\n지난번 모집 글' });
 });
 
 test('운영진: 사진을 넣어 공식 공고를 올리면 같은 사진 올리기를 쓴다', async ({ page }) => {

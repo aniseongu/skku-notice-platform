@@ -104,9 +104,8 @@ export interface SettingsModel {
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
   clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
-  /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱과, 모집 공고 올리기 창 열기. */
+  /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱. */
   clubDirectory?: AppController;
-  openClubForm?: () => void;
   retry: () => void;
   // 키워드
   keywords: string[];
@@ -621,7 +620,6 @@ function Notifications({ model }: { model: SettingsModel }) {
       <Section id="s-club-campus" title="동아리·학회">
         <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
         <SettingsLink model={model} label="관심 동아리" help="위를 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요" section="clubs" />
-        <Setting name="모집 공고 올리기" help="다른 학생에게도 보여요"><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.openClubForm}>올리기</button></Setting>
       </Section>
       {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
         <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />

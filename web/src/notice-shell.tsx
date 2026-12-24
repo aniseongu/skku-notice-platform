@@ -220,6 +220,7 @@ export function NoticeShell({ app }: { app: AppController }) {
                   <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" aria-keyshortcuts="/" value={app.query}
                     onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
                   {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>
+                {canPostClub(app) && !app.selecting ? <button type="button" className={`${TEXT_BUTTON} wide-only max-[719px]:hidden whitespace-nowrap`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : null}
                 {app.detailOpen ? null : <button type="button" className={`${!selected ? 'invisible ' : ''}${HEADER_ICON_BUTTON} wide-only max-[719px]:hidden min-[720px]:flex`} aria-label="상세 칸 열기" title="상세 칸 열기"
                   onClick={() => app.setDetail(true)}><Icon name="panel" /></button>}
                 <button type="button" className={HEADER_ICON_BUTTON} aria-label="공지 다시 가져오기" title="공지 다시 가져오기 (R)" aria-keyshortcuts="r"
@@ -283,7 +284,7 @@ export function NoticeShell({ app }: { app: AppController }) {
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
     {app.clubDir.detailId != null ? <ClubDetailSheet app={app} /> : null}
-    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} onSubmit={(form, hasPhotos) => app.submitClub(form, hasPhotos)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
+    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} own={app.clubOwn} onSubmit={(form, hasPhotos) => app.submitClub(form, hasPhotos)} onOfficial={(id, form, hasPhotos) => app.submitOfficialClub(id, form, hasPhotos)} onLoadLast={(id) => app.loadLastClubPost(id)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;
@@ -360,7 +361,7 @@ function settingsModel(app: AppController, pending: boolean) {
     showToast: (message: string) => app.showToast(message),
     questionBlocks: app.questionBlocksModel(),
     isAdmin: app.isAdmin, adminChecked: app.adminChecked, onAdminDenied: app.denyAdmin, authClient,
-    clubDirectory: app, openClubForm: () => app.openClubForm(),
+    clubDirectory: app,
     pending, section: app.settingsSection, openSection: (section: string | null) => app.openSettingsSection(section),
     theme: app.theme, setTheme: (theme: 'auto' | 'light' | 'dark') => app.setTheme(theme),
     canInstall: !!app.install && !isStandalone(), manualInstall: ((mode) => (mode === 'prompt' || mode === 'none' ? null : mode))(installMode(navigator.userAgent, isStandalone(), !!app.install)), install: () => { void app.runInstall(); }, showShortcuts: () => { app.shortcutsOpen = true; },
@@ -465,7 +466,9 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   }
   if (!list.length) {
     // 저장 탭의 게시판 고르기는 위쪽 옵션 줄에 있다(같은 id가 두 번 생기지 않게 여기서는 두지 않는다).
-    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]"><span></span><BoardSelect app={app} /></div>;
+    // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
+    const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
+    const picker = ((app.tab() === 'all' && app.noBoards()) || app.view === 'saved') ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
@@ -492,7 +495,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
         club: ['지금 모집 중인 동아리·학회가 없어요', '새 모집 글이 올라오면 여기에 보여요'],
         saved: ['저장한 공지가 없어요', '공지를 열어 저장하면 여기에 모여요'],
       }[app.tab()];
-      return <Empty title={heading} body={body} />;
+      return <Empty title={heading} body={body} {...(emptyClub ? { action: CLUB_POST, onAction: () => app.openClubForm() } : {})} />;
     })();
     return <>{picker}{note}</>;
   }
@@ -592,11 +595,12 @@ function ViewFilters({ app }: { app: AppController }) {
     <div className={`view-options ${saved ? 'saved-options ' : ''}${VIEW_ROW} justify-between`} role="group" aria-label="공지 보기 조건">
       {/* 두 조건이 다 있어도 선택·정렬과 한 줄에 둔다. 520px 미만에서는 조건 이름을 줄여 한 줄에 들어가게 하고, 그래도 모자라는 아주 좁은 폭에서만 다음 줄로 간다. */}
       <div className={`view-filters flex min-w-0 flex-wrap items-center gap-x-[4px] gap-y-0 min-[520px]:gap-x-[12px]`}>
-        {toggle(unreadWide, !club && (app.gradEnabled() || saved) ? '안 읽음' : unreadWide, unreadWide, app.unreadOnly, () => { app.unreadOnly = !app.unreadOnly; app.listChanged(); remember('view-unread', app.unreadOnly ? '1' : '0'); })}
+        {toggle(unreadWide, club || app.gradEnabled() || saved ? '안 읽음' : unreadWide, unreadWide, app.unreadOnly, () => { app.unreadOnly = !app.unreadOnly; app.listChanged(); remember('view-unread', app.unreadOnly ? '1' : '0'); })}
         {app.gradEnabled() && !club ? toggle('인턴십 충족만', '인턴십 충족', '인턴십 충족만', app.graduationOnly, () => { app.graduationOnly = !app.graduationOnly; app.listChanged(); remember('view-grad', app.graduationOnly ? '1' : '0'); }) : null}
         {saved ? <StatusSelect app={app} /> : null}
       </div>
       <div className={VIEW_ACTIONS}>
+        {canPostClub(app) ? <button type="button" className={`${OPTION_ACTION} min-[720px]:hidden!`} onClick={() => app.openClubForm()}>{CLUB_POST}</button> : null}
         {frozen ? <button type="button" className={`${OPTION_ACTION} font-semibold! text-ink!`} onClick={() => { app.reordering = false; }}>완료</button> : select}
         <SortSelect app={app} />
       </div>
@@ -604,6 +608,9 @@ function ViewFilters({ app }: { app: AppController }) {
   </>;
 }
 
+const CLUB_POST = '공고 올리기';
+/** 로그인한 사람은 누구나 올릴 수 있다. 버튼은 동아리·학회 탭에만 둔다. */
+const canPostClub = (app: AppController) => !!app.authUserId && app.view !== 'settings' && app.tab() === 'club';
 const OPTION_ACTION = `select-trigger ${OPTION_HOVER} -mx-[4px] inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]`;
 const VIEW_ROW = 'flex flex-wrap items-center gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px] min-[720px]:pt-[4px] min-[720px]:pb-0';
 const VIEW_ACTIONS = 'view-actions ml-auto flex items-center gap-[4px] max-[359px]:gap-0';
