@@ -1,5 +1,6 @@
 import { createStore, get, promisifyRequest } from 'idb-keyval';
 import type { Notice, NoticeBody } from './data.ts';
+import { isPrivateBody } from './notice-scope.ts';
 
 type NoticeVersion = Pick<Notice, 'id' | 'changed_at'>;
 type Entry = { version: 1; changedAt: string | null; savedAt: number; body: NoticeBody };
@@ -44,7 +45,7 @@ const timestamp = (body: NoticeBody) => body.fetched_at === null ? -Infinity : D
 
 /** Keep the newest body snapshot on screen; OCR may arrive after its original text. */
 export function mergeBodySnapshot(previous: NoticeBody | null | undefined, incoming: NoticeBody): NoticeBody {
-  if (!previous) return incoming;
+  if (!previous || incoming.body_private) return incoming;
   const oldAt = timestamp(previous), newAt = timestamp(incoming);
   if (Number.isFinite(oldAt) && (!Number.isFinite(newAt) || oldAt > newAt)) return previous;
   const same = Number.isFinite(oldAt) && oldAt === newAt && previous.body === incoming.body
@@ -56,7 +57,7 @@ export function mergeBodySnapshot(previous: NoticeBody | null | undefined, incom
 function bodyValue(value: unknown, id: string): NoticeBody | null {
   if (!value || typeof value !== 'object') return null;
   const body = value as NoticeBody;
-  if (body.id !== id || typeof body.version !== 'number' || !Array.isArray(body.attachments)
+  if (isPrivateBody(id) || body.body_private || body.id !== id || typeof body.version !== 'number' || !Array.isArray(body.attachments)
     || (body.body_status !== undefined && body.body_status !== 'ready')
     || (body.fetched_at !== null && (typeof body.fetched_at !== 'string' || !Number.isFinite(Date.parse(body.fetched_at))))) return null;
   if (!(typeof body.body === 'string' && body.body.trim()) && !(typeof body.body_html === 'string' && body.body_html.trim())

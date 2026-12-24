@@ -94,18 +94,22 @@ export async function loadPublicBody(client: SupabaseClient, sourceId: string, a
   // 신호가 있으면 쿼리 빌더에 달아 시간 초과나 계정 전환 때 요청 자체를 끊는다.
   const limited = <Q,>(query: Q): Q => (signal && typeof (query as { abortSignal?: unknown }).abortSignal === 'function'
     ? (query as unknown as { abortSignal(s: AbortSignal): Q }).abortSignal(signal) : query);
-  const notices = client.from('platform_notices');
-  // 단건 RPC의 원문은 즉시 표시했다. 첨부·이미지 정보만 읽어 덧붙인다.
-  const query = existing
-    ? notices.select('id,attachments,images,fetched_at')
-    : notices.select('id,body,body_html,attachments,images,fetched_at');
-  const bodyPending = limited(query.eq('id', id)).maybeSingle();
+  // 본문은 RPC로만 읽는다(비공개 공고는 서버가 비워 보낸다).
+  // 단건 RPC의 원문을 이미 표시했으면 첨부·이미지 정보만 골라 받는다.
+  const query = client.rpc('get_notice_body', { p_id: id }).select(existing
+    ? 'id,attachments,images,fetched_at,body_private'
+    : 'id,body,body_html,attachments,images,fetched_at,body_private');
+  const bodyPending = limited(query).maybeSingle();
   const ocrPending = Promise.resolve(limited(client.from('platform_notice_images').select('image_url,platform_ocr_cache(extracted_text)')
     .eq('notice_id', id).eq('status', 'ready')).limit(3)).catch(() => null);
   const bodyResult = await bodyPending;
   const { error } = bodyResult;
-  const data = bodyResult.data as Pick<NoticeBody, 'id' | 'attachments' | 'images' | 'fetched_at'>
+  const data = bodyResult.data as unknown as Pick<NoticeBody, 'id' | 'attachments' | 'images' | 'fetched_at' | 'body_private'>
     & Partial<Pick<NoticeBody, 'body' | 'body_html'>> | null;
+  if (!error && data?.body_private) {
+    return { version: 1, id: data.id, summary: null, body: null, body_html: null, body_private: true, body_status: 'ready',
+      attachments: [], images: [], body_from_image: false, ocr_text: [], fetched_at: data.fetched_at };
+  }
   if (error || !data || !data.fetched_at) return existing ?? null;
   const body: NoticeBody = { version: 1, id: data.id, summary: null, body: existing ? existing.body : data.body ?? null, body_html: existing ? existing.body_html : data.body_html,
     body_status: 'ready', attachments: data.attachments, images: data.images,

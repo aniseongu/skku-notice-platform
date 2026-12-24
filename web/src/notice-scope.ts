@@ -6,6 +6,11 @@ interface ScopeNotice { deadline: string | null; expires_at?: string | null }
  * 저장해 둔 공지는 저장 탭에 그대로 남는다. 자소설닷컴은 이용약관에 따라 허락 전에는 수집하지 않는다. */
 export const PAUSED_SOURCES: ReadonlySet<string> = new Set<string>(['jasoseol-intern']);
 
+/** 본문·사진·첨부를 화면에 주지 않는 출처(platform_sources.body_private와 같게 둔다).
+ * 서버가 이미 가려서 보내고, 여기서는 예전에 기기에 남은 사본을 쓰지 않으려고 본다. */
+export const PRIVATE_BODY_SOURCES: ReadonlySet<string> = new Set(['linkareer-intern', 'jasoseol-intern']);
+export const isPrivateBody = (noticeId: string): boolean => PRIVATE_BODY_SOURCES.has(noticeId.slice(0, noticeId.indexOf('/')));
+
 /** 공지가 어느 보기에 속하는지: 동아리·학회 > 현장실습 > 인턴 공고(외부) > 성대 공지. 동아리·학회 글은 성대 공지에 섞이지 않는다. */
 export type NoticeKind = 'all' | 'intern' | 'coop' | 'club';
 export function noticeKind(source: ScopeSource | undefined): NoticeKind {

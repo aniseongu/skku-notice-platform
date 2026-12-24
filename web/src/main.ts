@@ -8,6 +8,7 @@ import { startErrorReporting } from './error-report';
 
 import { saveWorkerConfig } from './notice-prefetch';
 import { markUpdateReady, safeToSwapSilently, setUpdatePhase, swapServiceWorker, updateAvailable, updatePhase, type SwapResult } from './app-update';
+import { purgePrivateCaches } from './private-cache';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Application root is missing');
@@ -22,6 +23,7 @@ window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   try { (document.querySelector('notice-app') as unknown as { prepareReload?: () => boolean } | null)?.prepareReload?.(); } catch { /* 못 남기면 목록으로 열린다 */ }
 });
+void purgePrivateCaches();
 if (authClient) saveWorkerConfig(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY);
 
 // 폼마다 저장 여부가 다르므로 지금 남아 있는 입력으로 판단한다. 검색어는 화면 상태와 함께 복원한다.

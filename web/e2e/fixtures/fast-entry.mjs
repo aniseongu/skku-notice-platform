@@ -105,8 +105,11 @@ export async function fastEntryFixture(page, options = {}) {
           result = [first, extra, ...(settings.additionalNotices ?? [])];
           break;
         }
-        const body = id === first.id ? '목록 공지 본문이에요.' : sharedBody;
-        result = [{ id, body, body_html: `<p>${body}</p>`, attachments: [], images: [], fetched_at: new Date().toISOString() }];
+        break;
+      }
+      case 'get_notice_body': {
+        const body = arguments_.p_id === first.id ? '목록 공지 본문이에요.' : sharedBody;
+        result = [{ id: arguments_.p_id, body, body_html: `<p>${body}</p>`, attachments: [], images: [], fetched_at: new Date().toISOString(), body_private: false }];
         break;
       }
       case 'get_public_notice': {

@@ -107,7 +107,7 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   const docTitle = notice ? `${escapeHtml(notice.title.length > 80 ? `${notice.title.slice(0, 79)}…` : notice.title)} · 성공` : SITE_TITLE;
   out = out.replace(/<title>[^<]*<\/title>/, () => `<title>${docTitle}</title>`);
   const title = notice?.title ?? '성균관대 공지와 인턴 알림, 성공';
-  const text = notice?.body ?? (notice ? '' : SITE_DESCRIPTION);
+  const text = notice?.body ?? (notice ? (notice.body_private ? '자세한 내용은 원문에서 확인해 주세요' : '') : SITE_DESCRIPTION);
   const source = notice ? `<p class="${NOTE_TEXT}">${escapeHtml(notice.source_name)}${notice.posted_on ? ` · ${escapeHtml(notice.posted_on)}` : ''}</p>` : '';
   const dueMatch = notice?.deadline && /^(\d{4})-(\d{2})-(\d{2})/.exec(notice.deadline);
   const facts = notice ? [dueMatch ? `마감 ${Number(dueMatch[2])}월 ${Number(dueMatch[3])}일` : '', notice.category ?? ''].filter(Boolean) : [];

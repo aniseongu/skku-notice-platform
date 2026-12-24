@@ -159,6 +159,7 @@ const embeddedImageRef = (url: string): boolean =>
   /^https:\/\/tollgate\.skku\.edu\/main\/board\/notice\/view\.do\?encBbsSeq=[0-9a-f]{32}#embedded-image-[0-9a-f]{16}$/.test(url);
 
 function Body({ body: rawBody, heading = '본문', media = {} }: { body: NoticeBody; heading?: string; media?: MediaUrls }) {
+  if (rawBody.body_private) return <p className={NOTE}>자세한 내용은 원문에서 확인해 주세요</p>;
   const empty = !readable(rawBody.body) && !readable(rawBody.body_html) && !hasPastedImage(rawBody.body_html);
   const body: NoticeBody = empty ? { ...rawBody, body: '', body_html: null } : rawBody;
   if (!body.body && !body.body_html && !body.images?.length && body.body_status !== 'ready') {

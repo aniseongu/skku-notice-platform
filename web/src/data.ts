@@ -58,6 +58,8 @@ export interface NoticeBody {
   summary: string | null;
   summary_status?: 'ready' | 'failed' | 'pending';
   body: string | null;
+  /** 본문을 화면에 주지 않는 공고. 원문 안내 한 줄만 보인다. */
+  body_private?: boolean;
   body_status?: 'pending' | 'retrying' | 'unavailable' | 'ready';
   // type, size는 D-016에 추가된 필드(형식, 크기 글자). 없을 수 있다. 첨부는 학교 다운로드 주소로 바로 받는다.
   attachments: { name: string; url: string; type?: string; size?: string | null }[];

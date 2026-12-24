@@ -6,6 +6,9 @@ set local lock_timeout = '3s';
 
 alter table public.platform_sources add column if not exists body_private boolean not null default false;
 alter table public.platform_notices add column if not exists body_purged_at timestamptz;
+-- 30분마다 도는 정리가 표 전체를 읽지 않게, 아직 지우지 않은 글을 출처·마감으로 찾는다.
+create index if not exists platform_notices_unpurged_idx
+  on public.platform_notices (source_id, deadline) where body_purged_at is null;
 update public.platform_sources set body_private = true where id in ('linkareer-intern', 'jasoseol-intern');
 
 -- 워커가 출처 행을 처음 만들어도 비공개다. 이미 있는 행의 upsert는 이 열을 보내지 않아 값이 남는다.
