@@ -2623,7 +2623,7 @@ export class AppController extends Reactive {
     if (!ask) return;
     const epoch = this.subscriptionsEpoch;
     void this.loadClubPosts().then(() => {
-      if (this.isCurrentAccount(userId, epoch) && this.clubOnly && !this.clubPosts.rows.length) this.openClubForm();
+      if (this.isCurrentAccount(userId, epoch) && this.clubOnly && this.clubPosts.status === 'ready' && !this.clubPosts.rows.length) this.openClubForm();
     });
   }
   /** 첫 설정의 "모집 공고만 올릴래요". */
@@ -3719,7 +3719,13 @@ export class AppController extends Reactive {
   /** 설정 › 동아리·학회의 "내가 올린 글". 그 쪽에 들어갈 때만 읽는다. 확인 전인 글은 게시판에 없어 여기서만 보인다. */
   clubPosts: ClubPostsState = { status: 'idle', rows: [] };
   private clubPostsSeq = 0;
-  async loadClubPosts(): Promise<void> {
+  private clubPostsLatest: Promise<void> | undefined;
+  /** 읽는 사이에 다시 불렀으면 그 최신 요청이 끝날 때까지 기다린다. */
+  loadClubPosts(): Promise<void> {
+    const run: Promise<void> = this.fetchClubPosts().then(() => (this.clubPostsLatest === run ? undefined : this.clubPostsLatest));
+    return (this.clubPostsLatest = run);
+  }
+  private async fetchClubPosts(): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) return;
     const seq = ++this.clubPostsSeq;

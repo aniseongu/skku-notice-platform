@@ -253,8 +253,12 @@ test('리뷰 1·6: 운영진이 풀린 뒤 승인하면 일반 회원 글, 검�
   await db.query('delete from public.club_operators');
   const nid = await approve(db, first, (await row(db, first)).version);
   assert.deepEqual(await meta(db, nid), { official: false, origin: 'submitted' });
-  await approve(db, edited, (await row(db, edited)).version);
-  assert.deepEqual(await meta(db, open), { official: false, origin: 'submitted' });
+  // 공개 중인 공식 글의 수정본은 올릴 수 없고 돌려보내기만 된다.
+  const before = (await notice(db, open)).body;
+  await assert.rejects(approve(db, edited, (await row(db, edited)).version), /club_not_operator/);
+  assert.equal((await meta(db, open)).official, true);
+  assert.equal((await notice(db, open)).body, before);
+  await reject(db, edited, (await row(db, edited)).version);
   await db.close();
 });
 
@@ -329,5 +333,69 @@ test('리뷰 7: 관리자 본인 글도 확인 알림, 숨긴 글의 수정본�
   const plain = await submit(db, other, { name: '보통동아리', apply: 'https://forms.gle/abc123' });
   assert.equal((await row(db, linked)).flagged, (await rows(db, "select public.club_flag_reason('https://forms.gle/church123') r"))[0].r !== null);
   assert.equal((await row(db, plain)).flagged, false);
+  await db.close();
+});
+
+test('가장자리 1: 운영진 A의 공개 글은 해제된 운영진 B의 수정본으로 바뀌지 않는다', async () => {
+  const db = await build(), club = await clubRow(db), deadline = soon(20);
+  await operate(db, club);
+  await db.query('insert into public.club_operators(club_id,user_id) values ($1,$2)', [club, other]);
+  const open = await official(db, operator, club, { deadline, body: 'A의 글' });
+  const ref = await official(db, other, club, { deadline, body: '교회에서 모여요' });
+  assert.match(ref, /^review\//);
+  await db.query('delete from public.club_operators where user_id=$1', [other]);
+  await assert.rejects(approve(db, ref, (await row(db, ref)).version), /club_not_operator/);
+  assert.equal((await meta(db, open)).official, true);
+  assert.equal((await notice(db, open)).body, '모집해요\n\nA의 글');
+  await db.close();
+});
+
+test('가장자리 3: 돌려보낸 공식 글의 사진은 다시 올린 글에 붙지 않고 정리 대상이 된다', async () => {
+  for (const published of [false, true]) {
+    const db = await build(), club = await clubRow(db), deadline = soon(20);
+    await operate(db, club);
+    const open = published ? await official(db, operator, club, { deadline, body: '처음' }) : null;
+    const ref = await official(db, operator, club, { deadline, body: '교회 행사' });
+    const path = await attach(db, operator, ref);
+    await reject(db, ref, (await row(db, ref)).version, 'religion_politics');
+    const nid = await official(db, operator, club, { deadline, body: '평범한 모집' });
+    if (published) assert.equal(nid, open);
+    assert.match(nid, /^club-campus\//);
+    assert.ok(!(await notice(db, nid)).images?.length);
+    assert.deepEqual(await readable(db, other, path), { object: 0, row: 0 });
+    assert.deepEqual(await rows(db, 'select notice_id, pending_id, public.club_media_stale(m) stale from public.club_media m'),
+      [{ notice_id: null, pending_id: null, stale: true }]);
+    await db.close();
+  }
+});
+
+test('가장자리 4: 마감하면 대기 수정본이 없어지고, 다른 길로 닫힌 글의 수정본은 올라가지 않는다', async () => {
+  const db = await build();
+  const nid = await publish(db, writer);
+  const ref = await edit(db, writer, nid, { body: '대기 중 수정' });
+  const version = (await row(db, ref)).version;
+  await db.query('delete from public.club_owner_alerts');
+  await as(db, writer, () => db.query('select public.club_close_recruitment($1)', [nid]));
+  assert.deepEqual(await queue(db), []);
+  assert.deepEqual(await rows(db, 'select 1 from public.club_admin_alerts where notice_id=$1', [ref]), []);
+  await assert.rejects(approve(db, ref, version), /club_changed/);
+  const next = await publish(db, writer, { name: '사진동아리' });
+  const waiting = await edit(db, writer, next, { name: '사진동아리', body: '대기' });
+  await db.query('delete from public.club_owner_alerts');
+  await db.query("update public.notice_club_meta set closed_at=now(), closed_via='admin' where notice_id=$1", [next]);
+  await assert.rejects(approve(db, waiting, (await row(db, waiting)).version), /club_closed/);
+  assert.deepEqual(await rows(db, 'select 1 from public.club_owner_alerts'), []);
+  await db.close();
+});
+
+test('가장자리 4: 소개·모집 글 기록이 없는 옛 글을 바꾸지 않고 저장하면 수정 대기가 생기지 않는다', async () => {
+  const db = await build();
+  const nid = await publish(db, writer);
+  await db.query('update public.club_submissions set summary=null, story=null where notice_id=$1', [nid]);
+  const [post] = await mine(db, writer);
+  const deadline = post.deadline.toISOString();
+  for (const body of [post.story, null]) assert.equal(await edit(db, writer, nid, { deadline, summary: null, body }), nid);
+  assert.deepEqual(await queue(db), []);
+  assert.match(await edit(db, writer, nid, { deadline, summary: null, body: '바뀐 글' }), /^review\//);
   await db.close();
 });

@@ -1015,7 +1015,7 @@ function PendingClubRow({ row }: { row: PendingClubPost }) {
     setBusy(false);
     if (failed) {
       const text = failed.message ?? '';
-      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
+      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_not_operator') ? '올린 사람이 이제 운영진이 아니에요. 돌려보내 주세요' : text.includes('club_closed') ? '마감한 글이에요. 돌려보내 주세요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
       if (!text.includes('club_changed')) return;
     }
     void queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY });

@@ -147,6 +147,9 @@ begin
     select id into rid from public.club_pending where notice_id = p_notice_id for update;
   end if;
   rid := coalesce(rid, 'review/' || nextval('public.club_submission_seq'));
+  -- 돌려보낸 공식 글의 행을 다시 쓰면 거절된 사진은 떼어 정리 대상으로 둔다(확인 없이 공개되지 않게).
+  update public.club_media m set pending_id = null from public.club_pending w
+   where w.id = rid and w.status = 'rejected' and w.official and m.pending_id = w.id;
   insert into public.club_pending as p (id, notice_id, submitted_by, official, club_id, club_name, category, deadline, always_open,
                                         apply_url, instagram_url, summary, story, title, flagged)
   values (rid, p_notice_id, p_user, p_official, p_club, p_name, p_category, (f->>'deadline')::timestamptz, (f->>'always')::boolean,
@@ -352,7 +355,7 @@ create or replace function public.club_edit_post(
 language plpgsql security definer set search_path = '' as $$
 declare
   u uuid := auth.uid(); w public.club_pending; cur record; f jsonb; flag text; v_name text; cat text; rid text; nid text; same boolean;
-  matched bigint;
+  matched bigint; old_story text; new_story text;
 begin
   if u is null then
     raise exception 'club_auth_required' using errcode = '42501';
@@ -397,7 +400,7 @@ begin
   end if;
 
   perform 1 from public.platform_notices where id = p_ref for update;
-  select n.title, m.club_id, m.category, m.official, m.apply_url, m.instagram_url, m.ends_at, m.always_open, s.summary, s.story, s.club_name
+  select n.title, m.club_id, m.category, m.official, m.apply_url, m.instagram_url, m.ends_at, m.always_open, s.summary, s.story, s.club_name, n.body
     into cur
     from public.platform_notices n join public.notice_club_meta m on m.notice_id = n.id
     join public.club_submissions s on s.notice_id = n.id
@@ -410,9 +413,16 @@ begin
     perform public.club_require_operator(cur.club_id);
   end if;
   f := public.club_pack(p_deadline, p_always_open, p_apply_url, p_instagram_url, p_summary, p_body, p_title, cur.ends_at);
+  old_story := cur.story; new_story := f->>'story';
+  if cur.summary is null and cur.story is null then
+    -- 소개·모집 글 기록이 없는 옛 글은 club_my_posts가 본문을 모집 글로 보여 준다. 그대로거나 비워 보내면 달라진 것이 아니다.
+    old_story := nullif(cur.body, '사진과 함께 올린 모집 글이에요');
+    if char_length(old_story) <= 3000 then old_story := public.club_story(old_story); end if;
+    new_story := coalesce(new_story, old_story);
+  end if;
   same := not coalesce(p_photos, false) and coalesce(f->>'title', cur.title) = cur.title
-    and row(cur.ends_at, cur.always_open, cur.apply_url, cur.instagram_url, coalesce(cur.summary, ''), cur.story)
-        is not distinct from row((f->>'deadline')::timestamptz, (f->>'always')::boolean, f->>'apply', f->>'insta', f->>'summary', f->>'story');
+    and row(cur.ends_at, cur.always_open, cur.apply_url, cur.instagram_url, coalesce(cur.summary, ''), old_story)
+        is not distinct from row((f->>'deadline')::timestamptz, (f->>'always')::boolean, f->>'apply', f->>'insta', f->>'summary', new_story);
   if same then
     -- 공개 중인 내용으로 되돌렸으면 기다리던 수정본은 없앤다.
     delete from public.club_pending where notice_id = p_ref and submitted_by = u;
@@ -495,6 +505,10 @@ begin
   if m.closed_at is not null then
     return;
   end if;
+  -- 마감한 글의 대기 수정본은 없앤다(나중에 승인돼 "올라갔어요"가 가지 않게).
+  perform 1 from public.platform_notices where id = p_notice_id for update;
+  delete from public.club_admin_alerts where notice_id in (select w.id from public.club_pending w where w.notice_id = p_notice_id);
+  delete from public.club_pending where notice_id = p_notice_id;
   update public.notice_club_meta set closed_at = now(), closed_via = case when m.official then 'operator' else 'author' end
    where notice_id = p_notice_id;
   perform public.club_audit('close', m.club_id, p_notice_id, u);
@@ -573,14 +587,21 @@ begin
        where n.id = w.notice_id and n.source_id in ('club-campus', 'club-federation')) then
     raise exception 'club_not_available' using errcode = 'P0001';
   end if;
+  -- 관리자나 마감 작업이 닫은 글의 수정본은 올리지 않는다. 마감일을 늘리는 수정은 아직 닫히지 않은 글에만 된다.
+  if exists (select 1 from public.notice_club_meta m
+              where m.notice_id = w.notice_id and (m.closed_at is not null or (m.ends_at <= now() and w.deadline <= now()))) then
+    raise exception 'club_closed' using errcode = 'P0001';
+  end if;
   -- 사진을 올리는 중이면 빠진 채 공개되지 않게 기다린다. 10분 넘게 확정되지 않은 이름은 버려진 것으로 본다.
   if exists (select 1 from public.club_media c where c.pending_id = w.id and c.confirmed_at is null and c.created_at > now() - interval '10 minutes') then
     raise exception 'club_uploading' using errcode = 'P0001';
   end if;
-  -- 그사이 운영진이 아니게 됐으면 일반 회원의 글로 올린다.
+  -- 그사이 운영진이 아니게 됐으면: 새 글은 일반 회원의 글로 올리고, 공개 중인 공식 글의 수정본은 올리지 않는다(돌려보내기만).
   if w.official and not exists (select 1 from public.club_operators o where o.club_id = w.club_id and o.user_id = w.submitted_by) then
+    if w.notice_id is not null then
+      raise exception 'club_not_operator' using errcode = 'P0001';
+    end if;
     update public.club_pending set official = false where id = w.id;
-    update public.notice_club_meta set official = false, origin = 'submitted' where notice_id = w.notice_id;
   end if;
   nid := public.club_publish(w.id);
   delete from public.club_admin_alerts where notice_id = p_ref;
