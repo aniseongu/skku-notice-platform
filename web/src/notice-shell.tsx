@@ -25,6 +25,7 @@ import { ClubDetailSheet } from './club-directory';
 import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
+import { useScrollBars } from './scroll-bars';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
 import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
@@ -133,6 +134,10 @@ export function NoticeShell({ app }: { app: AppController }) {
   }, [app.authUserId]);
   const boardRequestNotice = useBoardRequestNotice(app, accountReady ? app.authUserId : null);
 
+  // 선택, 검색, 창, 첫 설정 중에는 막대를 물리지 않는다. 탭·상세·거르기가 바뀌면 다시 보인다.
+  useScrollBars(app.view === 'settings' || app.selecting || Boolean(app.query) || app.inboxOpen || onboarding,
+    [app.view, app.sharedDetail, app.openedId, app.keyword, app.board, app.coopKind, app.clubKind, app.unreadOnly, app.graduationOnly].join('|'));
+
   if (!app.authReady) return <LoginStatus />;
   // 모집 공고만 올리러 온 사람에게는 첫 설정 대신 올리기 화면을 보인다. 뜻을 아직 옮기지 못한 첫 그림에는 첫 설정이 비치지 않게 한다.
   if (app.clubOnly && !app.gated) return <ClubOnlyScreen app={app} />;
@@ -210,7 +215,7 @@ export function NoticeShell({ app }: { app: AppController }) {
         {!usesDetailPane && missing ? <><ReadingHeader onBack={app.closeSharedDetail} />{missing}</> : null}
         {(!mobileReading || shared) ? <div className={mobileReading ? 'hidden' : 'contents'}>
           <div className="navigation-head contents">
-            <header className={`${TOPBAR} ${settings ? TOPBAR_SETTINGS : TOPBAR_FEED}`}>
+            <header className={`${TOPBAR} ${settings ? TOPBAR_SETTINGS : `${TOPBAR_FEED} ${BAR_TOP}`}`}>
               {drawerMode ? <button type="button" className={`${HEADER_ICON_BUTTON} max-[719px]:hidden! min-[1080px]:hidden! -ml-[8px]`} aria-label="메뉴 열기" aria-expanded={drawerOpen} onClick={() => setDrawer(true)}><MenuIcon /></button> : null}
               {settings ? <button type="button" className={`${HEADER_ICON_BUTTON} narrow-only back -ml-[12px] min-[720px]:hidden!`} aria-label={app.settingsSection && !app.settingsLeavesDirectly ? '설정으로 돌아가기' : '설정 닫기'} onClick={app.backSettings}><Icon name="back" /></button> : null}
               {settings ? null : <Brand className="brand-mark narrow-only min-[720px]:hidden! mr-[8px] h-[36px] w-[36px] flex-none text-accent" />}
@@ -418,7 +423,9 @@ function inboxModel(app: AppController, goNotifications: () => void): InboxModel
 }
 
 // 상단 바. 휴대폰은 위에 붙는 한 줄(홈 목록은 바탕과 같은 면에 선 없음), 720px부터는 64px 머리 줄이다.
-const TOPBAR_FEED = 'feed-topbar max-[719px]:relative max-[719px]:top-auto max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
+const TOPBAR_FEED = 'feed-topbar max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
+// 휴대폰 목록에서 아래로 내리면 위 막대만 물러나고 조금 올리면 바로 나온다(scroll-bars.ts). 아래 탭 막대는 늘 눌 수 있게 둔다.
+const BAR_TOP = 'max-[719px]:transition-[translate,box-shadow] max-[719px]:duration-200 motion-reduce:transition-none! max-[719px]:has-[:focus-visible]:translate-y-0! max-[719px]:[html[data-bars=float]_&]:shadow-[0_1px_0_var(--line)] max-[719px]:[html[data-bars=hidden]_&]:-translate-y-full';
 // 설정은 전체 폭을 쓰므로 닫기 단추는 머리 줄의 오른쪽 끝(내용 오른쪽 끝선)에 둔다.
 const TOPBAR_SETTINGS = '';
 const TOPBAR_TEXT = 'topbar-text min-w-0 flex-1 min-[720px]:min-w-[88px]';

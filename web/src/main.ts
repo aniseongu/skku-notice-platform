@@ -148,6 +148,10 @@ window.addEventListener('vite:preloadError', (event) => {
   trySilentSwap();
 });
 
+// iOS Safari는 터치 처리기가 있어야 :active(눌림 색)를 그린다. 탭 강조색은 껐으므로(base.css) 빈 처리기를 하나 둔다.
+// https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/AdjustingtheTextSize/AdjustingtheTextSize.html
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 // 터치 기기: 스크롤하는 동안에만 스크롤바를 보인다(styles/platform.css의 [data-scrolling]). 마우스는 :hover가 맡는다.
 {
   const timers = new WeakMap<Element, number>();
