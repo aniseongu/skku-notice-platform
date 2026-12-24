@@ -1,7 +1,7 @@
 // 공유 링크 미리보기용 메타 삽입. Pages Functions(functions/index.ts)가 쓴다. 규칙은 스킬 share-deeplink-preview.
 // 이 파일은 onRequest*를 내보내지 않으므로 라우트가 되지 않는다.
 
-export interface ShareNotice {
+export interface ShareNotice { body_private?: boolean;
   title: string; source_name: string; deadline: string | null;
   body?: string; url?: string; posted_on?: string; category?: string;
 }

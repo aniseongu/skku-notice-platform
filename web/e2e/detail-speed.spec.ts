@@ -44,9 +44,9 @@ test('reload uses its own persisted body before a held refresh, then updates and
     localStorage.setItem('platform:user:A:detail', '0');
   });
   const held = gate(); let block = false;
-  await page.route('**/rest/v1/platform_notices**', async route => {
+  await page.route('**/rest/v1/rpc/get_notice_body**', async route => {
     const request = route.request(), url = new URL(request.url());
-    if (request.method() !== 'GET' || url.searchParams.get('id') !== `eq.${id}` || !url.searchParams.get('select')?.includes('body')) return route.fallback();
+    if (request.method() !== 'POST' || request.postDataJSON()?.p_id !== id || !url.searchParams.get('select')?.includes('body')) return route.fallback();
     if (block) await held.promise;
     const body = block ? '뒤에서 새로 받은 본문이에요.' : '기기에 보관한 본문이에요.';
     await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
@@ -93,8 +93,8 @@ test('a prefetched push body paints immediately and is replaced by the current s
     });
     db.close();
   }, id);
-  await page.route('**/rest/v1/platform_notices**', async route => {
-    if (route.request().method() === 'GET') await held.promise;
+  await page.route(/\/rest\/v1\/(platform_notices|rpc\/get_notice_body)/, async route => {
+    if (route.request().method() !== 'OPTIONS') await held.promise;
     await route.fallback();
   });
   const rich = page.locator('notice-detail-screen .rich');

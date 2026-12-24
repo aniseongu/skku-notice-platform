@@ -4,7 +4,7 @@
 import json
 import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import unquote, urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser
@@ -24,7 +24,6 @@ LK_LIST = (
 )
 # 출처: https://github.com/hg111911190-sketch/skku-notice/blob/main/jobs.py (linkareer_detail)
 LK_DETAIL = "query($id:ID!){activity(id:$id){id detailText{text}}}"
-JSS_CAL = "https://jasoseol.com/employment/calendar_list.json"
 
 EXTERNAL_DETAIL_WINDOW = timedelta(days=45)
 EXTERNAL_DETAILS_PER_RUN = 5
@@ -68,38 +67,7 @@ def linkareer(post: Post, now: datetime, source_id: str = "linkareer") -> list[P
     return postings
 
 
-def jasoseol(post: Post, now: datetime, source_id: str = "jasoseol") -> list[Posting]:
-    def iso(moment: datetime) -> str:
-        return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-    window = {"start_time": iso(now - timedelta(days=30)), "end_time": iso(now + timedelta(days=90))}
-    data = post(JSS_CAL, window, {})
-    employment = data["employment"]
-    if not isinstance(employment, list):
-        raise ValueError("invalid jasoseol list")
-    chosen = {}
-    for item in employment:
-        divisions = {part.get("division") for part in item.get("employments") or []}
-        title = item.get("title") or ""
-        end = datetime.fromisoformat(item["end_time"]).astimezone(KST) if item.get("end_time") else None
-        # division 3이 인턴이다(참고 코드). 제목에 인턴이 있는 공고도 받는다.
-        number = _number(item.get("id"))
-        if not number or (3 not in divisions and "인턴" not in title) or (end and end < now):
-            continue
-        chosen[number] = (item, end, number)
-    newest = sorted(chosen.values(), key=lambda entry: entry[0].get("start_time") or "", reverse=True)[:LIMIT]
-    postings = []
-    for item, end, number in newest:
-        start = datetime.fromisoformat(item["start_time"]).astimezone(KST) if item.get("start_time") else now
-        company = item.get("name") or ""
-        title = f"[{company}] {item['title']}" if company and company not in item["title"] else item["title"]
-        postings.append((Notice(source_id, number, title, "인턴",
-                                f"https://jasoseol.com/recruit/{number}", start.date(), False),
-                         end.isoformat() if end else None))
-    return postings
-
-
-COLLECTORS = {"linkareer": linkareer, "jasoseol": jasoseol}
+COLLECTORS = {"linkareer": linkareer}
 
 
 def skku_career_list(html: str, now: datetime, source_id: str) -> list[Posting]:
@@ -166,11 +134,6 @@ def parse_job_detail(html: str, kind: str, article_no: str, url: str) -> Detail:
             if not isinstance(ref, str) or not ref.startswith("ActivityText:"):
                 raise ValueError("invalid detail reference")
             markup = state[ref]["text"]
-        elif kind == "jasoseol":
-            posting = page["initialEmploymentCompany"]
-            if str(posting["id"]) != article_no:
-                raise ValueError("detail id mismatch")
-            markup = posting["content"]
         else:
             raise ValueError("unknown external board")
         if not isinstance(markup, str):
@@ -205,7 +168,7 @@ def recent_posting(posted_on: object, now: datetime) -> bool:
 
 def pick_detail_numbers(listed: list[tuple[str, object]], have: set[str], extra: list[str], now: datetime,
                         limit: int = EXTERNAL_DETAILS_PER_RUN) -> list[str]:
-    """본문을 읽을 글 번호. 서버(run_external_collection)와 Actions 중계가 같은 기준을 쓴다.
+    """본문을 읽을 글 번호.
 
     listed는 (번호, 게시일) 목록 순서. 본문이 없고 최근인 글을 게시일 내림차순(같은 날은 목록 순서 유지)으로
     최대 limit건, 남는 몫은 extra 중 목록에 없는 번호로 채운다.
