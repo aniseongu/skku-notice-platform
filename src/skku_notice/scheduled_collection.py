@@ -21,6 +21,7 @@ from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
     BlockedError,
     FetchError,
+    RestingError,
     fetch_detail,
     fetch_json_post,
     fetch_list,
@@ -67,7 +68,7 @@ HEAVY_NOTICE_COLUMNS = ("body", "body_html", "attachments", "images")
 UNFETCHED_COLUMNS = ",".join((
     "id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
     "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
-    "change_kind", "previous_title",
+    "change_kind", "previous_title", "body_purged_at", "recheck_failed_at",
 ))
 
 
@@ -106,7 +107,8 @@ def _chunks(items: list, size: int):
 SQLSTATES = {"22023", "23503", "23505", "25006", "40001", "40P01", "42501", "53300", "55P03",
              "57014", "57P01", "08000", "08003", "08006"}
 ERROR_KINDS = {
-    StoreError: "StoreError", FetchError: "FetchError", ParseError: "ParseError",
+    StoreError: "StoreError", BlockedError: "BlockedError", RestingError: "RestingError",
+    FetchError: "FetchError", ParseError: "ParseError",
     BoardProbeError: "BoardProbeError", ValueError: "ValueError", TypeError: "TypeError",
     KeyError: "KeyError", OSError: "OSError", yaml.YAMLError: "YAMLError",
 }
@@ -313,7 +315,13 @@ class NoticeStore:
             raise ValueError("invalid source id")
         return self._request("GET", "platform_notices", params={
             "source_id": f"eq.{source_id}", "fetched_at": "is.null", "select": UNFETCHED_COLUMNS,
-            "order": "first_seen.desc", "limit": str(limit)}).json()
+            # 지웠다가 마감이 늘어난 옛 글이 상한 밖으로 밀리지 않게 먼저 읽는다.
+            "order": "body_purged_at.desc.nullslast,first_seen.desc", "limit": str(limit)}).json()
+
+    def mark_body_failed(self, notice_id: str, stamp: str) -> None:
+        """되받기에 실패한 연장 글의 시각을 남긴다(본문을 받으면 DB 트리거가 지운다)."""
+        self._request("PATCH", "platform_notices", params={"id": f"eq.{notice_id}", "fetched_at": "is.null"},
+                      json={"recheck_failed_at": stamp}, headers={"Prefer": "return=minimal"})
 
     def fetched_external_numbers(self, source_id: str, limit: int = 300) -> list[str]:
         """본문을 이미 읽은 이 게시판의 최근 글 번호."""
@@ -872,6 +880,8 @@ RECHECK_GONE_INTERVAL = timedelta(days=7)
 RECHECK_GONE_OVERDUE = timedelta(days=3)
 RECHECK_RECOVERY_POOL = 20
 EXTERNAL_INTERVAL = timedelta(minutes=55)
+REVIVE_RETRY_INTERVAL = timedelta(hours=24)
+EXTERNAL_LEASE = timedelta(hours=2)   # 요청 전에 저장하는 쉼
 
 
 def _when(value: object) -> datetime | None:
@@ -1065,8 +1075,8 @@ def run_external_collection(
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
 
     linkareer가 403·429로 답하면 다음 날(한국 시각) 0시까지 요청하지 않고 실패로 센다.
-    요청하기 전에 "내일까지 쉼"을 먼저 저장하고, 거절이 없었을 때만 지운다. 저장이나 읽기에 실패하면
-    요청하지 않는 쪽으로 남는다.
+    요청하기 전에 2시간 쉼을 먼저 저장하고, 거절이 없으면 지우고 거절이면 0시까지 늘린다.
+    저장이나 읽기에 실패하면 요청하지 않는 쪽으로 남는다(지우거나 늘리지 못하면 2시간 쉼이 남는다).
     """
     sources = [
         s for s in settings["sources"]
@@ -1097,8 +1107,8 @@ def run_external_collection(
             resting = store.rest_until(source_id) if external_api else None
             if resting is not None and now < resting:
                 failed += 1
-                board_failed(failures, source_id, BlockedError("resting"))
-                print(f"{source_id}: 거절 응답을 받아 오늘은 쉬어요", flush=True)
+                board_failed(failures, source_id, RestingError("resting"))
+                print(f"{source_id}: 쉬는 중이라 요청하지 않아요", flush=True)
                 continue
             try:
                 age = now - datetime.fromisoformat(previous_source.get("last_success_at") or "")
@@ -1107,7 +1117,7 @@ def run_external_collection(
             except (TypeError, ValueError):
                 pass
             if external_api:
-                store.set_rest(source_id, _next_kst_midnight(now))
+                store.set_rest(source_id, now + EXTERNAL_LEASE)
                 leased = True
             pace()
             if source["kind"] == "skku-career-intern":
@@ -1164,14 +1174,23 @@ def run_external_collection(
                 )
             # Newest postings without a body first; a failed body stays empty and is retried next run.
             by_number = {r["article_no"]: r for r in rows}
+            unfetched = store.unfetched_external(source_id)
+            purged = {r.get("id") for r in unfetched if r.get("body_purged_at")}
             picked = pick_detail_numbers(
                 [(r["article_no"], r["posted_on"]) for r in rows],
-                {r["article_no"] for r in rows if r["fetched_at"]}, [], now)
+                {r["article_no"] for r in rows if r["fetched_at"] or r["id"] in purged}, [], now)
             waiting = [by_number[number] for number in picked]
             # 목록에서 빠진 뒤에도 본문이 빈 저장 글은 남는 몫으로 다시 읽는다(판정 대기열은 본문이 필요).
             listed_ids = {r["id"] for r in rows}
-            stale = _stale_unfetched(store.unfetched_external(source_id), listed_ids, now)
+            stale = _stale_unfetched(
+                [r for r in unfetched if r.get("id") not in purged], listed_ids, now)
             stale = stale[: EXTERNAL_DETAILS_PER_RUN - len(waiting)]
+            # 지웠다가 마감이 늘어난 글은 새 글이 받고 남은 자리만 쓴다.
+            revived = _revived_due(unfetched, {r["id"]: r for r in rows}, now)
+            revived = revived[: EXTERNAL_DETAILS_PER_RUN - len(waiting) - len(stale)]
+            revived_ids = {r["id"] for r in revived}
+            waiting += [r for r in revived if r["id"] in listed_ids]
+            stale += [r for r in revived if r["id"] not in listed_ids]
             rows.extend(stale)
             waiting = waiting + stale
             # 다시 쓰는 글(바뀌었거나 본문을 받는 글)만 저장된 본문류를 그 글에 한해 읽어 채운다.
@@ -1206,6 +1225,11 @@ def run_external_collection(
                     if isinstance(exc, BlockedError):
                         refused = exc   # 남은 본문은 요청하지 않는다. 받은 목록은 저장하고 그날은 쉰다.
                         break
+                    if row["id"] in revived_ids:
+                        try:
+                            store.mark_body_failed(row["id"], stamp)
+                        except StoreError as error:
+                            detail_failure(row["id"], "실패 기록", error)
             written = [r for r in written if r["id"] not in missing or r.get("fetched_at") == stamp]
             store.upsert("platform_notices", written)
             store.upsert("platform_sources", [{**source_row, "last_success_at": stamp}])
@@ -1221,13 +1245,23 @@ def run_external_collection(
             if isinstance(exc, BlockedError):
                 refused = exc
         finally:
-            if leased and refused is None:
-                try:
-                    store.set_rest(source_id, None)
-                except StoreError as exc:
-                    name = type(exc).__name__
-                    print(f"{source_id}: 쉼 해제 저장 실패, 내일까지 쉬어요 ({name})", flush=True)
+            if leased:
+                until = None if refused is None else max(_next_kst_midnight(now), now + EXTERNAL_LEASE)
+                _save_rest(store, source_id, until)
     return total, failed
+
+
+def _save_rest(store: NoticeStore, source_id: str, until: datetime | None) -> None:
+    """쉼 해제·연장을 저장한다. 한 번 더 해 보고, 안 되면 요청 전에 저장한 짧은 쉼이 남는다."""
+    for attempt in (1, 2):
+        try:
+            store.set_rest(source_id, until)
+            return
+        except StoreError as exc:
+            if attempt == 2:
+                print(f"{source_id}: 쉼 저장 실패 ({type(exc).__name__})", flush=True)
+            else:
+                time.sleep(1)
 
 
 def _next_kst_midnight(now: datetime) -> datetime:
@@ -1243,10 +1277,31 @@ def _first_posted_on(old: dict, listed: date) -> date:
         return listed
 
 
+STALE_KEYS = ("id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned",
+              "deadline", "first_seen", "fetched_at", "body", "body_html", "attachments", "images",
+              "changed_at", "change_kind", "previous_title")
+
+
+def _revived_due(stored: list[dict], listed: dict[str, dict], now: datetime) -> list[dict]:
+    """본문을 지운 뒤 마감이 늘어 다시 받을 글. 게시일 제한은 없고, 실패한 글은 하루에 한 번만.
+
+    목록에 있는 글은 목록의 마감을 본다. 실패한 적 없는 글, 오래전에 실패한 글 순서.
+    """
+    due = []
+    for old in stored:
+        if not old.get("body_purged_at"):
+            continue
+        row = listed.get(old.get("id")) or {k: old.get(k) for k in STALE_KEYS}
+        closes, failed = _when(row.get("deadline")), _when(old.get("recheck_failed_at"))
+        if row.get("fetched_at") or (row.get("deadline") and (closes is None or closes <= now)):
+            continue
+        if failed is not None and now - failed < REVIVE_RETRY_INTERVAL:
+            continue
+        due.append((failed.timestamp() if failed else 0.0, row))
+    return [row for _, row in sorted(due, key=lambda item: item[0])]
+
+
 def _stale_unfetched(stored: list[dict], listed_ids: set[str], now: datetime) -> list[dict]:
-    keep = ("id", "source_id", "article_no", "title", "category", "url", "posted_on", "pinned", "deadline",
-            "first_seen", "fetched_at", "body", "body_html", "attachments", "images", "changed_at",
-            "change_kind", "previous_title")
     today = now.astimezone(KST).date().isoformat()
     out = []
     for old in stored:
@@ -1259,7 +1314,7 @@ def _stale_unfetched(stored: list[dict], listed_ids: set[str], now: datetime) ->
         fresh = seen is not None and now - seen <= timedelta(days=14)
         if not (fresh or _recent(str(old.get("posted_on") or ""), now)):
             continue
-        out.append({k: old.get(k) for k in keep})
+        out.append({k: old.get(k) for k in STALE_KEYS})
     return sorted(out, key=lambda r: (str(r["posted_on"]), str(r["first_seen"])), reverse=True)
 
 

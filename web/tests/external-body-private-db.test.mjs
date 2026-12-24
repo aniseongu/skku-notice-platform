@@ -8,7 +8,7 @@ import { installStorageFixture } from './storage-fixture.mjs';
 const A = '00000000-0000-0000-0000-000000000001';
 const DIR = new URL('../../supabase/migrations/', import.meta.url);
 const REVOKE = '20261226200000_notice_body_column_revoke.sql';
-const SECRET = /PRIVBODY|PRIVHTML|PRIVOCR|PRIVTRANS|priv-image|priv-file/;
+const SECRET = /PRIVBODY|PRIVHTML|PRIVOCR|PRIVTRANS|PRIVTAIL|priv-image|priv-file/;
 const sha = (c) => c.repeat(64);
 
 async function database() {
@@ -84,6 +84,16 @@ test('signed-in and anonymous readers never receive a private body, image, attac
   const db = await database();
   try {
     await applyRevoke(db);
+    // 판정·요약·졸업요건 행이 본문을 길게 옮겨도 뒤쪽 표지는 남지 않는다.
+    const long = `${'긴 업무 설명 '.repeat(8)}PRIVTAIL`;
+    await db.query(`update platform_notices set body = body || ' ' || $1 where id = 'linkareer-intern/1'`, [long]);
+    // 본문이 바뀌면 번역이 지워지므로 다시 넣는다.
+    await db.query(`insert into user_notice_translations(user_id,notice_id,title,body,model) values ($1,'linkareer-intern/1','번역 제목','PRIVTRANS','m')`, [A]);
+    await db.query(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,summary,model) values ($1,'linkareer-intern/1','relevant',$2,$2,'m')`, [A, long]);
+    await db.query(`insert into user_notice_summaries(user_id,notice_id,summary,model) values ($1,'linkareer-intern/1',$2,'m')`, [A, long]);
+    await db.query(`insert into user_notice_graduation_assessments(user_id,notice_id,status,facts) values ($1,'linkareer-intern/1','READY',$2)
+      on conflict (user_id,notice_id) do update set status = 'READY', facts = excluded.facts`,
+      [A, JSON.stringify({ tasks: [long], evidence: [{ field: 'tasks', quote: long }] })]);
     for (const role of ['authenticated', 'anon']) {
       const tables = await sweep(db, role);
       assert.doesNotMatch(JSON.stringify(tables), SECRET, `${role} tables`);
@@ -146,7 +156,7 @@ test('worker queues and the summary input still carry the private body and pictu
   try {
     await applyRevoke(db);
     await db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status) values ('${A}','linkareer-intern/1','PENDING') on conflict do nothing;
-      update platform_notices set title = 'Backend engineering internship program', body = 'PRIVBODY We build Python servers for students across the whole winter term.' where id = 'linkareer-intern/1';
+      update platform_notices set body = 'PRIVBODY We build Python servers for students across the whole winter term.' where id = 'linkareer-intern/1';
       delete from user_notice_translations; set role service_role;`);
     for (const sql of [
       `select body from list_byok_pending('${A}',6) where notice_id = 'linkareer-intern/1'`,
@@ -156,8 +166,6 @@ test('worker queues and the summary input still carry the private body and pictu
       const [row] = await rows(db, sql);
       assert.match(row?.body ?? '', /PRIVBODY[\s\S]*PRIVOCR/, sql);
     }
-    const [translation] = await rows(db, `select body from list_byok_pending_translation('${A}',3) where notice_id = 'linkareer-intern/1'`);
-    assert.match(translation?.body ?? '', /PRIVBODY/);
     assert.match((await rows(db, `select body from platform_notices where id = 'linkareer-intern/1'`))[0].body, /PRIVBODY/);
   } finally { await db.close(); }
 });
@@ -241,5 +249,168 @@ test('the rest state of a refused source is written by the worker only', async (
       await assert.rejects(db.query('select * from platform_source_rest'), /permission denied/);
       await assert.rejects(db.query('update platform_source_rest set blocked_until = null'), /permission denied/);
     }
+  } finally { await db.close(); }
+});
+
+test('the admin status keeps refused and resting boards apart', async () => {
+  const db = await database();
+  await db.exec('set role service_role');
+  await db.query("select public.admin_record_ops_run('crawl', now() - interval '1 minute', now(), $1::jsonb)",
+    [JSON.stringify({ board_failures: { 'linkareer-intern': 'BlockedError', 'other-board': 'RestingError' } })]);
+  await db.exec('reset role');
+  const [row] = (await db.query('select board_failures from public.admin_ops_run_events')).rows;
+  assert.deepEqual(row.board_failures, { 'linkareer-intern': 'BlockedError', 'other-board': 'RestingError' });
+  await db.close();
+});
+
+const ENGLISH = 'We build Python servers for students across the whole winter term and you will join us.';
+const pendingTranslations = async (db) => Object.fromEntries((await rows(db,
+  `select notice_id, body from list_byok_pending_translation('${A}',3)`)).map((r) => [r.notice_id, r.body]));
+// 판정·졸업요건이 끝난 상태에서 남는 대기는 번역뿐이다.
+const waiting = async (db, id) => [
+  (await rows(db, `select notice_ai_waiting('${A}','${id}') as w`))[0].w,
+  (await rows(db, `select 1 from notice_ai_waiting_pairs(array['${A}'::uuid], array['${id}'])`)).length === 1,
+];
+const judged = (db, id) => db.exec(`
+  insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','${id}','relevant','r','m');
+  insert into user_notice_graduation_assessments(user_id,notice_id,status,assessed_at) values ('${A}','${id}','READY',now())
+    on conflict (user_id,notice_id) do update set status = 'READY', assessed_at = now();`);
+
+test('a private posting is translated by its title only, and waits only when the title needs it', async () => {
+  const db = await database();
+  try {
+    await db.exec(`delete from user_notice_translations;
+      update platform_notices set title = 'Backend engineering internship program', body = '${ENGLISH}'
+        where id in ('linkareer-intern/1','cse-notice/3');
+      update platform_notices set body = '${ENGLISH}' where id = 'skku-career-intern/2';`);
+    await judged(db, 'linkareer-intern/1');
+    await db.exec('set role service_role');
+    const queued = await pendingTranslations(db);
+    assert.equal(queued['linkareer-intern/1'], '');
+    assert.equal(queued['cse-notice/3'], ENGLISH);
+    assert.deepEqual(await waiting(db, 'linkareer-intern/1'), [true, true]);
+    // 제목이 한국어면 본문이 영어여도 번역하지도, 기다리지도 않는다.
+    await db.exec(`reset role; update platform_notices set title = '백엔드 인턴 모집' where id = 'linkareer-intern/1'`);
+    await judged(db, 'linkareer-intern/1').catch(() => {});
+    await db.exec('set role service_role');
+    assert.equal((await rows(db, `select is_english from platform_notices where id = 'linkareer-intern/1'`))[0].is_english, false);
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+  } finally { await db.close(); }
+});
+
+test('purging a closed posting never puts it into the translation queue', async () => {
+  const db = await database();
+  try {
+    await db.exec(`delete from user_notice_translations;
+      update platform_notices set title = 'Backend engineering internship program', deadline = now() - interval '1 day'
+        where id = 'linkareer-intern/1';`);
+    await db.exec('set role service_role');
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+    await db.query('select purge_expired_data()');
+    // 본문이 사라지면 영어 글로 바뀌어 보이지만 대기열에는 넣지 않는다.
+    assert.equal((await rows(db, `select is_english from platform_notices where id = 'linkareer-intern/1'`))[0].is_english, true);
+    assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
+  } finally { await db.close(); }
+});
+
+const closeAndPurge = async (db) => {
+  await db.exec(`update platform_notices set deadline = now() - interval '1 day' where id = 'linkareer-intern/1'; set role service_role;`);
+  await db.query('select purge_expired_data()');
+  await db.exec('reset role');
+};
+const gradRow = async (db) => (await rows(db, `select status, facts, assessed_at, updated_at from user_notice_graduation_assessments
+  where notice_id = 'linkareer-intern/1'`))[0];
+const readyRow = (db, status) => db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status,facts,assessed_at)
+  values ('${A}','linkareer-intern/1','${status}','{"organization_name":"회사"}', now() - interval '1 day')
+  on conflict (user_id,notice_id) do update set status = excluded.status, facts = excluded.facts, assessed_at = excluded.assessed_at`);
+
+test('a purged posting is not requeued and its delta cursor does not move', async () => {
+  const db = await database();
+  try {
+    await readyRow(db, 'READY');
+    await closeAndPurge(db);
+    const before = await gradRow(db);
+    await db.exec(`set role service_role; update user_notice_graduation_assessments set status = 'PENDING' where notice_id = 'linkareer-intern/1'; reset role;`);
+    const after = await gradRow(db);
+    assert.equal(after.status, 'READY');
+    assert.deepEqual(after.updated_at, before.updated_at);
+    assert.ok(after.assessed_at > before.assessed_at);
+    await db.exec('set role service_role');
+    assert.equal((await rows(db, `select requeue_graduation_matching('백엔드') as n`))[0].n, 0);
+  } finally { await db.close(); }
+});
+
+test('a request still pending at purge time keeps the earlier facts', async () => {
+  const db = await database();
+  try {
+    await readyRow(db, 'PENDING');
+    await closeAndPurge(db);
+    const row = await gradRow(db);
+    assert.equal(row.status, 'READY');
+    assert.equal(row.facts.organization_name, '회사');
+  } finally { await db.close(); }
+});
+
+test('an extended deadline fetches the body again without dropping earlier judgments', async () => {
+  const db = await database();
+  try {
+    await db.exec(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','linkareer-intern/1','relevant','r','m')`);
+    await closeAndPurge(db);
+    await db.exec('set role service_role');
+    const row = async () => (await rows(db, `select fetched_at, body_purged_at from platform_notices where id = 'linkareer-intern/1'`))[0];
+    await db.exec(`update platform_notices set deadline = now() - interval '2 days' where id = 'linkareer-intern/1'`);
+    assert.notEqual((await row()).fetched_at, null);
+    await db.exec(`update platform_notices set deadline = now() + interval '10 days', fetched_at = fetched_at where id = 'linkareer-intern/1'`);
+    assert.equal((await row()).fetched_at, null);
+    assert.equal((await rows(db, `select 1 from list_byok_pending_translation('${A}',3) where notice_id = 'linkareer-intern/1'`)).length, 0);
+    await db.exec(`update platform_notices set body = 'PRIVBODY 다시 받은 본문', fetched_at = now() where id = 'linkareer-intern/1'`);
+    assert.equal((await row()).body_purged_at, null);
+    assert.equal((await rows(db, `select 1 from user_notice_judgments where notice_id = 'linkareer-intern/1'`)).length, 1);
+    // 다시 마감되면 또 지운다.
+    await db.exec(`update platform_notices set deadline = now() - interval '1 day' where id = 'linkareer-intern/1'`);
+    assert.equal((await rows(db, 'select purge_expired_data()'))[0].purge_expired_data.private_bodies, 1);
+  } finally { await db.close(); }
+});
+
+test('the purge looks up closed postings through the partial index', async () => {
+  const db = await database();
+  try {
+    await db.exec(`insert into platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,deadline,body_purged_at)
+      select 'linkareer-intern/' || (100000 + i), 'linkareer-intern', (100000 + i)::text, 't', 'u', current_date, now(), now() - interval '1 day', now()
+      from generate_series(1,3000) i; analyze platform_notices;`);
+    const source = (await rows(db, `select prosrc from pg_proc where proname = 'purge_expired_data'`))[0].prosrc;
+    const query = source.slice(source.indexOf('select n.id from public.platform_notices n'), source.indexOf(') x;'))
+      .replace('greatest(p_limit, 0)', '500');
+    const plan = (await rows(db, `explain ${query}`)).map((r) => r['QUERY PLAN']).join('\n');
+    assert.match(plan, /platform_notices_unpurged_idx/, plan);
+  } finally { await db.close(); }
+});
+
+test('a summary or reason that copies a long run of a private body is stored cut', async () => {
+  const db = await database();
+  try {
+    await applyRevoke(db);
+    const sentence = '서버 개발 인턴은 팀과 함께 결제 시스템의 장애 대응 절차를 문서로 정리하고 자동화 도구를 만듭니다';
+    await db.exec(`update platform_notices set body = 'PRIVBODY ' || E'\\n' || '${sentence}' where id in ('linkareer-intern/1','cse-notice/3')`);
+    const copied = `첫 줄은 짧게 다시 썼어요\n업무: ${sentence}\n12월 28일까지 지원해요`;
+    await db.exec('set role service_role');
+    for (const id of ['linkareer-intern/1', 'cse-notice/3']) {
+      await db.query(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,summary,model) values ($1,$2,'relevant',$3,$4,'m')`,
+        [A, id, sentence, copied]);
+      await db.query(`insert into user_notice_summaries(user_id,notice_id,summary,model) values ($1,$2,$3,'m')`, [A, id, copied]);
+    }
+    const stored = async (table, id) => (await rows(db, `select * from ${table} where notice_id = '${id}'`))[0];
+    for (const table of ['user_notice_judgments', 'user_notice_summaries']) {
+      const lines = (await stored(table, 'linkareer-intern/1')).summary.split('\n');
+      assert.deepEqual([lines[0], lines[2]], ['첫 줄은 짧게 다시 썼어요', '12월 28일까지 지원해요']);
+      assert.ok(lines[1].length <= 40 && lines[1].endsWith('…'), lines[1]);
+      assert.equal((await stored(table, 'cse-notice/3')).summary, copied);
+    }
+    assert.ok((await stored('user_notice_judgments', 'linkareer-intern/1')).reason.length <= 40);
+    assert.equal((await stored('user_notice_judgments', 'linkareer-intern/1')).verdict, 'relevant');
+    // 기존 행도 읽는 쪽에서 긴 인용이 없다(sweep).
+    const swept = await sweep(db, 'authenticated');
+    const out = JSON.stringify(swept);
+    assert.equal(out.split(sentence).length - 1, 3, '학교 공지의 요약 2개와 이유 1개만 남는다');
   } finally { await db.close(); }
 });

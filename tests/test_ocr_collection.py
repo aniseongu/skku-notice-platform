@@ -731,3 +731,29 @@ def test_transient_fetch_failures_are_retried_and_logged(monkeypatch, capsys, ki
     assert store.image is not None
     out = capsys.readouterr().out
     assert f"reason={kind}" in out and "http" not in out.replace(f"reason={kind}", "")
+
+
+@pytest.mark.parametrize("rest,skipped", [
+    ([], False),
+    ([{"blocked_until": None}], False),
+    ([{"blocked_until": "2000-01-01T00:00:00+00:00"}], False),
+    ([{"blocked_until": "2999-01-01T00:00:00+00:00"}], True),
+    (500, True),
+])
+def test_linkareer_images_wait_while_the_collector_rests(rest, skipped):
+    reads = []
+
+    def respond(request):
+        if request.url.path.endswith("platform_source_rest"):
+            reads.append(request.url.path)
+            return httpx.Response(500) if rest == 500 else httpx.Response(200, json=rest)
+        other = "not.like.linkareer-intern" in request.url.params.get("and", "")
+        source = "cse-notice" if other else "linkareer-intern"
+        return httpx.Response(200, json=[{"notice_id": f"{source}/1", "image_url": "u"}])
+
+    store = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(respond)
+    cutoff = datetime(2026, 1, 1, tzinfo=UTC)
+    expected = "cse-notice/1" if skipped else "linkareer-intern/1"
+    assert [store.candidate(cutoff)["notice_id"] for _ in range(2)] == [expected] * 2
+    assert len(reads) == 1

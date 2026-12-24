@@ -58,6 +58,9 @@ class MemoryStore:
         return [r.copy() for r in self.rows.values()
                 if r["source_id"] == source_id and not r.get("fetched_at")]
 
+    def mark_body_failed(self, notice_id, stamp):
+        self.rows[notice_id]["recheck_failed_at"] = stamp
+
     def source(self, source_id):
         return self.sources.get(source_id)
 
@@ -74,7 +77,8 @@ class MemoryStore:
     def upsert(self, table, rows):
         self.writes.append((table, rows))
         for row in rows:
-            (self.sources if table == "platform_sources" else self.rows)[row["id"]] = row.copy()
+            target = self.sources if table == "platform_sources" else self.rows
+            target[row["id"]] = {**target.get(row["id"], {}), **row}   # merge-duplicates는 보낸 열만 바꾼다
 
 
 def test_collect_once_per_board_and_skip_unchanged_details(monkeypatch):
@@ -1206,3 +1210,81 @@ def test_sync_paused_only_patches_rows_whose_flag_differs():
     sent.clear()
     store.sync_paused([])
     assert sent == [("PATCH", "platform_sources", {"paused": "is.true"}, {"paused": False})]
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_an_extended_old_posting_gets_its_purged_body_back(monkeypatch, listed):
+    """본문을 지운 뒤 마감이 연장된 글은 45일이 넘었어도 다시 받는다. 상한은 그대로다."""
+    store = MemoryStore()
+    later, earlier = "2026-11-30T23:59:00+09:00", "2026-11-07T01:00:00+09:00"
+
+    def saved(number, **values):
+        store.rows[f"intern/{number}"] = {
+            "id": f"intern/{number}", "source_id": "intern", "article_no": number, "title": "인턴",
+            "category": "인턴", "url": f"https://x.test/{number}", "posted_on": "2026-08-01", "pinned": False,
+            "first_seen": "2026-08-01T00:00:00+09:00", "fetched_at": None, "deadline": later, **values}
+
+    purged = "2026-09-01T00:00:00+09:00"
+    for n in range(1, 8):
+        saved(str(n), body_purged_at=purged)
+    saved("8", body_purged_at=purged, deadline=earlier)   # 마감이 지남(오늘 새벽)
+    saved("9")                                            # 비운 적 없는 옛 글
+
+    def collect(post, now, source_id):
+        rows = list(store.rows.values()) if listed else []
+        return [(Notice("intern", r["article_no"], "인턴", "인턴", r["url"], date(2026, 8, 1), False),
+                 r["deadline"]) for r in rows]
+
+    monkeypatch.setitem(job.COLLECTORS, "linkareer", collect)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "parse_linkareer_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    asked = []
+    settings = {"sources": [SOURCES[1]], "user_agent": "test", "timeout_seconds": 2}
+    job.run_external_collection(settings, store, NOW,
+                                post=lambda _u, query, _h: asked.append(query["variables"]["id"]))
+    assert len(asked) == job.EXTERNAL_DETAILS_PER_RUN == 5
+    assert set(asked) <= {str(n) for n in range(1, 8)}
+    assert all(store.rows[f"intern/{n}"]["fetched_at"] == NOW.isoformat() for n in asked)
+
+
+def test_a_failing_extended_posting_is_tried_once_a_day_and_new_postings_go_first(monkeypatch):
+    store = MemoryStore()
+
+    def saved(number, **values):
+        store.rows[f"intern/{number}"] = {
+            "id": f"intern/{number}", "source_id": "intern", "article_no": number, "title": "인턴",
+            "category": "인턴", "url": f"https://x.test/{number}", "posted_on": "2026-08-01", "pinned": False,
+            "first_seen": "2026-08-01T00:00:00+09:00", "fetched_at": None, "deadline": None, **values}
+
+    for n in range(1, 6):
+        saved(str(n), body_purged_at="2026-09-01T00:00:00+09:00", posted_on="2026-11-06")
+    fresh: list[str] = []
+
+    def collect(post, now, source_id):
+        return [(Notice("intern", n, "인턴", "인턴", f"https://x.test/{n}", date(2026, 11, 1), False), None)
+                for n in fresh]
+
+    def parse(_data, number, _url):
+        if number.startswith("10"):
+            return SimpleNamespace(body_text="본문", body_html="<p>본문</p>", attachments=(), images=())
+        raise job.ParseError("gone")
+
+    monkeypatch.setitem(job.COLLECTORS, "linkareer", collect)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "parse_linkareer_detail", parse)
+    settings = {"sources": [SOURCES[1]], "user_agent": "test", "timeout_seconds": 2}
+
+    def run(hours):
+        asked = []
+        job.run_external_collection(settings, store, NOW + timedelta(hours=hours),
+                                    post=lambda _u, query, _h: asked.append(query["variables"]["id"]))
+        return asked
+
+    assert sorted(run(0)) == ["1", "2", "3", "4", "5"]
+    assert run(1) == []                      # 실패한 글은 같은 날 다시 요청하지 않는다
+    assert sorted(run(24)) == ["1", "2", "3", "4", "5"]
+    # 하루가 지나 다시 차례가 된 연장 글이 있어도 새 글(게시일이 더 옛날이어도)이 먼저 자리를 받는다.
+    fresh[:] = ["101", "102", "103", "104"]
+    asked = run(48)
+    assert asked[:4] == ["101", "102", "103", "104"] and len(asked) == 5

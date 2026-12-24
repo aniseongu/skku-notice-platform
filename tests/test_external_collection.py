@@ -8,6 +8,7 @@ import pytest
 
 from skku_notice import scheduled_collection as collection
 from skku_notice.fetch import FetchError
+from skku_notice.scheduled_collection import StoreError
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -243,6 +244,60 @@ def test_refused_source_sends_nothing_more_until_tomorrow(monkeypatch, status, a
     assert len(sent) == first_requests
     collection.run_external_collection(_linkareer_only(), store, MIDNIGHT)
     assert len(sent) > first_requests
+
+
+LEASE = timedelta(hours=2)
+
+
+def test_admin_can_tell_refused_from_resting(monkeypatch):
+    _real_fetch(monkeypatch, 403, at="list")
+    store = MemoryStore()
+    for now, kind in ((NOW, "BlockedError"), (NOW + timedelta(minutes=30), "RestingError")):
+        failures = {}
+        collection.run_external_collection(_linkareer_only(), store, now, failures=failures)
+        assert failures == {"linkareer-intern": kind}
+
+
+class FlakyRest(MemoryStore):
+    """쉼 저장 중 fail(until)이 참인 것만 실패한다."""
+
+    def __init__(self, fail):
+        super().__init__()
+        self.fail, self.writes = fail, []
+
+    def set_rest(self, source_id, until):
+        self.writes.append(until)
+        if self.fail(until, self.writes):
+            raise StoreError("rest")
+        super().set_rest(source_id, until)
+
+
+def test_request_is_guarded_by_a_short_lease_and_release_is_retried_once(monkeypatch):
+    monkeypatch.setattr(collection.time, "sleep", lambda _: None)
+    store = FlakyRest(lambda until, writes: until is None and writes.count(None) == 1)
+    collection.run_external_collection(_linkareer_only(), store, NOW, fake_post(count=1))
+    assert store.writes == [NOW + LEASE, None, None]
+    assert store.rest == {"linkareer-intern": None}
+
+    # 두 번 다 실패하면 2시간 쉼만 남는다(다음 날까지 막히지 않는다).
+    store = FlakyRest(lambda until, writes: until is None)
+    collection.run_external_collection(_linkareer_only(), store, NOW, fake_post(count=1))
+    assert store.writes == [NOW + LEASE, None, None]
+    assert store.rest == {"linkareer-intern": NOW + LEASE}
+
+
+def test_failed_extension_keeps_the_lease_and_the_next_refusal_extends_again(monkeypatch):
+    monkeypatch.setattr(collection.time, "sleep", lambda _: None)
+    sent = _real_fetch(monkeypatch, 429, at="list")
+    broken = [True]
+    store = FlakyRest(lambda until, writes: broken[0] and until == MIDNIGHT)
+    collection.run_external_collection(_linkareer_only(), store, NOW)
+    assert store.rest == {"linkareer-intern": NOW + LEASE}
+    assert collection.run_external_collection(_linkareer_only(), store, NOW + LEASE / 2) == (0, 1)
+    assert len(sent) == 1
+    broken[0] = False
+    collection.run_external_collection(_linkareer_only(), store, NOW + LEASE)
+    assert len(sent) == 2 and store.rest == {"linkareer-intern": MIDNIGHT}
 
 
 def test_success_and_ordinary_failure_leave_no_rest_behind():

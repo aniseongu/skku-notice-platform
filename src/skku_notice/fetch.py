@@ -54,6 +54,10 @@ class BlockedError(FetchError):
     """외부 출처가 요청을 거절했다. 다시 보내지 않고 그날은 쉰다."""
 
 
+class RestingError(FetchError):
+    """쉼 상태라 이번에는 요청하지 않았다."""
+
+
 def _source_hosts() -> set[str]:
     settings = yaml.safe_load(SOURCES_PATH.read_text(encoding="utf-8"))
     return {urlsplit(source["url"]).hostname.lower() for source in settings["sources"]}
