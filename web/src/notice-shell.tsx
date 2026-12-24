@@ -193,6 +193,7 @@ export function NoticeShell({ app }: { app: AppController }) {
           {boardChoices(app).map((b) => <SideItem key={b.id} label={b.label} count={null} active={!settings && activeChoice(app) === b.id}
             onClick={() => { pickChoice(app, b.id); if (settings) app.leaveSettings(); }} />)}
           {app.tab() === 'all' ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('notifications')}>게시판 더 고르기</button> : null}
+          {app.tab() === 'club' && app.authUserId ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('club')}>동아리·학회 설정</button> : null}
         </SideGroup>
         </> : null}
         <div className="side-foot mt-auto flex flex-col gap-[1px] pt-[12px]">
@@ -473,7 +474,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
-      if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('notifications')} />;
+      if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
       if (waiting > 0 && !app.query && !app.keyword) return <Empty title={word === '공고' ? `AI가 공고 ${waiting}건을 확인하고 있어요` : `AI가 공지 ${waiting}개를 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
@@ -693,7 +694,8 @@ function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: b
   const aria = app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판';
   return <MenuSelect label={aria} options={boards} value={value} toolbar={toolbar} open={app.boardMenuOpen} setOpen={(open) => { app.boardMenuOpen = open; }}
     settled={() => app.updateComplete} onPick={(id) => pickChoice(app, id)}
-    footer={app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('notifications')}><span>게시판 더 고르기</span></button> : null} />;
+    footer={app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('notifications')}><span>게시판 더 고르기</span></button>
+      : app.tab() === 'club' && app.authUserId ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('club')}><span>동아리·학회 설정</span></button> : null} />;
 }
 
 function Detail({ app, notice }: { app: AppController; notice: Notice }) {

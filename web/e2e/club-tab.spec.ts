@@ -92,7 +92,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   const pickKind = async (from: string, name: string) => {
     if (!mobile) return page.locator('.sidebar').getByRole('button', { name, exact: true }).click();
     await page.locator('.group-head .board-picker').getByRole('button', { name: `분류: ${from}` }).click();
-    await page.locator('.board-option', { hasText: name }).click();
+    await page.locator('.board-option:not(.board-more)', { hasText: name }).click();
   };
   await pickKind('모든 분류', '외부 연합');
   await expect(page.getByText('외부 연합 동아리는 꺼져 있어요')).toBeVisible();
@@ -123,8 +123,8 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     if (!mobile) expect(await page.locator('.detail-pane').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   }
-  // 4. 설정 › 알림에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
-  await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
+  // 4. 설정 › 동아리·학회에서 연합 동아리를 켜면 분류에 연합 동아리가 생긴다.
+  await page.goto('/?view=settings&section=club&api=sample/api/v1');
   await page.locator('platform-settings-screen').waitFor();
   await page.waitForLoadState('networkidle');
   await signedIn(page, [...SCHOOL, 'club-campus']);
@@ -290,36 +290,66 @@ test('주소로 동아리·학회 탭에 바로 들어오면 직전에 보던 �
   await expect(page.locator('.detail-pane .detail-title').filter({ hasText: '[시험회사]' })).toHaveCount(0);
 });
 
-test('설정 › 알림: 이 기기 → 받을 알림 → 내 활동 → 게시판 → 기기 순서, 동아리 알림만 켜고 관심 동아리에 다녀온다', async ({ page }) => {
+const openClubSettings = async (page: Page, section: string, patch: Record<string, unknown> = {}) => {
   await routeClub(page);
-  await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
+  await page.goto(`/?view=settings${section}&api=sample/api/v1`);
   const screen = page.locator('platform-settings-screen');
   await screen.waitFor();
   await page.waitForLoadState('networkidle');
   await signedIn(page, [...SCHOOL, 'club-campus', 'club-federation']);
   const device = { id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'off', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false };
   await patchApp(page, { pushStatus: 'on', devices: [device], devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true, teamActivity: true,
-    notifyKinds: { school: false, coop: true, intern: false }, clubFollowCount: 2, loadClubFollowCount: 'fn:count', loadClubDir: 'fn:dir', loadClubOperator: 'fn:op',
-    refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind', setClubNotify: 'fn:notify', toggleSubscription: 'fn:toggle', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team' });
+    notifyKinds: { school: false, coop: true, intern: false }, clubFollowCount: 2, loadClubFollowCount: 'fn:count', loadClubDir: 'fn:dir', loadClubDirectory: 'fn:directory', loadClubOperator: 'fn:op', loadClubPosts: 'fn:posts',
+    refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind', setClubNotify: 'fn:notify', toggleSubscription: 'fn:toggle', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team', ...patch });
+  return screen;
+};
+const rowNames = (screen: import('@playwright/test').Locator, name: string) => screen.getByRole('region', { name }).locator('[role=switch], a.settings-link').evaluateAll((nodes) =>
+  nodes.map((node) => node.querySelector('.setting-name, .switch-name')?.textContent ?? node.querySelector('span span')?.textContent ?? node.getAttribute('aria-label') ?? ''));
+
+test('설정 › 알림: 동아리는 모집 알림 스위치 하나만 있고 게시판 구역에 동아리 묶음이 없다', async ({ page }) => {
+  const screen = await openClubSettings(page, '&section=notifications');
   await expect(screen.locator('h2.settings-head')).toHaveText(['이 기기', '받을 알림', '내 활동', '받을 게시판', '알림 기기']);
-  const names = (name: string) => screen.getByRole('region', { name }).locator('[role=switch] , a.settings-link').evaluateAll((nodes) =>
-    nodes.map((node) => node.querySelector('.setting-name, .switch-name')?.textContent ?? node.querySelector('span span')?.textContent ?? node.getAttribute('aria-label') ?? ''));
-  const receive = await names('받을 알림');
-  expect(receive).toHaveLength(5);
-  ['성균관대 공지', '인턴 공고', '동아리·학회 모집 알림', '연합 동아리 모집 알림', '관심 동아리'].forEach((label, index) => expect(receive[index]).toContain(label));
-  await expect(screen.getByRole('region', { name: '이 기기' }).getByRole('switch')).toHaveCount(2);
-  await expect(screen.getByRole('region', { name: '받을 게시판' }).getByRole('switch', { name: /외부 연합 동아리 받기/ })).toHaveCount(1);
-  await expect(screen.getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
-  // 성균관대 공지와 인턴을 꺼 둔 채로 동아리 알림만 켠다.
-  const club = screen.getByRole('switch', { name: /동아리·학회 모집 알림/ });
-  await club.click();
+  const receive = await rowNames(screen, '받을 알림');
+  expect(receive).toHaveLength(3);
+  ['성균관대 공지', '인턴 공고', '동아리·학회 모집 알림'].forEach((label, index) => expect(receive[index]).toContain(label));
+  await expect(screen.getByRole('switch', { name: /연합 동아리/ })).toHaveCount(0);
+  await expect(screen.getByRole('link', { name: /관심 동아리/ })).toHaveCount(0);
+});
+
+test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 알림은 알림 쪽과 같은 값', async ({ page }) => {
+  const posts = { status: 'ready', rows: [{ id: 'club-campus/1', notice: { ...NOTICES[0], title: '우리 동아리 모집' }, state: 'open' }, { id: 'club-campus/2', notice: null, state: 'review' }] };
+  const screen = await openClubSettings(page, '', { clubPosts: posts, openMyClubPost: 'fn:mine', setClubNotify: 'fn:notify' });
+  await screen.getByRole('link', { name: /^동아리·학회/ }).click();
+  await expect(page).toHaveURL(/section=club(&|$)/);
+  await expect(screen.locator('h2.settings-head')).toHaveText(['알림', '볼 글', '내가 올린 글']);   // 관심 동아리는 줄 이름이 곧 제목이다
+  await expect(screen.getByRole('switch', { name: /연합 동아리 모집 알림/ })).toBeVisible();
+  const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
+  await expect(list).toHaveText(['우리 동아리 모집올라감', '확인 중인 글확인 중']);
+  await list.first().getByRole('button').click();
+  expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'mine').length)).toBe(1);
+  await screen.getByRole('switch', { name: /동아리·학회 모집 알림/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'notify'))).toEqual([['notify', 'club-campus', true]]);
   const follows = screen.getByRole('link', { name: /관심 동아리/ });
   await expect(follows).toContainText('2곳');
   await follows.click();
   await expect(page).toHaveURL(/section=clubs/);
   await page.goBack();
-  await expect(page).toHaveURL(/section=notifications/);
+  await expect(page).toHaveURL(/section=club(&|$)/);
   await expect(follows).toBeVisible();
+  await page.goBack();
+  await expect(page).not.toHaveURL(/section=/);
+  // 같은 값: 앱 상태를 바꾸면 두 쪽의 스위치가 함께 바뀐다.
+  await patchApp(page, { clubNotify: { 'club-campus': true } });
+  await screen.getByRole('link', { name: /^알림/ }).first().click();
+  await expect(screen.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeChecked();
+  await page.goBack();
+  await screen.getByRole('link', { name: /^동아리·학회/ }).click();
+  await expect(screen.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('예전 주소 section=clubs는 그대로 관심 동아리 쪽이다', async ({ page }) => {
+  const screen = await openClubSettings(page, '&section=clubs');
+  await expect(page.locator('.club-directory')).toBeVisible();
+  await expect(screen).toContainText('켠 동아리의 운영진·블로그 글을 알려줘요');
 });

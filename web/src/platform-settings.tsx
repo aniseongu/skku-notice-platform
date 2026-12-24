@@ -305,6 +305,7 @@ function Overview({ model }: { model: SettingsModel }) {
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />
       <SettingsLink model={model} label="아이캠퍼스" help="과제 마감과 하루 요약 알림" section="canvas" />
       <SettingsLink model={model} label="구글 캘린더" help={model.calendar?.connected ? '저장한 공지의 마감을 캘린더에 넣고 있어요' : '저장한 공지의 마감을 구글 캘린더에 넣어요'} section="calendar" />
+      <SettingsLink model={model} label="동아리·학회" help="모집 알림, 관심 동아리, 내가 올린 글" section="club" />
     </Section>
     <Section id="s-view" title="화면">
       <Setting name="화면 모드" help="자동은 휴대폰과 PC 설정을 따라요">
@@ -640,14 +641,12 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }
   // 현장실습 줄은 뺀다: 현장실습 공지는 새 공지 알림이 없어(20261113140000) 켜고 꺼도 달라지는 게 없다. 알림이 생기면 { kind: 'coop', label: '현장실습', ... }를 다시 넣는다. DB 열·필터는 그대로다.
 ];
 
-/** 계정 전체의 받을 알림: 공지 종류, 동아리 모집, 관심 동아리. 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요.
+/** 계정 전체의 받을 알림: 공지 종류와 동아리 모집(나머지 동아리 설정은 설정 › 동아리·학회). 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요.
  *  현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). 동아리 줄은 성균관대 공지와 따로 켜고 끈다. */
 function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDeviceOn: boolean }) {
   const info = model.devicesInfo;
   const kinds = info?.notifyKinds && info.setNotifyKind ? info.notifyKinds : null;
   const clubs = model.clubBoards;
-  const followCount = clubs?.followCount ?? 0;
-  useEffect(() => { clubs?.loadFollowCount?.(); }, [!!clubs]);
   const rows = kinds ? NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || !!info?.showCoopKind) : [];   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
   const allOff = !!kinds && rows.every((row) => !kinds[row.kind]) && !clubs?.campusNotify && !(clubs?.federation && clubs.federationNotify);
   return <Section id="s-notify-kinds" title="받을 알림">
@@ -657,8 +656,6 @@ function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDev
       {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
       {clubs ? <>
         <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
-        {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
-        <SettingsLink model={model} label="관심 동아리" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 운영진·블로그 글은 알려줘요` : '모집 알림을 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요'} section="clubs" />
       </> : null}
     </div>
   </Section>;
@@ -676,10 +673,6 @@ function BoardsSection({ model }: { model: SettingsModel }) {
       {model.error ? <><p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.error}</p>
         <button type="button" className={GHOST_BUTTON} onClick={model.retry}>다시 불러오기</button></> : null}
       {order.boards.length ? <BoardOrderList order={order} editing={editing} onToggle={(id) => model.toggle(id, false)} busy={model.loading} /> : null}
-      {model.clubBoards?.hasFederation ? <div role="group" aria-labelledby="s-boards-club" className="mt-[8px] border-t border-line pt-[12px]">
-        <h3 id="s-boards-club" className="m-0 text-[13px] font-medium text-ink-2">동아리·학회</h3>
-        <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
-      </div> : null}
       <BoardGroups model={model} />
       <BoardRequest key={model.userId ?? 'guest'} toast={model.showToast} userId={model.userId}
         listRequests={model.listBoardRequests} submitRequest={model.submitBoardRequest} />
@@ -1130,6 +1123,49 @@ function Feedback({ model }: { model: SettingsModel }) {
   </div>;
 }
 
+const CLUB_POST_STATE = { open: ['올라감', 'text-accent'], review: ['확인 중', 'text-ink-2'], closed: ['마감', 'text-ink-3'] } as const;
+const CLUB_POST_ROW = 'flex min-h-[56px] w-full items-center justify-between gap-[12px] py-[12px] text-left text-[15px] text-ink';
+
+/** 설정 › 동아리·학회: 알림 → 관심 동아리 → 볼 글 → 내가 올린 글. */
+function ClubSettings({ model }: { model: SettingsModel }) {
+  const app = model.clubDirectory;
+  const clubs = model.clubBoards;
+  const followCount = clubs?.followCount ?? 0;
+  useEffect(() => { clubs?.loadFollowCount?.(); }, [!!clubs]);
+  useEffect(() => { if (model.userId) void app?.loadClubPosts(); }, [model.userId, !!app]);
+  const posts = app?.clubPosts;
+  return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+    <Back model={model} />
+    {!model.userId ? <Section id="s-club" label="동아리·학회"><LoginNote model={model} what="동아리·학회 설정" /></Section> : <>
+      {clubs ? <Section id="s-club-notify" title="알림">
+        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+        {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
+      </Section> : null}
+      <Section id="s-club-follows" label="관심 동아리">
+        <SettingsLink model={model} label="관심 동아리" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 운영진·블로그 글은 알려줘요` : '모집 알림을 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요'} section="clubs" />
+      </Section>
+      {clubs?.hasFederation ? <Section id="s-club-view" title="볼 글">
+        <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={clubs.federation} disabled={model.loading} onChange={clubs.setFederation} />
+      </Section> : null}
+      {app && posts && posts.status !== 'idle' && posts.status !== 'loading' ? <Section id="s-club-posts" title="내가 올린 글">
+        {posts.status === 'error' ? <div className="flex flex-col items-start gap-[8px] py-[16px]">
+          <p className="field-note error m-0 text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
+          <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
+        </div> : !posts.rows.length ? <p className={SECTION_NOTE}>아직 올린 글이 없어요</p> : <ul className="rule-list m-0 grid list-none p-0">
+          {posts.rows.map((row) => {
+            const [label, tone] = CLUB_POST_STATE[row.state];
+            const body = <><span className="min-w-0 [overflow-wrap:anywhere]">{row.notice?.title ?? '확인 중인 글'}</span><span className={`shrink-0 text-[13px] ${tone}`}>{label}</span></>;
+            const notice = row.notice;
+            return <li key={row.id}>{notice
+              ? <button type="button" className={`${CLUB_POST_ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => app.openMyClubPost(notice)}>{body}</button>
+              : <div className={CLUB_POST_ROW}>{body}</div>}</li>;
+          })}
+        </ul>}
+      </Section> : null}
+    </>}
+  </div>;
+}
+
 const adminFrame = <div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>;
 
 export function PlatformSettings({ model }: { model: SettingsModel }) {
@@ -1142,6 +1178,7 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'keys': return <Keys model={model} />;
     case 'feedback': return <Feedback model={model} />;
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
+    case 'club': return <ClubSettings model={model} />;
     case 'clubs': return <div className="settings pb-[calc(var(--tabbar-h)+32px)] min-[720px]:pb-[48px]">{model.userId && model.clubDirectory ? <ClubDirectory app={model.clubDirectory} />
       : <div className="px-[var(--gutter)] min-[720px]:px-[24px]"><Section id="s-clubs" label="관심 동아리"><LoginNote model={model} what="관심 동아리" /></Section></div>}</div>;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;

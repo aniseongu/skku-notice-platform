@@ -133,11 +133,13 @@ export function safeAvatarUrl(value: unknown): string | null {
   } catch { return null; }
 }
 
+export interface ClubPostsState { status: 'idle' | 'loading' | 'ready' | 'error'; rows: { id: string; notice: Notice | null; state: 'open' | 'review' | 'closed' }[] }
+
 export function settingsSectionFromUrl(): string | null {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'keys';
   const section = params.get('section');
-  return section && ['notifications', 'canvas', 'keywords', 'calendar', 'profile', 'feedback', 'inbox', 'explore', 'blocks', 'admin', 'clubs'].includes(section) ? section : null;
+  return section && ['notifications', 'canvas', 'keywords', 'calendar', 'profile', 'feedback', 'inbox', 'explore', 'blocks', 'admin', 'club', 'clubs'].includes(section) ? section : null;
 }
 
 /** 설정 머리의 부제. 쪽마다 그 쪽에서 하는 일을 말한다. */
@@ -153,6 +155,7 @@ export function settingsSubtitle(): string {
     case 'inbox': return '이 기기가 받은 알림을 다시 봐요';
     case 'explore': return '기록한 활동이 어느 영역에 있는지 봐요';
     case 'blocks': return '차단한 작성자를 관리해요';
+    case 'club': return '모집 알림과 내가 올린 글을 관리해요';
     case 'clubs': return '동아리를 찾아 골라요';
     case 'admin': return '사용자와 서버 상태를 봐요';
     default: return '알림과 연결을 정해요';
@@ -162,7 +165,7 @@ export function settingsSubtitle(): string {
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', clubs: '관심 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '관심 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -267,7 +270,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -784,7 +787,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0;
+          this.clubNotify = {}; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -3636,6 +3639,41 @@ export class AppController extends Reactive {
       const follows = await this.clubApi.loadFollows();
       if (this.isCurrentAccount(userId, epoch)) this.clubFollowCount = follows.length;
     } catch { /* 못 읽으면 개수 없이 보인다 */ }
+  }
+
+  /** 설정 › 동아리·학회의 "내가 올린 글". 그 쪽에 들어갈 때만 읽는다. 확인 중인 글은 게시판에서 숨겨져 글 자체가 읽히지 않는다. */
+  clubPosts: ClubPostsState = { status: 'idle', rows: [] };
+  private clubPostsSeq = 0;
+  async loadClubPosts(): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId) return;
+    const seq = ++this.clubPostsSeq;
+    const current = () => seq === this.clubPostsSeq && this.isCurrentAccount(userId, epoch);
+    if (this.clubPosts.status !== 'ready') this.clubPosts = { status: 'loading', rows: [] };
+    try {
+      const mine = await authClient.rpc('club_my_submission_ids');
+      if (mine.error) throw mine.error;
+      const ids = (Array.isArray(mine.data) ? mine.data : []).map((row: unknown) => typeof row === 'string' ? row : String((row as Record<string, unknown>)?.club_my_submission_ids ?? '')).filter(Boolean);
+      const [notices, meta] = ids.length ? await Promise.all([
+        loadSavedNoticeDetails(authClient, ids, current),
+        authClient.from('notice_club_meta').select('notice_id, closed_at').in('notice_id', ids),
+      ]) : [[] as Notice[], { data: [], error: null }];
+      if (meta.error) throw meta.error;
+      if (!current()) return;
+      const closed = new Set((meta.data ?? []).filter((row) => row.closed_at).map((row) => String(row.notice_id)));
+      this.clubPosts = { status: 'ready', rows: ids.map((id) => {
+        const notice = notices.find((item) => item.id === id) ?? null;
+        const over = closed.has(id) || (!!notice?.deadline && Date.parse(notice.deadline) < Date.now());
+        return { id, notice, state: !notice ? 'review' : over ? 'closed' : 'open' };
+      }) };
+    } catch {
+      if (current()) this.clubPosts = { status: 'error', rows: [] };
+    }
+  }
+  /** 내 글을 누르면 설정을 닫고 그 글의 상세를 연다(받지 않는 게시판의 글도). */
+  openMyClubPost(notice: Notice): void {
+    if (!this.notices.some((item) => item.id === notice.id)) this.notices = [notice, ...this.notices];
+    this.openClubNotice(notice.id);
   }
 
   openClubDetail(id: number): void { this.clubDir = { ...this.clubDir, detailId: id }; }
