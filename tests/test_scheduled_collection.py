@@ -1186,7 +1186,7 @@ def test_tollgate_keeps_collecting_when_the_deleted_notice_lookup_fails(monkeypa
 
 
 def test_sync_paused_only_patches_rows_whose_flag_differs():
-    store = job.NoticeStore("https://x.supabase.co", "key")
+    store = job.NoticeStore.__new__(job.NoticeStore)   # 요청만 가로챈다
     sent = []
     store._request = lambda method, path, **kw: sent.append((method, path, kw["params"], kw["json"]))
     store.sync_paused(["jasoseol-intern"])
@@ -1199,4 +1199,3 @@ def test_sync_paused_only_patches_rows_whose_flag_differs():
     sent.clear()
     store.sync_paused([])
     assert sent == [("PATCH", "platform_sources", {"paused": "is.true"}, {"paused": False})]
-    store.close()
