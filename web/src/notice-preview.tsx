@@ -7,6 +7,7 @@ import { isInternshipNotice } from './graduation-assessment';
 import { isInAppBrowser } from './install-hint';
 import { LoginStatus } from './login-screen';
 import { NoticeExample } from './notice-example';
+import { SiteNote } from './site-note';
 import { BOTTOM_SHEET, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SHEET_GHOST_BUTTON, SHEET_SOLID_BUTTON } from './cls';
 import { Brand, DESKTOP_GRID, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, THREE_COLUMNS, TOPBAR } from './notice-layout';
 
@@ -92,6 +93,7 @@ export function NoticePreview({ app }: { app: AppController }) {
         <NoticeExample idPrefix="shared-login" />
         <p className="m-0 mt-[20px] text-[16px] leading-[24px] font-medium text-ink break-keep" aria-live="polite">{pickedTab ? reasons[tab] : benefits}</p>
         <SignInAction app={app} focusTarget={primary} />
+        <SiteNote links={['terms', 'privacy', 'contact']} className="mt-[32px]" />
       </section>
     </main>
     <DesktopDetail shown shared header={<>
@@ -102,7 +104,10 @@ export function NoticePreview({ app }: { app: AppController }) {
 
   return <div className="notice-preview min-h-dvh bg-bg">
     <ReadingHeader onBack={app.leavePreview} backLabel="뒤로 가기" actions={actions ?? <Brand className="size-[28px] text-accent" />} />
-    <main className={`reading px-[var(--gutter)] pt-[16px] ${sheet ? 'pb-[calc(310px+env(safe-area-inset-bottom))]' : 'pb-[calc(68px+env(safe-area-inset-bottom))]'}`}>{detail}</main>
+    <main className={`reading px-[var(--gutter)] pt-[16px] ${sheet ? 'pb-[calc(310px+env(safe-area-inset-bottom))]' : 'pb-[calc(68px+env(safe-area-inset-bottom))]'}`}>
+      {detail}
+      <SiteNote links={['terms', 'privacy', 'contact']} className="mt-[32px]" />
+    </main>
     {sheet ? <section className={`login-sheet z-[4] ${BOTTOM_SHEET} ${BOTTOM_SHEET_PADDING} ${BOTTOM_SHEET_MOTION}`} aria-label="로그인 안내">
       <div className="flex items-start gap-[12px]">
         <img src="icon-192.png" alt="" className="size-[48px] flex-none rounded-md border border-line" />
