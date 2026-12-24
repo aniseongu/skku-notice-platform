@@ -99,7 +99,7 @@ test('nothing overflows at 360px, even with a long unbroken comment', async ({ p
 test('club posts tell the writer how they appear, and mention operators only when there are some', async ({ page }) => {
   await setup(page, { viewerRole: 'writer', hasOperator: true });
   const section = await openSection(page);
-  await expect(section.getByText('동아리 운영진도 볼 수 있어요')).toBeVisible();
+  await expect(section.getByText('운영진을 포함해 로그인한 누구나 볼 수 있어요')).toBeVisible();
   const form = section.getByRole('form', { name: '댓글 남기기' });
   await expect(form.getByText('글쓴이로 표시돼요')).toBeVisible();   // 쓰기 전에 알린다
   await post(section, '제가 올렸어요');
@@ -316,25 +316,14 @@ test('the shared account epoch reset clears an in-flight comment write and disca
   expect(result).toEqual({ busyBefore: true, reset: [1, false, 0, null, true], result: false, busyAfter: false, countAfter: 0 });
 });
 
-test('schema cache errors leave the feature available to retry on the next notice', async ({ page }) => {
+test('a web build ahead of the database hides the comment section', async ({ page }) => {
   await setup(page);
-  const result = await page.evaluate(async () => {
+  await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
-    const id = controller.openedId ?? controller.selectedId;
-    let calls = 0;
-    controller.qeApiOverride.listComments = async () => {
-      if (++calls === 1) throw { code: 'PGRST202' };
-      return { open: true, viewerRole: null, hasOperator: false, comments: [] };
-    };
-    controller.loadQuestions(id);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const failed = controller.qeState.status;
-    const unavailable = controller.qeUnavailable;
+    controller.qeApiOverride.listComments = async () => { throw { code: 'PGRST202' }; };
     controller.loadQuestions('next-notice');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    return { failed, unavailable, next: controller.qeState.status };
   });
-  expect(result).toEqual({ failed: 'failed', unavailable: false, next: 'ready' });
+  await expect(sectionOf(page)).toHaveCount(0);
 });
 
 test('a detached reply appears below the unavailable-comment message and has no reply button', async ({ page }) => {
@@ -366,4 +355,114 @@ test('an ended operator only gets 지우기 on an 운영진 comment', async ({ p
   await section.getByRole('listitem').filter({ hasText: '예전 안내' }).getByRole('button', { name: '더 보기 메뉴' }).click();
   await expect(section.getByRole('button', { name: '지우기' })).toBeVisible();
   await expect(section.getByRole('button', { name: '고치기' })).toHaveCount(0);
+});
+
+/** 연결이 끊긴 것처럼 쓰기와 읽기를 모두 실패시킨다. */
+const goOffline = (page: Page) => page.evaluate(() => {
+  const api = (document.querySelector('notice-app') as unknown as App).controller.qeApiOverride;
+  const db = (window as unknown as { qdb: { reads: number } }).qdb;
+  const fail = async () => { throw { message: 'TypeError: Failed to fetch', code: '' }; };
+  api.listComments = async () => { db.reads++; return fail(); };
+  api.createComment = fail;
+  api.editComment = fail;
+});
+const reads = (page: Page) => page.evaluate(() => (window as unknown as { qdb: { reads: number } }).qdb.reads);
+
+test('offline: a comment, a reply and an edit keep their input, and nothing is read again', async ({ page }) => {
+  await setup(page);
+  const section = await openSection(page);
+  await post(section, '먼저 쓴 댓글');
+  const item = section.getByRole('listitem').filter({ hasText: '먼저 쓴 댓글' });
+  await expect(item).toBeVisible();
+  await goOffline(page);
+  const before = await reads(page);
+  await post(section, '새 댓글 초안');
+  await expect(page.getByText('잠시 뒤에 다시 시도해 주세요')).toBeVisible();
+  await expect(section.getByRole('form', { name: '댓글 남기기' }).getByRole('textbox')).toHaveValue('새 댓글 초안');
+  await item.getByRole('button', { name: '답글 달기' }).click();
+  await item.getByRole('textbox', { name: '답글' }).fill('답글 초안');
+  await item.getByRole('form', { name: '답글 남기기' }).getByRole('button', { name: '등록' }).click();
+  await expect(item.getByRole('textbox', { name: '답글' })).toHaveValue('답글 초안');
+  await item.getByRole('button', { name: '닫기' }).click();
+  await item.getByRole('button', { name: '더 보기 메뉴' }).click();
+  await item.getByRole('button', { name: '고치기' }).click();
+  await section.getByRole('textbox', { name: '댓글 수정' }).fill('고친 초안');
+  await section.getByRole('button', { name: '수정 완료' }).click();
+  await expect(section.getByRole('textbox', { name: '댓글 수정' })).toHaveValue('고친 초안');
+  expect(await reads(page)).toBe(before);
+});
+
+test('a failed re-read keeps the loaded comments and the typed text', async ({ page }) => {
+  await setup(page, { other: true });
+  const section = await openSection(page);
+  await section.getByRole('textbox', { name: '댓글' }).fill('남겨 둘 글');
+  await goOffline(page);
+  await page.evaluate(() => {
+    const controller = (document.querySelector('notice-app') as unknown as App).controller;
+    controller.loadQuestions(controller.openedId ?? controller.selectedId);
+  });
+  await expect(section.getByText('면접은 언제인가요?')).toBeVisible();
+  await expect(section.getByRole('textbox', { name: '댓글' })).toHaveValue('남겨 둘 글');
+});
+
+test('a label that appeared meanwhile is announced first, and the same text goes on the next press', async ({ page }) => {
+  await setup(page);
+  const section = await openSection(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    const api = app.qeApiOverride, list = api.listComments, create = api.createComment;
+    const shown: unknown[] = [];
+    app.shownRoles = shown;
+    api.createComment = async (...args: unknown[]) => {
+      shown.push(args[4]);
+      if (args[4] !== 'operator') throw { message: 'qe_role_changed', code: 'P0001' };
+      return create(args[0], args[1], args[2]);
+    };
+    api.listComments = async () => ({ ...await list(), viewerRole: shown.length ? 'operator' : null });
+  });
+  await post(section, '모임은 수요일이에요');
+  const form = section.getByRole('form', { name: '댓글 남기기' });
+  await expect(form.getByText('운영진으로 표시돼요')).toBeVisible();
+  await expect(form.getByRole('textbox')).toHaveValue('모임은 수요일이에요');
+  await form.getByRole('button', { name: '등록' }).click();
+  await expect(form.getByRole('textbox')).toHaveValue('');
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).controller.shownRoles)).toEqual([null, 'operator']);
+});
+
+test('a removed comment leaves a nameless place above other replies', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.listComments = async () => ({ open: true, viewerRole: null, hasOperator: false, comments: [
+      { id: 'gone', parentId: null, body: '', anonNo: null, role: null, createdAt: '', mine: false, hidden: false, detached: false, removed: 'deleted' },
+      { id: 'r', parentId: 'gone', body: '남의 답글', anonNo: 2, role: null, createdAt: '', mine: false, hidden: false, detached: false },
+    ] });
+    app.loadQuestions(app.openedId ?? app.selectedId);
+  });
+  const section = sectionOf(page);
+  await expect(section.getByRole('button', { name: '댓글 1', exact: true })).toBeVisible();
+  await section.getByRole('button', { name: /^댓글/ }).click();
+  await expect(section.getByText('지운 댓글이에요')).toBeVisible();
+  await expect(section.getByRole('list', { name: '답글' })).toContainText('남의 답글');
+  await expect(section.getByText(/익명 1/)).toHaveCount(0);
+  await expect(section.getByRole('button', { name: '답글 달기' })).toHaveCount(0);
+  await expect(section.getByRole('button', { name: '더 보기 메뉴' })).toHaveCount(1);   // 답글의 것만
+});
+
+test('a blocked row says where it applies', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.listBlocks = async () => [{ id: 'b', createdAt: '2026-11-20T03:00:00Z', label: '패거리' }];
+    app.openSettings('blocks');
+  });
+  await expect(page.locator('platform-settings-screen').getByText('패거리 · 차단한 날 · 2026년 11월 20일')).toBeVisible();
+});
+
+test('review drafts left by the removed screen are cleared on start', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => { localStorage.setItem('qe-draft:account-a:school/1', '{"body":"예전 초안"}'); localStorage.setItem('keep-me', '1'); });
+  await page.reload();
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  expect(await page.evaluate(() => [localStorage.getItem('qe-draft:account-a:school/1'), localStorage.getItem('keep-me')])).toEqual([null, '1']);
 });

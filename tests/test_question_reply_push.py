@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -64,6 +66,22 @@ def test_compose(count, body):
 def test_compose_club_comment(count, body):
     candidate = {**claimed(count=count), "kind": "club_comment"}
     assert worker.compose_question_reply(candidate) == ("공지 제목", body)
+
+
+def test_club_comment_tag_is_fixed_per_notice(monkeypatch):
+    tags = []
+    monkeypatch.setattr(worker, "send_one", lambda *args, **kwargs: tags.append(kwargs["tag"]) or "sent")
+
+    class Store(FakeStore):
+        def claim_question_reply(self, candidate):
+            row = claimed(candidate["subscription_id"])
+            row["kind"] = "club_comment"
+            row["question_id"] = str(uuid4())
+            return row
+
+    worker.run_question_reply_batch(Store(["sent", "sent"]), "key", "subject", NOW)
+    # 서비스 워커는 qe:<64자 이하 영숫자·-> 만 댓글 알림으로 받는다.
+    assert len(tags) == 2 and tags[0] == tags[1] and re.fullmatch(r"qe:[0-9a-zA-Z-]{1,64}", tags[0])
 
 
 @pytest.mark.parametrize("app_url", [

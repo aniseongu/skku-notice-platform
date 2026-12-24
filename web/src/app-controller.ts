@@ -18,7 +18,7 @@ import { authClient } from './auth';
 import { deadlineIso, isLimitReached, isMissingTable, loadOpportunities, removeOpportunity, saveOpportunity, OPPORTUNITY_LABELS, TITLE_MAX, URL_MAX, type Opportunity, type OpportunityStatus } from './opportunities';
 import { AccountChanged, createTeamApi, isTeamNotice, isTeamUnavailable, teamErrorCode, teamErrorMessage, type TeamApi, type TeamApplicant, type TeamDraft, type TeamPost } from './team';
 import type { TeamModel } from './team-section';
-import { EMPTY_COMMENTS, createCommentsApi, isQeUnavailable, qeErrorMessage, type Comments, type CommentsApi, type CommentsSessionGuard } from './questions';
+import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, qeErrorCode, qeErrorMessage, type Comments, type CommentsApi, type CommentsSessionGuard } from './questions';
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
@@ -726,6 +726,7 @@ export class AppController extends Reactive {
 
   /** 화면에 붙을 때 한 번 부른다. 이벤트 구독과 첫 데이터 읽기를 시작한다. */
   start() {
+    clearReviewDrafts();
     let reloadScreen = takeReloadScreen();
     this.install = window.__skkuInstallPrompt ?? null;
     this.subscribe(() => { if (this.selectionReady) storeSelection(this.selecting ? { user: this.authUserId ?? 'guest', ids: this.selectedReads } : null); });
@@ -1722,8 +1723,14 @@ export class AppController extends Reactive {
       if (error instanceof AccountChanged || !guard()) return;
       this.focusQuestionsReloading = false;
       if (isQeUnavailable(error)) { this.qeUnavailable = true; this.requestUpdate(); return; }
-      this.qeState = { noticeId, status: 'failed', data: EMPTY_COMMENTS };
+      this.failQuestions(noticeId);
     });
+  }
+
+  /** 이미 읽은 댓글이 있으면 다시 읽기에 실패해도 그대로 둔다(입력칸과 쓰던 글이 사라지지 않게). */
+  private failQuestions(noticeId: string): void {
+    this.qeState = this.qeState.noticeId === noticeId && this.qeState.status === 'ready'
+      ? { ...this.qeState } : { noticeId, status: 'failed', data: EMPTY_COMMENTS };
   }
 
   private qeSessionGuard(userId: string, epoch: number): CommentsSessionGuard {
@@ -1753,14 +1760,15 @@ export class AppController extends Reactive {
         await withTimeout(this.loadQuestions(target), 15_000).catch(() => {
           if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId) return;
           ++this.qeSeq;
-          if (this.qeState.noticeId === target) this.qeState = { noticeId: target, status: 'failed', data: EMPTY_COMMENTS };
+          if (this.qeState.noticeId === target) this.failQuestions(target);
         });
       }
       return { ok: true, value };
     } catch (error) {
       if (error instanceof AccountChanged || epoch !== this.subscriptionsEpoch || this.authUserId !== userId) return { ok: false };
       this.showToast(qeErrorMessage(error));
-      if (reloadOnError && this.qeState.noticeId === noticeId) this.loadQuestions(noticeId);
+      // 서버가 이유를 알려 준 거절만 다시 읽는다. 연결 실패 뒤에는 읽어도 실패한다.
+      if (reloadOnError && qeErrorCode(error) && this.qeState.noticeId === noticeId) this.loadQuestions(noticeId);
       return { ok: false };
     } finally { if (epoch === this.subscriptionsEpoch && this.authUserId === userId) { this.qeBusyCount = Math.max(0, this.qeBusyCount - 1); this.qeBusy = this.qeBusyCount > 0; } }
   }
@@ -1780,7 +1788,7 @@ export class AppController extends Reactive {
       status: mine ? this.qeState.status : 'loading', data: mine ? this.qeState.data : EMPTY_COMMENTS, busy: this.qeBusy,
       load: () => { if (current()) this.loadQuestions(id); },
       // 보내는 중에 한 번 더 누른 등록은 버린다(같은 댓글이 두 번 달리지 않게).
-      write: (body, parentId) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.createComment(id, body, parentId, guard), parentId ? '답글을 남겼어요' : '댓글을 남겼어요'),
+      write: (body, parentId) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.createComment(id, body, parentId, guard, mine ? this.qeState.data.viewerRole : null), parentId ? '답글을 남겼어요' : '댓글을 남겼어요'),
       edit: (postId, body) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editComment(postId, body, guard), '수정했어요', false),
       remove: (postId) => run((api, guard) => api.deletePost(postId, guard), '지웠어요'),
       report: (postId) => run((api, guard) => api.report(postId, guard), '신고했어요. 확인할게요'),

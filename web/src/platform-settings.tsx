@@ -89,7 +89,7 @@ export interface SettingsModel {
   listBoardRequests: (userId: string) => Promise<BoardRequestState[] | null>;
   submitBoardRequest: (userId: string, name: string, url: string) => Promise<BoardRequestResult>;
   showToast: (message: string) => void;
-  questionBlocks?: { key: string; load: () => Promise<{ id: string; createdAt: string }[]>; unblock: (id: string) => Promise<boolean> };
+  questionBlocks?: { key: string; load: () => Promise<{ id: string; createdAt: string; label?: string }[]>; unblock: (id: string) => Promise<boolean> };
   /** iOS Safari: 설치 창이 없어 홈 화면 추가 방법만 알려 준다. */
   /** 설치 창이 없는 브라우저(iOS Safari, 삼성인터넷)에서 홈 화면 추가 방법을 알려 준다. */
   manualInstall?: ManualInstallMode | null;
@@ -345,7 +345,7 @@ function Overview({ model }: { model: SettingsModel }) {
 }
 
 function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionBlocks']> }) {
-  const [items, setItems] = useState<{ id: string; createdAt: string }[] | null>(null);
+  const [items, setItems] = useState<{ id: string; createdAt: string; label?: string }[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const alive = useRef(true);
@@ -359,7 +359,7 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
       {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
       {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
-      {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`}>
+      {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={[item.label, Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`].filter(Boolean).join(' · ')}>
         <button type="button" className={GHOST_BUTTON} disabled={busy !== null} aria-label={`차단 해제: 차단한 작성자 ${index + 1}`} onClick={() => { setBusy(item.id); void model.unblock(item.id).then((ok) => { if (alive.current && ok) setItems((old) => old?.filter((row) => row.id !== item.id) ?? null); }, () => { /* 실패는 토스트로 알리고 목록은 그대로 둔다 */ }).finally(() => { if (alive.current) setBusy(null); }); }}>차단 해제</button>
       </Setting>)}
     </Section>

@@ -96,9 +96,12 @@ function Replies({ model, replies }: { model: CommentsModel; replies: Comment[] 
   return <ul className="m-0 grid list-none gap-[6px] p-0" aria-label="답글">{replies.map((reply) => <Reply key={reply.id} model={model} reply={reply} />)}</ul>;
 }
 
+const REMOVED_TEXT = { deleted: '지운 댓글이에요', hidden: '숨긴 댓글이에요' };
+
 function CommentItem({ model, comment, replies }: { model: CommentsModel; comment: Comment; replies: Comment[] }) {
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
+  if (comment.removed) return <li className={CARD}><p className={NOTE_TEXT}>{REMOVED_TEXT[comment.removed]}</p><Replies model={model} replies={replies} /></li>;
   return <li className={CARD}>
     <div className="flex min-h-[28px] items-center gap-[6px]"><Head comment={comment} />
       <Actions model={model} comment={comment} onEdit={replying || editing ? undefined : () => setEditing(true)} /></div>
@@ -138,7 +141,7 @@ export function QuestionsSection({ model }: { model: CommentsModel }) {
   return <section ref={sectionRef} className={`${DETAIL_SECTION} qe`} aria-labelledby="sec-qe">
     <h3 id="sec-qe" className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="qe-body" onClick={() => setOpen(!open)}>
-        <span>{model.status === 'ready' ? `댓글 ${comments.length}` : '댓글'}</span><span className="flex items-center gap-[8px] font-medium">{open ? null : summary}
+        <span>{model.status === 'ready' ? `댓글 ${comments.filter((c) => !c.removed).length}` : '댓글'}</span><span className="flex items-center gap-[8px] font-medium">{open ? null : summary}
           <Chevron open={open} /></span></button></h3>
     {/* 접어도 마운트를 유지해 쓰던 입력이 사라지지 않게 한다. */}
     <div id="qe-body" hidden={!open} className={`mt-[6px] gap-[8px] ${open ? 'grid' : 'hidden'}`}>
@@ -150,7 +153,7 @@ export function QuestionsSection({ model }: { model: CommentsModel }) {
           <p className={NOTE_TEXT}>원래 댓글을 볼 수 없어요</p>
           <Replies model={model} replies={detached} />
         </div> : null}
-        {hasOperator ? <p className={NOTE_TEXT}>동아리 운영진도 볼 수 있어요</p> : null}
+        {hasOperator ? <p className={NOTE_TEXT}>운영진을 포함해 로그인한 누구나 볼 수 있어요</p> : null}
         <CommentForm model={model} />
       </> : null}
     </div>

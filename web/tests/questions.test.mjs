@@ -41,8 +41,10 @@ test('rpc wrapper: one read per open, invalid input never sent, account switch d
   const api = createCommentsApi(client);
   assert.equal((await api.listComments('n1', () => true)).comments.length, 1);
   assert.deepEqual(calls, [['qe_list_comments', { p_notice_id: 'n1' }]]);
-  await api.createComment('n1', ' 댓글 ', 'p1', writeGuard());
-  assert.deepEqual(calls.at(-1), ['qe_create_question', { p_notice_id: 'n1', p_body: '댓글', p_parent_id: 'p1' }]);
+  await api.createComment('n1', ' 댓글 ', 'p1', writeGuard(), 'operator');
+  assert.deepEqual(calls.at(-1), ['qe_create_question', { p_notice_id: 'n1', p_body: '댓글', p_parent_id: 'p1', p_expected_role: 'operator' }]);
+  await api.createComment('n1', '댓글', undefined, writeGuard(), null);
+  assert.equal(calls.at(-1)[1].p_expected_role, 'anon');
   const before = calls.length;
   await assert.rejects(api.createComment('n1', '   ', undefined, writeGuard()), /qe_invalid_input/);
   await assert.rejects(api.editComment('p1', 'a'.repeat(501), writeGuard()), /qe_invalid_input/);
@@ -102,10 +104,18 @@ test('errors map to one polite line; missing functions are "unavailable"', async
   const api = createCommentsApi({ rpc: () => builder({ data: null, error: { message: 'qe_rate_limited', code: 'P0001' } }) });
   await assert.rejects(api.createComment('n', '댓글', undefined, writeGuard()), (e) => qeErrorMessage(e) === '너무 빨라요. 잠시 뒤에 다시 해 주세요');
   assert.equal(qeErrorMessage(new Error('boom')), '잠시 뒤에 다시 시도해 주세요');
-  // PostgREST 스키마 캐시 오류는 잠깐일 수 있어 다음 공지에서 다시 시도한다.
-  assert.equal(isQeUnavailable({ code: 'PGRST202' }), false);
+  // PGRST202: 함수가 아직 없다(웹이 DB보다 먼저 나간 경우).
+  assert.equal(isQeUnavailable({ code: 'PGRST202' }), true);
   assert.equal(isQeUnavailable({ code: 'PGRST205' }), false);
   assert.equal(isQeUnavailable({ code: '42P01' }), true);
   assert.equal(isQeUnavailable({ code: '42883' }), true);
   assert.equal(isQeUnavailable({ code: 'P0001', message: 'qe_limit_reached' }), false);
+});
+
+test('a removed comment is parsed without a name, and block rows keep their place label', async () => {
+  const gone = parseComment({ id: 'q', body: '', anon_no: null, role: null, removed: 'deleted' });
+  assert.equal(gone.removed, 'deleted');
+  assert.equal(parseComment({ id: 'q', body: '', anon_no: null, role: null, removed: 'x' }), null);
+  const api = createCommentsApi({ rpc: () => builder({ data: [{ id: 'b', created_at: 'd', label: '패거리' }, { id: 'c', created_at: 'd', label: null }], error: null }) });
+  assert.deepEqual(await api.listBlocks(writeGuard()), [{ id: 'b', createdAt: 'd', label: '패거리' }, { id: 'c', createdAt: 'd' }]);
 });

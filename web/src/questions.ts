@@ -9,7 +9,8 @@ export const BODY_MAX = 500;
 export type CommentRole = 'writer' | 'operator';
 /** former_*: 쓴 뒤에 글의 동아리나 작성자가 바뀌었다. */
 export type CommentAuthorRole = CommentRole | 'former_writer' | 'former_operator';
-export interface Comment { id: string; parentId: string | null; body: string; anonNo: number | null; role: CommentAuthorRole | null; createdAt: string; mine: boolean; hidden: boolean; detached: boolean }
+/** removed: 지웠거나 신고로 숨긴 댓글의 빈 자리. 남의 답글을 달고만 있고 본문·이름은 없다. */
+export interface Comment { id: string; parentId: string | null; body: string; anonNo: number | null; role: CommentAuthorRole | null; createdAt: string; mine: boolean; hidden: boolean; detached: boolean; removed?: 'deleted' | 'hidden' }
 export interface Comments {
   /** false면 볼 수 없는 공고라 구역을 그리지 않는다. */
   open: boolean;
@@ -29,8 +30,9 @@ export function parseComment(row: unknown): Comment | null {
   if (!row || typeof row !== 'object') return null;
   const r = row as Record<string, unknown>;
   const anonNo = typeof r.anon_no === 'number' ? r.anon_no : null;
-  if (typeof r.id !== 'string' || typeof r.body !== 'string' || (anonNo === null && !authorRole(r.role))) return null;
-  return { id: r.id, parentId: str(r.parent_id), body: r.body, anonNo, role: authorRole(r.role), createdAt: str(r.created_at) ?? '', mine: r.mine === true, hidden: r.hidden === true, detached: r.detached === true };
+  const removed = r.removed === 'deleted' || r.removed === 'hidden' ? r.removed : undefined;
+  if (typeof r.id !== 'string' || typeof r.body !== 'string' || (!removed && anonNo === null && !authorRole(r.role))) return null;
+  return { id: r.id, parentId: str(r.parent_id), body: r.body, anonNo, role: authorRole(r.role), createdAt: str(r.created_at) ?? '', mine: r.mine === true, hidden: r.hidden === true, detached: r.detached === true, ...(removed ? { removed } : {}) };
 }
 
 export function parseComments(data: unknown): Comments {
@@ -64,6 +66,7 @@ const MESSAGES: Record<string, string> = {
   qe_not_available: '지금은 할 수 없는 일이에요',
   qe_hidden_recently: '잠시 동안은 댓글을 쓸 수 없어요',
   qe_role_ended: '운영진이 아니어서 고칠 수 없어요. 지울 수는 있어요',
+  qe_role_changed: '표시되는 이름이 바뀌었어요. 확인하고 다시 눌러 주세요',
   qe_limit_reached: '더 이상 댓글을 쓸 수 없어요',
   qe_rate_limited: '너무 빨라요. 잠시 뒤에 다시 해 주세요',
   qe_unauthenticated: '로그인한 뒤에 다시 해 주세요',
@@ -83,7 +86,8 @@ export function qeErrorMessage(error: unknown): string {
 /** 댓글 RPC가 운영에 아직 없을 때(함수·표 없음)의 오류인지. 일시적인 오류와 구분한다. */
 export function isQeUnavailable(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return code === '42883' || code === '42P01';
+  // PGRST202: PostgREST가 함수를 찾지 못했다(웹이 DB보다 먼저 나간 경우).
+  return code === '42883' || code === '42P01' || code === 'PGRST202';
 }
 
 async function same(guard: AccountGuard): Promise<void> { if (!await guard()) throw new AccountChanged(); }
@@ -102,15 +106,19 @@ export interface CommentsSessionGuard {
   signal: AbortSignal;
 }
 
+/** label: 어디에서 차단했는지(공지 제목·동아리 이름). 작성자는 알 수 없다. */
+export interface BlockedAuthor { id: string; createdAt: string; label?: string }
+
 /** 화면이 쓰는 동작 묶음. 시험에서는 같은 모양의 가짜로 바꿀 수 있다. */
 export interface CommentsApi {
   listComments(noticeId: string, guard: AccountGuard): Promise<Comments>;
-  createComment(noticeId: string, body: string, parentId: string | undefined, guard: CommentsSessionGuard): Promise<string>;
+  /** shownRole: 화면이 안내한 표시. 서버 판단과 다르면 올리지 않고 qe_role_changed를 낸다. */
+  createComment(noticeId: string, body: string, parentId: string | undefined, guard: CommentsSessionGuard, shownRole: CommentRole | null): Promise<string>;
   editComment(postId: string, body: string, guard: CommentsSessionGuard): Promise<void>;
   deletePost(postId: string, guard: CommentsSessionGuard): Promise<void>;
   report(postId: string, guard: CommentsSessionGuard): Promise<void>;
   blockAuthor(postId: string, guard: CommentsSessionGuard): Promise<string>;
-  listBlocks(guard: CommentsSessionGuard): Promise<{ id: string; createdAt: string }[]>;
+  listBlocks(guard: CommentsSessionGuard): Promise<BlockedAuthor[]>;
   unblock(blockId: string, guard: CommentsSessionGuard): Promise<void>;
 }
 
@@ -127,9 +135,9 @@ export function createCommentsApi(client: SupabaseClient): CommentsApi {
   const run = async (fn: string, args: Record<string, unknown>, guard: CommentsSessionGuard) => { await callWithSession(fn, args, guard); };
   return {
     listComments: async (noticeId, guard) => parseComments(await call(client, 'qe_list_comments', { p_notice_id: noticeId }, guard)),
-    createComment: async (noticeId, body, parentId, guard) => {
+    createComment: async (noticeId, body, parentId, guard, shownRole) => {
       if (validateCommentBody(body)) return invalid();
-      const id = await callWithSession('qe_create_question', { p_notice_id: noticeId, p_body: body.trim(), p_parent_id: parentId ?? null }, guard);
+      const id = await callWithSession('qe_create_question', { p_notice_id: noticeId, p_body: body.trim(), p_parent_id: parentId ?? null, p_expected_role: shownRole ?? 'anon' }, guard);
       return typeof id === 'string' ? id : '';
     },
     editComment: (postId, body, guard) => validateCommentBody(body) ? invalid() : run('qe_edit', { p_post_id: postId, p_body: body.trim() }, guard),
@@ -141,9 +149,16 @@ export function createCommentsApi(client: SupabaseClient): CommentsApi {
       if (!await guard.accessToken() || guard.signal.aborted) throw new AccountChanged();
       return asArray(data).flatMap((row) => {
         const r = row as Record<string, unknown>;
-        return typeof r?.id === 'string' ? [{ id: r.id, createdAt: str(r.created_at) ?? '' }] : [];
+        return typeof r?.id === 'string' ? [{ id: r.id, createdAt: str(r.created_at) ?? '', ...(str(r.label) ? { label: str(r.label)! } : {}) }] : [];
       });
     },
     unblock: (blockId, guard) => run('qe_unblock', { p_block_id: blockId }, guard),
   };
+}
+
+/** 없어진 후기 화면이 이 기기에 남긴 초안(qe-draft:계정:공지)을 지운다. */
+export function clearReviewDrafts(): void {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('qe-draft:')) localStorage.removeItem(key);
+  } catch { /* 저장소를 못 쓰면 남은 것도 없다 */ }
 }
