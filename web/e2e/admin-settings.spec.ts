@@ -9,10 +9,12 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; queue?: Queue; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; queue?: Queue; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean }; pager?: Pages }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** 확인할 모집 글 더미. fail: 다음 처리 요청 하나를 끊거나('offline') 그사이 바뀐 것으로('changed') 답한다. */
 interface Queue { rows: PendingRow[]; calls: [string, Record<string, unknown>][]; fail?: 'offline' | 'changed'; delay?: number }
+/** 쪽 넘김 더미: 사용자 total명. failOffset 쪽은 500, delay는 사용자 목록만 늦춘다. */
+interface Pages { total: number; offsets: number[]; failOffset?: number; delay?: number }
 interface PendingRow { ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string; next: Record<string, unknown>; prev: Record<string, unknown> | null; photos?: number; hidden?: boolean }
 const post = (n: number, title: string, more: Partial<PendingRow> = {}, next: Record<string, unknown> = {}): PendingRow => ({
   ref: `review/${n}`, notice_id: null, version: 1, club_name: `가상 동아리 ${n}`, category: '중앙동아리', official: false, flagged: false, updated_at: ago(n * 60_000), prev: null, ...more,
@@ -124,6 +126,15 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_ops_status') return json({ server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000000, available: 400000, swap_total: 1000000, swap_free: 900000 }, load: [0.3, 0.2, 0.1], disk_bytes: { total: 40e9, free: 20e9 }, uptime_seconds: 864000, units: Object.fromEntries(['crawl', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow'].map((k) => [k, { active: 'inactive', sub: 'dead', result: 'success', timer_active: 'active' }]).concat([['api', { active: 'active', sub: 'running' }]])) } }, ocr: { pending: 0, failed: 0, failed_permanent: 3, failed_retry: 0, image_only_7d: 5, ready: 1, tried_1h: 0 }, ai: { judged_1h: 0, judged_24h: 0, graduation_pending: 0, key_errors_24h: 0, keys_active: 1, limited_24h: 1 }, push: { sent_24h: 0, not_sent_24h: 0 }, notices: { new_24h: 0, total: 0 }, stale_sources: [] });
     if (rpc === 'admin_ops_timeseries') return json({ hours: 6, server: Array.from({ length: 30 }, (_, i) => [NOW - (30 - i) * 60, 40 + (i % 7), 5, 0.3 + (i % 5) / 10]), hourly: Array.from({ length: 24 }, (_, i) => [NOW - (24 - i) * 3600, i % 5, i % 3, i % 4, i % 6]) });
     if (rpc === 'admin_server_recent') return json([]);
+    if (rpc === 'admin_list_users' && options.pager) {
+      const pager = options.pager;
+      const { p_offset: offset = 0, p_limit: limit = 50, p_filter: filter } = route.request().postDataJSON() as { p_offset?: number; p_limit?: number; p_filter?: string };
+      pager.offsets.push(offset);
+      if (pager.delay) await new Promise((resolve) => setTimeout(resolve, pager.delay));
+      if (offset === pager.failOffset) return json({ code: 'XX000', message: 'boom' }, 500);
+      const total = filter ? Math.ceil(pager.total / 2) : pager.total;
+      return json(Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) => ({ user_id: `p${offset + i}`, email: `user${offset + i}@example.com`, name: `사람${offset + i + 1}`, created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 1, devices: 1, saved: 0, ai_providers: [], ai_key_error: false, total })));
+    }
     if (rpc === 'admin_list_users' && options.users) {
       const body = route.request().postDataJSON() as { p_filter?: string | null; p_query?: string; p_offset?: number };
       options.users.calls.push({ filter: body.p_filter ?? null, query: body.p_query ?? '', offset: body.p_offset ?? 0, at: Date.now() });
@@ -1393,4 +1404,99 @@ test('approval queue: photos must load before approving, a flagged post says why
   await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
   await expect(flagged.getByText('가상 동아리 4 · 말씀 읽기 모임')).toBeVisible();
   await noOverflow(page);
+});
+
+const openPages = async (page: Page, pager: Pages) => {
+  await open(page, 'admin-pages', true, '/?api=sample/api/v1&view=settings', 0, { pager });
+  await row(page).click();
+  await page.getByRole('radio', { name: '사용자' }).click();
+  await expect(page.getByText('user0@example.com', { exact: true })).toBeVisible();
+};
+const pagerOf = (page: Page) => page.getByRole('navigation', { name: '사용자 목록 쪽' });
+const first = (page: Page, n: number) => page.getByText(`user${(n - 1) * 50}@example.com`, { exact: true });
+
+test('admin pager: one page hides it, two pages move between first and last', async ({ page }) => {
+  const pager: Pages = { total: 10, offsets: [] };
+  await openPages(page, pager);
+  await expect(pagerOf(page)).toHaveCount(0);
+  pager.total = 51;
+  await page.getByRole('radio', { name: '제재', exact: true }).click();
+  await page.getByRole('radio', { name: '전체', exact: true }).click();
+  await page.reload();
+  await expect(first(page, 1)).toBeVisible({ timeout: 15000 });
+  const nav = pagerOf(page);
+  await expect(nav.getByRole('button', { name: '이전 쪽' })).toBeDisabled();
+  await nav.getByRole('button', { name: '다음 쪽' }).click();
+  await expect(first(page, 2)).toBeInViewport();
+  await expect(nav.getByRole('status')).toHaveText('2쪽 중 2쪽');
+  await expect(nav.getByRole('button', { name: '다음 쪽' })).toBeDisabled();
+});
+
+test('admin pager: twelve pages keep the next button in place, show a short number row on wide screens, and filters go back to page 1', async ({ page }) => {
+  const pager: Pages = { total: 600, offsets: [] };
+  await openPages(page, pager);
+  const nav = pagerOf(page);
+  const next = nav.getByRole('button', { name: '다음 쪽' });
+  const prev = nav.getByRole('button', { name: '이전 쪽' });
+  const wide = (page.viewportSize()?.width ?? 0) >= 1024;
+  await next.scrollIntoViewIfNeeded();
+  const at = async () => { const box = (await next.boundingBox())!; const left = (await prev.boundingBox())!; return { x: box.x, width: box.width, height: box.height, gap: box.x - left.x - left.width }; };
+  const start = await at();
+  expect(start.height).toBeGreaterThanOrEqual(44);
+  expect(start.width).toBeGreaterThanOrEqual(44);
+  expect(start.gap).toBeLessThan(wide ? 380 : 120);   // 화면 양 끝으로 벌어지지 않는다
+  // 키보드: 초점은 다음에 남고 Enter로 넘긴다. 넘긴 뒤 목록 처음이 보인다.
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(first(page, 2)).toBeInViewport();
+  await expect(next).toBeFocused();
+  expect((await at()).x).toBeCloseTo(start.x, 0);
+  if (wide) {
+    for (const n of [5, 7, 12]) {
+      await nav.getByRole('button', { name: `${n === 7 ? 6 : n}쪽`, exact: true }).click();
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(String(n === 7 ? 6 : n));
+      await expect(nav.locator('li')).toHaveCount(7);
+      await next.scrollIntoViewIfNeeded();
+      expect((await at()).x).toBeCloseTo(start.x, 0);
+    }
+  } else {
+    await expect(nav.locator('ul')).toBeHidden();
+    await expect(nav.getByText('2 / 12')).toBeVisible();
+    for (let n = 3; n <= 12; n += 1) { await next.click(); await expect(first(page, n)).toBeVisible(); }
+    await next.scrollIntoViewIfNeeded();
+    expect((await at()).x).toBeCloseTo(start.x, 0);
+  }
+  await expect(next).toBeDisabled();
+  const calls = pager.offsets.length;
+  await next.click({ force: true });   // 끝 쪽에서는 눌러도 아무것도 안 한다
+  expect(pager.offsets.length).toBe(calls);
+  await page.getByRole('radio', { name: '휴면', exact: true }).click();
+  await expect(first(page, 1)).toBeVisible();
+  await expect(nav.getByRole('status')).toHaveText('6쪽 중 1쪽');
+  expect(pager.offsets.at(-1)).toBe(0);
+  await noOverflow(page);
+});
+
+test('admin pager: a fast double click moves one page and keeps the previous rows while loading', async ({ page }) => {
+  const pager: Pages = { total: 600, offsets: [] };
+  await openPages(page, pager);
+  pager.delay = 600;
+  const nav = pagerOf(page);
+  await nav.getByRole('button', { name: '다음 쪽' }).dblclick();
+  await expect(nav).toHaveAttribute('aria-busy', 'true');
+  await expect(first(page, 1)).toBeVisible();
+  await expect(first(page, 2)).toBeVisible();
+  await expect(nav.getByRole('status')).toHaveText('12쪽 중 2쪽');
+  expect(pager.offsets.filter((offset) => offset > 0)).toEqual([50]);
+});
+
+test('admin pager: when a page fails to load the pager stays and goes back', async ({ page }) => {
+  const pager: Pages = { total: 120, offsets: [], failOffset: 50 };
+  await openPages(page, pager);
+  const nav = pagerOf(page);
+  await nav.getByRole('button', { name: '다음 쪽' }).click();
+  await expect(page.getByText('불러오지 못했어요.')).toBeVisible({ timeout: 15000 });
+  await expect(nav.getByRole('status')).toHaveText('3쪽 중 2쪽');
+  await nav.getByRole('button', { name: '이전 쪽' }).click();
+  await expect(first(page, 1)).toBeVisible();
 });
