@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, ssu, startup, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -81,7 +81,8 @@ def _validate_notice_url(
         host = parsed.hostname
         safe_label = f"{parsed.scheme}://{host}" if host else "invalid URL"
         if list_page and not (aibootcamp.is_list(parsed) or pharm.is_list(parsed)
-                              or med.is_list(parsed) or tollgate.is_list(parsed) or startup.is_list(url)):
+                              or med.is_list(parsed) or tollgate.is_list(parsed) or startup.is_list(url)
+                              or ssu.is_list(url)):
             raise UnsafeURL(safe_label)
         if med.HOST in url.lower() and re.search(r"[\x00-\x20\x7f]", url):
             raise UnsafeURL(safe_label)
@@ -99,6 +100,9 @@ def _validate_notice_url(
             permitted = startup.is_image(url) if https_only else startup.article_no(url)
             if not permitted:
                 raise UnsafeURL(safe_label)
+        # 그림(https_only)은 다른 학교 게시판과 같은 *.skku.edu 규칙을 따른다. 본문 요청은 글 주소만 받는다.
+        if not list_page and not https_only and host == ssu.HOST and not ssu.article_no(url):
+            raise UnsafeURL(safe_label)
         if not list_page and host == aibootcamp.HOST:
             permitted = aibootcamp.is_image(parsed) if https_only else aibootcamp.article_no(parsed)
             if not permitted:
@@ -154,7 +158,8 @@ LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처�
 def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
     """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터)."""
     strict = (strict or (urlsplit(url).hostname or "").lower() == pharm.HOST
-              or "skkumed.ac.kr" in url.lower() or startup.related(urlsplit(url)))
+              or "skkumed.ac.kr" in url.lower() or startup.related(urlsplit(url))
+              or ssu.is_origin(urlsplit(url)))
     session = _login_session_for(url)
     if session is not None:
         return session.get(url)

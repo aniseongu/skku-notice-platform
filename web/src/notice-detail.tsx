@@ -19,6 +19,7 @@ import type { ClubStatus } from './club-directory-model';
 import { TeamSection, type TeamModel } from './team-section';
 import { QuestionsSection, type CommentsModel } from './questions-section';
 import { cleanHtml, fileType, IMAGE_MISSING, replaceBrokenImage } from './rich';
+import { watchTableScroll } from './rich-table';
 
 export interface NoticeDetailModel {
   notice: Notice;
@@ -129,8 +130,10 @@ function imageAlt(index: number, body: NoticeBody): string {
 }
 
 /** innerHTML 그림의 error는 React가 못 보므로 직접 capture로 받는다. 같은 함수라 중복 등록되지 않는다. */
-function watchBrokenImages(node: HTMLDivElement | null) {
-  node?.addEventListener('error', replaceBrokenImage, true);
+function watchBody(node: HTMLDivElement | null) {
+  if (!node) return;
+  node.addEventListener('error', replaceBrokenImage, true);
+  return watchTableScroll(node);
 }
 
 /** React가 관리하는 그림: DOM을 바꾸지 않고 상태로 안내 글을 보여 준다. */
@@ -150,7 +153,7 @@ const BODY_P = 'm-0 mb-[10px] text-[15px] leading-[26px] text-ink whitespace-pre
 const SUMMARY_P = 'm-0 mb-[4px] text-[15px] leading-[24px]';
 const FACT = 'grid grid-cols-[56px_1fr] gap-[12px] py-[4px] text-[13px] leading-[19px] text-ink-2';
 const FACT_DT = 'font-medium text-ink-3';
-const RICH = 'rich text-[15px] leading-[26px] text-ink [overflow-wrap:anywhere] [&_p]:m-0 [&_p]:mb-[10px] [&_p]:whitespace-pre-line [&_h3]:text-ink-3 [&>:is(h1,h2,h3,h4):first-child]:mt-0 [&_li]:mb-[2px] [&_img]:bg-sunken [&_:is(h1,h2,h3,h4)]:mt-[16px] [&_:is(h1,h2,h3,h4)]:mb-[8px] [&_:is(h1,h2,h3,h4)]:text-[15px] [&_:is(h1,h2,h3,h4)]:leading-[22px] [&_:is(h1,h2,h3,h4)]:font-bold [&_:is(ul,ol)]:m-0 [&_:is(ul,ol)]:mb-[10px] [&_:is(ul,ol)]:pl-[20px] [&_a]:text-accent [&_img]:block [&_img]:max-w-full [&_img]:h-auto [&_img]:m-0 [&_img]:mb-[12px] [&_img]:rounded-sm [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-line [&_hr]:my-[16px] [&_blockquote]:m-0 [&_blockquote]:mb-[10px] [&_blockquote]:p-0 [&_blockquote]:pl-[12px] [&_blockquote]:text-ink-2 [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_table]:m-0 [&_table]:mb-[12px] [&_table]:border-collapse [&_table]:text-[13px] [&_table]:leading-[19px] [&_:is(th,td)]:px-[8px] [&_:is(th,td)]:py-[6px] [&_:is(th,td)]:border [&_:is(th,td)]:border-line [&_:is(th,td)]:align-top [&_:is(th,td)]:text-left [&_th]:bg-sunken [&_th]:font-semibold';
+const RICH = 'rich text-[15px] leading-[26px] text-ink [overflow-wrap:anywhere] [&_p]:m-0 [&_p]:mb-[10px] [&_p]:whitespace-pre-line [&_h3]:text-ink-3 [&>:is(h1,h2,h3,h4):first-child]:mt-0 [&_li]:mb-[2px] [&_img]:bg-sunken [&_:is(h1,h2,h3,h4)]:mt-[16px] [&_:is(h1,h2,h3,h4)]:mb-[8px] [&_:is(h1,h2,h3,h4)]:text-[15px] [&_:is(h1,h2,h3,h4)]:leading-[22px] [&_:is(h1,h2,h3,h4)]:font-bold [&_:is(ul,ol)]:m-0 [&_:is(ul,ol)]:mb-[10px] [&_:is(ul,ol)]:pl-[20px] [&_a]:text-accent [&_img]:block [&_img]:max-w-full [&_img]:h-auto [&_img]:m-0 [&_img]:mb-[12px] [&_img]:rounded-sm [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-line [&_hr]:my-[16px] [&_blockquote]:m-0 [&_blockquote]:mb-[10px] [&_blockquote]:p-0 [&_blockquote]:pl-[12px] [&_blockquote]:text-ink-2 [&_.table-scroll]:max-w-full [&_.table-scroll]:overflow-x-auto [&_.table-scroll]:mb-[12px] [&_table]:m-0 [&_table]:border-collapse [&_table]:text-[13px] [&_table]:leading-[19px] [&_table]:[overflow-wrap:normal] [&_table]:[word-break:keep-all] [&_:is(th,td)]:px-[8px] [&_:is(th,td)]:py-[6px] [&_:is(th,td)]:border [&_:is(th,td)]:border-line [&_:is(th,td)]:align-top [&_:is(th,td)]:text-left [&_:is(th,td)_p]:mb-0 [&_:is(th,td)>:last-child]:mb-0 [&_:is(th,thead_td)]:bg-sunken [&_th]:font-semibold';
 
 /** 본문에 붙여 넣은 그림(data: 주소)만 있는 글도 내용이 있는 본문으로 본다(톨게이트 운영 일정 글). */
 const hasPastedImage = (html: string | null | undefined): boolean => /<img\b[^>]*\bsrc="data:image\//i.test(html ?? '');
@@ -168,7 +171,7 @@ function Body({ body: rawBody, heading = '본문', media = {}, hold }: { body: N
     return <p className={NOTE} role="status">{messages[status]}</p>;
   }
   if (body.body_html && !body.body_from_image) return <section className={`${DETAIL_SECTION} body-text`} aria-label={heading}>
-    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBrokenImages} dangerouslySetInnerHTML={{ __html: mediaHtml(cleanHtml(body.body_html), media, hold && { pending: hold === 'loading', className: IMAGE_MISSING_CLASS, text: IMAGE_MISSING }) }} />
+    <h3 className={SECTION_TITLE}>{heading}</h3><div className={RICH} ref={watchBody} dangerouslySetInnerHTML={{ __html: mediaHtml(cleanHtml(body.body_html), media, hold && { pending: hold === 'loading', className: IMAGE_MISSING_CLASS, text: IMAGE_MISSING }) }} />
   </section>;
   const paragraphs = (body.body ?? '').split(/\n+/).filter(Boolean);
   // hold(동아리 글): 서명 주소가 있는 그림만 요청한다. 매핑이 없으면 원본 주소 대신 빈 자리('')를 둔다.
