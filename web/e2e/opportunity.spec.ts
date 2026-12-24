@@ -499,10 +499,22 @@ for (const [name, size] of [['pc', { width: 1440, height: 900 }], ['phone', { wi
     await expect(rows).toHaveCount(4);
     // 같은 접근 이름 순서: 다른 탭의 거르기 묶음(읽지 않은 공지만)으로 시작하고 선택·정렬이 오른쪽이다.
     const names = async () => page.locator('.view-options').first().getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim()));
+    // 휴대폰: 거르기 줄 → 게시판 고르기 순서와 자리가 다른 탭과 같다. 거르기 이름도 모든 탭에서 '안 읽음'이다.
+    const layout = async () => { const bar = (await page.locator('.view-options').first().boundingBox())!; const pick = (await page.locator('.board-picker').first().boundingBox())!; return { gap: Math.round(pick.y - bar.y), right: Math.round(pick.x + pick.width), label: await page.locator('.view-toggle').first().innerText() }; };
+    const savedLayout = size.width < 720 ? await layout() : null;
     const savedNames = await names();
     expect(savedNames[0]).toBe('읽지 않은 공지만');
     expect(savedNames.slice(1)).toEqual([expect.stringMatching(/^진행 상태/), '선택', expect.stringMatching(/^정렬:/)]);
     await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).openTab('all'));
+    if (savedLayout) {
+      expect(savedLayout.label).toBe('안 읽음');
+      for (const tab of ['all', 'intern', 'club']) {
+        await page.evaluate((id) => (document.querySelector('notice-app') as unknown as App).openTab(id), tab);
+        await expect(page.locator('.board-picker').first()).toBeVisible();
+        expect(await layout(), tab).toEqual(savedLayout);
+      }
+      await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).openTab('all'));
+    }
     const otherNames = await names();
     expect(otherNames[0]).toBe('읽지 않은 공지만');
     expect(otherNames.slice(1)).toEqual(['선택', expect.stringMatching(/^정렬:/)]);
