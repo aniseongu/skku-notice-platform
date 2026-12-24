@@ -131,7 +131,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
   await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
   await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toContainText('교내 모든 동아리의 새 모집 글');
-  await expect(page.getByRole('link', { name: /관심 동아리/ })).toContainText('모집 알림을 꺼도 고른 동아리의 운영진·블로그 글');
+  await expect(page.getByRole('link', { name: /동아리 고르기/ })).toContainText('모집 알림을 꺼도 알려줘요');
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
@@ -326,7 +326,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   const screen = await openClubSettings(page, '', { clubPosts: posts, openMyClubPost: 'fn:mine', setClubNotify: 'fn:notify' });
   await screen.getByRole('link', { name: /^동아리·학회/ }).click();
   await expect(page).toHaveURL(/section=club(&|$)/);
-  await expect(screen.locator('h2.settings-head')).toHaveText(['알림', '볼 글', '내가 올린 글']);   // 관심 동아리는 줄 이름이 곧 제목이다
+  await expect(screen.locator('h2.settings-head')).toHaveText(['알림', '관심 동아리', '볼 글', '내가 올린 글']);
   await expect(screen.getByRole('switch', { name: /연합 동아리 모집 알림/ })).toBeVisible();
   const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
   await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글이에요/]);
@@ -346,7 +346,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'mine').length)).toBe(1);
   await screen.getByRole('switch', { name: /동아리·학회 모집 알림/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'notify'))).toEqual([['notify', 'club-campus', true]]);
-  const follows = screen.getByRole('link', { name: /관심 동아리/ });
+  const follows = screen.getByRole('link', { name: /동아리 고르기/ });
   await expect(follows).toContainText('2곳');
   await follows.click();
   await expect(page).toHaveURL(/section=clubs/);

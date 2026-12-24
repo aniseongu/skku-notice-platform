@@ -969,8 +969,8 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   const info = screen.getByRole('region', { name: '안내' });
   expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['개인정보 처리방침', '문의하기', '오픈소스']);
   const mine = screen.getByRole('region', { name: '내 설정' }), conn = screen.getByRole('region', { name: '연결' });
-  expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드']);
-  expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더', '동아리·학회']);
+  expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드', '동아리·학회']);
+  expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
   await expect(conn.getByRole('link', { name: /AI 연결/ })).toContainText('Gemini 연결됨');   // 눌러 들어가지 않고도 상태를 읽는다
   await expect(screen.getByRole('region', { name: '기타' })).toHaveCount(0);
   await conn.getByRole('link', { name: /아이캠퍼스/ }).click();

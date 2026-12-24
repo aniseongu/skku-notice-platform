@@ -3,9 +3,11 @@ import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/reac
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_INPUT, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
+import { MenuSelect } from '../menu-select';
 import { SegmentedChoice } from '../segmented-choice';
+import { SwitchRow } from '../ui';
 import { Confirm } from '../team-section';
 import { PAGE_SIZE, adminDataProvider } from './admin-data';
 import { Chart } from './admin-chart';
@@ -18,7 +20,6 @@ import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
 import { deadlineDate, deadlineIso, REJECT_REASONS, safeInstagramUrl } from '../club-apply';
 import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
-import { FORM_ACTIONS, SOLID_BUTTON } from '../cls';
 import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
@@ -870,6 +871,16 @@ function useClubChoices(): ClubChoice[] {
   return query.data ?? [];
 }
 
+/** 동아리 하나 고르기. 143곳이라 펼친 목록 안에서 스크롤한다. */
+function ClubPicker({ label, clubs, value, onPick }: { label: string; clubs: readonly ClubChoice[]; value: string; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return <div className="grid gap-[4px]">
+    <span className="text-[13px] font-medium text-ink-2">{label}</span>
+    <MenuSelect label={label} toolbar wide value={value} open={open} setOpen={setOpen} onPick={onPick}
+      options={[{ id: '', label: '동아리 고르기' }, ...clubs.map((club) => ({ id: String(club.id), label: `${club.name} (${CLUB_KIND_LABEL[club.kind]})` }))]} />
+  </div>;
+}
+
 function OperatorRequestsSection() {
   const rows = usePendingOperatorRequests();
   return <Section title="동아리 운영진 신청" action={rows.length ? <span className={SIDE_INFO}>대기 {rows.length}건</span> : undefined}>
@@ -902,11 +913,7 @@ function OperatorRequestItem({ row }: { row: OperatorRequestRow }) {
       <p className={ROW_TITLE}>{row.club_name ?? row.new_club_name}{fresh ? <span className={`${BADGE} ml-[6px]`}>새 동아리</span> : null}</p>
       <p className={ROW_META}>{[row.email, `${ago(row.created_at)} 신청`].filter(Boolean).join(' · ')}</p>
       {row.message ? <p className={`${ROW_META} whitespace-pre-line`}>{row.message}</p> : null}
-      {mode === 'approve' && fresh ? <label className="mt-[8px] grid gap-[4px] text-[13px] font-medium text-ink-2">연결할 동아리
-        <select className={`${SETTINGS_INPUT} w-full`} value={clubId} onChange={(event) => setClubId(event.currentTarget.value)}>
-          <option value="">동아리 고르기</option>
-          {clubs.map((club) => <option key={club.id} value={club.id}>{club.name} ({CLUB_KIND_LABEL[club.kind]})</option>)}
-        </select></label> : null}
+      {mode === 'approve' && fresh ? <div className="mt-[8px]"><ClubPicker label="연결할 동아리" clubs={clubs} value={clubId} onPick={setClubId} /></div> : null}
       {mode === 'reject' ? <label className="mt-[8px] grid gap-[4px] text-[13px] font-medium text-ink-2">거절 이유 (선택)
         <input className={`${SETTINGS_INPUT} w-full`} maxLength={REJECT_MAX} value={reason} onChange={(event) => setReason(event.currentTarget.value)} /></label> : null}
       {error ? <p className={`${NOTE_TEXT} mt-[4px] text-danger`} role="alert">{error}</p> : null}
@@ -951,19 +958,15 @@ function ClubQuickRegister() {
   };
   return <Section title="동아리 빠른 등록">
     <form className={`${BOX} grid gap-[12px] py-[12px]`} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">동아리
-        <select className={`${SETTINGS_INPUT} w-full`} value={form.clubId} onChange={(event) => set({ clubId: event.currentTarget.value })}>
-          <option value="">동아리 고르기</option>
-          {clubs.map((club) => <option key={club.id} value={club.id}>{club.name} ({CLUB_KIND_LABEL[club.kind]})</option>)}
-        </select></label>
+      <ClubPicker label="동아리" clubs={clubs} value={form.clubId} onPick={(clubId) => set({ clubId })} />
       <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">인스타그램 게시물 주소
         <input type="url" inputMode="url" className={`${SETTINGS_INPUT} w-full`} placeholder="https://www.instagram.com/p/…" autoComplete="off" value={form.url} onChange={(event) => set({ url: event.currentTarget.value })} /></label>
-      <label className="flex min-h-[44px] items-center gap-[8px] text-[15px]"><input type="checkbox" checked={form.always} onChange={(event) => set({ always: event.currentTarget.checked })} />상시 모집</label>
+      <SwitchRow checked={form.always} onChange={(always) => set({ always })} label="상시 모집" />
       {form.always ? null : <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">마감일
         <input type="date" className={`${SETTINGS_INPUT} w-full`} min={tomorrow} value={form.deadline} onChange={(event) => set({ deadline: event.currentTarget.value })} /></label>}
       {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
       {done ? <p className={NOTE_TEXT} role="status">제보로 올렸어요</p> : null}
-      <div className={FORM_ACTIONS}><span /><button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button></div>
+      <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
     </form>
   </Section>;
 }
@@ -996,55 +999,84 @@ function usePendingClubPosts(enabled = true) {
 
 /** 확인을 기다리는 모집 글. 올리기는 본 버전을 함께 보내, 그사이 바뀌었으면 거절된다. 수정은 바뀐 칸만 전·후로 보인다. */
 function PendingClubPostsSection() {
-  const rows = usePendingClubPosts().data ?? [];
-  if (!rows.length) return null;
-  return <Section title="확인할 모집 글" action={<span className={SIDE_INFO}>{rows.length}건</span>}>
-    <div className={BOX}>{rows.map((row) => <PendingClubRow key={`${row.ref}:${row.version}`} row={row} />)}</div>
+  const query = usePendingClubPosts();
+  const rows = query.data ?? [];
+  // 처리하면 줄이 빠지고, 내용이 바뀌면 줄이 새 버전으로 다시 그려진다. 결과 안내는 줄이 아니라 여기에 둔다.
+  const [result, setResult] = useState<PendingResult | null>(null);
+  const changedRow = !!result?.changed && rows.some((row) => row.ref === result.changed);
+  return <Section title="확인할 모집 글" action={rows.length ? <span className={SIDE_INFO}>{rows.length}건</span> : undefined}>
+    {result && !changedRow ? <p className={`${NOTE_TEXT} mb-[8px] ${result.changed ? 'text-danger' : ''}`} role={result.changed ? 'alert' : 'status'}>{result.text}</p> : null}
+    {query.data === undefined ? query.isError ? <Failed onRetry={() => { void query.refetch(); }} /> : <EmptyLoading />
+      : rows.length === 0 ? <Empty>확인할 모집 글이 없어요</Empty>
+        : <div className={BOX}>{rows.map((row) => <PendingClubRow key={`${row.ref}:${row.version}`} row={row} onResult={setResult}
+          notice={result?.changed === row.ref ? result.text : ''} />)}</div>}
   </Section>;
 }
-function PendingClubRow({ row }: { row: PendingClubPost }) {
+/** changed: 그사이 바뀌어 처리하지 못한 글. */
+interface PendingResult { text: string; changed?: string }
+function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notice: string; onResult: (result: PendingResult | null) => void }) {
   const client = useContext(AdminClient);
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const act = async (rpc: string, params: Record<string, unknown>) => {
-    if (busy || !client) return;
-    setBusy(true); setError('');
+  // 다시 그려지기 전에 두 번 눌러도 한 번만 보낸다.
+  const sending = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+  useEffect(() => {
+    if (rejecting) panel.current?.focus();
+    else if (cancelled.current) { cancelled.current = false; opener.current?.focus(); }
+  }, [rejecting]);
+  const title = pendingValue(row.next, 'title');
+  const act = async (rpc: string, params: Record<string, unknown>, done: string) => {
+    if (sending.current || !client) return;
+    sending.current = true;
+    setBusy(true); setError(''); onResult(null);
     const { error: failed } = await client.rpc(rpc, { p_ref: row.ref, p_version: row.version, ...params });
-    setBusy(false);
-    if (failed) {
-      const text = failed.message ?? '';
-      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
-      if (!text.includes('club_changed')) return;
+    const text = failed?.message ?? '';
+    const changed = text.includes('club_changed');
+    if (failed && !changed) {
+      setError(text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
+    } else {
+      onResult(changed ? { text: '그사이 내용이 바뀌었어요. 다시 확인해 주세요', changed: row.ref } : { text: `'${title}' ${done}` });
+      // 새 목록이 올 때까지 단추를 막아 둔다.
+      await Promise.all([queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY }), queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY })]);
     }
-    void queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY });
-    void queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY });
+    sending.current = false;
+    setBusy(false);
   };
   const fields = PENDING_FIELDS.filter(([key]) => row.prev
     ? pendingValue(row.prev, key) !== pendingValue(row.next, key)
-    : pendingValue(row.next, key) !== '없음');
-  return <div role="group" aria-label={pendingValue(row.next, 'title')} className={`${ROW} min-[720px]:items-start`}>
+    // 새 글의 제목은 줄 머리에 이미 있다.
+    : key !== 'title' && pendingValue(row.next, key) !== '없음');
+  return <div role="group" aria-label={title} className={`${ROW} min-[720px]:items-start`}>
     <div className={ROW_MAIN}>
-      <p className={ROW_TITLE}>{pendingValue(row.next, 'title')}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
+      <p className={ROW_TITLE}>{title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
       <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
-      <dl className="m-0 grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
+      <dl className="m-0 mt-[8px] grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
         <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
-        {row.prev ? <dd className={`${NOTE_TEXT} m-0 whitespace-pre-line break-words`}>전: {pendingValue(row.prev, key)}</dd> : null}
-        <dd className="m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink break-words">{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
+        {row.prev ? <dd className={`${NOTE_TEXT} m-0 whitespace-pre-line [overflow-wrap:anywhere]`}>전: {pendingValue(row.prev, key)}</dd> : null}
+        <dd className="m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere]">{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
       </div>)}</dl>
-      {row.photos ? <><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto /></> : null}
-      {row.hidden ? <p className={`${NOTE_TEXT} text-danger`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
-      {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
+      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto /></div> : null}
+      {row.hidden ? <p className={`${NOTE_TEXT} mt-[8px] text-danger`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
+      {notice || error ? <p className={`${NOTE_TEXT} mt-[8px] text-danger`} role="alert">{error || notice}</p> : null}
     </div>
-    <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
-      {row.hidden ? null : <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} onConfirm={() => { void act('admin_approve_club_post', {}); }} />}
-      <select className={SETTINGS_INPUT} aria-label="돌려보내는 이유" value={reason} onChange={(event) => setReason(event.currentTarget.value)}>
-        <option value="">이유 고르기</option>
-        {REJECT_REASONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select>
-      <Confirm label="돌려보내기" question="올린 사람에게 돌려보낼까요?" disabled={busy || !reason} onConfirm={() => { void act('admin_reject_club_post', { p_reason: reason }); }} />
-    </div>
+    {rejecting ? <div ref={panel} tabIndex={-1} role="group" aria-label="돌려보내기" className="grid w-full gap-[8px]">
+      <p className="m-0 text-[13px] font-medium text-ink-2">돌려보내는 이유</p>
+      <SegmentedChoice label="돌려보내는 이유" options={REJECT_REASONS} value={reason || null} onPick={setReason} disabled={busy} grid columns={2} touchHeight />
+      <p className={NOTE_TEXT}>{reason ? '올린 사람에게 돌려보낼까요?' : '이유를 고르면 돌려보낼 수 있어요'}</p>
+      <div className={FORM_ACTIONS}>
+        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setRejecting(false); }}>취소</button>
+        <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈어요'); }}>돌려보내기</button>
+      </div>
+    </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-end">
+      <button ref={opener} type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
+      {row.hidden ? null : <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
+    </div>}
   </div>;
 }
 

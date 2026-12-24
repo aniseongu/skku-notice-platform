@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type RefObject } from 'react';
 import { CLUB_CATEGORIES, CLUB_NAME_MAX, EMPTY_CLUB_FORM, editForm, validateClubForm, type ClubCategory, type ClubForm, type ClubFormErrors, type MyClubPost } from './club-apply';
 import { FORM_ACTIONS, GHOST_BUTTON, NOTE_TEXT, SETTINGS_INPUT, SOLID_BUTTON } from './cls';
 import { CLUB_ERROR, CLUB_LABEL, ClubPostFields } from './club-post-fields';
@@ -12,7 +12,9 @@ const OTHER = 'other';
 
 /** 모집 공고 올리기·고치기 창. 올린 글은 관리자가 확인한 뒤 다른 학생에게 보인다(작성자는 어디에도 보이지 않는다).
  *  글을 먼저 보내고 사진을 붙이며, 사진만 다시 올릴 수 있다. 승인된 운영진(own)의 자기 동아리 공식 공고는 바로 올라간다. */
-export function ClubSubmitSheet({ names, own, editing = null, onSubmit, onOfficial, onLoadLast, onPhotos, onDone, onClose }: {
+export function ClubSubmitSheet({ trigger, names, own, editing = null, onSubmit, onOfficial, onLoadLast, onPhotos, onDone, onClose }: {
+  /** PC에서 누른 단추. 있으면 창을 그 근처에 열고 머리 줄에 닫기(X)를 둔다. */
+  trigger?: RefObject<HTMLButtonElement | null>;
   names: readonly { name: string }[] | null;
   own: readonly OwnClub[];
   /** 고치는 내 글. onSubmit이 고친 내용을 보낸다. */
@@ -89,17 +91,20 @@ export function ClubSubmitSheet({ names, own, editing = null, onSubmit, onOffici
       </div>
     </>}
   </>;
-  return <OverlaySheet title={editing ? '모집 글 고치기' : '모집 공고 올리기'} onClose={onClose}>
+  return <OverlaySheet title={editing ? '모집 글 고치기' : '모집 공고 올리기'} trigger={trigger} tall onClose={onClose}>
+    <div className={trigger ? 'px-[var(--gutter)] pt-[12px] min-[720px]:px-[24px]' : 'contents'}>
     <p className={`${NOTE_TEXT} mt-[4px]`}>{official ? '다른 학생에게도 보여요' : editing?.state === 'open' || editing?.state === 'edit_review' ? '확인할 때까지는 지금 글이 보여요' : '관리자가 확인한 뒤에 다른 학생에게도 보여요'}</p>
     <form lang="ko" className="mt-[16px] grid grid-cols-[minmax(0,1fr)] gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <ClubPostFields form={value} set={set} errors={errors} store={store} posted={!!posted} club={club} onLoadLast={mine && !editing ? () => { void loadLast(mine.id); } : undefined} />
       {store.result ? <p role="alert" className={CLUB_ERROR}>{photoFailureText(store)}</p> : null}
       {serverError ? <p role="alert" className={CLUB_ERROR}>{serverError}</p> : null}
       {/* 창이 낮아도 단추가 가려지지 않게 창 아래에 붙인다. 창의 아래 여백까지 덮는다. */}
-      <div className={`${FORM_ACTIONS} sticky bottom-[calc(-20px-env(safe-area-inset-bottom))] -mt-[4px] -mb-[calc(20px+env(safe-area-inset-bottom))] border-t border-line bg-surface pt-[12px] pb-[calc(20px+env(safe-area-inset-bottom))]`}>
-        <button type="button" className={GHOST_BUTTON} onClick={onClose}>닫기</button>
+      <div className={`${trigger ? 'grid gap-[8px]' : FORM_ACTIONS} sticky -mt-[4px] border-t border-line bg-surface pt-[12px] ${trigger ? 'bottom-[calc(-1*env(safe-area-inset-bottom))] pb-[16px]' : 'bottom-[calc(-20px-env(safe-area-inset-bottom))] -mb-[calc(20px+env(safe-area-inset-bottom))] pb-[calc(20px+env(safe-area-inset-bottom))]'}`}>
+        {/* 머리 줄에 X가 있는 창(PC)에는 닫기를 두 번 두지 않는다. */}
+        {trigger ? null : <button type="button" className={GHOST_BUTTON} onClick={onClose}>닫기</button>}
         {posted && store.result && !store.result.retry ? null : <button type="submit" className={SOLID_BUTTON} disabled={busy || store.preparing} aria-busy={busy}>{posted && !busy ? '사진 다시 올리기' : editing ? '고치기' : '올리기'}</button>}
       </div>
     </form>
+    </div>
   </OverlaySheet>;
 }

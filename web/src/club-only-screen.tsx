@@ -4,7 +4,7 @@ import type { AppController } from './app-controller';
 import type { MyClubPost } from './club-apply';
 import { ClubFormHost } from './club-form-host';
 import { MyClubPosts } from './club-my-posts';
-import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON } from './cls';
+import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL } from './cls';
 import { BrandLockup } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
 import { UpdateBar } from './update-bar';
@@ -36,7 +36,7 @@ function PostSheet({ app, post, onClose }: { app: AppController; post: MyClubPos
 export function ClubOnlyScreen({ app }: { app: AppController }) {
   const [peek, setPeek] = useState<MyClubPost | null>(null);
   return <div className="club-only flex min-h-dvh flex-col bg-bg text-ink">
-    <main className="mx-auto flex w-full max-w-[36rem] flex-1 flex-col gap-[24px] px-[20px] pt-[calc(16px+env(safe-area-inset-top))] pb-[calc(24px+env(safe-area-inset-bottom))]">
+    <main className="mx-auto flex w-full max-w-[36rem] flex-1 flex-col gap-[24px] px-[20px] pt-[calc(16px+env(safe-area-inset-top))] pb-[calc(24px+env(safe-area-inset-bottom))] min-[720px]:pb-[96px]">
       <div className="flex items-center justify-between gap-[12px]">
         <BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" />
         <button type="button" className={TEXT_BUTTON} disabled={app.authBusy} onClick={() => { void app.signOut(); }}>로그아웃</button>
@@ -53,6 +53,6 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
     <ClubFormHost app={app} />
     {peek ? <PostSheet app={app} post={peek} onClose={() => setPeek(null)} /> : null}
     {app.clubFormOpen || peek ? null : <UpdateBar />}
-    <div className="toast fixed bottom-[calc(16px+env(safe-area-inset-bottom))] left-1/2 z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}</div>
+    <div className={`toast ${TOAST_SHELL} ${TOAST_PLACE}`} role="status" hidden={!app.toast}>{app.toast}</div>
   </div>;
 }

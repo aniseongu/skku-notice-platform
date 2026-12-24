@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { EMPTY_CLUB_FORM, officialInput, validateClubForm, type ClubForm, type ClubFormErrors } from './club-apply';
-import { ClubPostFields } from './club-post-fields';
+import { CLUB_ERROR, CLUB_LABEL, ClubPostFields } from './club-post-fields';
 import { photoFailureText, useClubPhotos } from './club-story-fields';
 import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, safeClubLink, CLUB_FILTERS, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
@@ -12,8 +12,6 @@ import { OverlaySheet } from './overlay-sheet';
 import { SegmentedChoice } from './segmented-choice';
 import { SwitchRow } from './ui';
 
-const LABEL = 'grid gap-[4px] text-[13px] font-medium text-ink-2';
-const ERROR = 'm-0 text-[13px] leading-[19px] text-danger';
 const AREA = 'min-h-[88px] w-full resize-y leading-[22px]';
 const RANK: Record<ClubStatus, number> = { closing_soon: 3, open: 2, upcoming: 1, closed: 0 };
 const bestOpen = (list: readonly ClubOpen[] | undefined): ClubOpen | null => list?.length ? [...list].sort((a, b) => RANK[b.status] - RANK[a.status])[0] : null;
@@ -119,10 +117,10 @@ function OperatorRequest({ app, row }: { app: AppController; row: ClubRow }) {
   return <div className="mt-[12px]">
     {mine ? <p className={`${NOTE_TEXT} mb-[4px]`} role="status">{REQUEST_TEXT[mine.status] ?? mine.status}{mine.status === 'rejected' && mine.reject_reason ? ` · ${mine.reject_reason}` : ''}</p> : null}
     {openForm ? <form className="grid gap-[12px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <label className={LABEL}>운영진 확인 메시지
+      <label className={CLUB_LABEL}>운영진 확인 메시지
         <textarea className={`${SETTINGS_INPUT} ${AREA}`} rows={3} maxLength={MESSAGE_MAX} value={message} placeholder="예: 이번 학기 회장이에요" onChange={(event) => { setMessage(event.currentTarget.value); setError(''); }} />
       </label>
-      {error ? <p role="alert" className={ERROR}>{error}</p> : null}
+      {error ? <p role="alert" className={CLUB_ERROR}>{error}</p> : null}
       <div className={FORM_ACTIONS}>
         <button type="button" className={GHOST_BUTTON} onClick={() => setOpenForm(false)}>닫기</button>
         <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>신청하기</button>
@@ -171,15 +169,15 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
     } catch (error) { setErrors({ form: clubOpError(error as { message?: string }) }); } finally { setBusy(false); }
   };
   return <form className="grid gap-[12px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-    <label className={LABEL}>동아리 소개
+    <label className={CLUB_LABEL}>동아리 소개
       <textarea className={`${SETTINGS_INPUT} ${AREA}`} rows={3} maxLength={200} value={summary} onChange={(event) => setSummary(event.currentTarget.value)} />
-      {errors.summary ? <span role="alert" className={ERROR}>{errors.summary}</span> : null}
+      {errors.summary ? <span role="alert" className={CLUB_ERROR}>{errors.summary}</span> : null}
     </label>
-    {LINK_TYPES.map((type) => <label key={type} className={LABEL}>{LINK_LABEL[type]}
+    {LINK_TYPES.map((type) => <label key={type} className={CLUB_LABEL}>{LINK_LABEL[type]}
       <input type="url" inputMode="url" className={`${SETTINGS_INPUT} w-full`} autoComplete="off" value={urls[type]} onChange={(event) => setUrls({ ...urls, [type]: event.currentTarget.value })} aria-invalid={errors[type] ? true : undefined} />
-      {errors[type] ? <span role="alert" className={ERROR}>{errors[type]}</span> : null}
+      {errors[type] ? <span role="alert" className={CLUB_ERROR}>{errors[type]}</span> : null}
     </label>)}
-    {errors.form ? <p role="alert" className={ERROR}>{errors.form}</p> : null}
+    {errors.form ? <p role="alert" className={CLUB_ERROR}>{errors.form}</p> : null}
     <div className={FORM_ACTIONS}>
       <button type="button" className={GHOST_BUTTON} onClick={onDone}>취소</button>
       <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>저장하기</button>
@@ -251,8 +249,8 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
   </div>;
   return <form lang="ko" className="grid gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <ClubPostFields form={form} set={set} errors={errors} store={store} posted={!!posted} onLoadLast={() => { void loadLast(); }} />
-    {store.result ? <p role="alert" className={ERROR}>{photoFailureText(store)}</p> : null}
-    {serverError ? <p role="alert" className={ERROR}>{serverError}</p> : null}
+    {store.result ? <p role="alert" className={CLUB_ERROR}>{photoFailureText(store)}</p> : null}
+    {serverError ? <p role="alert" className={CLUB_ERROR}>{serverError}</p> : null}
     <div className={FORM_ACTIONS}>
       <button type="button" className={GHOST_BUTTON} onClick={onDone}>{posted ? '닫기' : '취소'}</button>
       {posted && store.result && !store.result.retry ? null : <button type="submit" className={SOLID_BUTTON} disabled={busy || store.preparing} aria-busy={busy}>{posted && !busy ? '사진 다시 올리기' : '올리기'}</button>}
