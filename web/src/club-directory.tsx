@@ -195,6 +195,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
   const [serverError, setServerError] = useState('');
   const [busy, setBusy] = useState(false);
   const [followers, setFollowers] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const set = <K extends keyof ClubForm>(key: K, value: ClubForm[K]) => { setForm((cur) => ({ ...cur, [key]: value })); setErrors({}); setServerError(''); };
   const loadLast = async () => {
     const last = await app.loadLastClubPost(row.id);
@@ -218,7 +219,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     setBusy(true);
     const all = await store.send(noticeId, (id, photos, alive) => app.uploadClubPhotos(id, photos, alive));
     if (all === null) return;
-    if (all) { finish(); await showFollowers(); }
+    if (all) { finish(); if (noticeId.startsWith('review/')) setWaiting(true); else await showFollowers(); }
     setBusy(false);
   };
   const submit = async () => {
@@ -235,9 +236,15 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
       if (!open.current) { announceOnClose.current(); return; }
       if (store.photos.length) { setPosted(noticeId); await sendPhotos(noticeId); return; }
       finish();
+      // 표시 검사에 걸리면 확인 뒤에 올라간다. 아직 알림은 나가지 않는다.
+      if (noticeId.startsWith('review/')) { setWaiting(true); return; }
       await showFollowers();
     } catch (error) { setServerError(clubOpError(error as { message?: string })); } finally { setBusy(false); }
   };
+  if (waiting) return <div className="grid gap-[12px]">
+    <p className="m-0 text-[15px] leading-[23px]" role="status">올렸어요. 확인한 뒤에 보여요</p>
+    <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>
+  </div>;
   if (followers !== null) return <div className="grid gap-[12px]">
     <p className="m-0 text-[15px] leading-[23px]" role="status">올렸어요. 관심 등록한 {followers}명에게 알림이 가요</p>
     <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>

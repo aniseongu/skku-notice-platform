@@ -153,7 +153,7 @@ test('승인된 운영진: 같은 단추에서 자기 동아리가 미리 골라
   await sheet.getByRole('textbox', { name: /^본문/ }).fill('운영진이 올려요');
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect(sheet).toHaveCount(0);
-  expect(await calls(page)).toMatchObject([['official', 7, { title: '코딩동아리 부원 모집', body: '운영진이 올려요' }]]);
+  expect(await calls(page)).toMatchObject([['official', 7, { title: null, body: '운영진이 올려요' }]]);
 });
 
 test('상시 모집을 켜면 마감일 칸이 사라지고 마감 없이 올릴 수 있다', async ({ page }) => {
@@ -280,4 +280,34 @@ test('360px: 올리기 단추는 동아리·학회 탭에만 있고 보기 조�
   }
   await page.getByRole('button', { name: /^성대 공지/ }).locator('visible=true').first().click();
   await expect(postButton(page)).toHaveCount(0);
+});
+
+test('내 동아리 목록이 늦게 와도 쓰던 학생 올리기 양식은 그대로다', async ({ page }) => {
+  await setup(page);
+  await openForm(page);
+  const sheet = page.getByRole('dialog', { name: '모집 공고 올리기' });
+  await expect(sheet.getByText('관리자가 확인한 뒤에 다른 학생에게도 보여요')).toBeVisible();
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('함께 공부해요');
+  await page.evaluate(() => Object.assign(document.querySelector('notice-app') as unknown as object, { clubOwn: [{ id: 1, name: '공식동아리' }] }));
+  await expect(sheet.getByRole('radio', { name: '다른 동아리' })).toHaveAttribute('aria-checked', 'true');
+  await expect(sheet.getByLabel('동아리 이름')).toBeVisible();
+});
+
+test('내 글 고치기: 저장된 값이 채워지고 바꾼 값이 간다. 공개 중인 글은 동아리 이름을 바꾸지 않는다', async ({ page }) => {
+  await setup(page);
+  await page.evaluate((deadline) => {
+    const app = document.querySelector('notice-app') as unknown as AppHandle & { openClubForm(post: unknown): void };
+    const w = window as unknown as { calls: unknown[][] };
+    app.submitClubEdit = (post: { ref: string }, form: unknown) => { w.calls.push(['edit', post.ref, form]); return Promise.resolve({ ok: true }); };
+    app.openClubForm({ ref: 'club-campus/9201', noticeId: 'club-campus/9201', title: '내 모집', state: 'open', reason: null, official: false, clubName: '시험동아리',
+      category: 'central', deadline: `${deadline}T14:59:00+00:00`, alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '앞 글', editTitle: '내 모집' });
+  }, DEADLINE);
+  const sheet = page.getByRole('dialog', { name: '모집 글 고치기' });
+  await expect(sheet.getByText('확인할 때까지는 지금 글이 보여요')).toBeVisible();
+  await expect(sheet.getByLabel('동아리 이름')).toHaveCount(0);
+  await expect(sheet.getByRole('textbox', { name: /^제목/ })).toHaveValue('내 모집');
+  await expect(sheet.getByLabel('마감일')).toHaveValue(DEADLINE);
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('바뀐 글');
+  await sheet.getByRole('button', { name: '고치기' }).click();
+  await expect.poll(() => calls(page)).toEqual([['edit', 'club-campus/9201', { title: '내 모집', name: '시험동아리', category: 'central', deadline: DEADLINE, alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '바뀐 글' }]]);
 });

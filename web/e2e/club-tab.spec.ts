@@ -299,7 +299,7 @@ const openClubSettings = async (page: Page, section: string, patch: Record<strin
   await signedIn(page, [...SCHOOL, 'club-campus', 'club-federation']);
   const device = { id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'off', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false };
   await patchApp(page, { pushStatus: 'on', devices: [device], devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true, teamActivity: true,
-    notifyKinds: { school: false, coop: true, intern: false }, clubFollowCount: 2, loadClubFollowCount: 'fn:count', loadClubDir: 'fn:dir', loadClubDirectory: 'fn:directory', loadClubOperator: 'fn:op', loadClubPosts: 'fn:posts',
+    notifyKinds: { school: false, coop: true, intern: false }, clubFollowCount: 2, loadClubFollowCount: 'fn:count', loadClubDir: 'fn:dir', loadClubDirectory: 'fn:directory', loadClubOperator: 'fn:op', loadClubPosts: 'fn:posts', openClubForm: 'fn:form', closeClubPost: 'fn:close', withdrawClub: 'fn:withdraw',
     refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind', setClubNotify: 'fn:notify', toggleSubscription: 'fn:toggle', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team', ...patch });
   return screen;
 };
@@ -317,15 +317,32 @@ test('설정 › 알림: 동아리는 모집 알림 스위치 하나만 있고 �
 });
 
 test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 알림은 알림 쪽과 같은 값', async ({ page }) => {
-  const posts = { status: 'ready', rows: [{ id: 'club-campus/1', notice: { ...NOTICES[0], title: '우리 동아리 모집' }, state: 'open' }, { id: 'club-campus/2', notice: null, state: 'review' }] };
+  const mine = { reason: null, official: false, clubName: '시험동아리', category: 'central', deadline: null, alwaysOpen: true, applyUrl: '', instagramUrl: '', body: '모집해요', editTitle: null };
+  const posts = { status: 'ready', rows: [
+    { ...mine, ref: 'club-campus/1', noticeId: 'club-campus/1', title: '우리 동아리 모집', state: 'open' },
+    { ...mine, ref: 'review/2', noticeId: null, title: '확인 중인 글', state: 'review' },
+    { ...mine, ref: 'review/3', noticeId: null, title: '돌아온 글', state: 'rejected', reason: 'ad' },
+  ] };
   const screen = await openClubSettings(page, '', { clubPosts: posts, openMyClubPost: 'fn:mine', setClubNotify: 'fn:notify' });
   await screen.getByRole('link', { name: /^동아리·학회/ }).click();
   await expect(page).toHaveURL(/section=club(&|$)/);
   await expect(screen.locator('h2.settings-head')).toHaveText(['알림', '볼 글', '내가 올린 글']);   // 관심 동아리는 줄 이름이 곧 제목이다
   await expect(screen.getByRole('switch', { name: /연합 동아리 모집 알림/ })).toBeVisible();
   const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
-  await expect(list).toHaveText(['우리 동아리 모집올라감', '확인 중인 글확인 중']);
-  await list.first().getByRole('button').click();
+  await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글이에요/]);
+  const calls = (name: string) => page.evaluate((n) => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === n), name);
+  await list.nth(1).getByRole('button', { name: '고치기' }).click();
+  expect(await calls('form')).toHaveLength(1);
+  await list.first().getByRole('button', { name: '더 보기 메뉴' }).click();
+  await list.first().getByRole('button', { name: '마감' }).click();
+  await list.first().getByRole('button', { name: '마감' }).click();
+  expect(await calls('close')).toEqual([['close', 'club-campus/1']]);
+  await list.nth(1).getByRole('button', { name: '더 보기 메뉴' }).click();
+  await expect(list.nth(1).getByRole('button', { name: '마감' })).toHaveCount(0);
+  await list.nth(1).getByRole('button', { name: '내리기' }).click();
+  await list.nth(1).getByRole('button', { name: '내리기' }).click();
+  expect(await calls('withdraw')).toEqual([['withdraw', 'review/2']]);
+  await list.first().getByRole('button', { name: /우리 동아리 모집/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'mine').length)).toBe(1);
   await screen.getByRole('switch', { name: /동아리·학회 모집 알림/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'notify'))).toEqual([['notify', 'club-campus', true]]);

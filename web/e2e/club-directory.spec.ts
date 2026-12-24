@@ -158,7 +158,8 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 가요');
   const [[name, id, input]] = await calls(page) as [string, number, Record<string, unknown>][];
   expect([name, id]).toEqual(['post', 1]);
-  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', title: '코딩 동아리 상시 모집', summary: null, body: '지난번 소개\n\n지난번 모집 글' });
+  expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: null, body: '지난번 소개\n\n지난번 모집 글' });
+  expect((input as { title?: string }).title).toBeUndefined();   // 제목은 직접 적었을 때만 보낸다
 });
 
 test('운영진: 사진을 넣어 공식 공고를 올리면 같은 사진 올리기를 쓴다', async ({ page }) => {

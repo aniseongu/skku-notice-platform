@@ -145,6 +145,16 @@ class PushStore(NoticeStore):
     def mark_club_admin_mail(self, notice_ids: list[str]) -> None:
         self._request("POST", "rpc/mark_club_admin_mail", json={"p_notice_ids": notice_ids})
 
+    def club_owner_alerts(self) -> list:
+        response = self._request("POST", "rpc/claim_club_owner_alerts", json={})
+        return response.json() if response.content else []
+
+    def mark_club_owner_push(self, claim: dict, status: str) -> None:
+        self._request(
+            "POST", "rpc/mark_club_owner_push",
+            json={"p_claim_token": claim["claim_token"], "p_status": status},
+        )
+
     def mark_required(self, user_id: str, missing_key: str) -> None:
         payload = {"p_user": user_id, "p_missing_key": missing_key}
         self._request("POST", "rpc/mark_required_reminder", json=payload)
@@ -752,7 +762,7 @@ def run_feedback_batch(
 
 
 def club_admin_url(app_url: str) -> str | None:
-    """관리자 › 신고 탭의 새 모집 글. 앱 주소 검사는 다른 알림과 같은 것을 쓴다."""
+    """관리자 › 신고 탭의 확인할 모집 글. 앱 주소 검사는 다른 알림과 같은 것을 쓴다."""
     if not question_reply_url(app_url, "club-campus/1"):
         return None
     return urljoin(app_url, "?" + urlencode({"view": "settings", "section": "admin", "tab": "reports"}))
@@ -765,11 +775,41 @@ def _club_lines(posts: list[dict]) -> str:
 
 
 def compose_club_admin(posts: list[dict]) -> tuple[str, str]:
-    if len(posts) > 1:
-        title = f"새 모집 글 {len(posts)}건"
+    kinds = {post.get("kind", "pending") for post in posts}
+    one = len(posts) == 1
+    if kinds == {"official"}:  # 인증된 운영진 공고는 이미 올라갔다.
+        title = "새 모집 글이 올라왔어요" if one else f"새 모집 글 {len(posts)}건"
+    elif kinds == {"edit"}:
+        title = "확인할 수정이 있어요" if one else f"확인할 수정 {len(posts)}건"
     else:
-        title = "확인할 모집 글이 있어요" if posts[0]["flagged"] else "새 모집 글이 올라왔어요"
+        title = "확인할 모집 글이 있어요" if one else f"확인할 모집 글 {len(posts)}건"
     return title, _club_lines(posts)
+
+
+def run_club_owner_batch(
+    store: PushStore, private_key: str, subject: str, app_url: str = APP_URL,
+) -> dict[str, int]:
+    """올린 사람에게 모집 글이 올라갔는지, 돌려보냈는지 알린다."""
+    counts = {"sent": 0, "expired": 0, "retry": 0}
+    for claim in store.club_owner_alerts() or []:
+        approved = claim["outcome"] == "approved"
+        url = question_reply_url(app_url, "club-campus/1")
+        if url:
+            query = {"notice": claim["notice_id"]} if approved else {"view": "settings", "section": "club"}
+            url = urljoin(app_url, "?" + urlencode(query))
+        outcome = "retry"
+        if url:
+            outcome = send_one(
+                _subscription(claim), private_key, subject, user_id=claim["user_id"],
+                title="모집 글이 올라갔어요" if approved else "모집 글을 돌려보냈어요",
+                body=claim["title"], url=url, tag="club-owner",
+            )
+        if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
+            outcome = "expired"
+        else:
+            store.mark_club_owner_push(claim, "sent" if outcome == "sent" else "failed")
+        counts[outcome] += 1
+    return counts
 
 
 def run_club_admin_batch(
@@ -892,6 +932,15 @@ def main() -> int:
                 ops.fail(error)
                 print(f"Club admin alert batch error: {type(error).__name__}", flush=True)
                 club_admin = {"sent": 0, "expired": 0, "retry": -1, "mailed": 0}
+            ops.stage = "club_owner"
+            try:
+                club_owner = run_club_owner_batch(store, private_key, subject, app_url)
+                if club_owner["retry"] and (not ops.failure or ops.failure.get("partial")):
+                    ops.fail("DeliveryFailed", partial=True)
+            except Exception as error:
+                ops.fail(error)
+                print(f"Club owner alert batch error: {type(error).__name__}", flush=True)
+                club_owner = {"sent": 0, "expired": 0, "retry": -1}
             ops.stage = "feedback"
             feedback = run_feedback_batch(
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
@@ -928,6 +977,7 @@ def main() -> int:
         f"team_activity_retry={team['retry']} "
         f"club_admin_sent={club_admin['sent']} club_admin_retry={club_admin['retry']} "
         f"club_admin_mailed={club_admin['mailed']} "
+        f"club_owner_sent={club_owner['sent']} club_owner_retry={club_owner['retry']} "
         f"feedback_sent={feedback['feedback_sent']} feedback_retry={feedback['feedback_retry']} "
         f"feedback_dropped={feedback['feedback_dropped']}",
         flush=True,

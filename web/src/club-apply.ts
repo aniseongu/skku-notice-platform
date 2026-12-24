@@ -88,7 +88,7 @@ export function validateClubForm(form: ClubForm, now = Date.now(), hasPhotos = f
 
 /** 공식 공고(club_post_official)에 보낼 값. */
 export const officialInput = (form: ClubForm) => ({
-  title: clubTitle(form).trim() || undefined, body: form.body.trim() || undefined, deadline: form.alwaysOpen ? null : deadlineIso(form.deadline),
+  title: form.title?.trim() || undefined, body: form.body.trim() || undefined, deadline: form.alwaysOpen ? null : deadlineIso(form.deadline),
   always: form.alwaysOpen, applyUrl: form.applyUrl.trim() || null, instagramUrl: form.instagramUrl.trim() || null, summary: null,
 });
 
@@ -101,3 +101,32 @@ export function clubErrorMessage(error: { message?: string } | null | undefined)
   if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있어요';
   return '잠시 뒤 다시 시도해 주세요';
 }
+
+/** 설정 › 동아리·학회의 "내가 올린 글" 한 줄(club_my_posts). ref는 글 번호이거나, 아직 공개 전인 새 글의 대기 번호다. */
+export type MyPostState = 'review' | 'open' | 'edit_review' | 'rejected' | 'closed';
+export interface MyClubPost {
+  ref: string; noticeId: string | null; title: string; state: MyPostState; reason: string | null; official: boolean;
+  clubName: string; category: ClubCategory; deadline: string | null; alwaysOpen: boolean; applyUrl: string; instagramUrl: string;
+  body: string; editTitle: string | null;
+}
+const MY_POST_STATES: readonly string[] = ['review', 'open', 'edit_review', 'rejected', 'closed'];
+export function myPostFromRow(row: Record<string, unknown>): MyClubPost {
+  const text = (value: unknown) => typeof value === 'string' ? value : '';
+  return {
+    ref: text(row.ref), noticeId: text(row.notice_id) || null, title: text(row.title),
+    state: (MY_POST_STATES.includes(text(row.state)) ? row.state : 'review') as MyPostState, reason: text(row.reason) || null,
+    official: row.official === true, clubName: text(row.club_name), category: (text(row.category) || 'unknown') as ClubCategory,
+    deadline: text(row.deadline) || null, alwaysOpen: row.always_open === true, applyUrl: text(row.apply_url), instagramUrl: text(row.instagram_url),
+    body: [text(row.summary), text(row.story)].filter(Boolean).join('\n\n'), editTitle: text(row.edit_title) || null,
+  };
+}
+/** 저장된 마감 시각의 한국 날짜. */
+export const deadlineDate = (iso: string | null) => iso && !Number.isNaN(Date.parse(iso)) ? new Date(Date.parse(iso) + 9 * 3600_000).toISOString().slice(0, 10) : '';
+export const editForm = (post: MyClubPost): ClubForm => ({
+  title: post.editTitle, name: post.clubName, category: post.category, deadline: deadlineDate(post.deadline), alwaysOpen: post.alwaysOpen,
+  applyUrl: post.applyUrl, instagramUrl: post.instagramUrl, body: post.body,
+});
+export const REJECT_REASONS = [
+  ['info', '내용이 부족해요'], ['not_club', '동아리·학회 모집이 아니에요'], ['ad', '광고·홍보성 글이에요'],
+  ['religion_politics', '종교·정치 관련 글이에요'], ['other', '올리기 어려운 글이에요'],
+] as const;

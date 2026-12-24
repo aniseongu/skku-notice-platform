@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { autoApprove } from './club-auto-approve.mjs';
 import { installStorageFixture } from './storage-fixture.mjs';
 
 const dir = new URL('../../supabase/migrations/', import.meta.url);
@@ -24,6 +25,7 @@ test('reports on official and blog posts need admin review instead of auto-hidin
       grant usage on schema auth to authenticated; create schema extensions;
       insert into auth.users values ('${op}','o@x.kr'),('${r1}','1@x.kr'),('${r2}','2@x.kr'),('${r3}','3@x.kr'),('${admin}','a@x.kr');`);
     for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+    await autoApprove(db);
     await db.exec(`insert into public.admin_users(user_id) values ('${admin}');
       insert into public.clubs(name,kind,source_url) values ('패거리','central','https://x');
       insert into public.club_operators(club_id,user_id) select id, '${op}' from public.clubs;`);

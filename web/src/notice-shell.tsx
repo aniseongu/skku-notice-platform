@@ -285,7 +285,7 @@ export function NoticeShell({ app }: { app: AppController }) {
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
     {app.clubDir.detailId != null ? <ClubDetailSheet app={app} /> : null}
-    {app.clubFormOpen ? <ClubSubmitSheet names={app.clubNames} own={app.clubOwn} onSubmit={(form, hasPhotos) => app.submitClub(form, hasPhotos)} onOfficial={(id, form, hasPhotos) => app.submitOfficialClub(id, form, hasPhotos)} onLoadLast={(id) => app.loadLastClubPost(id)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
+    {app.clubFormOpen ? <ClubSubmitSheet key={app.clubEditing?.ref ?? ''} names={app.clubNames} own={app.clubOwn} editing={app.clubEditing} onSubmit={(form, hasPhotos) => app.clubEditing ? app.submitClubEdit(app.clubEditing, form, hasPhotos) : app.submitClub(form, hasPhotos)} onOfficial={(id, form, hasPhotos) => app.submitOfficialClub(id, form, hasPhotos)} onLoadLast={(id) => app.loadLastClubPost(id)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { autoApprove } from './club-auto-approve.mjs';
 import { installStorageFixture } from './storage-fixture.mjs';
 
 const dir = new URL('../../supabase/migrations/', import.meta.url);
@@ -25,6 +26,7 @@ async function build() {
     grant usage on schema auth to authenticated; create schema extensions;
     insert into auth.users values ('${op}','o@x.kr'),('${admin}','a@x.kr'),('${other}','x@x.kr'),${reporters.map((r, i) => `('${r}','r${i}@x.kr')`).join(',')};`);
   for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+  await autoApprove(db);
   await db.exec(`insert into public.admin_users(user_id) values ('${admin}');
     insert into public.clubs(name,kind,source_url) values ('패거리','central','https://x'),('연합 모임','federation','https://x');
     insert into public.club_operators(club_id,user_id) select id, '${op}' from public.clubs;`);

@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { pendingClubs?: boolean; newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -32,7 +32,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     { notice_id: 'club-campus/1', title: '조용한 글', club_name: '코딩 동아리', official: false, origin: 'share', report_count: 1, needs_review: false, hidden: false },
     { notice_id: 'club-campus/2', title: '의심스러운 글', club_name: null, official: true, origin: 'operator', report_count: 4, needs_review: true, hidden: false },
     { notice_id: 'club-campus/3', title: '세 번째 글', club_name: '독서 학회', official: false, origin: 'share', report_count: 2, needs_review: false, hidden: false },
-    { notice_id: 'club-flagged/4', title: '숨긴 글', club_name: null, official: false, origin: 'share', report_count: 3, needs_review: false, hidden: true },
+    { notice_id: 'club-flagged/4', title: '숨긴 글', club_name: null, official: false, origin: 'share', report_count: 3, needs_review: false, hidden: true, restorable: true },
   ];
   const clubPending = [
     { id: 11, club_id: 1, club_name: '코딩 동아리', new_club_name: null, user_id: 'u1', email: 'chair@example.com', message: '이번 학기 회장이에요', status: 'pending' },
@@ -123,8 +123,20 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_list_operator_requests' && options.clubReq) return json(clubPending.map((row) => ({ ...row, created_at: ago(3600_000) })));
     if (rpc === 'admin_list_new_club_posts') return json(options.newClubs ? [
       { notice_id: 'club-campus/8', title: '로봇 부원 모집', club_name: '로봇동아리', category: '중앙동아리', body: '같이 만들어요', flagged: false, hidden: false, official: false, created_at: ago(600_000) },
-      { notice_id: 'club-flagged/9', title: '성경읽기 모임', club_name: '성경읽기', category: '연합 동아리', body: '성경 공부', flagged: true, hidden: true, official: false, created_at: ago(1200_000) },
+      { notice_id: 'club-flagged/9', title: '성경읽기 모임', club_name: '성경읽기', category: '연합 동아리', body: '성경 공부', flagged: true, hidden: true, restorable: true, official: false, created_at: ago(1200_000) },
     ] : []);
+    if (rpc === 'admin_list_club_pending' && options.pendingClubs) {
+      const done = new Set((options.clubCalls ?? []).filter(([name]) => name === 'approve' || name === 'reject').map(([, b]) => (b as { p_ref: string }).p_ref));
+      const next = { title: '로봇 부원 모집', body: '같이 만들어요', deadline: null, always_open: true, apply_url: null, instagram_url: null };
+      return json([
+        { ref: 'review/11', notice_id: null, version: 1, club_name: '로봇동아리', category: '중앙동아리', official: false, flagged: false, updated_at: ago(600_000), next, prev: null },
+        { ref: 'review/12', notice_id: 'club-campus/3', version: 4, club_name: '독서모임', category: '학회', official: false, flagged: false, updated_at: ago(900_000), next: { ...next, title: '독서 부원 모집', body: '바뀐 글' }, prev: { ...next, title: '독서 부원 모집', body: '앞 글' } },
+      ].filter((row) => !done.has(row.ref)));
+    }
+    if (rpc === 'admin_approve_club_post' || rpc === 'admin_reject_club_post') {
+      options.clubCalls?.push([rpc.includes('approve') ? 'approve' : 'reject', route.request().postDataJSON()]);
+      return json(rpc.includes('approve') ? 'club-campus/11' : null);
+    }
     if (rpc === 'admin_list_reported_club_posts' && options.clubReports) return json(clubReported.map((row) => ({ ...row, last_reported_at: ago(1800_000) })));
     if (rpc === 'admin_club_media') {
       const body = route.request().postDataJSON() as { p_notice_id: string };
@@ -1196,4 +1208,26 @@ test('admin console: the push link opens new club posts, flagged ones readable, 
   await section.getByRole('button', { name: '다시 보이기 · 동아리·학회' }).click();
   await section.getByRole('button', { name: '다시 보이기 · 동아리·학회' }).last().click();
   await expect.poll(() => clubCalls.map(([name]) => name)).toEqual(['resolve', 'restore']);
+});
+
+test('admin console: a waiting club post is approved in one confirm, an edit shows before and after and goes back with a reason', async ({ page }) => {
+  const clubCalls: unknown[][] = [];
+  await mock(page, true, 0, { pendingClubs: true, clubCalls });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-user'))]);
+  await page.goto('/?api=sample/api/v1&view=settings&section=admin&tab=reports');
+  const section = page.getByRole('region', { name: '확인할 모집 글' });
+  await expect(section.getByText('전: 앞 글')).toBeVisible();
+  await expect(section.getByText('후: 바뀐 글')).toBeVisible();
+  await expect(section.getByText('후: 독서 부원 모집')).toHaveCount(0);   // 바뀌지 않은 칸은 보이지 않는다
+  const fresh = section.getByRole('group', { name: '로봇 부원 모집' }), edited = section.getByRole('group', { name: '독서 부원 모집' });
+  await fresh.getByRole('button', { name: '올리기' }).click();
+  await fresh.getByRole('button', { name: '올리기' }).last().click();
+  await expect.poll(() => clubCalls.filter(([name]) => name === 'approve')).toEqual([['approve', { p_ref: 'review/11', p_version: 1 }]]);
+  await expect(section.getByText('전: 앞 글')).toBeVisible();
+  await expect(edited.getByRole('button', { name: '돌려보내기' })).toBeDisabled();
+  await edited.getByRole('combobox', { name: '돌려보내는 이유' }).selectOption('ad');
+  await edited.getByRole('button', { name: '돌려보내기' }).click();
+  await edited.getByRole('button', { name: '돌려보내기' }).last().click();
+  await expect.poll(() => clubCalls.filter(([name]) => name === 'reject')).toEqual([['reject', { p_ref: 'review/12', p_version: 4, p_reason: 'ad' }]]);
+  await expect(section).toHaveCount(0);
 });

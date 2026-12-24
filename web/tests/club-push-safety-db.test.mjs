@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { autoApprove } from './club-auto-approve.mjs';
 import { installStorageFixture } from './storage-fixture.mjs';
 
 const dir = new URL('../../supabase/migrations/', import.meta.url);
@@ -17,6 +18,7 @@ async function build() {
     grant usage on schema auth to authenticated; create schema extensions;
     insert into auth.users values ('${op}','o@x.kr'),('${follower}','f@x.kr'),('${s1}','1@x.kr'),('${s2}','2@x.kr'),('${s3}','3@x.kr'),('${admin}','a@x.kr');`);
   for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+  await autoApprove(db);
   await db.exec(`insert into public.admin_users(user_id) values ('${admin}');
     insert into public.clubs(name,kind,source_url) values ('패거리','central','https://x');
     insert into public.club_operators(club_id,user_id) select id, '${op}' from public.clubs;
@@ -67,7 +69,7 @@ test('reports do not auto-hide official or blog posts; operator input is screene
     await as(db, op, () => db.query("select public.club_update_profile($1,'기독교 선교 동아리예요','[]')", [club]));
     assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [nid]))[0].source_id, 'club-flagged');
     const again = await as(db, op, async () => (await db.query('select public.club_post_official($1,$2,false,$3,null,null) id', [club, days(30), FORM])).rows[0].id);
-    assert.match(again, /^club-flagged\//);
+    assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [again]))[0].source_id, 'club-flagged');
     assert.deepEqual(await pushes(db), []);
     await as(db, s1, async () => assert.equal((await rows(db, 'select count(*)::int n from public.platform_notices where id=$1', [again]))[0].n, 0));
   } finally { await db.close(); }

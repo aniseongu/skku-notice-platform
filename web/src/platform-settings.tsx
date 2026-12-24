@@ -22,12 +22,14 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
+import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { ExploreMapPage, type ExploreModel } from './explore-map-view';
 import { ClubDirectory } from './club-directory';
+import { REJECT_REASONS, type MyClubPost } from './club-apply';
+import { MoreMenu } from './more-menu';
 import type { AppController } from './app-controller';
 import type { SettingsDevice } from './settings-cache';
 import type { NotifyKind, NotifyKinds } from './preferences';
@@ -1123,8 +1125,32 @@ function Feedback({ model }: { model: SettingsModel }) {
   </div>;
 }
 
-const CLUB_POST_STATE = { open: ['올라감', 'text-accent'], review: ['확인 중', 'text-ink-2'], closed: ['마감', 'text-ink-3'] } as const;
-const CLUB_POST_ROW = 'flex min-h-[56px] w-full items-center justify-between gap-[12px] py-[12px] text-left text-[15px] text-ink';
+const CLUB_POST_STATE = {
+  review: ['확인 중', 'text-ink-2'], open: ['올라감', 'text-accent'], edit_review: ['수정 확인 중', 'text-ink-2'],
+  rejected: ['돌려보냄', 'text-danger'], closed: ['마감', 'text-ink-3'],
+} as const;
+
+const CLUB_POST_ROW = 'flex min-h-[48px] w-full items-center justify-between gap-[12px] py-[8px] text-left text-[15px] text-ink';
+
+/** 내가 올린 글 한 줄: 제목(공개된 글은 누르면 상세) · 상태 · 고치기 · ⋯(마감·내리기). */
+function MyClubPostRow({ app, post }: { app: AppController; post: MyClubPost }) {
+  const [label, tone] = CLUB_POST_STATE[post.state];
+  const reason = post.state === 'rejected' ? REJECT_REASONS.find(([id]) => id === post.reason)?.[1] : undefined;
+  const title = <><span className="min-w-0 [overflow-wrap:anywhere]">{post.title}</span><span className={`shrink-0 text-[13px] ${tone}`}>{label}</span></>;
+  const id = post.noticeId;
+  return <li className="py-[4px]">
+    {id ? <button type="button" className={`${CLUB_POST_ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => { void app.openMyClubPost(id); }}>{title}</button>
+      : <div className={CLUB_POST_ROW}>{title}</div>}
+    {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{post.noticeId ? '. 앞 내용은 그대로 보여요' : ''}</p> : null}
+    <div className="flex items-center">
+      {post.state === 'closed' ? null : <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} onClick={() => app.openClubForm(post)}>고치기</button>}
+      <MoreMenu actions={[
+        ...(id && (post.state === 'open' || post.state === 'edit_review') ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),
+        { label: '내리기', confirm: { question: '이 글을 내릴까요?', label: '내리기' }, run: () => app.withdrawClub(post.ref) },
+      ]} />
+    </div>
+  </li>;
+}
 
 /** 설정 › 동아리·학회: 알림 → 관심 동아리 → 볼 글 → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
@@ -1152,14 +1178,7 @@ function ClubSettings({ model }: { model: SettingsModel }) {
           <p className="field-note error m-0 text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
           <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
         </div> : !posts.rows.length ? <p className={SECTION_NOTE}>아직 올린 글이 없어요</p> : <ul className="rule-list m-0 grid list-none p-0">
-          {posts.rows.map((row) => {
-            const [label, tone] = CLUB_POST_STATE[row.state];
-            const body = <><span className="min-w-0 [overflow-wrap:anywhere]">{row.notice?.title ?? '확인 중인 글'}</span><span className={`shrink-0 text-[13px] ${tone}`}>{label}</span></>;
-            const notice = row.notice;
-            return <li key={row.id}>{notice
-              ? <button type="button" className={`${CLUB_POST_ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => app.openMyClubPost(notice)}>{body}</button>
-              : <div className={CLUB_POST_ROW}>{body}</div>}</li>;
-          })}
+          {posts.rows.map((post) => <MyClubPostRow key={post.ref} app={app} post={post} />)}
         </ul>}
       </Section> : null}
     </>}

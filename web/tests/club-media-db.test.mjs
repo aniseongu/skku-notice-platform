@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { autoApprove } from './club-auto-approve.mjs';
 
 // 동아리 모집 글의 본문과 사진: 발급한 이름으로만 올리고, 보이는 글의 사진만 다른 사람이 읽는다.
 const migration = '20261224100000_club_submit_media.sql';
@@ -30,6 +31,7 @@ async function build() {
     grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
     insert into auth.users(id) values ('${u1}'),('${u2}'),('${u3}'),('${u4}'),('${u5}');`);
   for (const name of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+  await autoApprove(db, { studentPhotos: true });
   return db;
 }
 
@@ -60,7 +62,7 @@ test('club submit: body is cleaned, keeps line breaks, is screened, and the old 
     assert.equal(n.source_id, 'club-campus');
     await assert.rejects(submit(db, u1, { body: 'x'.repeat(3001) }), /club_invalid_input/);
     const flagged = await submit(db, u1, { body: '매주 성경 공부를 해요' });
-    assert.match(flagged, /^club-flagged\//);
+    assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [flagged]))[0].source_id, 'club-flagged');
     const old = await as(db, u2, async () => (await db.query("select public.club_submit_recruitment('옛날 번들','central',$1,false,null,null,null) id", [soon()])).rows[0].id);
     assert.match(old, /^club-campus\//);
     const named = await as(db, u2, async () => (await db.query("select public.club_submit_recruitment(p_club_name => '이름 인자', p_category => 'central', p_deadline => null, p_always_open => true, p_apply_url => null, p_instagram_url => null, p_summary => null) id")).rows[0].id);
@@ -391,7 +393,8 @@ test('club title: the writer title is cleaned and checked, screened, and replace
     assert.equal(await post(u1, '추가 모집', { name: '제목동아리', deadline, body: '바뀐 글' }), nid);
     assert.deepEqual(await notice(nid), { title: '추가 모집', source_id: 'club-campus', body: '바뀐 글' });
     // 제목만으로도 표시 검사에 걸린다(새 글과 다시 올린 글 모두).
-    assert.match(await post(u3, '성경 공부 모임원'), /^club-flagged\//);
+    const preacher = await post(u3, '성경 공부 모임원');
+    assert.equal((await rows(db, 'select source_id from public.platform_notices where id=$1', [preacher]))[0].source_id, 'club-flagged');
     assert.equal(await post(u1, '교회 봉사 모집', { name: '제목동아리', deadline }), nid);
     assert.equal((await notice(nid)).source_id, 'club-flagged');
     // 제목을 안 보내는 옛 웹은 자동 제목.

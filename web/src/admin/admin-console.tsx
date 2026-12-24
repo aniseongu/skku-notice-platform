@@ -16,7 +16,7 @@ import { StoreContext, useAdminCustom, useAdminList, useAdminUsers, usePrefetchU
 import { AlertIcon, CheckCircleIcon, FlagIcon, InboxIcon, InfoIcon, MessageIcon, PulseIcon, UsersIcon, WorkerIcon } from './admin-icons';
 import { ago, bytes, isLongIdle, until } from './admin-format';
 import { monthDay } from '../feedback';
-import { deadlineIso, safeInstagramUrl } from '../club-apply';
+import { deadlineDate, deadlineIso, REJECT_REASONS, safeInstagramUrl } from '../club-apply';
 import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
 import { FORM_ACTIONS, SOLID_BUTTON } from '../cls';
 import { type Traffic, changeText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
@@ -156,8 +156,9 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const charts = useRef<(() => Promise<unknown>) | null>(null);
   const operatorQuery = useOperatorRequests(!ops);
   const clubReportQuery = useClubReports(!ops);
-  const latest = useRef({ overview, status, more, errors, traffic, operatorQuery, clubReportQuery });
-  latest.current = { overview, status, more, errors, traffic, operatorQuery, clubReportQuery };
+  const clubPendingQuery = usePendingClubPosts(!ops);
+  const latest = useRef({ overview, status, more, errors, traffic, operatorQuery, clubReportQuery, clubPendingQuery });
+  latest.current = { overview, status, more, errors, traffic, operatorQuery, clubReportQuery, clubPendingQuery };
   const refresh = useCallback(() => flow.cycle([
     () => latest.current.status.query.refetch(),
     () => latest.current.overview.query.refetch(),
@@ -167,6 +168,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
     () => latest.current.traffic.query.refetch(),
     () => latest.current.operatorQuery.refetch(),
     () => latest.current.clubReportQuery.refetch(),
+    () => latest.current.clubPendingQuery.refetch(),
   ]), [flow]);
   useEffect(() => {
     if (!ops) return;
@@ -177,7 +179,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   const warmUsers = usePrefetchUsers(PAGE_SIZE);
   const o = overview.query.data?.data;
   const operatorPending = operatorQuery.data?.length ?? 0;
-  const counts = { reports: (o?.reported_posts ?? 0) + (clubReportQuery.data?.length ?? 0), requests: (o?.board_requests_open ?? 0) + openFeedback(o) + operatorPending };
+  const counts = { reports: (o?.reported_posts ?? 0) + (clubReportQuery.data?.length ?? 0) + (clubPendingQuery.data?.length ?? 0), requests: (o?.board_requests_open ?? 0) + openFeedback(o) + operatorPending };
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
@@ -712,7 +714,7 @@ function ReportsPage() {
   };
   const rows = list.query.data?.data ?? [];
   return <>
-  <ClubReportsSection /><NewClubPostsSection />
+  <PendingClubPostsSection /><ClubReportsSection /><NewClubPostsSection />
   <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
@@ -970,6 +972,82 @@ function ClubQuickRegister() {
 interface NewClubPost { restorable?: boolean; notice_id: string; title: string; club_name: string | null; category: string | null; body: string | null; flagged: boolean; hidden: boolean; official: boolean; created_at: string }
 const NEW_CLUB_KEY = ['admin', 'club-new-posts'] as const;
 /** 관리자 알림을 누르면 오는 곳. 표시 검사에 걸려 숨은 글은 앱에서 열리지 않아 여기서 본다. */
+interface PendingClubPost {
+  ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string;
+  next: Record<string, unknown>; prev: Record<string, unknown> | null;
+}
+const PENDING_CLUB_KEY = ['admin', 'club-pending-posts'] as const;
+const PENDING_FIELDS = [['title', '제목'], ['body', '본문'], ['deadline', '마감'], ['apply_url', '지원 링크'], ['instagram_url', '인스타그램']] as const;
+function pendingValue(row: Record<string, unknown>, key: string): string {
+  if (key === 'deadline') return row.always_open === true ? '상시 모집' : deadlineDate(row.deadline == null ? null : String(row.deadline)) || '없음';
+  return typeof row[key] === 'string' && row[key] ? String(row[key]) : '없음';
+}
+function usePendingClubPosts(enabled = true) {
+  const client = useContext(AdminClient);
+  return useQuery({
+    queryKey: PENDING_CLUB_KEY, enabled: !!client && enabled, retry: false, staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await client!.rpc('admin_list_club_pending');
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []) as PendingClubPost[];
+    },
+  });
+}
+
+/** 확인을 기다리는 모집 글. 올리기는 본 버전을 함께 보내, 그사이 바뀌었으면 거절된다. 수정은 바뀐 칸만 전·후로 보인다. */
+function PendingClubPostsSection() {
+  const rows = usePendingClubPosts().data ?? [];
+  if (!rows.length) return null;
+  return <Section title="확인할 모집 글" action={<span className={SIDE_INFO}>{rows.length}건</span>}>
+    <div className={BOX}>{rows.map((row) => <PendingClubRow key={`${row.ref}:${row.version}`} row={row} />)}</div>
+  </Section>;
+}
+function PendingClubRow({ row }: { row: PendingClubPost }) {
+  const client = useContext(AdminClient);
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const act = async (rpc: string, params: Record<string, unknown>) => {
+    if (busy || !client) return;
+    setBusy(true); setError('');
+    const { error: failed } = await client.rpc(rpc, { p_ref: row.ref, p_version: row.version, ...params });
+    setBusy(false);
+    if (failed) {
+      const text = failed.message ?? '';
+      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : '처리하지 못했어요. 다시 시도해 주세요');
+      if (!text.includes('club_changed')) return;
+    }
+    void queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY });
+    void queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY });
+  };
+  const fields = PENDING_FIELDS.filter(([key]) => row.prev
+    ? pendingValue(row.prev, key) !== pendingValue(row.next, key)
+    : pendingValue(row.next, key) !== '없음');
+  return <div role="group" aria-label={pendingValue(row.next, 'title')} className={`${ROW} min-[720px]:items-start`}>
+    <div className={ROW_MAIN}>
+      <p className={ROW_TITLE}>{pendingValue(row.next, 'title')}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
+      <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
+      <dl className="m-0 grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
+        <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
+        {row.prev ? <dd className={`${NOTE_TEXT} m-0 whitespace-pre-line break-words`}>전: {pendingValue(row.prev, key)}</dd> : null}
+        <dd className="m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink break-words">{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
+      </div>)}</dl>
+      {row.prev && !fields.length ? <p className={NOTE_TEXT}>사진이 바뀌었어요</p> : null}
+      <ClubReportPhotos noticeId={row.ref} />
+      {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
+    </div>
+    <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+      <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} onConfirm={() => { void act('admin_approve_club_post', {}); }} />
+      <select className={SETTINGS_INPUT} aria-label="돌려보내는 이유" value={reason} onChange={(event) => setReason(event.currentTarget.value)}>
+        <option value="">이유 고르기</option>
+        {REJECT_REASONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <Confirm label="돌려보내기" question="올린 사람에게 돌려보낼까요?" disabled={busy || !reason} onConfirm={() => { void act('admin_reject_club_post', { p_reason: reason }); }} />
+    </div>
+  </div>;
+}
+
 function NewClubPostsSection() {
   const client = useContext(AdminClient);
   const queryClient = useQueryClient();

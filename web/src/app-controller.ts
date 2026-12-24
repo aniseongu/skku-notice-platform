@@ -62,7 +62,7 @@ import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
-import { clubErrorMessage, clubTitle, officialInput, deadlineIso as clubDeadlineIso, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
+import { clubErrorMessage, officialInput, deadlineIso as clubDeadlineIso, deadlineDate, myPostFromRow, type MyClubPost, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
 import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
 import { clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
@@ -133,7 +133,7 @@ export function safeAvatarUrl(value: unknown): string | null {
   } catch { return null; }
 }
 
-export interface ClubPostsState { status: 'idle' | 'loading' | 'ready' | 'error'; rows: { id: string; notice: Notice | null; state: 'open' | 'review' | 'closed' }[] }
+export interface ClubPostsState { status: 'idle' | 'loading' | 'ready' | 'error'; rows: MyClubPost[] }
 
 export function settingsSectionFromUrl(): string | null {
   const params = new URLSearchParams(location.search);
@@ -3641,7 +3641,7 @@ export class AppController extends Reactive {
     } catch { /* 못 읽으면 개수 없이 보인다 */ }
   }
 
-  /** 설정 › 동아리·학회의 "내가 올린 글". 그 쪽에 들어갈 때만 읽는다. 확인 중인 글은 게시판에서 숨겨져 글 자체가 읽히지 않는다. */
+  /** 설정 › 동아리·학회의 "내가 올린 글". 그 쪽에 들어갈 때만 읽는다. 확인 전인 글은 게시판에 없어 여기서만 보인다. */
   clubPosts: ClubPostsState = { status: 'idle', rows: [] };
   private clubPostsSeq = 0;
   async loadClubPosts(): Promise<void> {
@@ -3651,29 +3651,24 @@ export class AppController extends Reactive {
     const current = () => seq === this.clubPostsSeq && this.isCurrentAccount(userId, epoch);
     if (this.clubPosts.status !== 'ready') this.clubPosts = { status: 'loading', rows: [] };
     try {
-      const mine = await authClient.rpc('club_my_submission_ids');
-      if (mine.error) throw mine.error;
-      const ids = (Array.isArray(mine.data) ? mine.data : []).map((row: unknown) => typeof row === 'string' ? row : String((row as Record<string, unknown>)?.club_my_submission_ids ?? '')).filter(Boolean);
-      const [notices, meta] = ids.length ? await Promise.all([
-        loadSavedNoticeDetails(authClient, ids, current),
-        authClient.from('notice_club_meta').select('notice_id, closed_at').in('notice_id', ids),
-      ]) : [[] as Notice[], { data: [], error: null }];
-      if (meta.error) throw meta.error;
-      if (!current()) return;
-      const closed = new Set((meta.data ?? []).filter((row) => row.closed_at).map((row) => String(row.notice_id)));
-      this.clubPosts = { status: 'ready', rows: ids.map((id) => {
-        const notice = notices.find((item) => item.id === id) ?? null;
-        const over = closed.has(id) || (!!notice?.deadline && Date.parse(notice.deadline) < Date.now());
-        return { id, notice, state: !notice ? 'review' : over ? 'closed' : 'open' };
-      }) };
+      const { data, error } = await authClient.rpc('club_my_posts');
+      if (error) throw error;
+      if (current()) this.clubPosts = { status: 'ready', rows: (Array.isArray(data) ? data : []).map((row) => myPostFromRow(row as Record<string, unknown>)) };
     } catch {
       if (current()) this.clubPosts = { status: 'error', rows: [] };
     }
   }
   /** 내 글을 누르면 설정을 닫고 그 글의 상세를 연다(받지 않는 게시판의 글도). */
-  openMyClubPost(notice: Notice): void {
-    if (!this.notices.some((item) => item.id === notice.id)) this.notices = [notice, ...this.notices];
-    this.openClubNotice(notice.id);
+  async openMyClubPost(noticeId: string): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId) return;
+    if (!this.notices.some((item) => item.id === noticeId)) {
+      const [notice] = await loadSavedNoticeDetails(authClient, [noticeId], () => this.isCurrentAccount(userId, epoch)).catch(() => []);
+      if (!this.isCurrentAccount(userId, epoch)) return;
+      if (!notice) { this.showToast('글을 불러오지 못했어요'); return; }
+      this.notices = [notice, ...this.notices];
+    }
+    this.openClubNotice(noticeId);
   }
 
   openClubDetail(id: number): void { this.clubDir = { ...this.clubDir, detailId: id }; }
@@ -3708,6 +3703,7 @@ export class AppController extends Reactive {
     if (!this.isCurrentAccount(userId, epoch)) return;
     this.patchClubMeta(noticeId, { status: 'closed' as ClubStatus, needsConfirm: false });
     this.showToast('모집을 마감했어요');
+    if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     void this.refresh();
   }
   async confirmClubOpen(noticeId: string): Promise<void> {
@@ -3738,7 +3734,10 @@ export class AppController extends Reactive {
   /** 올리기 창의 동아리 이름 제안. 세션에 한 번만 읽고(최대 300행) 못 읽으면 제안 없이 직접 적게 한다. */
   clubFormOpen = false;
   clubNames: { name: string; kind: string }[] | null = null;
-  openClubForm(): void {
+  /** 고치는 중인 내 글. 새 글이면 null. */
+  clubEditing: MyClubPost | null = null;
+  openClubForm(editing: MyClubPost | null = null): void {
+    this.clubEditing = editing;
     this.clubFormOpen = true;
     this.clubPosted = '';
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
@@ -3797,28 +3796,51 @@ export class AppController extends Reactive {
       p_club_name: form.name.trim(), p_category: form.category,
       p_deadline: form.alwaysOpen ? null : clubDeadlineIso(form.deadline), p_always_open: form.alwaysOpen,
       p_apply_url: form.applyUrl.trim() || null, p_instagram_url: form.instagramUrl.trim() || null, p_summary: null,
-      ...(form.body.trim() ? { p_body: form.body.trim() } : {}), ...(clubTitle(form).trim() ? { p_title: clubTitle(form).trim() } : {}),
+      // 제목은 직접 적었을 때만 보낸다. 비우면 서버가 이름으로 채우고, 이미 있는 제목을 덮지 않는다.
+      ...(form.body.trim() ? { p_body: form.body.trim() } : {}), ...(form.title?.trim() ? { p_title: form.title.trim() } : {}),
+      ...(hasPhotos ? { p_photos: true } : {}),
     });
     if (error) return { ok: false, message: clubErrorMessage(error) };
     if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
-    if (typeof data === 'string' && data) this.clubMine = new Set(this.clubMine).add(data);
+    if (typeof data === 'string' && data && !data.startsWith('review/')) this.clubMine = new Set(this.clubMine).add(data);
     this.clubPosted = typeof data === 'string' && data ? data : ' ';
     // 올리는 동안 창을 닫았어도 올라갔다고 알리고 목록을 받는다.
     if (!hasPhotos || !this.clubFormOpen) this.finishClubForm(!hasPhotos);
     return { ok: true, noticeId: typeof data === 'string' ? data : undefined };
   }
 
-  /** 올리기 창을 닫는다. 글이 올라갔으면 목록을 한 번 다시 받고 올린 글을 연다. 사진이 남았으면 그 사실을 알린다. */
+  /** 내가 올린 글 고치기. 공개 중인 글의 수정본은 확인한 뒤에 바뀐다. */
+  async submitClubEdit(post: MyClubPost, form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    // 마감일을 바꾸지 않았으면 저장된 시각을 그대로 보낸다(지난 날짜도 그대로 둘 수 있다).
+    const deadline = form.alwaysOpen ? null : form.deadline === deadlineDate(post.deadline) ? post.deadline : clubDeadlineIso(form.deadline);
+    const { data, error } = await authClient.rpc('club_edit_post', {
+      p_ref: post.ref, p_club_name: form.name.trim(), p_category: form.category, p_deadline: deadline, p_always_open: form.alwaysOpen,
+      p_apply_url: form.applyUrl.trim() || null, p_instagram_url: form.instagramUrl.trim() || null, p_summary: null,
+      p_body: form.body.trim() || null, p_title: form.title?.trim() || null, p_photos: hasPhotos,
+    });
+    if (error) return { ok: false, message: clubErrorMessage(error) };
+    if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
+    this.clubPosted = typeof data === 'string' && data ? data : post.ref;
+    if (!hasPhotos || !this.clubFormOpen) this.finishClubForm(!hasPhotos);
+    return { ok: true, noticeId: typeof data === 'string' ? data : undefined };
+  }
+
+  /** 올리기 창을 닫는다. 글을 보냈으면 알리고 내 글 상태와 목록을 한 번 다시 받는다. 사진이 남았으면 그 사실을 알린다. */
   private clubPosted = '';
   finishClubForm(all: boolean): void {
     this.clubFormOpen = false;
-    const noticeId = this.clubPosted;
+    const noticeId = this.clubPosted, editing = this.clubEditing;
+    this.clubEditing = null;
     if (!noticeId) return;
     this.clubPosted = '';
-    const hidden = noticeId.startsWith('club-flagged/');
-    this.showToast(!all ? '글은 올렸어요. 사진은 다 올라가지 않았어요' : hidden ? '올렸어요. 확인한 뒤에 보여요' : '올렸어요');
+    const waiting = noticeId.startsWith('review/');
+    this.showToast(!all ? '글은 보냈어요. 사진은 다 올라가지 않았어요' : waiting ? '올렸어요. 확인한 뒤에 보여요' : editing ? '고쳤어요' : '올렸어요');
+    if (this.clubPosts.status === 'ready') void this.loadClubPosts();
+    if (waiting) return;
     void this.refresh();
-    if (!hidden) void this.showPostedClub(noticeId.trim());
+    void this.showPostedClub(noticeId.trim());
   }
 
   /** 방금 올린 글의 상세를 연다. 그 게시판을 받지 않아도 보이게 한 건만 받아 목록에 넣는다. */
@@ -3856,6 +3878,7 @@ export class AppController extends Reactive {
     if (error) { this.showToast(clubErrorMessage(error)); return; }
     const next = new Set(this.clubMine); next.delete(noticeId); this.clubMine = next;
     this.showToast('내렸어요');
+    if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     void this.refresh();
   }
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { autoApprove } from './club-auto-approve.mjs';
 import { installStorageFixture } from './storage-fixture.mjs';
 
 // 동아리 모집 알림은 성균관대 공지 알림과 따로 켜고 끈다. 떼어 내기 전의 글이 새로 나가지는 않는다.
@@ -41,6 +42,7 @@ test('club alerts follow their own switch even when school notices are off, with
     await db.exec(await readFile(new URL(migration, dir), 'utf8'));
     await db.exec(await readFile(new URL(migration, dir), 'utf8')); // 다시 실행해도 기준 시각은 그대로
     for (const name of names.filter((n) => n > migration)) await db.exec(await readFile(new URL(name, dir), 'utf8'));
+    await autoApprove(db);
     assert.deepEqual(await pushes(), []);
     const fresh = await submit('새동아리');
     assert.deepEqual(await pushes(), [fresh]);
