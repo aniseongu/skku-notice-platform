@@ -144,9 +144,10 @@ Deno.serve((req) => handle(req, {
       } catch (failure) { last = failure instanceof SummaryError ? failure : new SummaryError('error'); continue; }
       const result = parseSummary(text, notice.title ?? '', notice.body ?? '');
       if (!result) { last = new SummaryError('error'); continue; }
-      const { error: saveError } = await service.from('user_notice_summaries').upsert({ user_id: userId, notice_id: noticeId, summary: result.summary, model: key.model, deadline: result.deadline, deadline_kind: result.deadlineKind }, { onConflict: 'user_id,notice_id' });
-      if (saveError) throw new SummaryError('error');
-      return result;
+      const { data: saved, error: saveError } = await service.from('user_notice_summaries').upsert({ user_id: userId, notice_id: noticeId, summary: result.summary, model: key.model, deadline: result.deadline, deadline_kind: result.deadlineKind }, { onConflict: 'user_id,notice_id' }).select('summary').single();
+      // 비공개 공고는 저장할 때 긴 인용을 자른다. 자르기 전 문장이 아니라 저장된 문장을 화면에 보낸다.
+      if (saveError || !saved?.summary) throw new SummaryError('error');
+      return { ...result, summary: saved.summary };
     }
     throw last;
   },
