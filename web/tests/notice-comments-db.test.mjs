@@ -41,7 +41,9 @@ const as = async (db, user = '', role = 'authenticated') => {
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [user]);
 };
 const admin = (db) => db.exec('reset role');
-const raw = (db, body = '댓글', parent = null, notice = post) => value(db, 'select qe_create_question($1,$2,$3) as value', [notice, body, parent]);
+// 화면처럼, 보고 있는 표시(viewer_role)를 함께 보낸다.
+const raw = (db, body = '댓글', parent = null, notice = post) => value(db,
+  "select qe_create_question($1,$2,$3, coalesce(qe_list_comments($1)->>'viewer_role','anon')) as value", [notice, body, parent]);
 /** 앞선 기록을 1분 밖으로 밀고 그 사용자로 쓴다(분당 제한은 따로 본다). */
 const write = async (db, user, body = '댓글', parent = null, notice = post) => {
   await admin(db);
@@ -79,8 +81,7 @@ test('writer and operator are labelled, others get fixed per-notice numbers and 
   const after = await list(db, other);
   assert.equal(after.comments.filter((c) => c.anon_no === 1).length, 2);
   assert.equal(after.comments.find((c) => c.anon_no === 2).mine, true);
-  assert.equal(after.comments.some((c) => c.id === answer), false);   // 지운 댓글의 답글은 쓴 사람에게만 남는다
-  assert.equal((await list(db, writer)).comments.find((c) => c.id === answer).detached, true);
+  assert.equal(after.comments.find((c) => c.id === answer).parent_id, q);   // 지운 댓글의 답글은 빈 자리 아래에 남는다
   await write(db, other, '학교 공지 댓글', null, school);
   assert.deepEqual((await list(db, reader, school)).comments.map((c) => [c.anon_no, c.role]), [[1, null]]);
   assert.equal((await list(db, writer, school)).viewer_role, null);   // 다른 글에서는 글쓴이가 아니다
@@ -349,4 +350,148 @@ test('when the post is handed to another account, the earlier 글쓴이 is shown
   await as(db, writer);
   await assert.rejects(db.query('select qe_edit($1,$2)', [c, '바꿈']), { message: 'qe_role_ended' });
   await db.query('select qe_delete($1)', [c]);
+});
+
+test('a role is never attached without the screen having said so', async (t) => {
+  const db = await setup(t);
+  const send = async (user, ...expected) => {
+    await admin(db);
+    await db.query("update qe_actions set at = at - interval '61 seconds' where user_id = $1", [user]);
+    await as(db, user);
+    const args = [post, '내용', null, ...expected];
+    return db.query(`select qe_create_question(${args.map((_, i) => `$${i + 1}`).join(',')})`, args);
+  };
+  await send(reader);                      // 옛 웹(인자 없음): 표시 대상이 아니면 그대로
+  await assert.rejects(send(writer), { message: 'qe_role_changed' });
+  await assert.rejects(send(writer, 'anon'), { message: 'qe_role_changed' });
+  await assert.rejects(send(reader, 'operator'), { message: 'qe_role_changed' });
+  await operate(db);
+  await assert.rejects(send(operator, 'anon'), { message: 'qe_role_changed' });
+  await send(operator, 'operator');
+  await send(writer, 'writer');
+  await admin(db);
+  assert.equal(await value(db, "select count(*)::int as value from pg_proc where proname='qe_create_question'"), 1);
+});
+
+test('deleting or hiding a comment keeps other people replies under an empty placeholder', async (t) => {
+  const db = await setup(t);
+  const parent = await write(db, reader, '지울 댓글');
+  await write(db, other, '남의 답글', parent);
+  const lonely = await write(db, reader, '답글 없는 댓글');
+  const reported = await write(db, writer, '숨길 댓글');
+  await write(db, other, '숨긴 글의 답글', reported);
+  await as(db, reader);
+  await db.query('select qe_delete($1)', [parent]);
+  await db.query('select qe_delete($1)', [lonely]);
+  await admin(db);
+  await db.query('update qe_posts set hidden_at=now() where id=$1', [reported]);
+  const seen = (await list(db, operator)).comments;
+  assert.deepEqual(seen.map((c) => [c.removed ?? null, c.body, c.anon_no, c.role, c.detached]), [
+    ['deleted', '', null, null, false], [null, '남의 답글', 2, null, false],
+    ['hidden', '', null, null, false], [null, '숨긴 글의 답글', 2, null, false]]);
+  assert.equal(seen[1].parent_id, parent);
+  await assert.rejects(write(db, operator, '답', parent), { message: 'qe_parent_unavailable' });
+  // 30일 뒤: 답글이 있는 자리는 본문과 계정 없이 남고, 답글 없는 것은 지운다.
+  await admin(db);
+  await db.query("update qe_posts set deleted_at = now() - interval '31 days' where deleted_at is not null");
+  await db.query('select qe_purge()');
+  assert.deepEqual(await rows(db, 'select user_id, body from qe_posts where id=$1', [parent]), [{ user_id: null, body: '-' }]);
+  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id=$1', [lonely]), 0);
+  assert.equal((await list(db, operator)).comments.some((c) => c.body === '남의 답글'), true);
+  // 마지막 답글까지 지워지고 30일이 지나면 자리도 없어진다.
+  await db.exec("reset role; update qe_posts set deleted_at = now() - interval '31 days' where body = '남의 답글'");
+  await db.query('select qe_purge()');
+  await db.query('select qe_purge()');
+  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id=$1', [parent]), 0);
+});
+
+test('deleting an account scrubs its comments at once and leaves other people replies', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const parent = await write(db, operator, '비밀 내용');
+  await write(db, other, '남의 답글', parent);
+  await write(db, operator, '혼자 쓴 댓글');
+  await admin(db);
+  await db.query('delete from auth.users where id=$1', [operator]);
+  assert.deepEqual((await list(db, reader)).comments.map((c) => [c.body, c.removed ?? null, c.role]), [['', 'deleted', null], ['남의 답글', null, null]]);
+  await admin(db);
+  assert.equal(await value(db, `select count(*)::int as value from qe_posts where body like '%비밀%' or body like '%혼자%' or user_id='${operator}'`), 0);
+  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where author_role is not null or author_club_id is not null'), 0);
+});
+
+test('the old review write RPC is closed', async (t) => {
+  const db = await setup(t);
+  await as(db, reader);
+  await assert.rejects(db.query('select qe_create_experience($1, 5)', [school]), { code: '42501' });
+});
+
+const addDevice = async (db, user, suffix) => {
+  await admin(db);
+  await db.query(`insert into user_push_subscriptions(user_id,endpoint,p256dh,auth_secret,created_at)
+    values ($1,$2,$3,$4,now() - interval '30 days')`, [user, `https://fcm.googleapis.com/fcm/send/${suffix}`, 'A'.repeat(87), 'A'.repeat(22)]);
+};
+const service = async (db, sql, args = []) => { await as(db, '', 'service_role'); return rows(db, sql, args); };
+
+test('new-comment alerts for club owners are limited per device and post, and skip older comments', async (t) => {
+  const db = await setup(t);
+  await addDevice(db, writer, 'w');
+  const candidates = () => service(db, 'select * from list_question_reply_push_candidates(20)');
+  const send = async () => {
+    const [c] = await candidates();
+    if (!c) return 0;
+    const [{ value: claim }] = await service(db, 'select claim_question_reply_push($1,$2,$3) as value', [c.user_id, c.subscription_id, c.question_id]);
+    await service(db, "select mark_question_reply_push($1,'sent')", [claim.claim_token]);
+    return claim.answer_count;
+  };
+  const passHour = async () => { await admin(db); await db.exec("update question_reply_push_history set updated_at = updated_at - interval '61 minutes'"); };
+  const old = await write(db, reader, '배포 전 댓글');
+  await admin(db);
+  await db.query("update qe_posts set created_at = qe_club_push_since() - interval '1 minute' where id=$1", [old]);
+  assert.deepEqual(await candidates(), []);
+  await write(db, reader, '1');
+  assert.equal(await send(), 1);
+  await write(db, reader, '2'); await write(db, other, '3');
+  assert.equal(await send(), 0);            // 1시간 안에는 다시 보내지 않는다
+  await passHour();
+  assert.equal(await send(), 2);            // 그 사이 댓글은 합친다
+  for (let i = 0; i < 3; i++) { await passHour(); await write(db, reader, `더 ${i}`); assert.equal(await send(), 1); }
+  await passHour();
+  await write(db, reader, '여섯 번째');
+  assert.equal(await send(), 0);            // 하루 5번까지
+});
+
+test('candidates come oldest first', async (t) => {
+  const db = await setup(t);
+  await secondPost(db);
+  await db.query("insert into club_submissions(notice_id,submitted_by,name_key) values ($1,$2,'패거리')", [post2, other]);
+  await addDevice(db, writer, 'w');
+  await addDevice(db, other, 'x');
+  await write(db, reader, '먼저', null, post2);
+  await write(db, reader, '나중');
+  assert.deepEqual((await service(db, 'select * from list_question_reply_push_candidates(1)')).map((c) => c.user_id), [other]);
+  await admin(db);
+  assert.match(await value(db, "select pg_get_functiondef('list_question_reply_push_candidates(integer,timestamptz)'::regprocedure) as value"), /min\(a\.created_at\)/);
+});
+
+test('contact details are caught after NFKC, including addresses without a scheme', async (t) => {
+  const db = await setup(t);
+  for (const bad of ['open.kakao.com/o/abc123 로 오세요', 'bit.ly/x1', 'naver.com 에서', 'forms.gle/abcd', '０１０－１２３４－５６７８', '010１２３４5678', 'ｗｗｗ．example', 'ａｂｃ＠ｎａｖｅｒ．ｃｏｍ']) {
+    await assert.rejects(write(db, reader, bad), { message: 'qe_unsafe_text' }, bad);
+  }
+  for (const fine of ['Node.js 스터디인가요?', 'ASP.NET 써요', '학점 3.5 이상인가요', '2026.12.24까지예요', '파일은 .hwp/.pdf 중 뭐예요', '１０시에 모여요', 'e.g. 회비']) {
+    await write(db, reader, fine);
+  }
+});
+
+test('the block list says where each block applies without naming the author', async (t) => {
+  const db = await setup(t);
+  await operate(db);
+  const anon = await write(db, other, '학교 댓글', null, school);
+  const label = await write(db, operator, '운영진 댓글');
+  await block(db, reader, anon);
+  await block(db, reader, label);
+  await as(db, reader);
+  const found = await rows(db, 'select * from qe_list_blocks()');
+  assert.deepEqual(found.map((r) => r.label).sort(), ['패거리', '학교 공지']);
+  assert.deepEqual(Object.keys(found[0]).sort(), ['created_at', 'id', 'label']);
 });

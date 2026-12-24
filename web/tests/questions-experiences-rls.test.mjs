@@ -47,6 +47,9 @@ const snapshot = (async () => {
 async function setup(t) {
   const db = new PGlite({ loadDataDir: await snapshot });
   t.after(() => db.close());
+  // 새 후기 쓰기는 닫혔다(notice-comments-db에서 거부를 확인). 닫기 전에 쓴 후기의 읽기·신고·삭제 규칙은 계속 지켜야 해서
+  // 여기서만 실행 권한을 다시 준다.
+  await db.exec('grant execute on function public.qe_create_experience(text, int, int, int, text, boolean) to authenticated');
   return db;
 }
 
@@ -108,7 +111,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and left(p.proname, 3) = 'qe_'
   `);
-  assert.equal(functions.length, 22);
+  assert.equal(functions.length, 25);
   for (const functionInfo of functions) {
     assert.equal(functionInfo.prosecdef, true, functionInfo.proname);
     assert.deepEqual(functionInfo.proconfig, ['search_path=""'], functionInfo.proname);
@@ -187,8 +190,12 @@ test('answers are one level and detached answers only reach their authors', asyn
   await as(db, C);
   assert.deepEqual(await questions(db), []);
   await rejects(question(db, '삭제된 질문에 답변', root), 'qe_parent_unavailable');
-  await rejects(report(db, reply), 'qe_not_available');
-  await rejects(block(db, reply), 'qe_not_available');
+  // 새 화면은 빈 자리 아래에 답글을 보여 주므로, 남의 답글은 신고하고 차단할 수 있다.
+  const shown = (await value(db, 'select qe_list_comments($1) as value', [notice])).comments;
+  assert.deepEqual(shown.map((c) => [c.id, c.removed ?? null, c.body]), [[root, 'deleted', ''], [reply, null, '답변']]);
+  await report(db, reply);
+  await block(db, reply);
+  assert.deepEqual((await value(db, 'select qe_list_comments($1) as value', [notice])).comments, []);
   await as(db, B);
   const [detached] = await questions(db);
   assert.deepEqual([detached.id, detached.parent_id, detached.detached, detached.mine], [reply, null, true, true]);
@@ -279,7 +286,7 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
   await experience(db, 1);
   const blockId = await block(db, root);
   const [savedBlock] = await rows(db, 'select * from qe_list_blocks()');
-  assert.deepEqual(Object.keys(savedBlock).sort(), ['created_at', 'id']);
+  assert.deepEqual(Object.keys(savedBlock).sort(), ['created_at', 'id', 'label']);
   assert.equal(savedBlock.id, blockId);
   assert.deepEqual(await rows(db, 'select * from team_list_blocks()'), []);
   assert.equal((await rows(db, 'select id from team_list_posts($1)', [notice]))[0].id, team);
@@ -501,12 +508,14 @@ test('scheduled purge RPC is service-only and cleans question records alongside 
   await as(db, B);
   const child = await question(db, '답변', root);
   await as(db, A);
+  const lonely = await question(db, '답글 없는 댓글');
+  await remove(db, lonely);
   await remove(db, root);
   await assert.rejects(db.query('select purge_expired_data()'), { code: '42501' });
   await as(db, '', 'anon');
   await assert.rejects(db.query('select purge_expired_data()'), { code: '42501' });
   await db.exec('reset role');
-  await db.query("update qe_posts set deleted_at = now() - interval '31 days' where id = $1", [root]);
+  await db.query("update qe_posts set deleted_at = now() - interval '31 days' where id = any($1::uuid[])", [[root, lonely]]);
   await db.query("update qe_actions set at = now() - interval '3 days' where user_id = $1", [B]);
   await db.query("update team_posts set deleted_at = now() - interval '8 days' where id = $1", [team]);
   await as(db, '', 'service_role');
@@ -514,7 +523,11 @@ test('scheduled purge RPC is service-only and cleans question records alongside 
   assert.equal(result.qe, 1);
   assert.equal(result.team, 1);
   assert.equal(await value(db, 'select qe_purge() as value'), 0);
-  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id = $1', [child]), 0);
+  // 답글이 없는 댓글은 지우고, 있는 댓글은 본문·계정 없이 자리만 남겨 남의 답글을 지킨다.
+  await db.exec('reset role');
+  assert.deepEqual(await rows(db, 'select id, user_id, body from qe_posts where id = any($1::uuid[])', [[root, lonely]]), [{ id: root, user_id: null, body: '-' }]);
+  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id = $1', [child]), 1);
+  await as(db, '', 'service_role');
   assert.equal(await value(db, 'select count(*)::int as value from qe_actions where user_id = $1', [B]), 0);
   await as(db, C);
   assert.equal((await experiences(db)).posts[0].id, review);

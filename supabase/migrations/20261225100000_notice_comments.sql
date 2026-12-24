@@ -6,11 +6,80 @@
 --  * 신원이 이어지지 않게: 익명 번호는 익명으로 쓸 때만 받고, 차단은 그 공지(운영진이면 그 동아리) 안에서
 --    표시 있는 댓글과 익명 댓글을 따로 막는다. 운영진 자격이 끝나면 운영진 댓글은 지우기만 된다.
 --  * 새 글은 사용자당 분당 2개. 답글 알림은 기존 경로, 동아리 글의 새 댓글은 글쓴이·운영진에게도 보낸다.
--- 예전 웹·워커 호환: 함수 이름과 반환 열은 바꾸지 않는다.
+--  * 표시(글쓴이·운영진)는 화면이 보고 있다고 보낸 값과 같을 때만 붙는다. 다르면 qe_role_changed.
+--  * 지우거나 숨긴 댓글에 남의 답글이 있으면 본문·이름 없는 빈 자리만 남긴다. 계정 삭제도 같다.
+--  * 새 후기 쓰기는 닫는다. 동아리 글의 새 댓글 알림은 기기·글당 1시간 1번, 하루 5번.
+-- 예전 웹·워커 호환: 함수 이름과 기존 반환 열은 바꾸지 않는다.
 begin;
 set local lock_timeout = '3s';
 
 alter table public.qe_posts add column if not exists author_role text check (author_role in ('writer', 'operator'));
+-- 계정을 지워도 남의 답글이 남게, 지운 사람의 글은 내용과 계정을 뺀 빈 자리로 바꾼다.
+alter table public.qe_posts alter column user_id drop not null;
+alter table public.qe_posts drop constraint if exists qe_posts_user_id_fkey;
+alter table public.qe_posts add constraint qe_posts_user_id_fkey
+  foreign key (user_id) references auth.users(id) on delete set null;
+create or replace function public.qe_scrub_orphan() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  new.deleted_at := coalesce(old.deleted_at, now());
+  new.body := case when new.kind = 'question' then '-' end;
+  new.author_role := null;
+  new.author_club_id := null;
+  delete from public.qe_reports where post_id = old.id;
+  return new;
+end $$;
+drop trigger if exists qe_posts_scrub_orphan on public.qe_posts;
+create trigger qe_posts_scrub_orphan before update of user_id on public.qe_posts
+  for each row when (old.user_id is not null and new.user_id is null) execute function public.qe_scrub_orphan();
+
+-- 30일 지난 지운 글: 살아 있는 답글이 있으면 본문·계정만 비우고(빈 자리), 없으면 지운다.
+create or replace function public.qe_purge() returns int
+language plpgsql security definer set search_path = '' as $$
+declare deleted_count int;
+begin
+  update public.qe_posts p set user_id = null
+    where p.deleted_at < now() - interval '30 days' and p.user_id is not null
+      and exists (select 1 from public.qe_posts r where r.parent_id = p.id and r.deleted_at is null);
+  delete from public.qe_posts p where p.deleted_at < now() - interval '30 days'
+    and not exists (select 1 from public.qe_posts r where r.parent_id = p.id and r.deleted_at is null);
+  get diagnostics deleted_count = row_count;
+  delete from public.qe_actions where at < now() - interval '2 days';
+  return deleted_count;
+end $$;
+
+-- 검사 전에 NFKC로 맞춘다(전각 숫자·기호로 연락처를 적는 것). scheme 없는 주소도 막는다. 저장은 쓴 그대로다.
+create or replace function public.qe_checked_body(p_body text, p_required boolean) returns text
+language plpgsql immutable security definer set search_path = '' as $$
+declare
+  blanks constant text := U&' \000A\00A0\115F\1160\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\2800\3000\3164\FFA0';
+  normalized text := replace(replace(replace(p_body, E'\r\n', E'\n'), E'\r', E'\n'), E'\t', ' ');
+  cleaned text := nullif(btrim(normalized, blanks), '');
+begin
+  if char_length(normalized) > 500 or (p_required and cleaned is null) then
+    raise exception 'qe_invalid_input' using errcode = '22023';
+  end if;
+  -- PostgreSQL text cannot contain U+0000. Newlines survive normalization.
+  if normalized collate "C" ~ U&'[\0001-\0009\000B-\001F\007F-\009F\00AD\200B-\200F\202A-\202E\2060\2066-\2069\FEFF]'
+    or normalize(normalized, NFKC) collate "C" ~* (
+      '([<>＜＞]|&(#|lt;|gt;)|(https?|javascript|data|vbscript|file|mailto)[' || blanks || ']*:'
+      || '|[a-z][a-z0-9+.-]*://|www[.]|[a-z0-9_.+%-]+@[a-z0-9.-]+'
+      || '|[a-z0-9-]+[.](com|net|org|kr|io|me|ly|gg|gle|link|to|xyz|site|so|page|shop|app)/'
+      || '|[a-z0-9-]+[.](com|kr)([^a-z0-9-]|$)'
+      || '|01[016789][ .-]?[0-9]{3,4}[ .-]?[0-9]{4}|시발|씨발|병신)'
+    ) then
+    raise exception 'qe_unsafe_text' using errcode = '22023';
+  end if;
+  -- Format characters such as variation selectors can accompany visible text,
+  -- but cannot make an otherwise blank body count as content.
+  if cleaned collate "C" ~ ('^[' || blanks
+    || U&'\034F\17B4\17B5\180B-\180F\2061-\2065\206A-\206F\FE00-\FE0F\FFF0-\FFF8\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0000-\+0E0FFF]+$') then
+    if p_required then raise exception 'qe_invalid_input' using errcode = '22023'; end if;
+    return null;
+  end if;
+  return cleaned;
+end $$;
+
 -- 동아리를 지워도 차단 범위와 표시가 유지되게 참조 제약을 두지 않는다(identity 값은 다시 쓰이지 않는다).
 alter table public.qe_posts add column if not exists author_club_id bigint;
 
@@ -87,6 +156,32 @@ language sql stable security definer set search_path = '' as $$
           and (b.scope = public.qe_block_scope(p) or (b.scope = '' and p.author_role is null)))));
 $$;
 
+-- 답글을 다룰 수 있는 자리인지: 부모가 보이거나, 지워지거나 숨겨져 빈 자리로 보인다. 차단 때문에 안 보이면 안 된다.
+create or replace function public.qe_parent_shown(p_parent uuid, p_viewer uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.qe_posts p where p.id = p_parent
+    and (public.qe_visible(p, p_viewer) or p.deleted_at is not null or p.hidden_at is not null));
+$$;
+
+create or replace function public.qe_report(p_post_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare u uuid := public.qe_uid(); post public.qe_posts;
+begin
+  -- Serialize duplicates by reporter first, and the threshold by post second.
+  perform pg_advisory_xact_lock(hashtextextended('qe_user:' || u::text, 0));
+  if exists (select 1 from public.qe_reports where post_id = p_post_id and reporter_id = u) then return; end if;
+  perform public.qe_rate(u, 'report', 20);
+  select * into post from public.qe_posts where id = p_post_id for no key update;
+  if not found or post.user_id = u or not public.qe_visible(post, u)
+    or (post.parent_id is not null and not public.qe_parent_shown(post.parent_id, u)) then
+    raise exception 'qe_not_available' using errcode = 'P0001';
+  end if;
+  insert into public.qe_reports(post_id, reporter_id) values (p_post_id, u);
+  if (select count(*) from public.qe_reports where post_id = p_post_id) >= 3 then
+    update public.qe_posts set hidden_at = now() where id = p_post_id;
+  end if;
+end $$;
+
 create or replace function public.qe_block_author(p_post_id uuid) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare u uuid := public.qe_uid(); post public.qe_posts; block_scope text; block_id uuid;
@@ -94,8 +189,7 @@ begin
   perform public.qe_rate(u, 'block', 20);
   select * into post from public.qe_posts where id = p_post_id;
   if not found or post.user_id = u or not public.qe_visible(post, u)
-    or (post.parent_id is not null and not exists (
-      select 1 from public.qe_posts p where p.id = post.parent_id and public.qe_visible(p, u))) then
+    or (post.parent_id is not null and not public.qe_parent_shown(post.parent_id, u)) then
     raise exception 'qe_not_available' using errcode = 'P0001';
   end if;
   block_scope := public.qe_block_scope(post);
@@ -106,7 +200,10 @@ begin
   return block_id;
 end $$;
 
-create or replace function public.qe_create_question(p_notice_id text, p_body text, p_parent_id uuid default null)
+-- 인자 하나가 늘었다. 옛 서명을 지워 PostgREST가 고를 함수가 하나가 되게 한다(3개 이름만 보내는 옛 웹은 기본값을 쓴다).
+drop function if exists public.qe_create_question(text, text, uuid);
+create or replace function public.qe_create_question(p_notice_id text, p_body text, p_parent_id uuid default null,
+  p_expected_role text default null)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   u uuid := public.qe_uid();
@@ -136,6 +233,9 @@ begin
   select m.club_id into stamped_club from public.notice_club_meta m join public.club_operators o on o.club_id = m.club_id
     where m.notice_id = p_notice_id and o.user_id = u for share of m, o;
   stamped := case when stamped_club is not null then 'operator' else public.qe_author_role(u, p_notice_id) end;
+  if coalesce(p_expected_role, 'anon') <> coalesce(stamped, 'anon') then
+    raise exception 'qe_role_changed' using errcode = 'P0001';
+  end if;
   -- 익명 번호는 익명으로 쓸 때만 받는다. 표시 있는 댓글이 번호를 갖고 있으면 빈자리가 채워질 때 사람이 드러난다.
   if stamped is null then
     insert into public.qe_question_aliases(notice_id, user_id, anon_no)
@@ -159,23 +259,36 @@ begin
   end if;
   with visible as materialized (
     select p.* from public.qe_posts p where p.question_notice_id = p_notice_id and public.qe_visible(p, u)
+  ), gone as materialized (
+    -- 남의 답글이 보이는데 지워졌거나 숨겨진 댓글. 본문·이름·번호는 내보내지 않는다.
+    select p.id, p.created_at, case when p.deleted_at is not null then 'deleted' else 'hidden' end as removed
+    from public.qe_posts p
+    where p.question_notice_id = p_notice_id and p.parent_id is null and (p.deleted_at is not null or p.hidden_at is not null)
+      and not exists (select 1 from visible v where v.id = p.id)
+      and exists (select 1 from visible c where c.parent_id = p.id)
+  ), shown as (
+    select p.created_at, p.id, jsonb_build_object(
+        'id', p.id, 'parent_id', coalesce(par.id, g.id), 'body', p.body,
+        'anon_no', case when p.author_role is null then a.anon_no end,
+        'role', case
+          when p.author_role = 'operator' and not exists (select 1 from public.notice_club_meta m
+            where m.notice_id = p.question_notice_id and m.club_id = p.author_club_id) then 'former_operator'
+          when p.author_role = 'writer' and not exists (select 1 from public.club_submissions s
+            where s.notice_id = p.question_notice_id and s.submitted_by = p.user_id) then 'former_writer'
+          else p.author_role end,
+        'created_at', p.created_at, 'mine', p.user_id = u, 'hidden', p.hidden_at is not null,
+        'detached', p.parent_id is not null and par.id is null and g.id is null) as item
+    from visible p
+    left join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
+    left join visible par on par.id = p.parent_id
+    left join gone g on g.id = p.parent_id
+    where p.parent_id is null or par.id is not null or g.id is not null or p.user_id = u
+    union all
+    select g.created_at, g.id, jsonb_build_object('id', g.id, 'parent_id', null, 'body', '', 'anon_no', null, 'role', null,
+      'created_at', g.created_at, 'mine', false, 'hidden', false, 'detached', false, 'removed', g.removed)
+    from gone g
   )
-  select coalesce(jsonb_agg(jsonb_build_object(
-      'id', p.id, 'parent_id', par.id, 'body', p.body,
-      'anon_no', case when p.author_role is null then a.anon_no end,
-      'role', case
-        when p.author_role = 'operator' and not exists (select 1 from public.notice_club_meta m
-          where m.notice_id = p.question_notice_id and m.club_id = p.author_club_id) then 'former_operator'
-        when p.author_role = 'writer' and not exists (select 1 from public.club_submissions s
-          where s.notice_id = p.question_notice_id and s.submitted_by = p.user_id) then 'former_writer'
-        else p.author_role end,
-      'created_at', p.created_at, 'mine', p.user_id = u, 'hidden', p.hidden_at is not null,
-      'detached', p.parent_id is not null and par.id is null) order by p.created_at, p.id), '[]'::jsonb)
-    into items
-  from visible p
-  left join public.qe_question_aliases a on a.notice_id = p.question_notice_id and a.user_id = p.user_id
-  left join visible par on par.id = p.parent_id
-  where p.parent_id is null or par.id is not null or p.user_id = u;
+  select coalesce(jsonb_agg(s.item order by s.created_at, s.id), '[]'::jsonb) into items from shown s;
   return jsonb_build_object('open', true,
     'viewer_role', public.qe_author_role(u, p_notice_id),
     'has_operator', exists (select 1 from public.notice_club_meta m
@@ -233,8 +346,20 @@ begin
     difficulty = p_difficulty, participated = coalesce(p_participated, false) where id = p_post_id;
 end $$;
 
+-- 이 migration을 처음 적용한 시각. 그 전 댓글·질문은 글쓴이·운영진에게 알리지 않는다(다시 적용해도 바뀌지 않는다).
+do $$
+begin
+  if to_regprocedure('public.qe_club_push_since()') is null then
+    execute format('create function public.qe_club_push_since() returns timestamptz language sql immutable security definer set search_path = '''' as %L',
+      format('select %L::timestamptz', clock_timestamp()));
+  end if;
+end $$;
+
 -- 알림 대상: ① 내 댓글에 달린 답글(기존) ② 동아리 모집 글의 새 댓글 → 글쓴이·운영진(①과 겹치면 ①만).
 -- ②의 question_id는 그 기기·그 글에서 가장 오래된 대기 댓글이라 한 글의 새 댓글은 알림 하나로 묶인다.
+-- 푸시 워커는 자주 도니 최근 24시간 댓글을 표 전체가 아니라 색인으로 찾는다.
+create index if not exists qe_posts_recent_idx on public.qe_posts(created_at) where kind = 'question';
+
 create or replace function public.question_reply_push_ready(p_now timestamptz default statement_timestamp())
 returns table (
   user_id uuid, subscription_id uuid, question_id uuid, answer_id uuid,
@@ -256,6 +381,7 @@ returns table (
     where c.kind = 'question' and c.user_id <> w.user_id
       and c.created_at >= p_now - interval '24 hours' and c.created_at <= p_now
       and c.hidden_at is null and public.qe_visible(c, w.user_id)
+      and c.created_at >= public.qe_club_push_since()
       and (c.parent_id is null or (parent.user_id <> w.user_id
         and parent.hidden_at is null and public.qe_visible(parent, w.user_id)))
   )
@@ -276,7 +402,29 @@ returns table (
     -- Quiet hours do not consume the comment; it is eligible after quiet hours, within the 24h window.
     and not public.push_quiet_now(pref.quiet_start, pref.quiet_end, p_now)
     and (h.answer_id is null or (h.status in ('pending', 'failed') and h.attempt_count < 3
-      and h.updated_at < statement_timestamp() - interval '30 minutes'));
+      and h.updated_at < statement_timestamp() - interval '30 minutes'))
+    -- 새 댓글 알림(②)은 기기·글마다 1시간에 1번, 하루 5번. 그 사이 댓글은 다음 알림 하나에 합쳐진다. 재시도는 막지 않는다.
+    and (e.question_id is not null or h.answer_id is not null or (
+      select count(distinct h2.claim_token) filter (where h2.updated_at > p_now - interval '24 hours') < 5
+        and count(*) filter (where h2.updated_at > p_now - interval '1 hour') = 0
+      from public.question_reply_push_history h2
+      join public.qe_posts p2 on p2.id = h2.answer_id
+      left join public.qe_posts par2 on par2.id = p2.parent_id
+      where h2.subscription_id = d.id and h2.updated_at > p_now - interval '24 hours'
+        and p2.question_notice_id = e.notice_id
+        and par2.user_id is distinct from e.recipient and h2.status in ('pending', 'sent')));
+$$;
+
+create or replace function public.list_question_reply_push_candidates(
+  p_limit integer default 20, p_now timestamptz default statement_timestamp()
+) returns table (user_id uuid, subscription_id uuid, question_id uuid, answer_count integer)
+language sql stable security definer set search_path = '' as $$
+  select r.user_id, r.subscription_id, r.question_id, count(*)::integer
+  from public.question_reply_push_ready(p_now) r
+  join public.qe_posts a on a.id = r.answer_id
+  group by r.user_id, r.subscription_id, r.question_id
+  order by min(a.created_at), r.question_id, r.subscription_id
+  limit least(greatest(coalesce(p_limit, 20), 1), 100);
 $$;
 
 -- 반환에 kind만 더한다(예전 워커는 무시한다).
@@ -314,6 +462,27 @@ create or replace function public.claim_question_reply_push(
   group by claimed.claim_token, c.user_id, c.subscription_id, c.question_id, c.notice_id, c.title,
            c.endpoint, c.p256dh, c.auth_secret;
 $$;
+
+-- 차단 줄을 구별할 수 있게 어디에서 막았는지(공지 제목·동아리 이름)를 함께 준다. 작성자는 드러나지 않는다.
+drop function if exists public.qe_list_blocks();
+create function public.qe_list_blocks() returns table (id uuid, created_at timestamptz, label text)
+language plpgsql stable security definer set search_path = '' as $$
+declare u uuid := public.qe_uid();
+begin
+  return query select b.id, b.created_at, case left(b.scope, 2)
+      when 'o:' then (select c.name from public.clubs c where c.id::text = substr(b.scope, 3))
+      else (select n.title from public.platform_notices n where n.id = substr(b.scope, 3) and n.source_id <> 'club-flagged')
+    end
+    from public.qe_blocks b where b.blocker_id = u order by b.created_at desc, b.id;
+end $$;
+
+-- 새 후기는 더 받지 않는다(예전 글의 고치기·지우기는 그대로).
+revoke execute on function public.qe_create_experience(text, int, int, int, text, boolean) from authenticated;
+
+revoke all on function public.qe_create_question(text, text, uuid, text), public.qe_list_blocks(),
+  public.qe_parent_shown(uuid, uuid), public.qe_scrub_orphan(), public.qe_club_push_since()
+  from public, anon, authenticated, service_role;
+grant execute on function public.qe_create_question(text, text, uuid, text), public.qe_list_blocks() to authenticated;
 
 revoke all on function public.qe_notice_open(text), public.qe_notice_owners(text), public.qe_author_role(uuid, text),
   public.qe_block_scope(public.qe_posts), public.qe_list_comments(text) from public, anon, authenticated, service_role;
