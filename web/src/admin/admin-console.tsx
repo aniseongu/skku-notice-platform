@@ -6,6 +6,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, u
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
+import { Pager } from '../pager';
 import { SegmentedChoice } from '../segmented-choice';
 import { SwitchRow } from '../ui';
 import { Confirm } from '../team-section';
@@ -663,17 +664,39 @@ function UsersPage() {
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<UsersOnly>('all');
   const [page, setPage] = useState(1);
-  useEffect(() => { const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300); return () => clearTimeout(timer); }, [draft]);
+  // 검색어가 실제로 바뀔 때만 첫 쪽으로 간다(화면을 연 직후 넘긴 쪽을 타이머가 되돌리지 않게).
+  useEffect(() => {
+    if (draft.trim() === query) return undefined;
+    const timer = setTimeout(() => { setQuery(draft.trim()); setPage(1); }, 300);
+    return () => clearTimeout(timer);
+  }, [draft, query]);
   const pick = (next: UsersOnly) => { setOnly(next); setPage(1); };
   const list = useAdminUsers(only, query, page, PAGE_SIZE);
   const rows = (list.data?.data ?? []) as unknown as UserRow[];
   const total = list.data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // 다른 쪽을 받지 못해도 쪽 넘김은 남아 되돌아갈 수 있게, 같은 조건에서 마지막으로 받은 쪽 수를 기억한다.
+  const known = useRef({ key: '', pages: 1 });
+  const key = `${only}|${query}`;
+  if (list.data && !list.isPlaceholderData) known.current = { key, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  const pages = known.current.key === key || list.isPlaceholderData ? known.current.pages : 1;
+  // 넘긴 뒤 새 쪽(또는 실패 안내)이 그려지면 목록 처음을 보여 준다. 받는 동안에는 화면을 움직이지 않는다.
+  const listTop = useRef<HTMLDivElement>(null);
+  const turned = useRef(false);
+  const turn = (next: number) => { turned.current = true; setPage(next); };
+  useEffect(() => {
+    if (!turned.current || list.isPlaceholderData || !(list.data || list.isError)) return;
+    turned.current = false;
+    listTop.current?.scrollIntoView({ block: 'start' });
+  }, [page, list.data, list.isError, list.isPlaceholderData]);
+  // 보는 사이 사용자가 줄어 빈 쪽이 되면 첫 쪽으로 돌아간다.
+  const gone = page > 1 && !!list.data && !list.isPlaceholderData && rows.length === 0;
+  useEffect(() => { if (gone) setPage(1); }, [gone]);
   return <Section title={list.data ? `사용자 ${total}명` : '사용자'}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
     </label>
     <div className="mb-[8px]"><SegmentedChoice label="사용자 거르기" options={USER_FILTERS} value={only} onPick={pick} grid columns={3} touchHeight /></div>
+    <div ref={listTop} className="scroll-mt-[72px]">
     {list.isError && !list.data ? <Failed onRetry={() => { void list.refetch(); }} /> : !list.data ? <Loading rows={6} />
       : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
       : <div className={BOX}>{rows.map((user) => { const longIdle = isLongIdle(user); return <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
@@ -691,11 +714,8 @@ function UsersPage() {
         <p className={`${ROW_META} mt-0`}>{[user.ai_providers?.length ? null : 'AI 키 없음', user.last_active_at ? `${ago(user.last_active_at)} 사용` : '사용 기록 없음', `${ago(user.created_at)} 가입`].filter(Boolean).join(' · ')}</p>
         </div>
       </div>; })}</div>}
-    {pages > 1 ? <div className="mt-[8px] flex items-center justify-between gap-[8px]">
-      <button type="button" className={TEXT_BUTTON} disabled={page <= 1} onClick={() => setPage(page - 1)}>이전</button>
-      <span className="text-[13px] text-ink-2 tabular-nums">{page} / {pages}</span>
-      <button type="button" className={TEXT_BUTTON} disabled={page >= pages} onClick={() => setPage(page + 1)}>다음</button>
-    </div> : null}
+    </div>
+    <Pager label="사용자 목록 쪽" page={page} pages={pages} busy={list.isPlaceholderData} onPage={turn} />
   </Section>;
 }
 
