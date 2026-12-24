@@ -106,7 +106,7 @@ test('a late response from the previous account is discarded and seen records st
     await switchAccount(page, 'A');
     await expect(dialog(page).getByText('‘A 계정 게시판’ 공지를 이제 받아요')).toBeVisible();
     await switchAccount(page, null);
-    await expect(page.getByRole('button', { name: /Google로/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Google로 계속하기', exact: true })).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('platform:board-request-seen:A:same-request-id'))).toBeNull();
 
