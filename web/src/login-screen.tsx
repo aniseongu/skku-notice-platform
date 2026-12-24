@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 // 로그인 전용 화면. 로그인하기 전에는 앱의 어떤 부분도 보이지 않고 이 화면만 뜬다.
+import { TEXT_BUTTON } from './cls';
 import { BrandLockup } from './notice-layout';
 import type { AppController } from './app-controller';
 import { InstallBanner } from './install-banner';
@@ -55,6 +56,8 @@ export function LoginScreen({ app }: { app: AppController }) {
           {busy ? null : <GoogleG />}
           <span>{busy ? 'Google로 이동하고 있어요' : 'Google로 계속하기'}</span>
         </button>
+        {/* 모집 공고만 올리러 온 사람의 길. 로그인한 뒤 첫 설정 없이 바로 올린다. */}
+        <button type="button" className={`${TEXT_BUTTON} mt-[8px] min-h-[44px] w-full`} disabled={busy} onClick={() => { void app.signIn(true); }}>Google로 로그인하고 모집 공고 올리기</button>
         <div aria-live="polite" className="mt-[12px] empty:hidden">
           {app.authError ? <p className="m-0 text-[14px] leading-[20px] text-center text-danger" role="alert">{app.authError}</p> : null}
         </div>

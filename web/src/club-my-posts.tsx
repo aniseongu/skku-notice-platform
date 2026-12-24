@@ -1,0 +1,44 @@
+import { useEffect } from 'react';
+import type { AppController } from './app-controller';
+import { REJECT_REASONS, type MyClubPost } from './club-apply';
+import { GHOST_BUTTON, NOTE_TEXT, TEXT_BUTTON } from './cls';
+import { MoreMenu } from './more-menu';
+
+const STATE = {
+  review: ['확인 중', 'text-ink-2'], open: ['올라감', 'text-accent'], edit_review: ['수정 확인 중', 'text-ink-2'],
+  rejected: ['돌려보냄', 'text-danger'], closed: ['마감', 'text-ink-3'],
+} as const;
+const ROW = 'flex min-h-[48px] w-full items-center justify-between gap-[12px] py-[8px] text-left text-[15px] text-ink';
+
+/** 내가 올린 글 한 줄: 제목(공개된 글은 누르면 상세) · 상태 · 고치기 · ⋯(마감·내리기). */
+function Row({ app, post }: { app: AppController; post: MyClubPost }) {
+  const [label, tone] = STATE[post.state];
+  const reason = post.state === 'rejected' ? REJECT_REASONS.find(([id]) => id === post.reason)?.[1] : undefined;
+  const title = <><span className="min-w-0 [overflow-wrap:anywhere]">{post.title}</span><span className={`shrink-0 text-[13px] ${tone}`}>{label}</span></>;
+  const id = post.noticeId;
+  return <li className="py-[4px]">
+    {id ? <button type="button" className={`${ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => { void app.openMyClubPost(id); }}>{title}</button>
+      : <div className={ROW}>{title}</div>}
+    {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{id ? '. 앞 내용은 그대로 보여요' : ''}</p> : null}
+    <div className="flex items-center">
+      {post.state === 'closed' ? null : <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} onClick={() => app.openClubForm(post)}>고치기</button>}
+      <MoreMenu actions={[
+        ...(id && (post.state === 'open' || post.state === 'edit_review') ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),
+        { label: '내리기', confirm: { question: '이 글을 내릴까요?', label: '내리기' }, run: () => app.withdrawClub(post.ref) },
+      ]} />
+    </div>
+  </li>;
+}
+
+/** 내가 올린 글 목록. 보일 때 한 번 읽는다. */
+export function MyClubPosts({ app }: { app: AppController }) {
+  useEffect(() => { void app.loadClubPosts(); }, [app.authUserId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const posts = app.clubPosts;
+  if (posts.status === 'error') return <div className="flex flex-col items-start gap-[8px] py-[16px]">
+    <p className="field-note error m-0 text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
+    <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
+  </div>;
+  if (posts.status !== 'ready') return <p className={NOTE_TEXT} role="status">불러오고 있어요</p>;
+  if (!posts.rows.length) return <p className={NOTE_TEXT}>아직 올린 글이 없어요</p>;
+  return <ul className="rule-list m-0 grid list-none p-0">{posts.rows.map((post) => <Row key={post.ref} app={app} post={post} />)}</ul>;
+}

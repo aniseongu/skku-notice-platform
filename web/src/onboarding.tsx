@@ -1,3 +1,4 @@
+import { TEXT_BUTTON } from './cls';
 // 첫 로그인 설정. 한 화면에 한 질문, 모두 골라서 답하고, 이전·건너뛰기가 항상 있다.
 // 순서: 주전공 → 복수전공(선택) → 학년·재학 상태·병역 → 받을 게시판·키워드 → 기타 게시판(부트캠프 등) → 알림.
 import { boardRank } from './board-order';
@@ -416,6 +417,7 @@ export function Onboarding({ app }: { app: AppController }) {
         </> : <>
           {addingDouble ? (!pendingDouble ? <RequiredHint text="학과를 골라 주세요" /> : null) : missingHint(step, draft, doubleAnswer) ? <RequiredHint text={missingHint(step, draft, doubleAnswer)} /> : null}
           {foot}
+          {step === 'primary' && !isFill ? <button type="button" className={`${TEXT_BUTTON} justify-self-center`} onClick={() => app.startClubOnly()}>모집 공고만 올릴래요</button> : null}
         </>}</div></div> : null}
     </div>
   </div>;

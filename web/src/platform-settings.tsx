@@ -22,14 +22,13 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
+import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { ExploreMapPage, type ExploreModel } from './explore-map-view';
 import { ClubDirectory } from './club-directory';
-import { REJECT_REASONS, type MyClubPost } from './club-apply';
-import { MoreMenu } from './more-menu';
+import { MyClubPosts } from './club-my-posts';
 import type { AppController } from './app-controller';
 import type { SettingsDevice } from './settings-cache';
 import type { NotifyKind, NotifyKinds } from './preferences';
@@ -1130,36 +1129,12 @@ const CLUB_POST_STATE = {
   rejected: ['돌려보냄', 'text-danger'], closed: ['마감', 'text-ink-3'],
 } as const;
 
-const CLUB_POST_ROW = 'flex min-h-[48px] w-full items-center justify-between gap-[12px] py-[8px] text-left text-[15px] text-ink';
-
-/** 내가 올린 글 한 줄: 제목(공개된 글은 누르면 상세) · 상태 · 고치기 · ⋯(마감·내리기). */
-function MyClubPostRow({ app, post }: { app: AppController; post: MyClubPost }) {
-  const [label, tone] = CLUB_POST_STATE[post.state];
-  const reason = post.state === 'rejected' ? REJECT_REASONS.find(([id]) => id === post.reason)?.[1] : undefined;
-  const title = <><span className="min-w-0 [overflow-wrap:anywhere]">{post.title}</span><span className={`shrink-0 text-[13px] ${tone}`}>{label}</span></>;
-  const id = post.noticeId;
-  return <li className="py-[4px]">
-    {id ? <button type="button" className={`${CLUB_POST_ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => { void app.openMyClubPost(id); }}>{title}</button>
-      : <div className={CLUB_POST_ROW}>{title}</div>}
-    {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{post.noticeId ? '. 앞 내용은 그대로 보여요' : ''}</p> : null}
-    <div className="flex items-center">
-      {post.state === 'closed' ? null : <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} onClick={() => app.openClubForm(post)}>고치기</button>}
-      <MoreMenu actions={[
-        ...(id && (post.state === 'open' || post.state === 'edit_review') ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),
-        { label: '내리기', confirm: { question: '이 글을 내릴까요?', label: '내리기' }, run: () => app.withdrawClub(post.ref) },
-      ]} />
-    </div>
-  </li>;
-}
-
 /** 설정 › 동아리·학회: 알림 → 관심 동아리 → 볼 글 → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
   const app = model.clubDirectory;
   const clubs = model.clubBoards;
   const followCount = clubs?.followCount ?? 0;
   useEffect(() => { clubs?.loadFollowCount?.(); }, [!!clubs]);
-  useEffect(() => { if (model.userId) void app?.loadClubPosts(); }, [model.userId, !!app]);
-  const posts = app?.clubPosts;
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Back model={model} />
     {!model.userId ? <Section id="s-club" label="동아리·학회"><LoginNote model={model} what="동아리·학회 설정" /></Section> : <>
@@ -1173,14 +1148,7 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       {clubs?.hasFederation ? <Section id="s-club-view" title="볼 글">
         <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={clubs.federation} disabled={model.loading} onChange={clubs.setFederation} />
       </Section> : null}
-      {app && posts && posts.status !== 'idle' && posts.status !== 'loading' ? <Section id="s-club-posts" title="내가 올린 글">
-        {posts.status === 'error' ? <div className="flex flex-col items-start gap-[8px] py-[16px]">
-          <p className="field-note error m-0 text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
-          <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
-        </div> : !posts.rows.length ? <p className={SECTION_NOTE}>아직 올린 글이 없어요</p> : <ul className="rule-list m-0 grid list-none p-0">
-          {posts.rows.map((post) => <MyClubPostRow key={post.ref} app={app} post={post} />)}
-        </ul>}
-      </Section> : null}
+      {app ? <Section id="s-club-posts" title="내가 올린 글"><MyClubPosts app={app} /></Section> : null}
     </>}
   </div>;
 }

@@ -19,7 +19,8 @@ import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from
 import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
-import { ClubSubmitSheet } from './club-submit-form';
+import { ClubFormHost } from './club-form-host';
+import { ClubOnlyScreen } from './club-only-screen';
 import { ClubDetailSheet } from './club-directory';
 import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
@@ -105,7 +106,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
   // 화면이 반영된 뒤에 포커스 이동 같은 후속 작업이 풀리게 알린다.
-  useEffect(() => { app.commit(); app.resumeDeepLink(); });
+  useEffect(() => { app.commit(); app.resumeClubIntent(); app.resumeDeepLink(); });
   // 로그인 전 화면은 서버가 넣은 검색용 제목(첫 화면·공지 제목)을 그대로 둔다.
   useEffect(() => {
     if (!app.authReady || app.gated) return;
@@ -133,6 +134,9 @@ export function NoticeShell({ app }: { app: AppController }) {
   const boardRequestNotice = useBoardRequestNotice(app, accountReady ? app.authUserId : null);
 
   if (!app.authReady) return <LoginStatus />;
+  // 모집 공고만 올리러 온 사람에게는 첫 설정 대신 올리기 화면을 보인다. 뜻을 아직 옮기지 못한 첫 그림에는 첫 설정이 비치지 않게 한다.
+  if (app.clubOnly && !app.gated) return <ClubOnlyScreen app={app} />;
+  if (app.clubIntentWaiting()) return <LoginStatus />;
   if (onboarding && !onboardingLoaded && !app.gated) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
   if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
@@ -285,7 +289,7 @@ export function NoticeShell({ app }: { app: AppController }) {
       <InboxPage overlay model={inboxModel(app, () => app.openSettings('notifications'))} />
     </OverlaySheet> : null}
     {app.clubDir.detailId != null ? <ClubDetailSheet app={app} /> : null}
-    {app.clubFormOpen ? <ClubSubmitSheet key={app.clubEditing?.ref ?? ''} names={app.clubNames} own={app.clubOwn} editing={app.clubEditing} onSubmit={(form, hasPhotos) => app.clubEditing ? app.submitClubEdit(app.clubEditing, form, hasPhotos) : app.submitClub(form, hasPhotos)} onOfficial={(id, form, hasPhotos) => app.submitOfficialClub(id, form, hasPhotos)} onLoadLast={(id) => app.loadLastClubPost(id)} onPhotos={(id, photos, alive) => app.uploadClubPhotos(id, photos, alive)} onDone={() => app.finishClubForm(true)} onClose={() => app.finishClubForm(false)} /> : null}
+    <ClubFormHost app={app} />
     {app.shortcutsOpen ? <ShortcutsDialog app={app} /> : null}
     {onboarding ? <Suspense fallback={null}><Onboarding app={app} /></Suspense> : null}
   </>;
