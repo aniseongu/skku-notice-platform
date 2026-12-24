@@ -70,8 +70,9 @@ end $$;
 revoke all on function public.strip_private_translation() from public, anon, authenticated;
 create trigger user_notice_translations_private before insert or update on public.user_notice_translations
   for each row execute function public.strip_private_translation();
-update public.user_notice_translations set body = null
- where body is not null and public.notice_body_private(notice_id);
+update public.user_notice_translations t set body = null
+  from public.platform_notices n join public.platform_sources s on s.id = n.source_id and s.body_private
+ where t.notice_id = n.id and t.body is not null;
 
 -- 졸업요건 판정의 근거 인용·직무 문구는 본인이 읽는 열이라 비공개 공고는 짧게 둔다(항목 8개, 40자).
 create function public.short_private_facts(f jsonb) returns jsonb
@@ -111,29 +112,43 @@ create trigger user_notice_graduation_assessments_private before insert or updat
   on public.user_notice_graduation_assessments for each row execute function public.guard_private_assessment();
 
 alter table public.user_notice_graduation_assessments disable trigger user_notice_graduation_assessments_touch;
-update public.user_notice_graduation_assessments set facts = public.short_private_facts(facts)
- where facts is not null and public.notice_body_private(notice_id);
+update public.user_notice_graduation_assessments a set facts = public.short_private_facts(a.facts)
+  from public.platform_notices n join public.platform_sources s on s.id = n.source_id and s.body_private
+ where a.notice_id = n.id and a.facts is distinct from public.short_private_facts(a.facts);
 alter table public.user_notice_graduation_assessments enable trigger user_notice_graduation_assessments_touch;
 
--- 키워드를 바꿔 가며 본문을 떠볼 수 없게, 비공개 공고는 제목에서만 찾는다.
-create or replace function public.my_notice_interests(p_limit integer default 300)
-returns table (notice_id text, words text[])
-language sql stable security definer set search_path = '' as $$
-  select hit.id, hit.words
-  from (
-    select n.id, n.first_seen, public.notice_matched_words(
-             case when not coalesce(s.body_private, false) then n.id end, n.title,
-             case when not coalesce(s.body_private, false) then n.body end, pref.keywords) as words
-    from public.user_preferences pref
-    join public.user_source_subscriptions sub on sub.user_id = pref.user_id
-    join public.platform_notices n on n.source_id = sub.source_id
-    left join public.platform_sources s on s.id = n.source_id
-    where pref.user_id = (select auth.uid()) and cardinality(pref.keywords) > 0
-    order by n.first_seen desc nulls last
-    limit least(greatest(coalesce(p_limit, 300), 1), 500)
-  ) hit
-  where cardinality(hit.words) > 0;
-$$;
+create or replace function public.notice_matched_words(p_notice_id text, p_title text, p_body text, p_words text[])
+returns text[]
+language plpgsql stable set search_path = '' as $$
+declare
+  words text[];
+  norm text;
+begin
+  words := array(select distinct btrim(word) from unnest(coalesce(p_words, '{}'::text[])) word where btrim(word) <> '');
+  if cardinality(words) = 0 then
+    return '{}'::text[];
+  end if;
+  -- 비공개 공고는 제목에서만 찾는다. 알림(소리·문구·수정 알림·마감 알림)과 화면이 같은 함수를 써서,
+  -- 키워드를 바꿔 가며 본문이나 그림 글자를 떠볼 수 없다.
+  if exists (select 1 from public.platform_notices n join public.platform_sources s on s.id = n.source_id
+             where n.id = p_notice_id and s.body_private) then
+    p_body := null;
+    p_notice_id := null;
+  end if;
+  norm := regexp_replace(lower(coalesce(p_title || ' ' || coalesce(p_body, ''), '')), '\s+', '', 'g');
+  return (
+    select coalesce(array_agg(k.bw order by k.bw), '{}'::text[])
+    from unnest(words) as k(bw)
+    where not exists (select 1 from unnest(regexp_split_to_array(k.bw, '\s+')) token
+                      where not public.keyword_token_in_text(token, norm))
+      or exists (select 1 from public.platform_notice_images image
+        join public.platform_ocr_cache cache on cache.content_sha256 = image.content_sha256
+          and cache.engine_version = image.engine_version
+        where image.notice_id = p_notice_id and image.status = 'ready'
+          and exists (select 1 from public.platform_notices n where n.id = p_notice_id and n.images ? image.image_url)
+          and public.keyword_in_text(k.bw, cache.extracted_text))
+  );
+end $$;
 
 -- 공유 링크 한 건: 비공개 공고는 제목·출처·마감·원문 주소만 준다. 반환 열이 늘어 다시 만든다.
 drop function public.get_public_notice(text);

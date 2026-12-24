@@ -204,3 +204,27 @@ test('closed private postings lose body, pictures and OCR text without rejudging
     assert.equal((await rows(db, 'select purge_expired_data()'))[0].purge_expired_data.private_bodies, 0);
   } finally { await db.close(); }
 });
+
+test('keyword alerts and reminders never match the body or picture text of a private posting', async () => {
+  const db = await database();
+  try {
+    await db.exec('set role service_role');
+    const words = async (id, list) => (await rows(db, `select notice_matched_words(n.id, n.title, n.body, '${list}') as w from platform_notices n where n.id = '${id}'`))[0].w;
+    assert.deepEqual(await words('linkareer-intern/1', '{파이썬,그림,백엔드}'), ['백엔드']);
+    assert.deepEqual(await words('skku-career-intern/2', '{OPENBODY,OPENOCR}'), ['OPENBODY', 'OPENOCR']);
+    await db.exec(`reset role; insert into user_push_subscriptions(user_id,endpoint,p256dh,auth_secret,created_at)
+        values ('${A}','https://fcm.googleapis.com/fixture','${'a'.repeat(87)}','${'b'.repeat(22)}', now() - interval '1 day');
+      insert into user_byok_keys(user_id,ciphertext,key_hint,created_at) values ('${A}','${'c'.repeat(64)}','hint', now() - interval '1 day') on conflict (user_id) do nothing;
+      update user_byok_keys set created_at = now() - interval '1 day' where user_id = '${A}';
+      insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','linkareer-intern/1','relevant','짧은 이유','m') on conflict do nothing;
+      insert into user_notice_states(user_id,notice_id,is_saved) values ('${A}','linkareer-intern/1',true);
+      update platform_notices set first_seen = now() where id = 'linkareer-intern/1';
+      set role service_role;`);
+    await db.exec('reset role');   // 뷰는 definer 함수로만 읽는다. 내용은 소유자로 확인한다.
+    const eligible = await rows(db, `select matched_words, ai_reason from notice_push_eligible where notice_id = 'linkareer-intern/1'`);
+    assert.ok(eligible.length > 0, '판정이 맞은 비공개 새 공고 알림은 그대로 간다');
+    assert.ok(eligible.every((r) => !/파이썬|그림|PRIV/.test(JSON.stringify(r))), JSON.stringify(eligible));
+    const reminders = await rows(db, 'select * from saved_deadline_push_eligible');
+    assert.doesNotMatch(JSON.stringify(reminders), /파이썬|그림|PRIVBODY|PRIVOCR/);
+  } finally { await db.close(); }
+});
