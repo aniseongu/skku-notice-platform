@@ -348,7 +348,7 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section> : null}
     {/* 계정 삭제는 되돌릴 수 없어서 설정의 가장 아래에 따로 둔다. */}
     {model.userId ? <DeleteAccount model={model} /> : null}
-    {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 누가 운영하는지만 적는다. */}
+    {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
     <SiteNote className="mt-[24px]" />
   </div>;
 }

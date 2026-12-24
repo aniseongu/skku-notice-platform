@@ -1,6 +1,6 @@
 // 끝이 있는 화면(로그인, 비로그인 공유, 설정) 맨 아래의 안내 한 줄과 링크.
 // 긴 공지 목록과 아래 탭 막대에는 두지 않는다. 운영자 메일은 적지 않고 처리방침의 문의 절로 잇는다.
-export const OPERATOR_NOTE = '학교와 별개로 학생이 운영합니다';
+export const UNOFFICIAL_NOTE = '성균관대 공식 서비스가 아닙니다';
 
 const LINKS = {
   terms: { label: '이용약관', href: './terms.html' },
@@ -12,7 +12,7 @@ const LINKS = {
 
 export function SiteNote({ links = [], className = '' }: { links?: (keyof typeof LINKS)[]; className?: string }) {
   return <footer className={`site-note text-center text-[12px] leading-[18px] text-ink-3 break-keep ${className}`}>
-    <p className="m-0">{OPERATOR_NOTE}</p>
+    <p className="m-0">{UNOFFICIAL_NOTE}</p>
     {links.length ? <div className="flex flex-wrap items-center justify-center gap-x-[8px]">
       {links.map((key) => {
         const link = LINKS[key];

@@ -13,14 +13,14 @@ const names = (page: Page) => note(page).getByRole('link').allInnerTexts();
 const widths = [{ width: 360, height: 740 }, { width: 412, height: 892 }, { width: 1440, height: 900 }];
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`login and shared screens say who runs it (${scheme})`, async ({ page }, info) => {
+  test(`login and shared screens say it is not an official service (${scheme})`, async ({ page }, info) => {
     test.skip(info.project.name !== 'mobile', 'sets its own widths');
     await page.emulateMedia({ colorScheme: scheme });
     await fastEntryFixture(page, { user: null });
     for (const size of widths) {
       await page.setViewportSize(size);
       await page.goto('/');
-      await expect(note(page)).toContainText('학교와 별개로 학생이 운영합니다');
+      await expect(note(page)).toContainText('성균관대 공식 서비스가 아닙니다');
       expect(await names(page)).toEqual(['문의', '오픈소스']);
       // 약관과 처리방침은 동의 문장에 한 번만 있다.
       await expect(page.getByRole('link', { name: '이용약관' })).toHaveCount(1);
@@ -62,7 +62,7 @@ test('notice list and tab bar stay without the note; settings end with it', asyn
   await expect(page.locator('notice-rows-screen')).toBeAttached();
   await expect(note(page)).toHaveCount(0);
   await page.goto('/?view=settings');
-  await expect(note(page)).toHaveText('학교와 별개로 학생이 운영합니다');
+  await expect(note(page)).toHaveText('성균관대 공식 서비스가 아닙니다');
   await expect(note(page).getByRole('link')).toHaveCount(0);
   await note(page).scrollIntoViewIfNeeded();
   await noOverflow(page);
