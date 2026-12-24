@@ -132,6 +132,18 @@ class PushStore(NoticeStore):
             "p_claim_token": claim["claim_token"], "p_status": status,
         })
 
+    def club_admin_alerts(self) -> dict:
+        return self._request("POST", "rpc/claim_club_admin_alerts", json={}).json()
+
+    def mark_club_admin_push(self, claim: dict, status: str) -> None:
+        self._request(
+            "POST", "rpc/mark_club_admin_push",
+            json={"p_claim_token": claim["claim_token"], "p_status": status},
+        )
+
+    def mark_club_admin_mail(self, notice_ids: list[str]) -> None:
+        self._request("POST", "rpc/mark_club_admin_mail", json={"p_notice_ids": notice_ids})
+
     def mark_required(self, user_id: str, missing_key: str) -> None:
         payload = {"p_user": user_id, "p_missing_key": missing_key}
         self._request("POST", "rpc/mark_required_reminder", json=payload)
@@ -729,6 +741,64 @@ def run_feedback_batch(
     return counts
 
 
+def club_admin_url(app_url: str) -> str | None:
+    """관리자 › 신고 탭의 새 모집 글. 앱 주소 검사는 다른 알림과 같은 것을 쓴다."""
+    if not question_reply_url(app_url, "club-campus/1"):
+        return None
+    return urljoin(app_url, "?" + urlencode({"view": "settings", "section": "admin", "tab": "reports"}))
+
+
+def _club_lines(posts: list[dict]) -> str:
+    """동아리 이름과 분류만 적는다(올린 사람과 본문은 넣지 않는다)."""
+    lines = ", ".join(f"{post['name']} · {post['category']}" for post in posts[:3])
+    return lines if len(posts) <= 3 else f"{lines} 외 {len(posts) - 3}건"
+
+
+def compose_club_admin(posts: list[dict]) -> tuple[str, str]:
+    if len(posts) > 1:
+        title = f"새 모집 글 {len(posts)}건"
+    else:
+        title = "확인할 모집 글이 있어요" if posts[0]["flagged"] else "새 모집 글이 올라왔어요"
+    return title, _club_lines(posts)
+
+
+def run_club_admin_batch(
+    store: PushStore, private_key: str, subject: str, api_key: str, to: str, sender: str,
+    app_url: str = APP_URL,
+) -> dict[str, int]:
+    """새 모집 글을 관리자 기기에 알린다.
+
+    기기가 없거나 모두 실패한 글은 운영자 메일로 한 번 알린다(설정이 없으면 건너뜀).
+    """
+    counts = {"sent": 0, "expired": 0, "retry": 0, "mailed": 0}
+    alerts = store.club_admin_alerts()
+    url = club_admin_url(app_url)
+    for claim in alerts["pushes"]:
+        outcome = "retry"
+        if url and claim["posts"]:
+            title, body = compose_club_admin(claim["posts"])
+            outcome = send_one(
+                _subscription(claim), private_key, subject, user_id=claim["user_id"], title=title, body=body,
+                url=url, tag="club-admin",
+            )
+        if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
+            outcome = "expired"
+        else:
+            store.mark_club_admin_push(claim, "sent" if outcome == "sent" else "failed")
+        counts[outcome] += 1
+    posts = alerts["mail"]
+    if not posts or not api_key or not EMAIL_RE.match(to):
+        return counts
+    title, body = compose_club_admin(posts)
+    mail = {"subject": f"[성공 관리] {title}", "text": "\n".join([body, "", url or app_url])}
+    outcome = send_feedback_mail(api_key, sender, to, mail)
+    if outcome != "retry":
+        store.mark_club_admin_mail([post["notice_id"] for post in posts])
+    if outcome == "sent":
+        counts["mailed"] = len(posts)
+    return counts
+
+
 def main() -> int:
     private_key = os.environ.get("VAPID_PRIVATE_KEY", "")
     subject = os.environ.get("VAPID_SUBJECT", "")
@@ -799,6 +869,19 @@ def main() -> int:
                 ops.fail(error)
                 print(f"Team activity push batch error: {type(error).__name__}", flush=True)
                 team = {"sent": 0, "expired": 0, "retry": -1}
+            ops.stage = "club_admin"
+            try:
+                club_admin = run_club_admin_batch(
+                    store, private_key, subject, os.environ.get("RESEND_API_KEY", ""),
+                    os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
+                    os.environ.get("FEEDBACK_MAIL_FROM", "성공 <onboarding@resend.dev>"), app_url,
+                )
+                if club_admin["retry"] and (not ops.failure or ops.failure.get("partial")):
+                    ops.fail("DeliveryFailed", partial=True)
+            except Exception as error:
+                ops.fail(error)
+                print(f"Club admin alert batch error: {type(error).__name__}", flush=True)
+                club_admin = {"sent": 0, "expired": 0, "retry": -1, "mailed": 0}
             ops.stage = "feedback"
             feedback = run_feedback_batch(
                 store, os.environ.get("RESEND_API_KEY", ""), os.environ.get("FEEDBACK_NOTIFY_EMAIL", ""),
@@ -833,6 +916,8 @@ def main() -> int:
         f"question_reply_retry={replies['retry']} "
         f"team_activity_sent={team['sent']} team_activity_expired={team['expired']} "
         f"team_activity_retry={team['retry']} "
+        f"club_admin_sent={club_admin['sent']} club_admin_retry={club_admin['retry']} "
+        f"club_admin_mailed={club_admin['mailed']} "
         f"feedback_sent={feedback['feedback_sent']} feedback_retry={feedback['feedback_retry']} "
         f"feedback_dropped={feedback['feedback_dropped']}",
         flush=True,
