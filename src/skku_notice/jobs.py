@@ -167,14 +167,14 @@ def recent_posting(posted_on: object, now: datetime) -> bool:
 
 
 def pick_detail_numbers(listed: list[tuple[str, object]], have: set[str], extra: list[str], now: datetime,
-                        limit: int = EXTERNAL_DETAILS_PER_RUN, revived: set[str] = frozenset()) -> list[str]:
+                        limit: int = EXTERNAL_DETAILS_PER_RUN) -> list[str]:
     """본문을 읽을 글 번호.
 
     listed는 (번호, 게시일) 목록 순서. 본문이 없고 최근인 글을 게시일 내림차순(같은 날은 목록 순서 유지)으로
-    최대 limit건(revived는 게시일 제한 없음), 남는 몫은 extra 중 목록 밖 번호로 채운다.
+    최대 limit건, 남는 몫은 extra 중 목록에 없는 번호로 채운다.
     """
     waiting = sorted(((number, posted) for number, posted in listed
-                      if number not in have and (number in revived or recent_posting(posted, now))),
+                      if number not in have and recent_posting(posted, now)),
                      key=lambda item: str(item[1]), reverse=True)
     picked = [number for number, _ in waiting][:limit]
     listed_numbers = {number for number, _ in listed}
