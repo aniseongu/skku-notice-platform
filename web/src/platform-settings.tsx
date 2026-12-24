@@ -103,7 +103,7 @@ export interface SettingsModel {
   error: string;
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
-  clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void };
+  clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void; followCount?: number; loadFollowCount?: () => void };
   /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱. */
   clubDirectory?: AppController;
   retry: () => void;
@@ -609,23 +609,14 @@ function Notifications({ model }: { model: SettingsModel }) {
     </Section>
     {/* 기기 목록을 받기 전에는 받을 게시판과 알림 기기 구역을 그리지 않는다. 이 기기 구역의 줄이 나중에 늘어 아래가 밀리지 않게. 보통은 로그인 때 미리 받아 둔다. */}
     {waitDevices ? null : <>
-    {model.userId && info && info.notifyKinds && info.setNotifyKind ? <NotifyKindsSection kinds={info.notifyKinds} showCoop={!!info.showCoopKind} busy={info.busy} onChange={info.setNotifyKind} noDeviceOn={info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
+    {model.userId && ((info?.notifyKinds && info.setNotifyKind) || model.clubBoards) ? <NotifyKindsSection model={model}
+      noDeviceOn={!!info && info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
         {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
         {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />
-    {model.userId && model.clubBoards ? <>
-      <Section id="s-club-campus" title="동아리·학회">
-        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={model.clubBoards.campusNotify} disabled={model.loading} onChange={model.clubBoards.setCampusNotify} />
-        <SettingsLink model={model} label="관심 동아리" help="위를 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요" section="clubs" />
-      </Section>
-      {model.clubBoards.hasFederation ? <Section id="s-club-federation" title="외부 연합 동아리">
-        <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
-        {model.clubBoards.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={model.clubBoards.federationNotify} disabled={model.loading} onChange={model.clubBoards.setFederationNotify} /> : null}
-      </Section> : null}
-    </> : null}
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">
       {info.loadFailed
         ? <div className="flex flex-col items-start gap-[8px] py-[16px]">
@@ -649,15 +640,26 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }
   // 현장실습 줄은 뺀다: 현장실습 공지는 새 공지 알림이 없어(20261113140000) 켜고 꺼도 달라지는 게 없다. 알림이 생기면 { kind: 'coop', label: '현장실습', ... }를 다시 넣는다. DB 열·필터는 그대로다.
 ];
 
-/** 받을 공지 종류별 알림. 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요. 현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). */
-function NotifyKindsSection({ kinds, showCoop, busy, onChange, noDeviceOn }: { kinds: NotifyKinds; showCoop: boolean; busy: boolean; noDeviceOn: boolean; onChange: (kind: NotifyKind, enabled: boolean) => void }) {
-  const rows = NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || showCoop);   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
-  const allOff = rows.every((row) => !kinds[row.kind]);
-  return <Section id="s-notify-kinds" title="받을 공지 종류">
+/** 계정 전체의 받을 알림: 공지 종류, 동아리 모집, 관심 동아리. 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요.
+ *  현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). 동아리 줄은 성균관대 공지와 따로 켜고 끈다. */
+function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDeviceOn: boolean }) {
+  const info = model.devicesInfo;
+  const kinds = info?.notifyKinds && info.setNotifyKind ? info.notifyKinds : null;
+  const clubs = model.clubBoards;
+  const followCount = clubs?.followCount ?? 0;
+  useEffect(() => { clubs?.loadFollowCount?.(); }, [!!clubs]);
+  const rows = kinds ? NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || !!info?.showCoopKind) : [];   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
+  const allOff = !!kinds && rows.every((row) => !kinds[row.kind]) && !clubs?.campusNotify && !(clubs?.federation && clubs.federationNotify);
+  return <Section id="s-notify-kinds" title="받을 알림">
     {/* 계정 단위 설정이라 숨기지 않는다. 이 계정의 어느 기기에도 알림이 없으면 줄만 흐리게 하고 이유를 말한다(스위치는 계속 눌린다). 안내는 한 줄만: 모두 끔이 우선. */}
     <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : noDeviceOn ? '알림을 켜면 받을 수 있어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
     <div className={noDeviceOn ? 'opacity-50' : undefined} data-dimmed={noDeviceOn ? 'true' : undefined}>
-      {rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={busy} onChange={(next) => onChange(row.kind, next)} />)}
+      {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
+      {clubs ? <>
+        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+        {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
+        <SettingsLink model={model} label="관심 동아리" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 운영진·블로그 글은 알려줘요` : '모집 알림을 꺼도 고른 동아리의 운영진·블로그 글은 알려줘요'} section="clubs" />
+      </> : null}
     </div>
   </Section>;
 }
@@ -674,6 +676,10 @@ function BoardsSection({ model }: { model: SettingsModel }) {
       {model.error ? <><p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.error}</p>
         <button type="button" className={GHOST_BUTTON} onClick={model.retry}>다시 불러오기</button></> : null}
       {order.boards.length ? <BoardOrderList order={order} editing={editing} onToggle={(id) => model.toggle(id, false)} busy={model.loading} /> : null}
+      {model.clubBoards?.hasFederation ? <div role="group" aria-labelledby="s-boards-club" className="mt-[8px] border-t border-line pt-[12px]">
+        <h3 id="s-boards-club" className="m-0 text-[13px] font-medium text-ink-2">동아리·학회</h3>
+        <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={model.clubBoards.federation} disabled={model.loading} onChange={model.clubBoards.setFederation} />
+      </div> : null}
       <BoardGroups model={model} />
       <BoardRequest key={model.userId ?? 'guest'} toast={model.showToast} userId={model.userId}
         listRequests={model.listBoardRequests} submitRequest={model.submitBoardRequest} />

@@ -1644,13 +1644,13 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   await expect(screen.locator('h2.settings-head', { hasText: '내 활동' })).toHaveCount(0);
 });
 
-test('notifications page: 받을 공지 종류 switches are one tap each and there is never a 현장실습 row', async ({ page }) => {
+test('notifications page: 받을 알림 switches are one tap each and there is never a 현장실습 row', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1',
     notifyKinds: { school: true, coop: true, intern: true }, refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind' });
-  const section = screen.getByRole('region', { name: '받을 공지 종류' });
+  const section = screen.getByRole('region', { name: '받을 알림' });
   // 현장실습 공지가 있어도(현장실습 탭이 보여도) 줄은 두 개다. 현장실습은 새 공지 알림이 없다.
   await expect(section.getByRole('switch')).toHaveCount(2);
   await expect(section.getByRole('switch', { name: /현장실습/ })).toHaveCount(0);
@@ -1678,15 +1678,15 @@ test('notifications page: 받을 공지 종류 switches are one tap each and the
   await expect(section.getByRole('switch')).toHaveCount(2);
   // 열이 없으면(null) 구역이 없다.
   await withApp(page, { notifyKinds: null });
-  await expect(screen.locator('h2.settings-head', { hasText: '받을 공지 종류' })).toHaveCount(0);
+  await expect(screen.locator('h2.settings-head', { hasText: '받을 알림' })).toHaveCount(0);
 });
 
-test('notifications page: 받을 공지 종류 dims only when no device of the account has notifications on, and stays usable', async ({ page }) => {
+test('notifications page: 받을 알림 dims only when no device of the account has notifications on, and stays usable', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
   const device = { id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false };
   const kinds = { school: true, coop: true, intern: true };
-  const section = screen.getByRole('region', { name: '받을 공지 종류' });
+  const section = screen.getByRole('region', { name: '받을 알림' });
   const opacity = () => section.getByRole('switch').first().evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity));
   const note = '알림을 켜면 받을 수 있어요';
   // 이 기기 알림이 켜져 있다: 기본 모양

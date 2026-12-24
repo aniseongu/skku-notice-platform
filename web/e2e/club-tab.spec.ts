@@ -131,7 +131,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
   await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
   await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toContainText('교내 모든 동아리의 새 모집 글');
-  await expect(page.getByRole('link', { name: /관심 동아리/ })).toContainText('위를 꺼도 고른 동아리의 운영진·블로그 글');
+  await expect(page.getByRole('link', { name: /관심 동아리/ })).toContainText('모집 알림을 꺼도 고른 동아리의 운영진·블로그 글');
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
@@ -288,4 +288,38 @@ test('주소로 동아리·학회 탭에 바로 들어오면 직전에 보던 �
   // 로그인 전이라 동아리 목록은 비어도, 다른 종류의 공고 상세는 옆에 없다.
   await expect.poll(() => page.evaluate(() => (document.querySelector('notice-app') as unknown as { selectedId: string | null }).selectedId)).toBe(null);
   await expect(page.locator('.detail-pane .detail-title').filter({ hasText: '[시험회사]' })).toHaveCount(0);
+});
+
+test('설정 › 알림: 이 기기 → 받을 알림 → 내 활동 → 게시판 → 기기 순서, 동아리 알림만 켜고 관심 동아리에 다녀온다', async ({ page }) => {
+  await routeClub(page);
+  await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
+  const screen = page.locator('platform-settings-screen');
+  await screen.waitFor();
+  await page.waitForLoadState('networkidle');
+  await signedIn(page, [...SCHOOL, 'club-campus', 'club-federation']);
+  const device = { id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'off', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false };
+  await patchApp(page, { pushStatus: 'on', devices: [device], devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true, teamActivity: true,
+    notifyKinds: { school: false, coop: true, intern: false }, clubFollowCount: 2, loadClubFollowCount: 'fn:count', loadClubDir: 'fn:dir', loadClubOperator: 'fn:op',
+    refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind', setClubNotify: 'fn:notify', toggleSubscription: 'fn:toggle', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team' });
+  await expect(screen.locator('h2.settings-head')).toHaveText(['이 기기', '받을 알림', '내 활동', '받을 게시판', '알림 기기']);
+  const names = (name: string) => screen.getByRole('region', { name }).locator('[role=switch] , a.settings-link').evaluateAll((nodes) =>
+    nodes.map((node) => node.querySelector('.setting-name, .switch-name')?.textContent ?? node.querySelector('span span')?.textContent ?? node.getAttribute('aria-label') ?? ''));
+  const receive = await names('받을 알림');
+  expect(receive).toHaveLength(5);
+  ['성균관대 공지', '인턴 공고', '동아리·학회 모집 알림', '연합 동아리 모집 알림', '관심 동아리'].forEach((label, index) => expect(receive[index]).toContain(label));
+  await expect(screen.getByRole('region', { name: '이 기기' }).getByRole('switch')).toHaveCount(2);
+  await expect(screen.getByRole('region', { name: '받을 게시판' }).getByRole('switch', { name: /외부 연합 동아리 받기/ })).toHaveCount(1);
+  await expect(screen.getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
+  // 성균관대 공지와 인턴을 꺼 둔 채로 동아리 알림만 켠다.
+  const club = screen.getByRole('switch', { name: /동아리·학회 모집 알림/ });
+  await club.click();
+  expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'notify'))).toEqual([['notify', 'club-campus', true]]);
+  const follows = screen.getByRole('link', { name: /관심 동아리/ });
+  await expect(follows).toContainText('2곳');
+  await follows.click();
+  await expect(page).toHaveURL(/section=clubs/);
+  await page.goBack();
+  await expect(page).toHaveURL(/section=notifications/);
+  await expect(follows).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
