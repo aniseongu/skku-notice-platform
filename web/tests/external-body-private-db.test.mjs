@@ -302,3 +302,76 @@ test('purging a closed posting never puts it into the translation queue', async 
     assert.equal('linkareer-intern/1' in (await pendingTranslations(db)), false);
   } finally { await db.close(); }
 });
+
+const closeAndPurge = async (db) => {
+  await db.exec(`update platform_notices set deadline = now() - interval '1 day' where id = 'linkareer-intern/1'; set role service_role;`);
+  await db.query('select purge_expired_data()');
+  await db.exec('reset role');
+};
+const gradRow = async (db) => (await rows(db, `select status, facts, assessed_at, updated_at from user_notice_graduation_assessments
+  where notice_id = 'linkareer-intern/1'`))[0];
+const readyRow = (db, status) => db.exec(`insert into user_notice_graduation_assessments(user_id,notice_id,status,facts,assessed_at)
+  values ('${A}','linkareer-intern/1','${status}','{"organization_name":"회사"}', now() - interval '1 day')
+  on conflict (user_id,notice_id) do update set status = excluded.status, facts = excluded.facts, assessed_at = excluded.assessed_at`);
+
+test('a purged posting is not requeued and its delta cursor does not move', async () => {
+  const db = await database();
+  try {
+    await readyRow(db, 'READY');
+    await closeAndPurge(db);
+    const before = await gradRow(db);
+    await db.exec(`set role service_role; update user_notice_graduation_assessments set status = 'PENDING' where notice_id = 'linkareer-intern/1'; reset role;`);
+    const after = await gradRow(db);
+    assert.equal(after.status, 'READY');
+    assert.deepEqual(after.updated_at, before.updated_at);
+    assert.ok(after.assessed_at > before.assessed_at);
+    await db.exec('set role service_role');
+    assert.equal((await rows(db, `select requeue_graduation_matching('백엔드') as n`))[0].n, 0);
+  } finally { await db.close(); }
+});
+
+test('a request still pending at purge time keeps the earlier facts', async () => {
+  const db = await database();
+  try {
+    await readyRow(db, 'PENDING');
+    await closeAndPurge(db);
+    const row = await gradRow(db);
+    assert.equal(row.status, 'READY');
+    assert.equal(row.facts.organization_name, '회사');
+  } finally { await db.close(); }
+});
+
+test('an extended deadline fetches the body again without dropping earlier judgments', async () => {
+  const db = await database();
+  try {
+    await db.exec(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values ('${A}','linkareer-intern/1','relevant','r','m')`);
+    await closeAndPurge(db);
+    await db.exec('set role service_role');
+    const row = async () => (await rows(db, `select fetched_at, body_purged_at from platform_notices where id = 'linkareer-intern/1'`))[0];
+    await db.exec(`update platform_notices set deadline = now() - interval '2 days' where id = 'linkareer-intern/1'`);
+    assert.notEqual((await row()).fetched_at, null);
+    await db.exec(`update platform_notices set deadline = now() + interval '10 days', fetched_at = fetched_at where id = 'linkareer-intern/1'`);
+    assert.equal((await row()).fetched_at, null);
+    assert.equal((await rows(db, `select 1 from list_byok_pending_translation('${A}',3) where notice_id = 'linkareer-intern/1'`)).length, 0);
+    await db.exec(`update platform_notices set body = 'PRIVBODY 다시 받은 본문', fetched_at = now() where id = 'linkareer-intern/1'`);
+    assert.equal((await row()).body_purged_at, null);
+    assert.equal((await rows(db, `select 1 from user_notice_judgments where notice_id = 'linkareer-intern/1'`)).length, 1);
+    // 다시 마감되면 또 지운다.
+    await db.exec(`update platform_notices set deadline = now() - interval '1 day' where id = 'linkareer-intern/1'`);
+    assert.equal((await rows(db, 'select purge_expired_data()'))[0].purge_expired_data.private_bodies, 1);
+  } finally { await db.close(); }
+});
+
+test('the purge looks up closed postings through the partial index', async () => {
+  const db = await database();
+  try {
+    await db.exec(`insert into platform_notices(id,source_id,article_no,title,url,posted_on,first_seen,deadline,body_purged_at)
+      select 'linkareer-intern/' || (100000 + i), 'linkareer-intern', (100000 + i)::text, 't', 'u', current_date, now(), now() - interval '1 day', now()
+      from generate_series(1,3000) i; analyze platform_notices;`);
+    const source = (await rows(db, `select prosrc from pg_proc where proname = 'purge_expired_data'`))[0].prosrc;
+    const query = source.slice(source.indexOf('select n.id from public.platform_notices n'), source.indexOf(') x;'))
+      .replace('greatest(p_limit, 0)', '500');
+    const plan = (await rows(db, `explain ${query}`)).map((r) => r['QUERY PLAN']).join('\n');
+    assert.match(plan, /platform_notices_unpurged_idx/, plan);
+  } finally { await db.close(); }
+});

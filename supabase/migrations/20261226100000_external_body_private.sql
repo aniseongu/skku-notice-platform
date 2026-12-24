@@ -109,6 +109,7 @@ create function public.guard_private_assessment() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   -- 본문을 지운 마감 공고는 다시 판정하지 않는다. 판정 시각만 새로 찍어 다음 후보에 자리를 넘긴다.
+  -- updated_at은 그대로 둔다(웹이 다시 받지 않게). 그래서 이 트리거는 _touch 뒤에 돌아야 한다(이름 순서).
   if tg_op = 'UPDATE' and old.status = 'READY' and new.status = 'PENDING'
      and exists (select 1 from public.platform_notices n where n.id = new.notice_id and n.body_purged_at is not null) then
     new := old;
@@ -121,7 +122,7 @@ begin
   return new;
 end $$;
 revoke all on function public.guard_private_assessment() from public, anon, authenticated;
-create trigger user_notice_graduation_assessments_private before insert or update
+create trigger user_notice_graduation_assessments_zz_private before insert or update
   on public.user_notice_graduation_assessments for each row execute function public.guard_private_assessment();
 
 alter table public.user_notice_graduation_assessments disable trigger user_notice_graduation_assessments_touch;
@@ -304,6 +305,10 @@ begin
   if current_setting('app.body_purge', true) = 'on' then
     return null;
   end if;
+  -- 지웠던 본문을 다시 받은 것은 고친 것이 아니다(제목이 그대로면 판정·번역을 남긴다).
+  if old.body_purged_at is not null and new.title is not distinct from old.title then
+    return null;
+  end if;
   if (new.body is distinct from old.body
       and (old.body is not null or nullif(btrim(new.body), '') is not null))
      or new.title is distinct from old.title then
@@ -338,7 +343,7 @@ begin
     select n.id from public.platform_notices n
     join public.platform_sources s on s.id = n.source_id and s.body_private
     where n.deadline is not null and n.deadline < now()
-      and (n.body is not null or n.body_html is not null or n.images <> '[]'::jsonb or n.attachments <> '[]'::jsonb)
+      and n.body_purged_at is null
     order by n.deadline
     limit greatest(p_limit, 0)
   ) x;
@@ -348,6 +353,9 @@ begin
        set body = null, body_html = null, images = '[]'::jsonb, attachments = '[]'::jsonb, body_purged_at = now()
      where id = any(closed);
     perform set_config('app.body_purge', '', true);
+    -- 다시 판정을 기다리던 행은 빈 본문으로 덮이지 않게 이전 결과로 되돌린다.
+    update public.user_notice_graduation_assessments set status = 'READY'
+     where notice_id = any(closed) and status = 'PENDING' and assessed_at is not null;
     select coalesce(array_agg(distinct i.content_sha256) filter (where i.content_sha256 is not null), '{}') into shas
       from public.platform_notice_images i where i.notice_id = any(closed);
     delete from public.platform_notice_images where notice_id = any(closed);
@@ -716,3 +724,61 @@ language sql stable set search_path = '' as $$
       ))
     );
 $$;
+
+-- 마감이 앞으로 늘어난 정리 공고는 다음 수집에서 본문을 다시 받는다. 표시는 본문을 받은 때 지운다
+-- (그때까지는 빈 본문으로 판정·번역하지 않는다).
+create function public.refetch_extended_notice() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.deadline is distinct from old.deadline and (new.deadline is null or new.deadline > now()) then
+    new.fetched_at := null;
+  elsif old.fetched_at is null and new.fetched_at is not null then
+    new.body_purged_at := null;
+  end if;
+  return new;
+end $$;
+revoke all on function public.refetch_extended_notice() from public, anon, authenticated;
+create trigger platform_notices_refetch_extended before update on public.platform_notices
+  for each row when (old.body_purged_at is not null) execute function public.refetch_extended_notice();
+
+-- 본문을 지운 공고는 문구 재판정 대상에서 뺀다(나머지는 그대로).
+create or replace function public.requeue_graduation_matching(p_pattern text, p_limit integer default 200)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  affected integer;
+begin
+  if p_pattern is null or btrim(p_pattern) = '' then
+    return 0;
+  end if;
+  with target as (
+    select a.user_id, a.notice_id
+    from public.user_notice_graduation_assessments a
+    join public.platform_notices n on n.id = a.notice_id
+    cross join lateral (
+      select concat_ws(E'\n', n.title, n.body, (
+        select string_agg(c.extracted_text, E'\n')
+        from public.platform_notice_images i
+        join public.platform_ocr_cache c on c.content_sha256 = i.content_sha256 and c.engine_version = i.engine_version
+        where i.notice_id = n.id and i.status = 'ready'
+      )) as text
+    ) t
+    where a.status = 'READY' and n.body_purged_at is null and t.text ~* p_pattern
+    order by n.first_seen desc
+    limit least(greatest(coalesce(p_limit, 200), 1), 5000)
+  ), updated as (
+    update public.user_notice_graduation_assessments a
+    set status = 'PENDING', input_hash = null
+    from target
+    where a.user_id = target.user_id and a.notice_id = target.notice_id
+    returning 1
+  )
+  select count(*) into affected from updated;
+  return affected;
+end;
+$$;
+revoke all on function public.requeue_graduation_matching(text, integer) from public, anon, authenticated;
+grant execute on function public.requeue_graduation_matching(text, integer) to service_role;
