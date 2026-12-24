@@ -782,3 +782,58 @@ end;
 $$;
 revoke all on function public.requeue_graduation_matching(text, integer) from public, anon, authenticated;
 grant execute on function public.requeue_graduation_matching(text, integer) to service_role;
+
+-- 비공개 공고의 요약·이유가 본문(그림 글자 포함)을 40자 넘게 그대로 옮긴 줄은 39자에서 자른다.
+-- 저장할 때만 보므로 판정 결과와 AI 호출 수는 달라지지 않는다. 워커(Python)와 요약 함수(byok) 저장이 모두 지난다.
+create function public.cut_copied_lines(p_text text, p_source text) returns text
+language sql immutable set search_path = '' as $$
+  select case when coalesce(p_text, '') = '' or coalesce(p_source, '') = '' then p_text else (
+    select string_agg(case when exists (
+             select 1 from generate_series(1, char_length(l.flat) - 39) i where position(substr(l.flat, i, 40) in p_source) > 0)
+           then left(l.flat, 39) || '…' else l.line end, E'\n' order by l.n)
+      from (select line, n, regexp_replace(line, '\s+', ' ', 'g') as flat
+              from unnest(string_to_array(p_text, E'\n')) with ordinality x(line, n)) l) end
+$$;
+create function public.private_notice_text(p_notice_id text) returns text
+language sql stable set search_path = '' as $$
+  select regexp_replace(concat_ws(' ', n.body, (
+           select string_agg(c.extracted_text, ' ') from public.platform_notice_images i
+           join public.platform_ocr_cache c on c.content_sha256 = i.content_sha256 and c.engine_version = i.engine_version
+           where i.notice_id = n.id and i.status = 'ready')), '\s+', ' ', 'g')
+  from public.platform_notices n
+  join public.platform_sources s on s.id = n.source_id and s.body_private
+  where n.id = p_notice_id
+$$;
+create function public.guard_private_judgment_text() returns trigger
+language plpgsql set search_path = '' as $$
+declare
+  source text := public.private_notice_text(new.notice_id);
+begin
+  if source <> '' then
+    new.summary := public.cut_copied_lines(new.summary, source);
+    new.reason := public.cut_copied_lines(new.reason, source);
+  end if;
+  return new;
+end $$;
+create function public.guard_private_summary_text() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  new.summary := public.cut_copied_lines(new.summary, public.private_notice_text(new.notice_id));
+  return new;
+end $$;
+revoke all on function public.cut_copied_lines(text, text), public.private_notice_text(text),
+  public.guard_private_judgment_text(), public.guard_private_summary_text() from public, anon, authenticated;
+grant execute on function public.cut_copied_lines(text, text), public.private_notice_text(text) to service_role;
+create trigger user_notice_judgments_private_text before insert or update of summary, reason
+  on public.user_notice_judgments for each row execute function public.guard_private_judgment_text();
+create trigger user_notice_summaries_private_text before insert or update of summary
+  on public.user_notice_summaries for each row execute function public.guard_private_summary_text();
+
+alter table public.user_notice_judgments disable trigger user_notice_judgments_touch;
+update public.user_notice_judgments j set summary = j.summary, reason = j.reason
+  from public.platform_notices n join public.platform_sources s on s.id = n.source_id and s.body_private
+ where j.notice_id = n.id;
+alter table public.user_notice_judgments enable trigger user_notice_judgments_touch;
+update public.user_notice_summaries u set summary = u.summary
+  from public.platform_notices n join public.platform_sources s on s.id = n.source_id and s.body_private
+ where u.notice_id = n.id;

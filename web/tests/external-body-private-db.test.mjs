@@ -8,7 +8,7 @@ import { installStorageFixture } from './storage-fixture.mjs';
 const A = '00000000-0000-0000-0000-000000000001';
 const DIR = new URL('../../supabase/migrations/', import.meta.url);
 const REVOKE = '20261226200000_notice_body_column_revoke.sql';
-const SECRET = /PRIVBODY|PRIVHTML|PRIVOCR|PRIVTRANS|priv-image|priv-file/;
+const SECRET = /PRIVBODY|PRIVHTML|PRIVOCR|PRIVTRANS|PRIVTAIL|priv-image|priv-file/;
 const sha = (c) => c.repeat(64);
 
 async function database() {
@@ -84,6 +84,16 @@ test('signed-in and anonymous readers never receive a private body, image, attac
   const db = await database();
   try {
     await applyRevoke(db);
+    // 판정·요약·졸업요건 행이 본문을 길게 옮겨도 뒤쪽 표지는 남지 않는다.
+    const long = `${'긴 업무 설명 '.repeat(8)}PRIVTAIL`;
+    await db.query(`update platform_notices set body = body || ' ' || $1 where id = 'linkareer-intern/1'`, [long]);
+    // 본문이 바뀌면 번역이 지워지므로 다시 넣는다.
+    await db.query(`insert into user_notice_translations(user_id,notice_id,title,body,model) values ($1,'linkareer-intern/1','번역 제목','PRIVTRANS','m')`, [A]);
+    await db.query(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,summary,model) values ($1,'linkareer-intern/1','relevant',$2,$2,'m')`, [A, long]);
+    await db.query(`insert into user_notice_summaries(user_id,notice_id,summary,model) values ($1,'linkareer-intern/1',$2,'m')`, [A, long]);
+    await db.query(`insert into user_notice_graduation_assessments(user_id,notice_id,status,facts) values ($1,'linkareer-intern/1','READY',$2)
+      on conflict (user_id,notice_id) do update set status = 'READY', facts = excluded.facts`,
+      [A, JSON.stringify({ tasks: [long], evidence: [{ field: 'tasks', quote: long }] })]);
     for (const role of ['authenticated', 'anon']) {
       const tables = await sweep(db, role);
       assert.doesNotMatch(JSON.stringify(tables), SECRET, `${role} tables`);
@@ -373,5 +383,34 @@ test('the purge looks up closed postings through the partial index', async () =>
       .replace('greatest(p_limit, 0)', '500');
     const plan = (await rows(db, `explain ${query}`)).map((r) => r['QUERY PLAN']).join('\n');
     assert.match(plan, /platform_notices_unpurged_idx/, plan);
+  } finally { await db.close(); }
+});
+
+test('a summary or reason that copies a long run of a private body is stored cut', async () => {
+  const db = await database();
+  try {
+    await applyRevoke(db);
+    const sentence = '서버 개발 인턴은 팀과 함께 결제 시스템의 장애 대응 절차를 문서로 정리하고 자동화 도구를 만듭니다';
+    await db.exec(`update platform_notices set body = 'PRIVBODY ' || E'\\n' || '${sentence}' where id in ('linkareer-intern/1','cse-notice/3')`);
+    const copied = `첫 줄은 짧게 다시 썼어요\n업무: ${sentence}\n12월 28일까지 지원해요`;
+    await db.exec('set role service_role');
+    for (const id of ['linkareer-intern/1', 'cse-notice/3']) {
+      await db.query(`insert into user_notice_judgments(user_id,notice_id,verdict,reason,summary,model) values ($1,$2,'relevant',$3,$4,'m')`,
+        [A, id, sentence, copied]);
+      await db.query(`insert into user_notice_summaries(user_id,notice_id,summary,model) values ($1,$2,$3,'m')`, [A, id, copied]);
+    }
+    const stored = async (table, id) => (await rows(db, `select * from ${table} where notice_id = '${id}'`))[0];
+    for (const table of ['user_notice_judgments', 'user_notice_summaries']) {
+      const lines = (await stored(table, 'linkareer-intern/1')).summary.split('\n');
+      assert.deepEqual([lines[0], lines[2]], ['첫 줄은 짧게 다시 썼어요', '12월 28일까지 지원해요']);
+      assert.ok(lines[1].length <= 40 && lines[1].endsWith('…'), lines[1]);
+      assert.equal((await stored(table, 'cse-notice/3')).summary, copied);
+    }
+    assert.ok((await stored('user_notice_judgments', 'linkareer-intern/1')).reason.length <= 40);
+    assert.equal((await stored('user_notice_judgments', 'linkareer-intern/1')).verdict, 'relevant');
+    // 기존 행도 읽는 쪽에서 긴 인용이 없다(sweep).
+    const swept = await sweep(db, 'authenticated');
+    const out = JSON.stringify(swept);
+    assert.equal(out.split(sentence).length - 1, 3, '학교 공지의 요약 2개와 이유 1개만 남는다');
   } finally { await db.close(); }
 });
