@@ -183,6 +183,10 @@ begin
     values (nid, p.submitted_by, public.club_name_key(p.club_name), p.summary, p.story, p.club_name);
   else
     nid := p.notice_id;
+    if v_body = '' and exists (select 1 from public.club_submissions s where s.notice_id = nid and s.summary is null and s.story is null) then
+      select n.body into v_body from public.platform_notices n where n.id = nid;
+      v_body := coalesce(v_body, '');
+    end if;
     update public.club_submissions set summary = p.summary, story = p.story where notice_id = nid;
     update public.notice_club_meta set apply_url = p.apply_url, instagram_url = p.instagram_url, ends_at = p.deadline,
            always_open = p.always_open, flagged = null where notice_id = nid;
@@ -252,7 +256,7 @@ begin
      where c.removed_at is null and char_length(public.club_name_key(c.name)) >= 3 and public.club_name_key(c.name) = key;
     cat := case when matched.kind in ('central', 'college', 'academic') then matched.kind else cat end;
   end if;
-  flag := public.club_flag_of(name, f->>'title', f->>'summary', f->>'story', matched.id, false);
+  flag := public.club_flag_of(name, f->>'title', concat_ws(' ', f->>'summary', f->>'apply', f->>'insta'), f->>'story', matched.id, false);
 
   -- 같은 사람이 같은 동아리·같은 마감으로 이미 올려 공개 중이면 그 글의 수정본이 된다.
   select n.id into open_id
@@ -268,6 +272,7 @@ begin
               and (m.ends_at at time zone 'Asia/Seoul')::date = (p_deadline at time zone 'Asia/Seoul')::date))
    order by n.first_seen, n.id limit 1;
   if open_id is not null then
+    perform 1 from public.platform_notices where id = open_id for update;
     if f->>'story' is null and f->>'title' is null and not coalesce(p_photos, false) then
       return open_id;
     end if;
@@ -295,7 +300,7 @@ create or replace function public.club_post_official(
   p_club_id bigint, p_deadline timestamptz, p_always_open boolean,
   p_apply_url text, p_instagram_url text, p_summary text, p_body text default null, p_title text default null) returns text
 language plpgsql security definer set search_path = '' as $$
-declare u uuid := auth.uid(); club public.clubs; f jsonb; flag text; open_id text; rid text; nid text;
+declare u uuid := auth.uid(); club public.clubs; f jsonb; flag text; open_id text; wait_id text; rid text; nid text;
 begin
   perform public.club_require_operator(p_club_id);
   select * into club from public.clubs where id = p_club_id and removed_at is null;
@@ -313,12 +318,21 @@ begin
           or (m.ends_at is not null and p_deadline is not null
               and (m.ends_at at time zone 'Asia/Seoul')::date = (p_deadline at time zone 'Asia/Seoul')::date))
    order by n.first_seen, n.id limit 1;
+  if open_id is not null then
+    perform 1 from public.platform_notices where id = open_id for update;
+  else
+    -- 확인을 기다리거나 돌려보낸 같은 동아리·마감의 공고가 있으면 그 행을 다시 쓴다.
+    select p.id into wait_id from public.club_pending p
+     where p.official and p.club_id = p_club_id and p.notice_id is null and p.always_open = coalesce(p_always_open, false)
+       and (p.deadline at time zone 'Asia/Seoul')::date is not distinct from (p_deadline at time zone 'Asia/Seoul')::date
+     order by p.created_at limit 1 for update;
+  end if;
   if open_id is not null and f->>'story' is null then
     -- 모집 글을 비워 두고 다시 올리면 앞서 적은 글은 그대로 둔다.
     f := f || jsonb_build_object('story', (select s.story from public.club_submissions s where s.notice_id = open_id));
   end if;
-  flag := public.club_flag_of(club.name, f->>'title', f->>'summary', f->>'story', p_club_id, true);
-  rid := public.club_pending_save(null, open_id, u, true, p_club_id, club.name,
+  flag := public.club_flag_of(club.name, f->>'title', concat_ws(' ', f->>'summary', f->>'apply', f->>'insta'), f->>'story', p_club_id, true);
+  rid := public.club_pending_save(wait_id, open_id, u, true, p_club_id, club.name,
     case when club.kind in ('central', 'college', 'academic', 'federation') then club.kind else 'unknown' end, f, flag);
   if flag is not null then
     perform public.club_admin_alert(rid, case when open_id is null then 'pending' else 'edit' end, u);
@@ -344,6 +358,7 @@ begin
     raise exception 'club_auth_required' using errcode = '42501';
   end if;
   if p_ref like 'review/%' then
+    perform 1 from public.platform_notices where id = (select c.notice_id from public.club_pending c where c.id = p_ref) for update;
     select * into w from public.club_pending where id = p_ref and submitted_by = u for update;
     if not found then
       raise exception 'club_not_available' using errcode = 'P0001';
@@ -375,7 +390,7 @@ begin
       return w.id;
     end if;
     perform public.club_rate(u, 'edit', 20);
-    flag := public.club_flag_of(v_name, f->>'title', f->>'summary', f->>'story', matched, w.official);
+    flag := public.club_flag_of(v_name, f->>'title', concat_ws(' ', f->>'summary', f->>'apply', f->>'insta'), f->>'story', matched, w.official);
     rid := public.club_pending_save(w.id, w.notice_id, u, w.official, matched, v_name, cat, f, flag);
     perform public.club_admin_alert(rid, case when w.notice_id is null then 'pending' else 'edit' end, u);
     return rid;
@@ -408,7 +423,7 @@ begin
     f := f || jsonb_build_object('title', null);
   end if;
   v_name := coalesce(cur.club_name, (select c.name from public.clubs c where c.id = cur.club_id), '동아리');
-  flag := public.club_flag_of(v_name, coalesce(f->>'title', cur.title), f->>'summary', f->>'story', cur.club_id, cur.official);
+  flag := public.club_flag_of(v_name, coalesce(f->>'title', cur.title), concat_ws(' ', f->>'summary', f->>'apply', f->>'insta'), f->>'story', cur.club_id, cur.official);
   rid := public.club_pending_save(null, p_ref, u, cur.official, cur.club_id, v_name, cur.category, f, flag);
   if cur.official and flag is null then   -- 운영진의 사진은 공개된 글에 바로 붙인다
     nid := public.club_publish(rid);
@@ -440,10 +455,27 @@ begin
   if not exists (select 1 from public.club_submissions where notice_id = p_notice_id and submitted_by = u) then
     raise exception 'club_not_available' using errcode = 'P0001';
   end if;
+  perform 1 from public.platform_notices where id = p_notice_id for update;
   delete from public.club_pending where notice_id = p_notice_id and submitted_by = u;
   update public.club_submissions set withdrawn_at = coalesce(withdrawn_at, now()) where notice_id = p_notice_id;
   perform public.club_hide(p_notice_id, 'author');
   perform public.club_audit('withdraw', null, p_notice_id, u);
+end $$;
+
+-- 확인을 기다리거나 돌려보낸 수정본만 버린다. 공개 중인 글은 그대로다.
+create or replace function public.club_cancel_edit(p_notice_id text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare u uuid := auth.uid(); rid text;
+begin
+  if u is null then
+    raise exception 'club_auth_required' using errcode = '42501';
+  end if;
+  perform 1 from public.platform_notices where id = p_notice_id for update;
+  delete from public.club_pending where notice_id = p_notice_id and submitted_by = u returning id into rid;
+  if rid is null then
+    raise exception 'club_not_available' using errcode = 'P0001';
+  end if;
+  delete from public.club_admin_alerts where notice_id = rid;
 end $$;
 
 create or replace function public.club_close_recruitment(p_notice_id text) returns void
@@ -485,7 +517,9 @@ language sql stable security definer set search_path = '' as $$
            w.reject_reason, m.official, s.club_name, m.category,
            case when w.id is null then m.ends_at else w.deadline end, case when w.id is null then m.always_open else w.always_open end,
            case when w.id is null then m.apply_url else w.apply_url end, case when w.id is null then m.instagram_url else w.instagram_url end,
-           coalesce(case when w.id is null then s.summary else w.summary end, ''), case when w.id is null then s.story else w.story end,
+           coalesce(case when w.id is null then s.summary else w.summary end, ''),
+           case when w.id is not null then w.story
+                when s.summary is null and s.story is null then nullif(n.body, '사진과 함께 올린 모집 글이에요') else s.story end,
            coalesce(w.title, n.title)
       from public.club_submissions s
       join public.platform_notices n on n.id = s.notice_id
@@ -498,7 +532,7 @@ $$;
 -- ── 관리자: 확인할 글 ──
 create or replace function public.admin_list_club_pending()
 returns table (ref text, notice_id text, version int, club_name text, category text, official boolean, flagged boolean,
-               updated_at timestamptz, next jsonb, prev jsonb)
+               updated_at timestamptz, next jsonb, prev jsonb, photos int, hidden boolean)
 language plpgsql stable security definer set search_path = '' as $$
 begin
   perform public.admin_require();
@@ -509,7 +543,9 @@ begin
            'apply_url', w.apply_url, 'instagram_url', w.instagram_url),
          case when w.notice_id is not null then jsonb_build_object('title', n.title,
            'body', concat_ws(E'\n\n', nullif(s.summary, ''), s.story), 'deadline', m.ends_at, 'always_open', m.always_open,
-           'apply_url', m.apply_url, 'instagram_url', m.instagram_url) end
+           'apply_url', m.apply_url, 'instagram_url', m.instagram_url) end,
+         (select count(*)::int from public.club_media c where c.pending_id = w.id and c.confirmed_at is not null),
+         w.notice_id is not null and coalesce(n.source_id not in ('club-campus', 'club-federation'), true)
     from public.club_pending w
     left join public.platform_notices n on n.id = w.notice_id
     left join public.notice_club_meta m on m.notice_id = w.notice_id
@@ -523,6 +559,8 @@ language plpgsql security definer set search_path = '' as $$
 declare w public.club_pending; nid text; actor uuid := auth.uid();
 begin
   perform public.admin_require();
+  -- 올린 사람의 고치기와 같은 순서(글 → 대기 행)로 잠근다.
+  perform 1 from public.platform_notices where id = (select c.notice_id from public.club_pending c where c.id = p_ref) for update;
   select * into w from public.club_pending where id = p_ref for update;
   -- 본 뒤에 내용(사진 포함)이 바뀌었거나 이미 처리했다.
   if not found or w.status <> 'pending' or w.version is distinct from p_version then
@@ -534,6 +572,15 @@ begin
   if w.notice_id is not null and not exists (select 1 from public.platform_notices n
        where n.id = w.notice_id and n.source_id in ('club-campus', 'club-federation')) then
     raise exception 'club_not_available' using errcode = 'P0001';
+  end if;
+  -- 사진을 올리는 중이면 빠진 채 공개되지 않게 기다린다. 10분 넘게 확정되지 않은 이름은 버려진 것으로 본다.
+  if exists (select 1 from public.club_media c where c.pending_id = w.id and c.confirmed_at is null and c.created_at > now() - interval '10 minutes') then
+    raise exception 'club_uploading' using errcode = 'P0001';
+  end if;
+  -- 그사이 운영진이 아니게 됐으면 일반 회원의 글로 올린다.
+  if w.official and not exists (select 1 from public.club_operators o where o.club_id = w.club_id and o.user_id = w.submitted_by) then
+    update public.club_pending set official = false where id = w.id;
+    update public.notice_club_meta set official = false, origin = 'submitted' where notice_id = w.notice_id;
   end if;
   nid := public.club_publish(w.id);
   delete from public.club_admin_alerts where notice_id = p_ref;
@@ -616,7 +663,7 @@ begin
     -- 확인할 글은 올린 사람이 관리자여도 알린다(자기 글도 확인해야 공개된다).
     select d.id as subscription_id, d.user_id, d.endpoint, d.p256dh, d.auth_secret, p.notice_id
       from posts p
-      join public.admin_users a on a.user_id is distinct from p.submitted_by
+      join public.admin_users a on p.kind <> 'official' or a.user_id is distinct from p.submitted_by
       join public.user_push_subscriptions d on d.user_id = a.user_id
       left join public.user_preferences pref on pref.user_id = a.user_id
       left join public.club_admin_push_history h on h.subscription_id = d.id and h.notice_id = p.notice_id
@@ -648,13 +695,13 @@ begin
            'flagged', p.flagged, 'kind', p.kind) order by p.created_at, p.notice_id), '[]'::jsonb) into v_mail
     from public.club_admin_alert_posts(p_now) p
    where p.mailed_at is null
-     and exists (select 1 from public.admin_users a where a.user_id is distinct from p.submitted_by)
+     and exists (select 1 from public.admin_users a where p.kind <> 'official' or a.user_id is distinct from p.submitted_by)
      and not exists (select 1 from public.club_admin_push_history h where h.notice_id = p.notice_id and h.status = 'sent')
      and not exists (
        select 1 from public.admin_users a
          join public.user_push_subscriptions d on d.user_id = a.user_id
          left join public.club_admin_push_history h on h.subscription_id = d.id and h.notice_id = p.notice_id
-        where a.user_id is distinct from p.submitted_by and h.status is distinct from 'failed');
+        where (p.kind <> 'official' or a.user_id is distinct from p.submitted_by) and h.status is distinct from 'failed');
 
   return jsonb_build_object('pushes', v_pushes, 'mail', v_mail);
 end $$;
@@ -886,11 +933,11 @@ grant execute on function public.claim_club_admin_alerts(timestamptz), public.cl
   public.mark_club_owner_push(uuid, text), public.club_media_can_write(text) to service_role;
 revoke all on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text, text, boolean),
   public.club_edit_post(text, text, text, timestamptz, boolean, text, text, text, text, text, boolean),
-  public.club_my_posts(), public.admin_list_club_pending(), public.admin_approve_club_post(text, int),
+  public.club_my_posts(), public.club_cancel_edit(text), public.admin_list_club_pending(), public.admin_approve_club_post(text, int),
   public.admin_reject_club_post(text, int, text), public.admin_list_new_club_posts() from public, anon;
 grant execute on function public.club_submit_recruitment(text, text, timestamptz, boolean, text, text, text, text, text, boolean),
   public.club_edit_post(text, text, text, timestamptz, boolean, text, text, text, text, text, boolean),
-  public.club_my_posts(), public.admin_list_club_pending(), public.admin_approve_club_post(text, int),
+  public.club_my_posts(), public.club_cancel_edit(text), public.admin_list_club_pending(), public.admin_approve_club_post(text, int),
   public.admin_reject_club_post(text, int, text), public.admin_list_new_club_posts() to authenticated, service_role;
 
 notify pgrst, 'reload schema';

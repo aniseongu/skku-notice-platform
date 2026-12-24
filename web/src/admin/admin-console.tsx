@@ -974,7 +974,7 @@ const NEW_CLUB_KEY = ['admin', 'club-new-posts'] as const;
 /** 관리자 알림을 누르면 오는 곳. 표시 검사에 걸려 숨은 글은 앱에서 열리지 않아 여기서 본다. */
 interface PendingClubPost {
   ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string;
-  next: Record<string, unknown>; prev: Record<string, unknown> | null;
+  next: Record<string, unknown>; prev: Record<string, unknown> | null; photos?: number; hidden?: boolean;
 }
 const PENDING_CLUB_KEY = ['admin', 'club-pending-posts'] as const;
 const PENDING_FIELDS = [['title', '제목'], ['body', '본문'], ['deadline', '마감'], ['apply_url', '지원 링크'], ['instagram_url', '인스타그램']] as const;
@@ -1015,7 +1015,7 @@ function PendingClubRow({ row }: { row: PendingClubPost }) {
     setBusy(false);
     if (failed) {
       const text = failed.message ?? '';
-      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : '처리하지 못했어요. 다시 시도해 주세요');
+      setError(text.includes('club_changed') ? '그사이 내용이 바뀌었어요. 다시 확인해 주세요' : text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
       if (!text.includes('club_changed')) return;
     }
     void queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY });
@@ -1033,12 +1033,12 @@ function PendingClubRow({ row }: { row: PendingClubPost }) {
         {row.prev ? <dd className={`${NOTE_TEXT} m-0 whitespace-pre-line break-words`}>전: {pendingValue(row.prev, key)}</dd> : null}
         <dd className="m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink break-words">{row.prev ? '후: ' : ''}{pendingValue(row.next, key)}</dd>
       </div>)}</dl>
-      {row.prev && !fields.length ? <p className={NOTE_TEXT}>사진이 바뀌었어요</p> : null}
-      <ClubReportPhotos noticeId={row.ref} />
+      {row.photos ? <><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto /></> : null}
+      {row.hidden ? <p className={`${NOTE_TEXT} text-danger`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
       {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
     </div>
     <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
-      <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} onConfirm={() => { void act('admin_approve_club_post', {}); }} />
+      {row.hidden ? null : <Confirm label="올리기" question="이 글을 올릴까요?" danger={false} disabled={busy} onConfirm={() => { void act('admin_approve_club_post', {}); }} />}
       <select className={SETTINGS_INPUT} aria-label="돌려보내는 이유" value={reason} onChange={(event) => setReason(event.currentTarget.value)}>
         <option value="">이유 고르기</option>
         {REJECT_REASONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -1090,7 +1090,7 @@ function NewClubPostsSection() {
 
 /* ── 신고된 동아리 공고 ── */
 /** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽고, 확정 뒤 바뀐 사진은 표시한다. */
-function ClubReportPhotos({ noticeId }: { noticeId: string }) {
+function ClubReportPhotos({ noticeId, auto = false }: { noticeId: string; auto?: boolean }) {
   const client = useContext(AdminClient);
   const [photos, setPhotos] = useState<{ url: string; changed: boolean }[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1110,6 +1110,8 @@ function ClubReportPhotos({ noticeId }: { noticeId: string }) {
     } catch { setFailed(true); }
     setBusy(false);
   };
+  // 확인할 글의 사진은 누르지 않아도 보인다(사진을 못 본 채 올리지 않게).
+  useEffect(() => { if (auto) void show(); }, [client, noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (failed) return <p className={NOTE_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
   if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
   if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;

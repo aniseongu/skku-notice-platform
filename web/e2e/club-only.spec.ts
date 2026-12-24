@@ -46,3 +46,16 @@ for (const [name, intent] of [['오래된 뜻', { at: Date.now() - 31 * 60_000 }
     expect(await page.evaluate((key) => sessionStorage.getItem(key), KEY)).toBeNull();
   });
 }
+
+test('돌려보낸 수정 글은 메뉴에 수정 취소와 마감이 있다', async ({ page }) => {
+  await firstRun(page);
+  await page.getByRole('button', { name: '모집 공고만 올릴래요' }).click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as AppHandle;
+    app.clubPosts = { status: 'ready', rows: [{ ref: 'club-campus/9', noticeId: 'club-campus/9', title: '고친 모집', state: 'rejected', reason: 'ad', official: false }] };
+  });
+  await page.getByRole('button', { name: /더 보기|더보기|메뉴/ }).first().click();
+  await expect(page.getByText('수정 취소', { exact: true })).toBeVisible();
+  await expect(page.getByText('마감', { exact: true })).toBeVisible();
+});

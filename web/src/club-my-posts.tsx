@@ -23,7 +23,8 @@ function Row({ app, post }: { app: AppController; post: MyClubPost }) {
     <div className="flex items-center">
       {post.state === 'closed' ? null : <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} onClick={() => app.openClubForm(post)}>고치기</button>}
       <MoreMenu actions={[
-        ...(id && (post.state === 'open' || post.state === 'edit_review') ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),
+        ...(id && (post.state === 'edit_review' || post.state === 'rejected') ? [{ label: '수정 취소', confirm: { question: '고친 내용을 버릴까요?', label: '수정 취소' }, run: () => app.cancelClubEdit(id) }] : []),
+        ...(id && post.state !== 'closed' ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),
         { label: '내리기', confirm: { question: '이 글을 내릴까요?', label: '내리기' }, run: () => app.withdrawClub(post.ref) },
       ]} />
     </div>

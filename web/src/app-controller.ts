@@ -3744,6 +3744,16 @@ export class AppController extends Reactive {
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     void this.refresh();
   }
+  /** 확인을 기다리거나 돌려보낸 수정만 버린다. 공개 중인 글은 그대로다. */
+  async cancelClubEdit(noticeId: string): Promise<void> {
+    const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!client || !userId) return;
+    const { error } = await client.rpc('club_cancel_edit', { p_notice_id: noticeId });
+    if (!this.isCurrentAccount(userId, epoch)) return;
+    if (error) { this.showToast(clubOpError(error)); return; }
+    this.showToast('수정을 취소했어요');
+    void this.loadClubPosts();
+  }
   async confirmClubOpen(noticeId: string): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId) return;

@@ -232,3 +232,102 @@ test('관리자 알림은 새 글·수정을 알리고 짧은 시간의 반복 �
     assert.deepEqual(await claim('claim_club_owner_alerts'), []);
   } finally { await db.close(); }
 });
+
+// ── 반대 리뷰 지적(2026-12-24) ──
+const clubRow = async (db) => (await rows(db, "insert into public.clubs(name, kind, campus, source_url) values ('성대로봇회','central','인사','https://www.skku.edu/x') returning id"))[0].id;
+const operate = (db, club) => db.query('insert into public.club_operators(club_id,user_id) values ($1,$2)', [club, operator]);
+const official = (db, user, club, over = {}) => as(db, user, async () => (await rows(db,
+  'select public.club_post_official($1,$2,$3,$4,$5,$6,$7,$8) id', [club, over.deadline, false, over.apply ?? null, null, '모집해요', over.body ?? '본문', null]))[0].id);
+const row = async (db, ref) => (await queue(db)).find((r) => r.ref === ref);
+const meta = async (db, nid) => (await rows(db, 'select official, origin from public.notice_club_meta where notice_id=$1', [nid]))[0];
+
+test('리뷰 1·6: 운영진이 풀린 뒤 승인하면 일반 회원 글, 검사에 걸린 공식 공고를 다시 올려도 대기 글은 하나', async () => {
+  const db = await build(), club = await clubRow(db), deadline = soon(20);
+  await operate(db, club);
+  const first = await official(db, operator, club, { deadline, body: '교회에서 모여요' });
+  const again = await official(db, operator, club, { deadline, body: '교회에서 다시 모여요' });
+  assert.equal(again, first);
+  assert.equal((await queue(db)).length, 1);
+  const open = await official(db, operator, club, { deadline: soon(30), body: '동아리방에서 모여요' });
+  const edited = await edit(db, operator, open, { deadline: soon(30), body: '교회에서 모여요' });
+  await db.query('delete from public.club_operators');
+  const nid = await approve(db, first, (await row(db, first)).version);
+  assert.deepEqual(await meta(db, nid), { official: false, origin: 'submitted' });
+  await approve(db, edited, (await row(db, edited)).version);
+  assert.deepEqual(await meta(db, open), { official: false, origin: 'submitted' });
+  await db.close();
+});
+
+test('리뷰 2: 돌려보낸 수정본은 버릴 수 있고 공개 중인 글은 남는다', async () => {
+  const db = await build();
+  const nid = await publish(db, writer);
+  const ref = await edit(db, writer, nid, { body: '광고' });
+  await reject(db, ref, (await row(db, ref)).version);
+  await assert.rejects(as(db, other, () => db.query('select public.club_cancel_edit($1)', [nid])), /club_not_available/);
+  await as(db, writer, () => db.query('select public.club_cancel_edit($1)', [nid]));
+  assert.equal((await mine(db, writer))[0].state, 'open');
+  assert.equal((await notice(db, nid)).source_id, 'club-campus');
+  await db.close();
+});
+
+test('리뷰 3·5: 대기 목록에 새 사진 수, 올리는 중이면 승인 거절(오래된 예약은 무시), 내리면 주인 없는 이름은 정리 대상', async () => {
+  const db = await build();
+  const ref = await submit(db, writer, { photos: true });
+  const reserve = () => as(db, writer, async () => (await rows(db, 'select public.club_media_reserve($1) p', [ref]))[0].p);
+  const path = await reserve();
+  await assert.rejects(approve(db, ref, (await row(db, ref)).version), /club_uploading/);
+  await db.query("update public.club_media set created_at = now() - interval '11 minutes' where storage_path=$1", [path]);
+  await attach(db, writer, ref);
+  const waiting = await row(db, ref);
+  assert.equal(waiting.photos, 1);
+  assert.equal(waiting.hidden, false);
+  await as(db, writer, () => db.query('select public.club_withdraw($1)', [ref]));
+  const left = await rows(db, 'select public.club_media_stale(m) stale from public.club_media m');
+  assert.deepEqual(left.map((r) => r.stale), [true, true]);
+  await db.close();
+});
+
+test('리뷰 3·학생 사진 규칙: 대기 글에서 개수 5장·크기 1MB·형식·바꿔치기를 막는다', async () => {
+  const db = await build();
+  const ref = await submit(db, writer, { photos: true });
+  await assert.rejects(attach(db, writer, ref, { size: 1048577, mimetype: 'image/jpeg' }), /club_invalid_input/);
+  await assert.rejects(attach(db, writer, ref, { size: 100, mimetype: 'image/png' }), /club_invalid_input/);
+  await db.query('delete from public.club_media'); await db.query("delete from storage.objects");
+  await assert.rejects(attach(db, other, ref), /club_not_available/);
+  const paths = [];
+  for (let i = 0; i < 5; i++) paths.push(await attach(db, writer, ref));
+  await assert.rejects(attach(db, writer, ref), /club_media_post_full/);
+  await db.query('update storage.objects set version = gen_random_uuid()::text where name=$1', [paths[0]]);
+  const listed = await as(db, admin, () => rows(db, 'select * from public.admin_club_media($1)', [ref]));
+  assert.equal(listed.filter((r) => r.changed).length, 1);
+  await db.close();
+});
+
+test('리뷰 4: 소개·모집 글 기록이 없는 옛 글을 고쳐도 본문이 남는다', async () => {
+  const db = await build();
+  const nid = await publish(db, writer);
+  const before = (await notice(db, nid)).body;
+  await db.query('update public.club_submissions set summary=null, story=null where notice_id=$1', [nid]);
+  assert.equal((await mine(db, writer))[0].story, before);
+  const ref = await edit(db, writer, nid, { deadline: soon(30), summary: null, body: null });
+  await approve(db, ref, (await row(db, ref)).version);
+  assert.equal((await notice(db, nid)).body, before);
+  await db.close();
+});
+
+test('리뷰 7: 관리자 본인 글도 확인 알림, 숨긴 글의 수정본은 표시, 링크도 표시 검사', async () => {
+  const db = await build();
+  await db.query("insert into public.user_push_subscriptions(user_id, endpoint, p256dh, auth_secret) values ($1,'https://fcm.googleapis.com/fcm/send/a', repeat('k', 87), repeat('s', 22))", [admin]);
+  await submit(db, admin);
+  const claim = (await asRole(db, 'service_role', () => rows(db, 'select public.claim_club_admin_alerts() c')))[0].c;
+  assert.equal(claim.pushes.length, 1);
+  const nid = await publish(db, writer, { name: '숨길동아리' });
+  const ref = await edit(db, writer, nid, { body: '새 내용' });
+  await db.query("select public.club_hide($1,'admin')", [nid]);
+  assert.equal((await row(db, ref)).hidden, true);
+  const linked = await submit(db, other, { name: '링크동아리', apply: 'https://forms.gle/church123' });
+  const plain = await submit(db, other, { name: '보통동아리', apply: 'https://forms.gle/abc123' });
+  assert.equal((await row(db, linked)).flagged, (await rows(db, "select public.club_flag_reason('https://forms.gle/church123') r"))[0].r !== null);
+  assert.equal((await row(db, plain)).flagged, false);
+  await db.close();
+});

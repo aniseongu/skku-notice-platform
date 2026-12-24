@@ -1124,10 +1124,6 @@ function Feedback({ model }: { model: SettingsModel }) {
   </div>;
 }
 
-const CLUB_POST_STATE = {
-  review: ['확인 중', 'text-ink-2'], open: ['올라감', 'text-accent'], edit_review: ['수정 확인 중', 'text-ink-2'],
-  rejected: ['돌려보냄', 'text-danger'], closed: ['마감', 'text-ink-3'],
-} as const;
 
 /** 설정 › 동아리·학회: 알림 → 관심 동아리 → 볼 글 → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
