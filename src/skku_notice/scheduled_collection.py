@@ -20,6 +20,7 @@ from skku_notice.deadline import KST, extract_deadline
 from skku_notice.fetch import (
     BlockedError,
     FetchError,
+    RestingError,
     fetch_detail,
     fetch_json_post,
     fetch_list,
@@ -105,7 +106,8 @@ def _chunks(items: list, size: int):
 SQLSTATES = {"22023", "23503", "23505", "25006", "40001", "40P01", "42501", "53300", "55P03",
              "57014", "57P01", "08000", "08003", "08006"}
 ERROR_KINDS = {
-    StoreError: "StoreError", FetchError: "FetchError", ParseError: "ParseError",
+    StoreError: "StoreError", BlockedError: "BlockedError", RestingError: "RestingError",
+    FetchError: "FetchError", ParseError: "ParseError",
     BoardProbeError: "BoardProbeError", ValueError: "ValueError", TypeError: "TypeError",
     KeyError: "KeyError", OSError: "OSError", yaml.YAMLError: "YAMLError",
 }
@@ -871,6 +873,7 @@ RECHECK_GONE_INTERVAL = timedelta(days=7)
 RECHECK_GONE_OVERDUE = timedelta(days=3)
 RECHECK_RECOVERY_POOL = 20
 EXTERNAL_INTERVAL = timedelta(minutes=55)
+EXTERNAL_LEASE = timedelta(hours=2)   # 요청 전에 저장하는 쉼
 
 
 def _when(value: object) -> datetime | None:
@@ -1064,8 +1067,8 @@ def run_external_collection(
     the project owner explicitly instructed it (2026-11-08), with the same hourly limit as the others.
 
     linkareer가 403·429로 답하면 다음 날(한국 시각) 0시까지 요청하지 않고 실패로 센다.
-    요청하기 전에 "내일까지 쉼"을 먼저 저장하고, 거절이 없었을 때만 지운다. 저장이나 읽기에 실패하면
-    요청하지 않는 쪽으로 남는다.
+    요청하기 전에 2시간 쉼을 먼저 저장하고, 거절이 없으면 지우고 거절이면 0시까지 늘린다.
+    저장이나 읽기에 실패하면 요청하지 않는 쪽으로 남는다(지우거나 늘리지 못하면 2시간 쉼이 남는다).
     """
     sources = [
         s for s in settings["sources"]
@@ -1096,8 +1099,8 @@ def run_external_collection(
             resting = store.rest_until(source_id) if external_api else None
             if resting is not None and now < resting:
                 failed += 1
-                board_failed(failures, source_id, BlockedError("resting"))
-                print(f"{source_id}: 거절 응답을 받아 오늘은 쉬어요", flush=True)
+                board_failed(failures, source_id, RestingError("resting"))
+                print(f"{source_id}: 쉬는 중이라 요청하지 않아요", flush=True)
                 continue
             try:
                 age = now - datetime.fromisoformat(previous_source.get("last_success_at") or "")
@@ -1106,7 +1109,7 @@ def run_external_collection(
             except (TypeError, ValueError):
                 pass
             if external_api:
-                store.set_rest(source_id, _next_kst_midnight(now))
+                store.set_rest(source_id, now + EXTERNAL_LEASE)
                 leased = True
             pace()
             if source["kind"] == "skku-career-intern":
@@ -1220,13 +1223,23 @@ def run_external_collection(
             if isinstance(exc, BlockedError):
                 refused = exc
         finally:
-            if leased and refused is None:
-                try:
-                    store.set_rest(source_id, None)
-                except StoreError as exc:
-                    name = type(exc).__name__
-                    print(f"{source_id}: 쉼 해제 저장 실패, 내일까지 쉬어요 ({name})", flush=True)
+            if leased:
+                until = None if refused is None else max(_next_kst_midnight(now), now + EXTERNAL_LEASE)
+                _save_rest(store, source_id, until)
     return total, failed
+
+
+def _save_rest(store: NoticeStore, source_id: str, until: datetime | None) -> None:
+    """쉼 해제·연장을 저장한다. 한 번 더 해 보고, 안 되면 요청 전에 저장한 짧은 쉼이 남는다."""
+    for attempt in (1, 2):
+        try:
+            store.set_rest(source_id, until)
+            return
+        except StoreError as exc:
+            if attempt == 2:
+                print(f"{source_id}: 쉼 저장 실패 ({type(exc).__name__})", flush=True)
+            else:
+                time.sleep(1)
 
 
 def _next_kst_midnight(now: datetime) -> datetime:

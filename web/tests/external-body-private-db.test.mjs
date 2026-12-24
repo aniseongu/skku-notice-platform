@@ -243,3 +243,14 @@ test('the rest state of a refused source is written by the worker only', async (
     }
   } finally { await db.close(); }
 });
+
+test('the admin status keeps refused and resting boards apart', async () => {
+  const db = await database();
+  await db.exec('set role service_role');
+  await db.query("select public.admin_record_ops_run('crawl', now() - interval '1 minute', now(), $1::jsonb)",
+    [JSON.stringify({ board_failures: { 'linkareer-intern': 'BlockedError', 'other-board': 'RestingError' } })]);
+  await db.exec('reset role');
+  const [row] = (await db.query('select board_failures from public.admin_ops_run_events')).rows;
+  assert.deepEqual(row.board_failures, { 'linkareer-intern': 'BlockedError', 'other-board': 'RestingError' });
+  await db.close();
+});

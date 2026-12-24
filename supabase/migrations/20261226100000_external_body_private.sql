@@ -427,3 +427,141 @@ end $$;
 
 notify pgrst, 'reload schema';
 commit;
+
+-- 외부 출처의 거절(BlockedError)과 쉼(RestingError)을 관리자가 구별하게 오류 종류만 늘린다(나머지는 그대로).
+create or replace function public.admin_record_ops_run(
+  p_worker text, p_started_at timestamptz, p_finished_at timestamptz, p_run jsonb
+) returns void
+language plpgsql security definer set search_path = '' set lock_timeout = '500ms' as $$
+declare
+  stage text := p_run->>'stage';
+  kind text := p_run->>'kind';
+  sqlstate_code text := p_run->>'sqlstate';
+  duration bigint := (p_run->>'duration_ms')::bigint;
+  candidate bigint := (p_run->>'candidate_ms')::bigint;
+  invocation text := case when p_run->>'invocation_id' ~ '^[0-9a-f]{32}$' then p_run->>'invocation_id' end;
+  failure jsonb;
+  boards jsonb;
+  details jsonb;
+  rechecks jsonb;
+  gone_404 integer := 0;
+  gone_410 integer := 0;
+  cleaned jsonb;
+  purge jsonb := p_run->'purge';
+  purge_at timestamptz;
+  sqlstates constant text[] := array['22023', '23503', '23505', '25006', '40001', '40P01', '42501',
+    '53300', '55P03', '57014', '57P01', '08000', '08003', '08006'];
+  error_kinds constant text[] := array['StoreError', 'StoreTimeout', 'StoreTransportError',
+    'FetchError', 'ParseError', 'BoardProbeError', 'ValueError', 'TypeError', 'KeyError', 'OSError',
+    'YAMLError', 'OtherError', 'BlockedError', 'RestingError'];
+begin
+  if p_worker is null or p_worker not in
+       ('crawl', 'jasoseol', 'ocr', 'judge', 'push', 'canvas', 'gcal', 'indexnow', 'api', 'status', 'sampler')
+     or p_started_at is null or p_finished_at is null or p_finished_at < p_started_at
+     or not isfinite(p_started_at) or not isfinite(p_finished_at)
+     or jsonb_typeof(p_run) is distinct from 'object' or octet_length(p_run::text) > 16000 then
+    raise exception 'invalid_ops_run' using errcode = '22023';
+  end if;
+  if kind is not null then
+    if stage is null or stage not in ('configuration', 'board_collection', 'candidate_lookup', 'claim',
+         'notice_delivery', 'delivery_record', 'deferred', 'canvas', 'required', 'saved_deadline', 'feedback',
+         'snapshot_collect', 'snapshot_save', 'systemd', 'sample', 'canvas_send', 'feedback_mail') then
+      stage := null;
+    end if;
+    if not (kind = any(error_kinds))
+       and kind not in ('BoardFailures', 'DeliveryFailed', 'Timeout', 'Killed', 'ExitCode', 'UnitFailure', 'SampleMissing') then
+      kind := 'OtherError';
+    end if;
+    failure := jsonb_build_object('at', p_finished_at, 'stage', stage, 'kind', kind,
+      'sqlstate', case when sqlstate_code = any(sqlstates) then sqlstate_code end,
+      'duration_ms', duration, 'candidate_ms', candidate);
+    if p_run->>'partial' = 'true' then
+      failure := failure || '{"partial":true}'::jsonb;
+    end if;
+  end if;
+
+  insert into public.admin_ops_workers as w
+    (worker, started_at, finished_at, duration_ms, candidate_ms, last_success_at, failure_started_at, last_failure,
+     invocation_id)
+  values (p_worker, p_started_at, p_finished_at, duration, candidate,
+          case when kind is null then p_finished_at end,
+          case when kind is not null then p_started_at end, failure, invocation)
+  on conflict (worker) do update set
+    started_at = greatest(w.started_at, excluded.started_at),
+    finished_at = case when excluded.started_at >= w.started_at then excluded.finished_at else w.finished_at end,
+    duration_ms = case when excluded.started_at >= w.started_at then excluded.duration_ms else w.duration_ms end,
+    candidate_ms = case when excluded.started_at >= w.started_at then excluded.candidate_ms else w.candidate_ms end,
+    prev_success_at = case when excluded.last_success_at > coalesce(w.last_success_at, '-infinity')
+                           and excluded.started_at > w.started_at then w.last_success_at else w.prev_success_at end,
+    invocation_id = case when excluded.started_at >= w.started_at then excluded.invocation_id else w.invocation_id end,
+    last_success_at = greatest(w.last_success_at, excluded.last_success_at),
+    failure_started_at = greatest(w.failure_started_at, excluded.failure_started_at),
+    last_failure = case when w.failure_started_at is null or excluded.failure_started_at > w.failure_started_at
+                        then coalesce(excluded.last_failure, w.last_failure) else w.last_failure end
+  where excluded.started_at > w.started_at
+     or (coalesce(p_run->>'stage', '') <> 'systemd' and (
+          excluded.last_success_at > coalesce(w.last_success_at, '-infinity')
+          or excluded.failure_started_at > coalesce(w.failure_started_at, '-infinity')));
+
+  if p_worker = 'push' then
+    gone_404 := greatest((p_run->>'expired_404')::integer, 0);
+    gone_410 := greatest((p_run->>'expired_410')::integer, 0);
+  elsif p_worker in ('crawl', 'jasoseol') and jsonb_typeof(p_run->'board_failures') = 'object' then
+    -- The keys are public board slugs and the values are fixed exception names.
+    select jsonb_object_agg(b.key, b.value) into boards
+    from jsonb_each_text(p_run->'board_failures') b
+    where b.key ~ '^[a-z0-9][a-z0-9-]{0,79}$' and b.value = any(error_kinds);
+  end if;
+  if p_worker in ('crawl', 'jasoseol') then
+    -- Notice body/recheck failure counts per public board slug (counts only, bounded).
+    if jsonb_typeof(p_run->'detail_failures') = 'object' then
+      select jsonb_object_agg(b.key, least(b.value::bigint, 100000)) into details
+      from jsonb_each_text(p_run->'detail_failures') b
+      where b.key ~ '^[a-z0-9][a-z0-9-]{0,79}$' and b.value ~ '^[0-9]{1,9}$' and b.value::bigint > 0;
+    end if;
+    if jsonb_typeof(p_run->'recheck_failures') = 'object' then
+      select jsonb_object_agg(b.key, least(b.value::bigint, 100000)) into rechecks
+      from jsonb_each_text(p_run->'recheck_failures') b
+      where b.key ~ '^[a-z0-9][a-z0-9-]{0,79}$' and b.value ~ '^[0-9]{1,9}$' and b.value::bigint > 0;
+    end if;
+  end if;
+  if gone_404 > 0 or gone_410 > 0 or boards is not null or details is not null or rechecks is not null then
+    insert into public.admin_ops_run_events
+      (worker, started_at, finished_at, expired_404, expired_410, board_failures, detail_failures, recheck_failures)
+    values (p_worker, p_started_at, p_finished_at, gone_404, gone_410, coalesce(boards, '{}'::jsonb),
+            coalesce(details, '{}'::jsonb), coalesce(rechecks, '{}'::jsonb))
+    on conflict (worker, started_at) do nothing;
+  end if;
+
+  if p_worker = 'crawl' and jsonb_typeof(purge->'ok') = 'boolean' then
+    purge_at := (purge->>'at')::timestamptz;
+    if (purge->>'ok')::boolean then
+      select coalesce(jsonb_object_agg(c.key, c.value), '{}'::jsonb) into cleaned
+      from jsonb_each(coalesce(purge->'counts', '{}'::jsonb)) c
+      where c.key in ('notices', 'expired', 'ocr_cache', 'canvas_alerts', 'old_tombstones', 'team', 'qe',
+                      'saved_deadline_reminders', 'ops_run_events', 'ops_ai_days')
+        and jsonb_typeof(c.value) = 'number' and c.value::text ~ '^[0-9]{1,10}$';
+      cleaned := jsonb_build_object('ok', true, 'counts', cleaned,
+        'deleted', (select coalesce(sum(c.value::text::bigint), 0) from jsonb_each(cleaned) c));
+    else
+      cleaned := jsonb_build_object('ok', false, 'kind', case when purge->>'kind' = any(error_kinds)
+        then purge->>'kind' else 'OtherError' end,
+        'sqlstate', case when purge->>'sqlstate' = any(sqlstates) then purge->>'sqlstate' end);
+    end if;
+    insert into public.admin_ops_storage as s (id, purged_at, purge_result) values (1, purge_at, cleaned)
+    on conflict (id) do update set purged_at = excluded.purged_at, purge_result = excluded.purge_result
+      where excluded.purged_at > s.purged_at;
+
+    -- Called by the regular crawl (twice an hour). Never run this from a dashboard or sample poll.
+    begin
+      update public.admin_ops_storage
+        set measured_at = clock_timestamp(), bytes = pg_database_size(current_database())
+        where id = 1 and (measured_at is null or measured_at <= now() - interval '1 hour');
+    exception when query_canceled or others then
+      raise warning 'admin ops database size recording failed';
+    end;
+  end if;
+end $$;
+revoke all on function public.admin_record_ops_run(text, timestamptz, timestamptz, jsonb)
+  from public, anon, authenticated, service_role;
+grant execute on function public.admin_record_ops_run(text, timestamptz, timestamptz, jsonb) to service_role;
