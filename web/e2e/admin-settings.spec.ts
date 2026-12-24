@@ -1366,6 +1366,7 @@ test('approval queue: a changed post says so on its row, a network failure can b
   await approve();
   await expect(walk.getByRole('alert')).toHaveText('그사이 내용이 바뀌었어요. 다시 확인해 주세요');
   await expect(walk.getByText('올린 사람이 방금 고친 글이에요.')).toBeVisible();
+  await expect(walk).toBeFocused();   // 카드 처음부터 다시 본다
   queue.fail = 'offline';
   await approve();
   await expect(walk.getByRole('alert')).toHaveText('처리하지 못했어요. 다시 시도해 주세요');
@@ -1402,7 +1403,28 @@ test('approval queue: photos must load before approving, a flagged post says why
   const flagged = item(section, '말씀 읽기 모임');
   await flagged.getByRole('button', { name: '올리기', exact: true }).click();
   await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
-  await expect(flagged.getByText('가상 동아리 4 · 말씀 읽기 모임')).toBeVisible();
+  await expect(flagged.getByText('말씀 읽기 모임 · 가상 동아리 4')).toBeVisible();
+  await noOverflow(page);
+});
+
+test('approval queue: links open only when http(s) and show their real domain, and a long club name keeps the title in the question', async ({ page }) => {
+  const rows = dummyQueue();
+  const longName = '아주긴이름을가진가상의융합창업로봇인공지능연구학술동아리와친구들';
+  rows[0] = { ...rows[0]!, club_name: longName, photos: 0, next: { ...rows[0]!.next, apply_url: 'https://forms.gle@evil.example/x', instagram_url: 'javascript:alert(1)' } };
+  const section = await openQueue(page, { rows, calls: [] });
+  const first = item(section, '로봇 동아리 부원 모집');
+  const link = first.getByRole('link', { name: 'https://forms.gle@evil.example/x' });
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(first.getByText('실제 도메인 evil.example')).toBeVisible();
+  await expect(first.getByText('javascript:alert(1)')).toBeVisible();
+  await expect(first.locator('a[href^="javascript" i]')).toHaveCount(0);
+  await first.getByRole('button', { name: '올리기', exact: true }).click();
+  const detail = first.getByText(`로봇 동아리 부원 모집 · ${longName}`);
+  await expect(detail).toBeVisible();
+  // 한 줄에서 잘리지 않고 두 줄까지 넘어간다. 앞에 둔 제목은 첫 줄에 남는다.
+  expect(await detail.evaluate((el) => getComputedStyle(el).whiteSpace)).not.toBe('nowrap');
   await noOverflow(page);
 });
 
