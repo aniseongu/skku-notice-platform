@@ -36,7 +36,7 @@ const STATE_LABEL = { open: '모집 중', full: '자리 참', closed: '마감' }
 const EMPTY_TEAMS = '모집 중인 팀이 없어요';
 
 /** 확인 한 단계가 필요한 보조 동작(신고, 차단, 삭제). */
-export function Confirm({ label, question, danger = true, onConfirm, disabled, triggerClass = TEXT_BUTTON, detail }: { label: string; question: string; danger?: boolean; onConfirm: () => void; disabled?: boolean; triggerClass?: string; detail?: string }) {
+export function Confirm({ label, question, danger = true, onConfirm, disabled, triggerClass = TEXT_BUTTON, detail, detailNote }: { label: string; question: string; danger?: boolean; onConfirm: () => void; disabled?: boolean; triggerClass?: string; detail?: string; detailNote?: string }) {
   const [asking, setAsking] = useState(false);
   // 누른 단추가 사라지며 초점이 문서 처음으로 가지 않게: 물으면 물음 묶음에, 취소하면 처음 단추에 둔다.
   // 묶음에 두므로 Enter를 누르고 있어도 확인까지 가지 않는다.
@@ -44,17 +44,21 @@ export function Confirm({ label, question, danger = true, onConfirm, disabled, t
   const trigger = useRef<HTMLButtonElement>(null);
   const group = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (asking) group.current?.focus();
+    // 물음과 단추가 화면(아래 탭 막대 위) 안에 다 보이게 한다.
+    if (asking) { group.current?.focus({ preventScroll: true }); group.current?.scrollIntoView({ block: 'nearest' }); }
     else if (returned.current) { returned.current = false; trigger.current?.focus(); }
   }, [asking]);
   if (!asking) return <button ref={trigger} type="button" className={triggerClass} disabled={disabled} onClick={() => setAsking(true)}>{label}</button>;
-  // 무엇을 하는지 적어야 하는 물음(detail): 대상(두 줄까지)과 물음을 위에, 주 단추를 아래에 둔다.
+  // 무엇을 하는지 적어야 하는 물음(detail): 대상(두 줄까지)·덧붙임(detailNote, 안 자름)과 물음을 위에, 취소·주 단추를 아래에 모아 둔다.
   // 처음 단추 자리에는 글이 와서 두 번 눌러도 바로 실행되지 않는다.
-  if (detail !== undefined) return <span ref={group} tabIndex={-1} className="grid w-full gap-[8px] rounded-sm" role="group" aria-label={label}>
-    <span className="grid gap-[2px]"><span className="line-clamp-2 text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{detail}</span><span className="text-[14px] font-medium leading-[20px] text-ink">{question}</span></span>
+  if (detail !== undefined) return <span ref={group} tabIndex={-1} className="grid w-full scroll-mb-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] gap-[8px] rounded-sm" role="group" aria-label={label}>
+    <span className="grid gap-[2px]"><span className="line-clamp-2 text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{detail}</span>
+      {detailNote ? <span className="text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{detailNote}</span> : null}
+      <span className="text-[14px] font-medium leading-[20px] text-ink">{question}</span></span>
     <span className="flex justify-end gap-[8px] min-[720px]:justify-start">
-      <button type="button" className={SOLID_BUTTON} disabled={disabled} onClick={() => { setAsking(false); onConfirm(); }}>{label}</button>
       <button type="button" className={GHOST_BUTTON} onClick={() => { returned.current = true; setAsking(false); }}>취소</button>
+      {/* 빠르게 두 번 누른 둘째 누름(detail 2)은 받지 않는다. 물음이 보이도록 화면이 밀려 이 단추가 손끝에 올 수 있다. */}
+      <button type="button" className={SOLID_BUTTON} disabled={disabled} onClick={(event) => { if (event.detail > 1) return; setAsking(false); onConfirm(); }}>{label}</button>
     </span>
   </span>;
   return <span ref={group} tabIndex={-1} className="inline-flex flex-wrap items-center gap-[2px] rounded-sm" role="group" aria-label={label}>

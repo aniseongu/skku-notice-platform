@@ -3,7 +3,7 @@ import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/reac
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, FORM_ACTIONS, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
+import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
 import { Pager } from '../pager';
@@ -1010,8 +1010,8 @@ function pendingValue(row: Record<string, unknown>, key: string): string {
 function PendingLink({ value, prefix }: { value: string; prefix: string }) {
   const href = contactHref(value);
   if (!href) return <>{prefix}{value}</>;
-  return <>{prefix}<a className="contact-link flex min-h-[44px] flex-col justify-center break-all text-accent underline underline-offset-[3px]" href={href} target="_blank" rel="noopener noreferrer">{value}</a>
-    <span className={`${NOTE_TEXT} block`}>실제 도메인 {new URL(href).hostname}</span></>;
+  return <>{prefix}<a className="contact-link flex min-h-[44px] flex-col justify-center break-all text-accent no-underline" href={href} target="_blank" rel="noopener noreferrer">
+    <span className="underline underline-offset-[3px]">{value}</span><span className={NOTE_TEXT}>실제 도메인 {new URL(href).hostname}</span></a></>;
 }
 function usePendingClubPosts(enabled = true) {
   const client = useContext(AdminClient);
@@ -1048,6 +1048,8 @@ function PendingClubPostsSection() {
           notice={result?.changed === row.ref ? result.text : ''} />)}</div>}
   </Section>;
 }
+/** 두 누름 줄은 같은 순서(왼쪽 보조, 오른쪽 주 동작)로 모은다. 휴대폰은 엄지 쪽(오른쪽), PC는 내용 시작선. */
+const PENDING_ACTIONS = 'flex w-full flex-wrap items-center justify-end gap-[8px] min-[720px]:justify-start';
 /** changed: 그사이 바뀌어 처리하지 못한 글. */
 interface PendingResult { text: string; changed?: string }
 function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notice: string; onResult: (result: PendingResult | null) => void }) {
@@ -1099,17 +1101,18 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     : key !== 'title' && pendingValue(row.next, key) !== '없음');
   const shown = (key: string, from: Record<string, unknown>, prefix: string) => key === 'apply_url' || key === 'instagram_url'
     ? <PendingLink value={pendingValue(from, key)} prefix={prefix} /> : <>{prefix}{pendingValue(from, key)}</>;
-  return <div ref={card} tabIndex={-1} role="group" aria-label={title} className={`${ROW} scroll-mt-[72px] min-[1280px]:flex! min-[1280px]:items-stretch!`}>
+  // 글과 글 사이는 띠로 나누고, PC에서 내용은 720px 안에 둔다.
+  return <div ref={card} tabIndex={-1} role="group" aria-label={title} className={`${ROW} scroll-mt-[72px] py-[20px]! [.setting+&]:border-t-[8px]! [.setting+&]:border-sunken! min-[720px]:[&>*]:max-w-[720px] min-[1280px]:flex! min-[1280px]:items-stretch!`}>
     <div className={ROW_MAIN}>
-      <p className={ROW_TITLE}>{title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
-      <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? '수정' : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].join(' · ')}</p>
+      <p className={ROW_TITLE}>{title}{row.notice_id ? <span className={`${BADGE_TONE.accent} ml-[6px]`}>수정</span> : null}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>종교·정치 확인</span> : null}</p>
+      <p className={ROW_META}>{[row.club_name, row.category, row.notice_id ? null : '새 글', row.official ? '공식' : '제보', ago(row.updated_at)].filter(Boolean).join(' · ')}</p>
       <dl className="m-0 mt-[8px] grid gap-[6px]">{fields.map(([key, label]) => <div key={key} className="grid gap-[2px]">
         <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
         {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{shown(key, row.prev, '전: ')}</dd> : null}
-        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm border border-accent px-[8px] py-[6px] font-medium' : ''}`}>{shown(key, row.next, row.prev ? '후: ' : '')}</dd>
+        <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-[8px] py-[6px] font-medium' : ''}`}>{shown(key, row.next, row.prev ? '후: ' : '')}</dd>
       </div>)}</dl>
-      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} /></div> : null}
-      {!row.hidden && photoState !== 'ready' ? <p className={`${photoState === 'failed' ? ERROR_TEXT : NOTE_TEXT} mt-[8px]`}>{photoState === 'failed' ? '사진을 다시 불러와야 올릴 수 있어요' : '사진을 다 불러오면 올릴 수 있어요'}</p> : null}
+      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} failNote={row.hidden ? undefined : '다시 불러와야 올릴 수 있어요'} /></div> : null}
+      {!row.hidden && photoState === 'loading' ? <p className={`${NOTE_TEXT} mt-[8px]`}>사진을 다 불러오면 올릴 수 있어요</p> : null}
       {row.hidden ? <p className={`${ERROR_TEXT} mt-[8px]`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
       {notice || error ? <p className={`${ERROR_TEXT} mt-[8px]`} role="alert">{error || notice}</p> : null}
     </div>
@@ -1117,14 +1120,14 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
       <p className="m-0 text-[13px] font-medium text-ink-2">돌려보내는 이유</p>
       <SegmentedChoice label="돌려보내는 이유" options={REJECT_REASONS} value={reason || null} onPick={setReason} disabled={busy} grid columns={2} touchHeight />
       <p className={NOTE_TEXT}>{reason ? '올린 사람에게 돌려보낼까요?' : '이유를 고르면 돌려보낼 수 있어요'}</p>
-      <div className={FORM_ACTIONS}>
-        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setRejecting(false); }}>취소</button>
+      <div className={PENDING_ACTIONS}>
+        <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setReason(''); setRejecting(false); }}>취소</button>
         <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈어요'); }}>돌려보내기</button>
       </div>
-    </div> : <div className="flex w-full flex-wrap items-center justify-between gap-[16px] min-[720px]:justify-start">
-      <button ref={opener} type="button" className={DEVICE_ACTION} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
-      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={`${title} · ${row.club_name}`} danger={false}
-        disabled={busy || photoState !== 'ready'} triggerClass={DEVICE_ACTION} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
+    </div> : <div className={`${PENDING_ACTIONS} has-[[role=group]]:[&>button]:hidden`}>
+      <button ref={opener} type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
+      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={title} detailNote={row.club_name} danger={false}
+        disabled={busy || photoState !== 'ready'} triggerClass={SOLID_BUTTON} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
     </div>}
   </div>;
 }
@@ -1172,7 +1175,7 @@ function NewClubPostsSection() {
 /* ── 신고된 동아리 공고 ── */
 /** 사진에는 글자 검사가 없어 처리하기 전에 눈으로 본다. 누를 때만 읽고, 확정 뒤 바뀐 사진은 표시한다. */
 type PhotoState = 'loading' | 'failed' | 'ready';
-function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState }: { noticeId: string; auto?: boolean; expected?: number; onState?: (state: PhotoState) => void }) {
+function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState, failNote }: { noticeId: string; auto?: boolean; expected?: number; onState?: (state: PhotoState) => void; failNote?: string }) {
   const client = useContext(AdminClient);
   const [photos, setPhotos] = useState<{ url: string; changed: boolean }[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -1203,7 +1206,8 @@ function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState }: { n
   };
   // 확인할 글의 사진은 누르지 않아도 보인다(사진을 못 본 채 올리지 않게).
   useEffect(() => { if (auto) void show(); }, [client, noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (failed) return <p className={ERROR_TEXT} role="alert">사진을 불러오지 못했어요. <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></p>;
+  if (failed) return <div className="grid justify-items-start gap-[8px]" role="alert"><p className={ERROR_TEXT}>사진을 불러오지 못했어요.{failNote ? ` ${failNote}` : ''}</p>
+    <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></div>;
   if (photos === null && auto) return <p className={NOTE_TEXT} role="status">사진을 불러오고 있어요</p>;
   if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
   if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
