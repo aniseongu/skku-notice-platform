@@ -62,7 +62,7 @@ import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
-import { clearClubIntent, readClubIntent, writeClubIntent } from './club-intent';
+import { clearClubIntent, readClubHome, readClubIntent, writeClubHome, writeClubIntent } from './club-intent';
 import { clubErrorMessage, officialInput, deadlineIso as clubDeadlineIso, deadlineDate, myPostFromRow, type MyClubPost, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
 import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
@@ -2576,35 +2576,73 @@ export class AppController extends Reactive {
 
   /** 모집 공고만 올리는 중. 첫 설정의 문턱(needsOnboarding)은 그대로이고 이 길만 올리기 화면을 보인다. */
   clubOnly = false;
+  /** 올린 글이 있는지 알아본 계정. 저장해 둔 뜻이 없을 때 계정마다 한 번만 묻는다. */
+  private clubLookup: { userId: string; done: boolean } | null = null;
+  /** 첫 설정 대신 올리기 화면이 될 수 있어 아직 첫 설정을 그리면 안 되는 동안. */
   clubIntentWaiting(): boolean {
-    return !!this.authUserId && !this.clubOnly && !!readClubIntent(this.authUserId) && (this.profileStatus === 'idle' || this.profileStatus === 'loading' || this.needsOnboarding());
+    const userId = this.authUserId;
+    if (!userId || this.clubOnly) return false;
+    if (this.profileStatus === 'idle' || this.profileStatus === 'loading') return !!readClubIntent(userId) || readClubHome(userId) === 'only';
+    if (this.profile.onboardedAt || !this.needsOnboarding() || this.onboardingOpen) return false;
+    const home = readClubHome(userId);
+    return !!readClubIntent(userId) || home === 'only' || (!!authClient && !home && !(this.clubLookup?.userId === userId && this.clubLookup.done));
   }
-  /** 로그인·새로고침 뒤에 남아 있는 뜻을 잇는다. */
+  /** 로그인·새로고침·재방문 뒤에 남아 있는 뜻을 잇는다. */
   resumeClubIntent(): void {
     const userId = this.authUserId;
     if (!userId || this.clubOnly || this.profileStatus !== 'ready') return;
     const intent = readClubIntent(userId);
-    if (!intent) return;
-    if (this.needsOnboarding()) {
-      writeClubIntent(userId);
-      this.clubOnly = true;
-    } else clearClubIntent();
-    // 방금 로그인해 들어온 때에만 올리기 창을 바로 연다(새로고침 때는 다시 열지 않는다).
-    if (!intent.userId) this.openClubForm();
+    // 첫 설정을 마친 계정은 필수 정보를 먼저 채우고(그대로의 규칙) 올리기 창만 연다.
+    if (this.profile.onboardedAt) {
+      if (!intent) return;
+      if (this.needsOnboarding()) { if (!intent.userId) writeClubIntent(userId); return; }
+      clearClubIntent();
+      this.openClubForm();
+      return;
+    }
+    if (!this.needsOnboarding() || this.onboardingOpen) return;
+    if (intent) { clearClubIntent(); this.enterClubOnly(userId, true); return; }
+    const home = readClubHome(userId);
+    if (home === 'only') { this.enterClubOnly(userId, false); return; }
+    if (home || !authClient || this.clubLookup?.userId === userId) return;
+    const lookup: { userId: string; done: boolean } = { userId, done: false };
+    this.clubLookup = lookup;
+    const epoch = this.subscriptionsEpoch;
+    void withTimeout(this.loadClubPosts(), 8_000).catch(() => undefined).then(() => {
+      lookup.done = true;
+      if (!this.isCurrentAccount(userId, epoch)) { if (this.clubLookup === lookup) this.clubLookup = null; return; }
+      if (this.clubPosts.rows.length) this.enterClubOnly(userId, false);
+      this.requestUpdate();
+    });
+  }
+  /** 올리기 화면으로. ask면 올린 글이 없을 때에만 올리기 창을 연다. */
+  private enterClubOnly(userId: string, ask: boolean): void {
+    writeClubHome(userId, 'only');
+    this.onboardingOpen = false;
+    this.clubOnly = true;
+    if (!ask) return;
+    const epoch = this.subscriptionsEpoch;
+    void this.loadClubPosts().then(() => {
+      if (this.isCurrentAccount(userId, epoch) && this.clubOnly && !this.clubPosts.rows.length) this.openClubForm();
+    });
   }
   /** 첫 설정의 "모집 공고만 올릴래요". */
   startClubOnly(): void {
-    if (!this.authUserId) return;
-    writeClubIntent(this.authUserId);
-    this.onboardingOpen = false;
-    this.clubOnly = true;
-    this.openClubForm();
+    if (this.authUserId) this.enterClubOnly(this.authUserId, true);
   }
   /** 공지 화면으로 가려 할 때. 여기서부터 첫 설정이 시작된다. */
   leaveClubOnly(): void {
     clearClubIntent();
+    if (this.authUserId) writeClubHome(this.authUserId, 'left');
     this.clubFormOpen = false; this.clubEditing = null;
     this.clubOnly = false;
+  }
+  /** 올리기 화면에서 보는 공개된 내 글의 본문. 못 읽으면 null. */
+  async loadMyPostBody(noticeId: string): Promise<string | null> {
+    const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!client || !userId) return null;
+    const found = await withTimeout(loadPublicNotice(client, noticeId), 8_000).catch(() => null);
+    return this.isCurrentAccount(userId, epoch) && found ? found.body.body : null;
   }
 
   /** 첫 로그인 설정을 보여 줄지. 한 번 끝냈거나 건너뛴 사람에게는 다시 띄우지 않는다. */
@@ -3699,7 +3737,6 @@ export class AppController extends Reactive {
   async openMyClubPost(noticeId: string): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) return;
-    if (this.clubOnly) { this.leaveClubOnly(); this.deepId = noticeId; this.deepFocus = null; return; }
     if (!this.notices.some((item) => item.id === noticeId)) {
       const [notice] = await loadSavedNoticeDetails(authClient, [noticeId], () => this.isCurrentAccount(userId, epoch)).catch(() => []);
       if (!this.isCurrentAccount(userId, epoch)) return;

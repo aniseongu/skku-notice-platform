@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLUB_INTENT_TTL, clearClubIntent, readClubIntent, writeClubIntent } from '../src/club-intent.ts';
+import { CLUB_INTENT_TTL, clearClubIntent, readClubHome, readClubIntent, writeClubHome, writeClubIntent } from '../src/club-intent.ts';
 
 const store = () => { const map = new Map(); return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k), map }; };
 
@@ -27,4 +27,13 @@ test('지우면 없고, 저장소가 막혀도 던지지 않는다', () => {
   const broken = { getItem() { throw new Error(); }, setItem() { throw new Error(); }, removeItem() { throw new Error(); } };
   writeClubIntent('a', 1, broken); clearClubIntent(broken);
   assert.equal(readClubIntent('a', 2, broken), null);
+});
+
+test('탭을 닫아도 남는 뜻은 계정마다 따로다', () => {
+  const s = store();
+  writeClubHome('a', 'only', s);
+  assert.equal(readClubHome('a', s), 'only');
+  assert.equal(readClubHome('b', s), null);
+  writeClubHome('a', 'left', s);
+  assert.equal(readClubHome('a', s), 'left');
 });

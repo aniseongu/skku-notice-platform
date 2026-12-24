@@ -23,3 +23,13 @@ export function readClubIntent(userId: string, now = Date.now(), store = storage
   } catch { /* 읽을 수 없으면 없는 것으로 본다 */ }
   return null;
 }
+
+/** 계정에 묶인 뒤의 뜻은 탭을 닫아도 남게 계정별 localStorage에 둔다. left는 공지를 받겠다고 나간 것. */
+export type ClubHome = 'only' | 'left';
+const local = (): Store | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+export function readClubHome(userId: string, store = local()): ClubHome | null {
+  try { const value = store?.getItem(`${CLUB_INTENT_KEY}:${userId}`); return value === 'only' || value === 'left' ? value : null; } catch { return null; }
+}
+export function writeClubHome(userId: string, value: ClubHome, store = local()): void {
+  try { store?.setItem(`${CLUB_INTENT_KEY}:${userId}`, value); } catch { /* 못 적으면 올린 글이 있는지로 다시 알아낸다 */ }
+}
