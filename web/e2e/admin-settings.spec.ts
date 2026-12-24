@@ -9,7 +9,7 @@ const session = (id: string) => ({
 });
 const NOW = Math.floor(Date.now() / 1000);
 
-interface MockOptions { clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
+interface MockOptions { newClubs?: boolean; clubReports?: boolean; clubReq?: boolean; clubCalls?: unknown[][]; isAdmin?: (call: number) => boolean; deny?: boolean; crowded?: boolean; more?: 'data' | 'missing'; traffic?: 'data' | 'missing' | 'fail'; todo?: boolean; feedback?: 'rows' | 'fail'; errors?: 'rows' | 'fail' | 'failOnce' | 'missing' | 'slow'; errorCalls?: { n: number }; mine?: boolean; statusFail?: boolean | number; statusDelay?: number; moreFail?: boolean | number; track?: { active: number; peak: number; order: string[] }; users?: { calls: Array<{ filter: string | null; query: string; offset: number; at: number }>; legacy?: boolean } }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const MORE = () => ({
   workers: {
@@ -121,6 +121,10 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     }
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
     if (rpc === 'admin_list_operator_requests' && options.clubReq) return json(clubPending.map((row) => ({ ...row, created_at: ago(3600_000) })));
+    if (rpc === 'admin_list_new_club_posts') return json(options.newClubs ? [
+      { notice_id: 'club-campus/8', title: '로봇 부원 모집', club_name: '로봇동아리', category: '중앙동아리', body: '같이 만들어요', flagged: false, hidden: false, official: false, created_at: ago(600_000) },
+      { notice_id: 'club-flagged/9', title: '성경읽기 모임', club_name: '성경읽기', category: '연합 동아리', body: '성경 공부', flagged: true, hidden: true, official: false, created_at: ago(1200_000) },
+    ] : []);
     if (rpc === 'admin_list_reported_club_posts' && options.clubReports) return json(clubReported.map((row) => ({ ...row, last_reported_at: ago(1800_000) })));
     if (rpc === 'admin_club_media') {
       const body = route.request().postDataJSON() as { p_notice_id: string };
@@ -1176,4 +1180,20 @@ test('admin console: reported post photos - shows swapped ones, tells failure fr
   await expect(page.getByText('사진을 불러오지 못했어요')).toBeVisible();
   await page.getByRole('button', { name: '다시 시도' }).click();
   await expect(page.getByText('올린 사진이 없어요')).toHaveCount(2);
+});
+
+test('admin console: the push link opens new club posts, flagged ones readable, hide and restore ask first', async ({ page }) => {
+  const clubCalls: unknown[][] = [];
+  await mock(page, true, 0, { newClubs: true, clubCalls });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-user'))]);
+  await page.goto('/?api=sample/api/v1&view=settings&section=admin&tab=reports');
+  const section = page.getByRole('region', { name: '새 모집 글' });
+  await expect(section.getByText('성경 공부')).toBeVisible();
+  await expect(section.getByText('확인 필요')).toBeVisible();
+  await section.getByRole('button', { name: '숨기기' }).click();
+  await section.getByRole('button', { name: '숨기기' }).last().click();
+  await expect.poll(() => clubCalls.map(([name]) => name)).toEqual(['resolve']);
+  await section.getByRole('button', { name: '다시 보이기 · 동아리·학회' }).click();
+  await section.getByRole('button', { name: '다시 보이기 · 동아리·학회' }).last().click();
+  await expect.poll(() => clubCalls.map(([name]) => name)).toEqual(['resolve', 'restore']);
 });

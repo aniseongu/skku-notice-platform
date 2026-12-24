@@ -712,7 +712,7 @@ function ReportsPage() {
   };
   const rows = list.query.data?.data ?? [];
   return <>
-  <ClubReportsSection />
+  <ClubReportsSection /><NewClubPostsSection />
   <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
     {error ? <p className={`${NOTE_TEXT} text-danger`} role="alert">{error}</p> : null}
@@ -963,6 +963,50 @@ function ClubQuickRegister() {
       {done ? <p className={NOTE_TEXT} role="status">제보로 올렸어요</p> : null}
       <div className={FORM_ACTIONS}><span /><button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button></div>
     </form>
+  </Section>;
+}
+
+/* ── 새로 올라온 모집 글 ── */
+interface NewClubPost { notice_id: string; title: string; club_name: string | null; category: string | null; body: string | null; flagged: boolean; hidden: boolean; official: boolean; created_at: string }
+const NEW_CLUB_KEY = ['admin', 'club-new-posts'] as const;
+/** 관리자 알림을 누르면 오는 곳. 표시 검사에 걸려 숨은 글은 앱에서 열리지 않아 여기서 본다. */
+function NewClubPostsSection() {
+  const client = useContext(AdminClient);
+  const queryClient = useQueryClient();
+  const rows = useQuery({
+    queryKey: NEW_CLUB_KEY, enabled: !!client, retry: false, staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await client!.rpc('admin_list_new_club_posts');
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []) as NewClubPost[];
+    },
+  }).data ?? [];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const act = async (rpc: string, params: Record<string, unknown>) => {
+    if (busy || !client) return;
+    setBusy(true); setError('');
+    const { data, error: failed } = await client.rpc(rpc, params);
+    setBusy(false);
+    if (failed || data === false) { setError(data === false ? '표시 검사에 걸려 그 게시판에는 보일 수 없어요.' : '처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    void queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY });
+  };
+  if (!rows.length) return null;
+  return <Section title="새 모집 글" action={<span className={SIDE_INFO}>{rows.length}건</span>}>
+    {error ? <p className={`${NOTE_TEXT} mb-[8px] text-danger`} role="alert">{error}</p> : null}
+    <div className={BOX}>{rows.map((row) => <div key={row.notice_id} className={`${ROW} min-[720px]:items-start`}>
+      <div className={ROW_MAIN}>
+        <p className={ROW_TITLE}>{row.title}{row.flagged ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>확인 필요</span> : null}</p>
+        <p className={ROW_META}>{[row.club_name, row.category, row.official ? '공식' : '제보', ago(row.created_at)].filter(Boolean).join(' · ')}</p>
+        {row.body ? <p className={`${NOTE_TEXT} whitespace-pre-line break-words`}>{row.body}</p> : null}
+        <ClubReportPhotos noticeId={row.notice_id} />
+      </div>
+      <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+        {row.hidden
+          ? <><span className={BADGE_TONE.danger}>숨김</span>{CLUB_BOARDS.map(([id, name]) => <Confirm key={id} label={`다시 보이기 · ${name}`} question={`${name}에 다시 보일까요?`} danger={false} disabled={busy} onConfirm={() => { void act('admin_restore_club_post', { p_notice_id: row.notice_id, p_source_id: id }); }} />)}</>
+          : <Confirm label="숨기기" question="이 글을 숨길까요?" disabled={busy} onConfirm={() => { void act('admin_resolve_club_report', { p_notice_id: row.notice_id, p_action: 'hide' }); }} />}
+      </div>
+    </div>)}</div>
   </Section>;
 }
 
