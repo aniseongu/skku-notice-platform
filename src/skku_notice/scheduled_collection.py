@@ -610,7 +610,7 @@ def paused_sources(settings: dict) -> list[str]:
 
 def school_sources(settings: dict) -> list[dict]:
     sources = [s for s in settings["sources"]
-               if s.get("kind") in {"skku-cms", "gnuboard", "tollgate", "xpressengine"}
+               if s.get("kind") in {"skku-cms", "gnuboard", "tollgate", "xpressengine", "oxbbs"}
                and not s.get("external")]
     if not sources or len({s["id"] for s in sources}) != len(sources):
         raise ValueError("invalid school sources")
@@ -679,7 +679,7 @@ def run_collection(
             pace()
             if source.get("shared"):
                 html = fetch_shared_page(source["url"], source["url"])
-            elif source.get("kind") in {"gnuboard", "tollgate", "xpressengine"}:
+            elif source.get("kind") in {"gnuboard", "tollgate", "xpressengine", "oxbbs"}:
                 html = fetch_list(source["url"], agent, timeout, strict=True)
             else:
                 html = fetch_list(source["url"], agent, timeout)

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import nh3
 from selectolax.lexbor import LexborHTMLParser, LexborNode
 
-from skku_notice import aibootcamp, med, pharm, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, ssu, startup, tollgate
 from skku_notice.model import Notice
 
 ROW_SELECTOR = "ul.board-list-wrap > li"
@@ -110,6 +110,10 @@ def parse_list(html: str, source_id: str, board_url: str) -> list[Notice]:
         if not startup.is_list(board_url):
             raise ParseError("invalid Startup list URL")
         return _parse_startup_list(tree, source_id)
+    if source_id == "ssu-notice" or ssu.is_origin(urlsplit(board_url)):
+        if not ssu.is_list(board_url):
+            raise ParseError("invalid SSU list URL")
+        return _parse_ssu_list(tree, source_id)
     if aibootcamp.is_list(urlsplit(board_url)):
         return _parse_gnuboard_list(tree, source_id, board_url)
     if pharm.is_list(urlsplit(board_url)):
@@ -174,6 +178,32 @@ def _parse_startup_list(tree: LexborHTMLParser, source_id: str) -> list[Notice]:
             notices[number] = Notice(source_id, number, title, category or None, url, posted_on, pinned)
     if not notices:
         raise ParseError("Startup list has no articles")
+    return list(notices.values())
+
+
+def _parse_ssu_list(tree: LexborHTMLParser, source_id: str) -> list[Notice]:
+    """반도체특성화대학 공지(OxBBS): 번호 칸은 순번이라 글마다 고정인 BID를 번호로 쓴다."""
+    notices: dict[str, Notice] = {}
+    for row in tree.css("table.ox_tbl_list tbody tr"):
+        link = row.css_first("td.tit a[href]")
+        date_node = row.css_first("td.dt")
+        if link is None or date_node is None:
+            raise ParseError("SSU row without title link or date")
+        url = urljoin(ssu.LIST_URL, link.attributes.get("href") or "")
+        number = ssu.article_no(url)
+        # 보이는 글자는 ".."으로 잘리므로 title 속성의 전체 제목을 쓴다.
+        title = " ".join((link.attributes.get("title") or "").split()) or _clean(link)
+        if number is None or not title:
+            raise ParseError("SSU row without valid article URL or title")
+        try:
+            posted_on = date.fromisoformat(_clean(date_node))
+        except ValueError as exc:
+            raise ParseError("SSU row with invalid date") from exc
+        pinned = row.css_first("td.num img") is not None
+        if pinned or number not in notices:
+            notices[number] = Notice(source_id, number, title, None, url, posted_on, pinned)
+    if not notices:
+        raise ParseError("SSU list has no articles")
     return list(notices.values())
 
 
@@ -375,6 +405,13 @@ def _unwrap_encoded_editor(body: LexborNode) -> LexborNode:
     return LexborHTMLParser(markup).css_first(body.tag) or body
 
 
+def _is_ssu_attachment(url: str, number: str) -> bool:
+    parsed = urlsplit(url)
+    fields = parse_qs(parsed.query)
+    return (parsed.scheme == "https" and ssu.is_origin(parsed) and parsed.path == "/index.php"
+            and fields.get("cmd") == ["download"] and fields.get("BID") == [number])
+
+
 def parse_detail(html: str, base_url: str) -> Detail:
     tree = LexborHTMLParser(html)
     number = aibootcamp.article_no(urlsplit(base_url))
@@ -383,8 +420,12 @@ def parse_detail(html: str, base_url: str) -> Detail:
     startup_number = startup.article_no(base_url)
     if startup.related(urlsplit(base_url)) and startup_number is None:
         raise ParseError("invalid Startup article URL")
+    ssu_number = ssu.article_no(base_url)
+    if ssu.is_origin(urlsplit(base_url)) and ssu_number is None:
+        raise ParseError("invalid SSU article URL")
     selectors = (("article.notice_detail_content .content .xe_content",) if startup_number
                  else ("#bo_v_con",) if number or pharmacy_number
+                 else (".bbs_view .note",) if ssu_number
                  else (".v_wrap .txt_wrap",) if tollgate_view else DETAIL_SELECTORS)
     body = next((tree.css_first(selector) for selector in selectors if tree.css_first(selector)), None)
     if body is None:
@@ -410,6 +451,14 @@ def parse_detail(html: str, base_url: str) -> Detail:
     image_nodes = body.css("img[src]")
     if startup_number:
         attachments = ()
+    if ssu_number:
+        attachments = tuple(
+            (_clean(link), url, _clean(link).rsplit(".", 1)[-1].upper() if "." in _clean(link) else "",
+             (size.group().replace(" ", "") if (size := SIZE_RE.search(_clean(link.parent))) else None))
+            for link in tree.css(".bbs_view .file a[href]")
+            if _clean(link)
+            and _is_ssu_attachment(url := urljoin(base_url, link.attributes["href"]), ssu_number)
+        )
     if pharmacy_number:
         # Keep downloads in the original page; never collect GnuBoard download endpoints.
         attachments = tuple(

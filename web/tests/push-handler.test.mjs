@@ -557,3 +557,12 @@ test('창업지원단 원문을 검증하고 앱의 해당 공지로 연결한�
     assert.equal(w.opened.at(-1), w.scope, bad);
   }
 });
+
+test('반도체특성화대학 원문 주소의 알림은 앱의 해당 공지로 연결한다', async () => {
+  const w = worker();
+  const url = 'https://ssu.skku.edu/index.php?mt=page&mp=4_1&mm=oxbbs&oxid=1&BID=121&cmd=view';
+  await w.push({ url, tag: 'notice:ssu-notice/121' });
+  assert.equal(w.notifications.at(-1).data.url, url);
+  await w.click(w.notifications.at(-1));
+  assert.equal(w.opened.at(-1), w.scope + '?notice=ssu-notice%2F121&push=1');
+});

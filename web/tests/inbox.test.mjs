@@ -198,3 +198,8 @@ test('알림함에서 창업지원단 원문 주소를 검증한다', () => {
     assert.equal(safeInboxUrl(bad, app), null, bad);
   }
 });
+
+test('알림함에서 반도체특성화대학 원문 주소를 그대로 연다', () => {
+  const url = 'https://ssu.skku.edu/index.php?mt=page&mp=4_1&mm=oxbbs&oxid=1&BID=121&cmd=view';
+  assert.equal(safeInboxUrl(url, 'https://app.example'), url);
+});
