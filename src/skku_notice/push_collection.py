@@ -7,7 +7,7 @@ import re
 import time
 from datetime import UTC, datetime
 from urllib.parse import urlencode, urljoin, urlsplit
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import requests
 from py_vapid import Vapid
@@ -460,7 +460,11 @@ def question_reply_url(app_url: str, notice_id: str) -> str | None:
 
 def compose_question_reply(candidate: dict) -> tuple[str, str]:
     count = candidate["answer_count"]
-    body = "내 질문에 새 답이 달렸어요" if count == 1 else f"새 답 {count}개가 달렸어요"
+    # kind는 댓글 migration(20261225100000) 뒤에만 온다. 없으면 내 댓글의 답글이다.
+    if candidate.get("kind") == "club_comment":
+        body = "동아리 모집 글에 새 댓글이 달렸어요" if count == 1 else f"새 댓글 {count}개가 달렸어요"
+    else:
+        body = "내 댓글에 새 답글이 달렸어요" if count == 1 else f"새 답글 {count}개가 달렸어요"
     return candidate["title"], body
 
 
@@ -481,9 +485,14 @@ def run_question_reply_batch(
         outcome = "retry"
         if url and question_id and isinstance(claim["answer_count"], int) and claim["answer_count"] > 0:
             title, body = compose_question_reply(claim)
+            # 동아리 새 댓글은 글마다 같은 tag를 써서 알림이 쌓이지 않고 바뀐다.
+            if claim.get("kind") == "club_comment":
+                tag = f"qe:{uuid5(NAMESPACE_URL, claim['notice_id'])}"
+            else:
+                tag = f"qe:{question_id}"
             outcome = send_one(
                 _subscription(claim), private_key, subject, user_id=claim["user_id"], title=title, body=body,
-                url=url, tag=f"qe:{question_id}",
+                url=url, tag=tag,
             )
         if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):
             outcome = "expired"

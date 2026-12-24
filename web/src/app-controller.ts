@@ -18,8 +18,8 @@ import { authClient } from './auth';
 import { deadlineIso, isLimitReached, isMissingTable, loadOpportunities, removeOpportunity, saveOpportunity, OPPORTUNITY_LABELS, TITLE_MAX, URL_MAX, type Opportunity, type OpportunityStatus } from './opportunities';
 import { AccountChanged, createTeamApi, isTeamNotice, isTeamUnavailable, teamErrorCode, teamErrorMessage, type TeamApi, type TeamApplicant, type TeamDraft, type TeamPost } from './team';
 import type { TeamModel } from './team-section';
-import { EMPTY_EXPERIENCES, createQuestionsApi, isQeUnavailable, qeErrorMessage, type ExperienceInput, type Experiences, type Question, type QuestionsApi, type QuestionsSessionGuard } from './questions';
-import type { QuestionsModel, ReviewDraft } from './questions-section';
+import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, qeErrorCode, qeErrorMessage, type Comments, type CommentsApi, type CommentsSessionGuard } from './questions';
+import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
@@ -374,7 +374,7 @@ export class AppController extends Reactive {
   /** 기기 목록을 받지 못했다(다시 받기를 눌러 이어 간다). */
   devicesLoadFailed = false;
   summaryTime: string | null = null;
-  /** 내 질문에 답이 달리면 알림(계정 설정). null이면 열이 없거나 아직 못 받아서 스위치를 숨긴다. */
+  /** 내 댓글에 답글이 달리면 알림(계정 설정). null이면 열이 없거나 아직 못 받아서 스위치를 숨긴다. */
   questionReplies: boolean | null = null;
   teamActivity: boolean | null = null;
   /** 받을 공지 종류 스위치(계정 설정). null이면 아직 모르거나 열이 없어 구역을 숨긴다. */
@@ -423,14 +423,14 @@ export class AppController extends Reactive {
   // 공고별 팀원 모집(공고 한 건의 목록만 들고 있는다). 계정이 바뀌면 비운다. 함수가 운영에 없으면 구역을 숨긴다.
   teamState: { noticeId: string | null; status: 'loading' | 'ready' | 'failed'; posts: TeamPost[] } = { noticeId: null, status: 'loading', posts: [] };
   teamBusy = false;
-  qeState: { noticeId: string | null; status: 'loading' | 'ready' | 'failed'; questions: Question[]; experiences: Experiences } = { noticeId: null, status: 'loading', questions: [], experiences: EMPTY_EXPERIENCES };
+  qeState: { noticeId: string | null; status: 'loading' | 'ready' | 'failed'; data: Comments } = { noticeId: null, status: 'loading', data: EMPTY_COMMENTS };
   qeBusy = false;
   private qeBusyCount = 0;
   private qeWrites = new AbortController();
   private qeUnblockPending: Promise<boolean> | null = null;
   qeUnavailable = false;
   /** 시험에서 서버 대신 메모리 가짜를 끼운다. */
-  qeApiOverride: QuestionsApi | null = null;
+  qeApiOverride: CommentsApi | null = null;
   private qeSeq = 0;
   private teamBusyCount = 0;
   teamUnavailable = false;
@@ -441,16 +441,16 @@ export class AppController extends Reactive {
   private keywordWrite: Promise<void> = Promise.resolve();
   /** 주소의 ?notice=<id>. 한 번 열면 비운다(미리보기와 로그인 사용자의 상세 열기가 이 값을 쓴다). 형식이 틀리면 처음부터 null. */
   deepId: string | null = noticeIdFromSearch(location.search);
-  /** 주소의 &focus=questions(내 질문에 답이 달린 알림). 공지를 연 뒤 질문·후기 구역을 펼친다. 알 수 없는 값은 무시. */
+  /** 주소의 &focus=questions(댓글 알림). 공지를 연 뒤 댓글 구역을 펼친다. 알 수 없는 값은 무시. */
   deepFocus: DeepFocus | null = focusFromSearch(location.search);
-  /** 지금 연 공지에서 질문·후기 구역을 펼쳐 보여 줄 공지 id(한 번 쓰면 비운다). */
+  /** 지금 연 공지에서 댓글 구역을 펼쳐 보여 줄 공지 id(한 번 쓰면 비운다). */
   focusQuestionsId: string | null = null;
-  /** 질문 알림으로 들어올 때마다 올린다. 구역이 접힌 뒤 같은 공지로 다시 들어와도 한 번 더 펼치게 한다. */
+  /** 댓글 알림으로 들어올 때마다 올린다. 구역이 접힌 뒤 같은 공지로 다시 들어와도 한 번 더 펼치게 한다. */
   focusQuestionsSeq = 0;
-  /** 팀원 모집 알림으로 들어온 공지. 팀원 모집 구역을 펼치고 그 자리로 스크롤한다(질문 구역과 같은 방식). */
+  /** 팀원 모집 알림으로 들어온 공지. 팀원 모집 구역을 펼치고 그 자리로 스크롤한다(댓글 구역과 같은 방식). */
   focusTeamId: string | null = null;
   focusTeamSeq = 0;
-  /** 알림으로 다시 들어와 같은 공지의 질문·팀을 다시 읽는 중이다. 읽기가 끝나기 전에는 펼침·스크롤·소비를 미룬다(상태는 'ready'로 둬 구역이 깜빡이지 않는다). */
+  /** 알림으로 다시 들어와 같은 공지의 댓글·팀을 다시 읽는 중이다. 읽기가 끝나기 전에는 펼침·스크롤·소비를 미룬다(상태는 'ready'로 둬 구역이 깜빡이지 않는다). */
   private focusQuestionsReloading = false;
   private focusTeamReloading = false;
   private inboxOpenFocus: DeepFocus | null = null;
@@ -727,6 +727,7 @@ export class AppController extends Reactive {
 
   /** 화면에 붙을 때 한 번 부른다. 이벤트 구독과 첫 데이터 읽기를 시작한다. */
   start() {
+    clearReviewDrafts();
     let reloadScreen = takeReloadScreen();
     this.install = window.__skkuInstallPrompt ?? null;
     this.subscribe(() => { if (this.selectionReady) storeSelection(this.selecting ? { user: this.authUserId ?? 'guest', ids: this.selectedReads } : null); });
@@ -1109,7 +1110,7 @@ export class AppController extends Reactive {
     this.clearDeepLink();
     if (notice && focus === 'questions') {
       this.focusQuestionsId = id; this.focusQuestionsSeq++;
-      // 이미 열려 있던 공지면 질문 구역이 다시 마운트되지 않아 새 답을 못 읽는다. 계정 확인은 loadQuestions가 한다.
+      // 이미 열려 있던 공지면 댓글 구역이 다시 마운트되지 않아 새 답을 못 읽는다. 계정 확인은 loadQuestions가 한다.
       if (this.qeState.noticeId === id) { this.focusQuestionsReloading = true; void this.loadQuestions(id); }
     }
     if (notice && focus === 'team') {
@@ -1687,12 +1688,12 @@ export class AppController extends Reactive {
     };
   }
 
-  /** 상세에 질문·경험 구역을 보일지: 로그인했고, 서버에 기능이 있고, 부를 수 있는 연결이 있을 때. */
+  /** 상세에 댓글 구역을 보일지: 로그인했고, 서버에 기능이 있고, 부를 수 있는 연결이 있을 때. */
   qeShown(notice: Notice): boolean {
-    return !!this.authUserId && !this.qeUnavailable && !['coop', 'club'].includes(this.kindOf(notice)) && !!this.qeApi();
+    return !!this.authUserId && !this.qeUnavailable && this.kindOf(notice) !== 'coop' && !!this.qeApi();
   }
 
-  private qeApi(): QuestionsApi | null { return this.qeApiOverride ?? (authClient ? createQuestionsApi(authClient) : null); }
+  private qeApi(): CommentsApi | null { return this.qeApiOverride ?? (authClient ? createCommentsApi(authClient) : null); }
 
   private advanceAccountEpoch(): number {
     const epoch = ++this.subscriptionsEpoch;
@@ -1701,7 +1702,7 @@ export class AppController extends Reactive {
     this.qeWrites = new AbortController();
     this.qeUnblockPending = null;
     ++this.qeSeq;
-    this.qeState = { noticeId: null, status: 'loading', questions: [], experiences: EMPTY_EXPERIENCES };
+    this.qeState = { noticeId: null, status: 'loading', data: EMPTY_COMMENTS };
     this.qeBusyCount = 0;
     this.qeBusy = false;
     this.qeUnavailable = false;
@@ -1714,24 +1715,26 @@ export class AppController extends Reactive {
     const api = this.qeApi(), userId = this.authUserId;
     if (!api || !userId) { this.focusQuestionsReloading = false; return Promise.resolve(); }
     const seq = ++this.qeSeq, epoch = this.subscriptionsEpoch;
-    if (this.qeState.noticeId !== noticeId) this.qeState = { noticeId, status: 'loading', questions: [], experiences: EMPTY_EXPERIENCES };
+    if (this.qeState.noticeId !== noticeId) this.qeState = { noticeId, status: 'loading', data: EMPTY_COMMENTS };
     else if (this.qeState.status === 'failed') this.qeState = { ...this.qeState, status: 'loading' };
     const guard = () => epoch === this.subscriptionsEpoch && this.authUserId === userId && seq === this.qeSeq;
-    const reviews = api.listExperiences(noticeId, guard).then((experiences) => {
-      if (guard() && experiences.posts.some((post) => post.mine)) this.writeQeDraft(this.qeDraftKey(noticeId), null);
-      return experiences;
-    });
-    return Promise.all([api.listQuestions(noticeId, guard), reviews]).then(([questions, experiences]) => {
-      if (guard()) { this.focusQuestionsReloading = false; this.qeState = { noticeId, status: 'ready', questions, experiences }; }
+    return api.listComments(noticeId, guard).then((data) => {
+      if (guard()) { this.focusQuestionsReloading = false; this.qeState = { noticeId, status: 'ready', data }; }
     }, (error: unknown) => {
       if (error instanceof AccountChanged || !guard()) return;
       this.focusQuestionsReloading = false;
       if (isQeUnavailable(error)) { this.qeUnavailable = true; this.requestUpdate(); return; }
-      this.qeState = { noticeId, status: 'failed', questions: [], experiences: EMPTY_EXPERIENCES };
+      this.failQuestions(noticeId);
     });
   }
 
-  private qeSessionGuard(userId: string, epoch: number): QuestionsSessionGuard {
+  /** 이미 읽은 댓글이 있으면 다시 읽기에 실패해도 그대로 둔다(입력칸과 쓰던 글이 사라지지 않게). */
+  private failQuestions(noticeId: string): void {
+    this.qeState = this.qeState.noticeId === noticeId && this.qeState.status === 'ready'
+      ? { ...this.qeState } : { noticeId, status: 'failed', data: EMPTY_COMMENTS };
+  }
+
+  private qeSessionGuard(userId: string, epoch: number): CommentsSessionGuard {
     return {
       signal: this.qeWrites.signal,
       accessToken: async () => {
@@ -1742,7 +1745,7 @@ export class AppController extends Reactive {
     };
   }
 
-  private async qeRun<T>(noticeId: string, work: (api: QuestionsApi, guard: QuestionsSessionGuard) => Promise<T>, done: string | null, reloadOnError = true, followCurrent = false): Promise<{ ok: true; value: T } | { ok: false }> {
+  private async qeRun<T>(noticeId: string, work: (api: CommentsApi, guard: CommentsSessionGuard) => Promise<T>, done: string | null, reloadOnError = true, followCurrent = false): Promise<{ ok: true; value: T } | { ok: false }> {
     const api = this.qeApi(), userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!api || !userId) return { ok: false };
     const guard = this.qeSessionGuard(userId, epoch);
@@ -1754,63 +1757,43 @@ export class AppController extends Reactive {
       // 다시 불러오기가 끝날 때까지 busy를 유지한다(옛 값으로 수정 폼이 다시 열리지 않게).
       const target = followCurrent ? this.qeState.noticeId : noticeId;   // 해제처럼 오래 걸리는 일은 끝난 시점에 보는 공지를 다시 불러온다
       if (target && this.qeState.noticeId === target) {
-        // 다시 불러오기가 멈춰도 busy가 영구히 남지 않게 시간을 둔다. 넘으면 질문 구역을 다시 불러오기 단추 상태로 둔다.
+        // 다시 불러오기가 멈춰도 busy가 영구히 남지 않게 시간을 둔다. 넘으면 댓글 구역을 다시 불러오기 단추 상태로 둔다.
         await withTimeout(this.loadQuestions(target), 15_000).catch(() => {
           if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId) return;
           ++this.qeSeq;
-          if (this.qeState.noticeId === target) this.qeState = { noticeId: target, status: 'failed', questions: [], experiences: EMPTY_EXPERIENCES };
+          if (this.qeState.noticeId === target) this.failQuestions(target);
         });
       }
       return { ok: true, value };
     } catch (error) {
       if (error instanceof AccountChanged || epoch !== this.subscriptionsEpoch || this.authUserId !== userId) return { ok: false };
       this.showToast(qeErrorMessage(error));
-      if (reloadOnError && this.qeState.noticeId === noticeId) this.loadQuestions(noticeId);
+      // 서버가 이유를 알려 준 거절만 다시 읽는다. 연결 실패 뒤에는 읽어도 실패한다.
+      if (reloadOnError && qeErrorCode(error) && this.qeState.noticeId === noticeId) this.loadQuestions(noticeId);
       return { ok: false };
     } finally { if (epoch === this.subscriptionsEpoch && this.authUserId === userId) { this.qeBusyCount = Math.max(0, this.qeBusyCount - 1); this.qeBusy = this.qeBusyCount > 0; } }
   }
 
-  /** 후기 초안은 이 기기에 계정·공고별로만 둔다(끝나면 지운다). */
-  private qeDraftKey(noticeId: string): string | null { return this.authUserId ? `qe-draft:${this.authUserId}:${noticeId}` : null; }
-
-  private writeQeDraft(key: string | null, value: ReviewDraft | null): void {
-    try {
-      if (!key) return;
-      if (value) localStorage.setItem(key, JSON.stringify(value));
-      else localStorage.removeItem(key);
-    } catch { /* 저장소를 못 써도 화면은 그대로 쓴다 */ }
-  }
-
-  questionsModel(notice: Notice): QuestionsModel {
+  questionsModel(notice: Notice): CommentsModel {
     const id = notice.id;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const current = () => this.isCurrentAccount(userId, epoch);
     const mine = this.qeState.noticeId === id;
-    const run = async <T,>(work: (api: QuestionsApi, guard: QuestionsSessionGuard) => Promise<T>, done: string | null, reloadOnError = true) => current() && (await this.qeRun(id, work, done, reloadOnError)).ok;
-    const key = this.qeDraftKey(id);
+    const run = async <T,>(work: (api: CommentsApi, guard: CommentsSessionGuard) => Promise<T>, done: string | null, reloadOnError = true) => current() && (await this.qeRun(id, work, done, reloadOnError)).ok;
     return {
       key: `qe-${userId}-${epoch}-${id}`,
       focus: this.focusQuestionsId === id,
       focusSeq: this.focusQuestionsSeq,
       focusWait: this.focusQuestionsReloading,
       focused: () => { if (this.focusQuestionsId === id) this.focusQuestionsId = null; },
-      status: mine ? this.qeState.status : 'loading', questions: mine ? this.qeState.questions : [], experiences: mine ? this.qeState.experiences : EMPTY_EXPERIENCES, busy: this.qeBusy,
+      status: mine ? this.qeState.status : 'loading', data: mine ? this.qeState.data : EMPTY_COMMENTS, busy: this.qeBusy,
       load: () => { if (current()) this.loadQuestions(id); },
-      ask: (body: string, parentId?: string) => run((api, guard) => api.createQuestion(id, body, parentId, guard), parentId ? '답을 남겼어요' : '질문을 남겼어요'),
-      review: (input: ExperienceInput) => run(async (api, guard) => { await api.createExperience(id, input, guard); }, '후기를 남겼어요'),
-      editQuestion: (postId, body) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editQuestion(postId, body, guard), '수정했어요', false),
-      editReview: (postId, input) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editExperience(postId, input, guard), '수정했어요', false),
+      // 보내는 중에 한 번 더 누른 등록은 버린다(같은 댓글이 두 번 달리지 않게).
+      write: (body, parentId) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.createComment(id, body, parentId, guard, mine ? this.qeState.data.viewerRole : null), parentId ? '답글을 남겼어요' : '댓글을 남겼어요'),
+      edit: (postId, body) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editComment(postId, body, guard), '수정했어요', false),
       remove: (postId) => run((api, guard) => api.deletePost(postId, guard), '지웠어요'),
       report: (postId) => run((api, guard) => api.report(postId, guard), '신고했어요. 확인할게요'),
       block: (postId) => run(async (api, guard) => { await api.blockAuthor(postId, guard); }, '이 작성자를 차단했어요'),
-      draft: {
-        get: (): ReviewDraft | null => { try { const raw = key && current() ? localStorage.getItem(key) : null; return raw ? JSON.parse(raw) as ReviewDraft : null; } catch { return null; } },
-        set: (value: ReviewDraft | null) => {
-          if (!current()) return;
-          if (value && this.qeState.noticeId === id && this.qeState.experiences.posts.some((post) => post.mine)) return;
-          this.writeQeDraft(key, value);
-        },
-      },
     };
   }
 
@@ -2911,7 +2894,7 @@ export class AppController extends Reactive {
     }
   }
 
-  /** 내 질문에 답이 달리면 알릴지(계정 설정). 바로 바꿔 보이고 저장에 실패하면 되돌린다. */
+  /** 내 댓글에 답글이 달리면 알릴지(계정 설정). 바로 바꿔 보이고 저장에 실패하면 되돌린다. */
   private notifyPrefRev = 0;   // 계정 알림 종류 스위치를 쓸 때마다(시작·끝) 늘어, 그 사이 시작한 재조회 결과를 버리게 한다
 
   async setQuestionReplies(enabled: boolean): Promise<void> {

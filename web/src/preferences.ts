@@ -82,7 +82,7 @@ export async function syncOrderPreference(client: SupabaseClient, kind: 'board' 
   return { applied: row.applied, order: ORDER_PARSE[kind](row.order_value ?? null), token: typeof row.order_updated_at === 'string' ? row.order_updated_at : null };
 }
 
-/** 내 질문에 답이 달리면 알릴지. 열이 아직 없으면(마이그레이션 전) null이라 스위치를 숨긴다. 행이 없으면 기본값(켜짐). */
+/** 내 댓글에 답글이 달리면 알릴지. 열이 아직 없으면(마이그레이션 전) null이라 스위치를 숨긴다. 행이 없으면 기본값(켜짐). */
 export async function loadQuestionRepliesPreference(client: SupabaseClient, userId: string): Promise<boolean | null> {
   const { data, error } = await client.from('user_preferences').select('notify_question_replies').eq('user_id', userId).maybeSingle();
   if (error) {

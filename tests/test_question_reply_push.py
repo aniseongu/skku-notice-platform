@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -54,9 +56,32 @@ class FakeStore:
         self.removed.append((subscription_id, user_id))
 
 
-@pytest.mark.parametrize("count,body", [(1, "내 질문에 새 답이 달렸어요"), (3, "새 답 3개가 달렸어요")])
+@pytest.mark.parametrize("count,body", [(1, "내 댓글에 새 답글이 달렸어요"), (3, "새 답글 3개가 달렸어요")])
 def test_compose(count, body):
     assert worker.compose_question_reply(claimed(count=count)) == ("공지 제목", body)
+
+
+@pytest.mark.parametrize(
+    "count,body", [(1, "동아리 모집 글에 새 댓글이 달렸어요"), (3, "새 댓글 3개가 달렸어요")])
+def test_compose_club_comment(count, body):
+    candidate = {**claimed(count=count), "kind": "club_comment"}
+    assert worker.compose_question_reply(candidate) == ("공지 제목", body)
+
+
+def test_club_comment_tag_is_fixed_per_notice(monkeypatch):
+    tags = []
+    monkeypatch.setattr(worker, "send_one", lambda *args, **kwargs: tags.append(kwargs["tag"]) or "sent")
+
+    class Store(FakeStore):
+        def claim_question_reply(self, candidate):
+            row = claimed(candidate["subscription_id"])
+            row["kind"] = "club_comment"
+            row["question_id"] = str(uuid4())
+            return row
+
+    worker.run_question_reply_batch(Store(["sent", "sent"]), "key", "subject", NOW)
+    # 서비스 워커는 qe:<64자 이하 영숫자·-> 만 댓글 알림으로 받는다.
+    assert len(tags) == 2 and tags[0] == tags[1] and re.fullmatch(r"qe:[0-9a-zA-Z-]{1,64}", tags[0])
 
 
 @pytest.mark.parametrize("app_url", [
@@ -106,12 +131,12 @@ def test_batch_claims_before_send_uses_latest_count_and_handles_delivery_outcome
                             ("claim-bad-question", "failed"), ("claim-bad-count", "failed")]
     assert store.removed == [("expired_404", "question-owner"), ("expired_410", "question-owner")]
     assert payloads[0] == {
-        "title": "공지 제목", "body": "새 답 2개가 달렸어요",
+        "title": "공지 제목", "body": "새 답글 2개가 달렸어요",
         "url": "https://skku-notice-platform.pages.dev/?notice=school%2F1&focus=questions",
         "tag": f"qe:{QUESTION}", "silent": False,
         "to": hashlib.sha256(b"skku-inbox:question-owner").hexdigest()[:16],
     }
-    assert payloads[1]["body"] == "내 질문에 새 답이 달렸어요"
+    assert payloads[1]["body"] == "내 댓글에 새 답글이 달렸어요"
     for payload in payloads:
         wire = json.dumps(payload)
         assert "private answer" not in wire and "question-owner" not in wire

@@ -89,7 +89,7 @@ export interface SettingsModel {
   listBoardRequests: (userId: string) => Promise<BoardRequestState[] | null>;
   submitBoardRequest: (userId: string, name: string, url: string) => Promise<BoardRequestResult>;
   showToast: (message: string) => void;
-  questionBlocks?: { key: string; load: () => Promise<{ id: string; createdAt: string }[]>; unblock: (id: string) => Promise<boolean> };
+  questionBlocks?: { key: string; load: () => Promise<{ id: string; createdAt: string; label?: string }[]>; unblock: (id: string) => Promise<boolean> };
   /** iOS Safari: 설치 창이 없어 홈 화면 추가 방법만 알려 준다. */
   /** 설치 창이 없는 브라우저(iOS Safari, 삼성인터넷)에서 홈 화면 추가 방법을 알려 준다. */
   manualInstall?: ManualInstallMode | null;
@@ -144,7 +144,7 @@ export interface SettingsModel {
     refresh: () => void;
     setMode: (mode: string) => void;
     setAlertAll: (enabled: boolean) => void;
-    /** 내 질문에 답이 달리면 알림(계정 설정). null이면 스위치를 숨긴다. */
+    /** 내 댓글에 답글이 달리면 알림(계정 설정). null이면 스위치를 숨긴다. */
     questionReplies?: boolean | null;
     setQuestionReplies?: (enabled: boolean) => void;
     /** 팀원 모집 소식(새 신청·승인·거절) 알림(계정 설정). null이면 스위치를 숨긴다. */
@@ -289,7 +289,7 @@ function Overview({ model }: { model: SettingsModel }) {
             {model.name && model.email ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{model.email}</span> : null}</div>
         </div>
         <SettingsLink model={model} label="프로필 설정" help={profileSummary(model.profile)} section="profile" />
-        <SettingsLink model={model} label="차단 관리" help="질문과 후기에서 차단한 작성자" section="blocks" />
+        <SettingsLink model={model} label="차단 관리" help="댓글에서 차단한 작성자" section="blocks" />
         <Setting name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요">
           <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
           {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
@@ -344,7 +344,7 @@ function Overview({ model }: { model: SettingsModel }) {
 }
 
 function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionBlocks']> }) {
-  const [items, setItems] = useState<{ id: string; createdAt: string }[] | null>(null);
+  const [items, setItems] = useState<{ id: string; createdAt: string; label?: string }[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const alive = useRef(true);
@@ -354,11 +354,11 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, []); // account key remounts the page
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Section id="blocked-authors" label="차단한 작성자">
-      {items?.length ? <p className={SECTION_NOTE}>차단을 해제하면 이 작성자의 글이 다시 보여요</p> : null}
+      {items?.length ? <p className={SECTION_NOTE}>차단은 그 공지에서만, 운영진은 그 동아리에서만 적용돼요</p> : null}
       {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
       {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
-      {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`}>
+      {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={[item.label, Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`].filter(Boolean).join(' · ')}>
         <button type="button" className={GHOST_BUTTON} disabled={busy !== null} aria-label={`차단 해제: 차단한 작성자 ${index + 1}`} onClick={() => { setBusy(item.id); void model.unblock(item.id).then((ok) => { if (alive.current && ok) setItems((old) => old?.filter((row) => row.id !== item.id) ?? null); }, () => { /* 실패는 토스트로 알리고 목록은 그대로 둔다 */ }).finally(() => { if (alive.current) setBusy(null); }); }}>차단 해제</button>
       </Setting>)}
     </Section>
@@ -613,7 +613,7 @@ function Notifications({ model }: { model: SettingsModel }) {
       noDeviceOn={!!info && info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
-        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 질문에 답이 달리면 알려줘요" description="답 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
+        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 댓글에 답글이 달리면 알려줘요" description="내 동아리 글의 새 댓글도 알려줘요. 댓글 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
         {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
     <BoardsSection model={model} />

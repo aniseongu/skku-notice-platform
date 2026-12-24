@@ -1,74 +1,147 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 type App = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
+type Role = 'writer' | 'operator' | null;
+
 // 서버 없이 컨트롤러와 화면의 실제 연결을 본다. 서버 대신 메모리 가짜를 끼운다.
-async function setup(page: Page, otherQuestion = false) {
+async function setup(page: Page, options: { other?: boolean; viewerRole?: Role; hasOperator?: boolean } = {}) {
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.waitForLoadState('networkidle');
   await page.locator('notice-rows-screen a.row').first().click();
-  await page.evaluate((otherQuestion) => {
+  await page.evaluate(({ other, viewerRole, hasOperator }) => {
     const app = document.querySelector('notice-app') as unknown as App;
-    const db = { questions: [] as any[], reviews: [] as any[], reports: [] as string[] };
-    if (otherQuestion) db.questions.push({ id: 'other', body: '면접은 언제인가요?', mine: false });
+    const db = { comments: [] as any[], reports: [] as string[], reads: 0 };
+    if (other) db.comments.push({ id: 'other', body: '면접은 언제인가요?', mine: false });
     (window as unknown as { qdb: typeof db }).qdb = db;
-    const summary = (key: string) => { const v = db.reviews.map((r) => r[key]).filter(Boolean); return { average: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, count: v.length }; };
     app.controller.qeApiOverride = {
-      listQuestions: async () => db.questions.map((q) => ({ id: q.id, parentId: q.parentId ?? null, body: q.body, anonNo: 1, createdAt: '', mine: q.mine ?? true, hidden: false, detached: !!q.detached })),
-      listExperiences: async () => ({ posts: db.reviews.map((r) => ({ id: r.id, body: r.body ?? null, satisfaction: r.satisfaction, learning: r.learning ?? null, difficulty: null, participated: !!r.participated, mine: true, hidden: false })),
-        count: db.reviews.length, satisfaction: summary('satisfaction'), learning: summary('learning'), difficulty: summary('difficulty') }),
-      createQuestion: async (_n: string, body: string, parentId?: string) => { db.questions.push({ id: `q${db.questions.length + 1}`, body, parentId }); return 'x'; },
-      createExperience: async (_n: string, input: any) => { db.reviews.push({ id: `r${db.reviews.length + 1}`, ...input }); return 'x'; },
-      editQuestion: async (id: string, body: string) => { const q = db.questions.find((item) => item.id === id); if (q) q.body = body; },
-      editExperience: async (id: string, input: any) => { const r = db.reviews.find((item) => item.id === id); if (r) Object.assign(r, input); },
-      deletePost: async (id: string) => { db.questions = db.questions.filter((q) => q.id !== id); db.reviews = db.reviews.filter((r) => r.id !== id); },
-      report: async (id: string) => { db.reports.push(id); }, blockAuthor: async () => 'b',
+      listComments: async () => { db.reads++; return { open: true, viewerRole: viewerRole ?? null, hasOperator: !!hasOperator, comments: db.comments.map((c) => ({ id: c.id, parentId: c.parentId ?? null, body: c.body, anonNo: c.role ? null : 1, role: c.role ?? null, createdAt: '', mine: c.mine ?? true, hidden: false, detached: !!c.detached })) }; },
+      createComment: async (_n: string, body: string, parentId?: string) => { db.comments.push({ id: `c${db.comments.length + 1}`, body, parentId, role: viewerRole ?? null }); return 'x'; },
+      editComment: async (id: string, body: string) => { db.comments.find((c) => c.id === id).body = body; },
+      deletePost: async (id: string) => { db.comments = db.comments.filter((c) => c.id !== id); },
+      report: async (id: string) => { db.reports.push(id); },
+      blockAuthor: async () => { db.comments = db.comments.filter((c) => c.mine !== false); return 'block'; },
+      listBlocks: async () => [],
+      unblock: async () => {},
     };
     app.profileStatus = 'unavailable'; app.authUserId = 'account-a'; app.onboardingDismissed = true;
     app.subscriptions = app.sources.map((s: { id: string }) => s.id); app.subscriptionsLoading = false;
-  }, otherQuestion);
+  }, options);
   await page.waitForTimeout(600);
 }
 
-test('authors can edit their review, question and answer in place', async ({ page }) => {
+const sectionOf = (page: Page) => page.getByRole('region', { name: /^댓글/ });
+const openSection = async (page: Page) => { const section = sectionOf(page); await section.getByRole('button', { name: /^댓글/ }).click(); return section; };
+/** 맨 아래 새 댓글 칸에 쓰고 등록한다. */
+async function post(section: Locator, body: string) {
+  const form = section.getByRole('form', { name: '댓글 남기기' });
+  await form.getByRole('textbox', { name: '댓글' }).fill(body);
+  await form.getByRole('button', { name: '등록' }).click();
+}
+
+test('write, reply, edit and delete with one input and a 등록 button', async ({ page }) => {
   await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  const reviewForm = section.getByRole('form', { name: '후기 남기기' });
-  await reviewForm.getByRole('radio', { name: '업무 만족 4점' }).click();
-  await reviewForm.getByRole('button', { name: '후기 남기기' }).click();
-  const review = section.getByRole('listitem').filter({ hasText: '내 후기' });
-  await review.getByRole('button', { name: '더 보기 메뉴' }).click();
-  await review.getByRole('button', { name: '수정하기' }).click();
-  const editReview = section.getByRole('form', { name: '후기 수정' });
-  await expect(editReview.getByRole('radio', { name: '업무 만족 4점' })).toHaveAttribute('aria-checked', 'true');
-  await editReview.getByRole('radio', { name: '업무 만족 5점' }).click();
-  await editReview.getByRole('button', { name: '수정 완료' }).click();
-  await expect(section.getByText('5.0').first()).toBeVisible();
-  await section.getByRole('button', { name: '질문하기' }).click();
-  await section.getByRole('textbox', { name: '질문하기' }).fill('원래 질문');
-  await section.getByRole('form', { name: '질문하기' }).getByRole('button', { name: '질문하기' }).click();
-  const question = section.getByRole('listitem').filter({ hasText: '원래 질문' });
-  await question.getByRole('button', { name: '더 보기 메뉴' }).first().click();
-  await question.getByRole('button', { name: '수정하기' }).click();
-  await expect(section.getByRole('button', { name: '답하기' })).toHaveCount(0);
-  await expect(section.getByRole('button', { name: '질문하기' })).toHaveCount(0);
-  await expect(section.getByRole('form', { name: '질문 수정' }).getByRole('button', { name: '취소' })).toBeVisible();
-  await question.getByRole('textbox', { name: '질문 수정' }).fill('고친 질문');
-  await section.getByRole('form', { name: '질문 수정' }).getByRole('button', { name: '수정 완료' }).click();
-  await expect(section.getByText('고친 질문')).toBeVisible();
-  const updatedQuestion = section.getByRole('listitem').filter({ hasText: '고친 질문' });
-  await updatedQuestion.getByRole('button', { name: '답하기' }).click();
-  await updatedQuestion.getByRole('textbox', { name: '답 남기기' }).fill('원래 답');
-  await updatedQuestion.getByRole('form', { name: '답 남기기' }).getByRole('button', { name: '답 남기기' }).click();
-  const reply = section.getByRole('listitem').filter({ hasText: '원래 답' }).last();
+  await expect(page.locator('section.qe')).toHaveCount(1);   // 상세에는 구역이 하나만 그려진다
+  const section = sectionOf(page);
+  const head = section.getByRole('button', { name: /^댓글/ });
+  await expect(head).toHaveAttribute('aria-expanded', 'false');   // 기본은 접힌 한 줄
+  await expect(head).toHaveText('댓글 0');
+  expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await head.click();
+  await expect(section.getByRole('textbox')).toHaveCount(1);
+  await expect(section.getByText(/후기|질문|별점|운영진|표시돼요/)).toHaveCount(0);
+  const form = section.getByRole('form', { name: '댓글 남기기' });
+  await expect(form.getByRole('textbox')).toHaveAttribute('placeholder', '익명으로 댓글을 남겨 보세요');
+  await expect(form.getByRole('button', { name: '등록' })).toBeDisabled();
+  expect((await form.getByRole('button', { name: '등록' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  await post(section, '서류는 언제까지 내나요?');
+  await expect(section.getByRole('listitem').filter({ hasText: '서류는' })).toContainText('익명 1');
+  await expect(form.getByRole('textbox')).toHaveValue('');
+  await expect(head).toHaveText('댓글 1');
+
+  const item = section.getByRole('listitem').filter({ hasText: '서류는' });
+  await item.getByRole('button', { name: '답글 달기' }).click();
+  await item.getByRole('textbox', { name: '답글' }).fill('금요일까지예요');
+  await item.getByRole('form', { name: '답글 남기기' }).getByRole('button', { name: '등록' }).click();
+  await expect(section.getByText('금요일까지예요')).toBeVisible();
+  await expect(head).toHaveText('댓글 2');
+
+  const reply = section.getByRole('list', { name: '답글' }).getByRole('listitem').filter({ hasText: '금요일' });
   await reply.getByRole('button', { name: '더 보기 메뉴' }).click();
-  await reply.getByRole('button', { name: '수정하기' }).click();
-  await reply.getByRole('textbox', { name: '답 수정' }).fill('고친 답');
-  await section.getByRole('form', { name: '답 수정' }).getByRole('button', { name: '수정 완료' }).click();
-  await expect(section.getByText('고친 답')).toBeVisible();
+  await reply.getByRole('button', { name: '고치기' }).click();
+  await section.getByRole('textbox', { name: '답글 수정' }).fill('목요일까지예요');
+  await section.getByRole('button', { name: '수정 완료' }).click();
+  await expect(section.getByText('목요일까지예요')).toBeVisible();
+
+  const edited = section.getByRole('list', { name: '답글' }).getByRole('listitem').filter({ hasText: '목요일' });
+  await edited.getByRole('button', { name: '더 보기 메뉴' }).click();
+  await edited.getByRole('button', { name: '지우기' }).click();
+  await expect(edited.getByText('이 답글을 지울까요?')).toBeVisible();
+  await edited.getByRole('group', { name: '지우기' }).getByRole('button', { name: '지우기' }).click();
+  await expect(section.getByText('목요일까지예요')).toHaveCount(0);
+  await expect(head).toHaveText('댓글 1');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('nothing overflows at 360px, even with a long unbroken comment', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await setup(page);
+  const section = await openSection(page);
+  await post(section, '가'.repeat(400));
+  await expect(section.getByRole('listitem')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const box = (await section.getByRole('listitem').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+});
+
+test('club posts tell the writer how they appear, and mention operators only when there are some', async ({ page }) => {
+  await setup(page, { viewerRole: 'writer', hasOperator: true });
+  const section = await openSection(page);
+  await expect(section.getByText('운영진을 포함해 로그인한 누구나 볼 수 있어요')).toBeVisible();
+  const form = section.getByRole('form', { name: '댓글 남기기' });
+  await expect(form.getByText('글쓴이로 표시돼요')).toBeVisible();   // 쓰기 전에 알린다
+  await post(section, '제가 올렸어요');
+  const item = section.getByRole('listitem').filter({ hasText: '제가 올렸어요' });
+  await expect(item).toContainText('글쓴이');
+  await item.getByRole('button', { name: '답글 달기' }).click();
+  await expect(item.getByRole('form', { name: '답글 남기기' }).getByText('글쓴이로 표시돼요')).toBeVisible();
+});
+
+test('report takes three clicks from the card menu and block hides the author', async ({ page }) => {
+  await setup(page, { other: true });
+  await page.getByRole('button', { name: '댓글 1' }).click();
+  const card = page.getByRole('listitem').filter({ hasText: '면접은 언제인가요?' });
+  const more = card.getByRole('button', { name: '더 보기 메뉴' });
+  const box = (await more.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  const reports = () => page.evaluate(() => (window as unknown as { qdb: { reports: string[] } }).qdb.reports);
+  await more.click();
+  await card.getByRole('button', { name: '신고하기' }).click();
+  const confirmation = card.getByRole('group', { name: '신고하기' });
+  await expect(confirmation.getByText('이 댓글을 신고할까요?')).toBeVisible();
+  expect(await reports()).toEqual([]);
+  await confirmation.getByRole('button', { name: '신고하기' }).click();
+  await expect.poll(reports).toEqual(['other']);
+  await more.click();
+  await card.getByRole('button', { name: '차단하기' }).click();
+  await expect(card.getByText('이 공지에서 이 작성자를 차단할까요?')).toBeVisible();
+  await card.getByRole('group', { name: '차단하기' }).getByRole('button', { name: '차단하기' }).click();
+  await expect(card).toHaveCount(0);
+});
+
+test('a failed post keeps what was typed', async ({ page }) => {
+  await setup(page);
+  const section = await openSection(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.createComment = async () => { throw new Error('qe_rate_limited'); };
+  });
+  await post(section, '세 번째 댓글');
+  await expect(page.getByText('너무 빨라요. 잠시 뒤에 다시 해 주세요')).toBeVisible();
+  await expect(section.getByRole('textbox', { name: '댓글' })).toHaveValue('세 번째 댓글');
 });
 
 test('blocked authors can be listed and unblocked from settings', async ({ page }) => {
@@ -98,7 +171,7 @@ test('blocked authors can be listed and unblocked from settings', async ({ page 
   }
   await unblock.click();
   await expect(pageBody.getByText('차단한 작성자가 없어요')).toBeVisible();
-  await expect(pageBody.getByText('차단을 해제하면 이 작성자의 글이 다시 보여요')).toHaveCount(0);
+  await expect(pageBody.getByText('차단은 그 공지에서만, 운영진은 그 동아리에서만 적용돼요')).toHaveCount(0);
 });
 
 test('reopening settings waits for an in-flight unblock', async ({ page }) => {
@@ -125,32 +198,23 @@ test('reopening settings waits for an in-flight unblock', async ({ page }) => {
 
 test('a failed edit preserves the input and can be retried', async ({ page }) => {
   await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '질문하기' }).click();
-  await section.getByRole('textbox', { name: '질문하기' }).fill('원래 질문');
-  await section.getByRole('form', { name: '질문하기' }).getByRole('button', { name: '질문하기' }).click();
-  await expect(section.getByText('원래 질문')).toBeVisible();
+  const section = await openSection(page);
+  await post(section, '원래 댓글');
+  await expect(section.getByText('원래 댓글')).toBeVisible();
   await page.evaluate(() => {
     const app = (document.querySelector('notice-app') as unknown as App).controller;
-    const db = (window as unknown as { qdb: { questions: { id: string; body: string }[] } }).qdb;
-    const listQuestions = app.qeApiOverride.listQuestions;
+    const db = (window as unknown as { qdb: { comments: { body: string }[] } }).qdb;
+    const listComments = app.qeApiOverride.listComments;
     let failed = false;
-    app.qeApiOverride.listQuestions = () => failed ? Promise.reject(new Error('read failed')) : listQuestions();
-    app.qeApiOverride.editQuestion = (_id: string, body: string) => {
-      if (failed) {
-        db.questions[0].body = body;
-        failed = false;
-        return Promise.resolve();
-      }
-      return new Promise<void>((_resolve, reject) => {
-        app.failEdit = () => { failed = true; reject(new Error('write failed')); };
-      });
+    app.qeApiOverride.listComments = () => failed ? Promise.reject(new Error('read failed')) : listComments();
+    app.qeApiOverride.editComment = (_id: string, body: string) => {
+      if (failed) { db.comments[0].body = body; failed = false; return Promise.resolve(); }
+      return new Promise<void>((_resolve, reject) => { app.failEdit = () => { failed = true; reject(new Error('write failed')); }; });
     };
   });
   await section.getByRole('button', { name: '더 보기 메뉴' }).click();
-  await section.getByRole('button', { name: '수정하기' }).click();
-  const input = section.getByRole('textbox', { name: '질문 수정' });
+  await section.getByRole('button', { name: '고치기' }).click();
+  const input = section.getByRole('textbox', { name: '댓글 수정' });
   const submit = section.getByRole('button', { name: '수정 완료' });
   await input.fill('입력한 수정 내용');
   await submit.click();
@@ -185,185 +249,51 @@ test('a late block list from the previous account is discarded', async ({ page }
   await expect(page.locator('platform-settings-screen').getByText('차단한 작성자 1')).toHaveCount(0);
 });
 
-test('empty state, leave a star-only review, ask a question and answer it', async ({ page }) => {
+test('stale comment models cannot mutate after an account or epoch change, and the form remounts', async ({ page }) => {
   await setup(page);
-  await expect(page.locator('section.qe')).toHaveCount(1);   // 상세에는 구역이 하나만 그려진다
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  const head = section.getByRole('button', { name: /^질문·후기/ });
-  await expect(head).toHaveAttribute('aria-expanded', 'false');   // 기본은 접힌 한 줄
-  await expect(head).toHaveText('질문·후기');
-  expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await head.click();
-  await expect(section.getByText('아직 글이 없어요')).toBeVisible();   // 빈 방처럼 보이지 않게 안내
-  await expect(section.getByText(/이름은 보이지 않아요/)).toHaveCount(0);   // 안내는 글 쓰는 칸 아래에만
-  const buttons = section.getByRole('button', { name: /^(질문하기|후기 남기기)$/ });
-  await expect(buttons).toHaveText(['질문하기', '후기 남기기']);
-  expect((await buttons.nth(0).boundingBox())!.height).toBe((await buttons.nth(1).boundingBox())!.height);
-  await buttons.nth(0).click();   // 1번으로 폼이 열린다
-  const askForm = section.getByRole('form', { name: '질문하기' });
-  await expect(askForm.getByText(/이름은 보이지 않아요/)).toBeVisible();
-  await askForm.getByRole('button', { name: '닫기' }).click();
-  await expect(askForm).toHaveCount(0);
-  await expect(section.getByText('아직 글이 없어요')).toBeVisible();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  const form = section.getByRole('form', { name: '후기 남기기' });
-  await expect(section.getByText(/이름은 보이지 않아요/)).toHaveCount(1);
-  await expect(form.getByText(/이름은 보이지 않아요/)).toBeVisible();
-  await expect(form.getByRole('button', { name: '후기 남기기' })).toBeDisabled();   // 별점이 필요하다
-  await form.getByRole('radio', { name: '업무 만족 4점' }).click();
-  await form.getByRole('button', { name: '후기 남기기' }).click();   // 별점만으로 끝: 클릭 2번
-  await expect(section.getByText('후기 1개')).toBeVisible();
-  await expect(section.getByText('4.0').first()).toBeVisible();
-  await expect(section.getByText('내 후기')).toBeVisible();
-  const review = section.getByRole('listitem').filter({ hasText: '내 후기' });
-  expect((await review.boundingBox())!.height).toBeLessThan(70);
-  await head.click();
-  await expect(head).toHaveAccessibleName('질문·후기 후기 1');
-  await head.click();
-  await expect(section.getByRole('button', { name: '후기 남기기' })).toHaveCount(0);   // 이미 남겼다
-
-  await section.getByRole('button', { name: '질문하기' }).click();
-  await section.getByRole('textbox', { name: '질문하기' }).fill('서류는 언제까지 내나요?');
-  await section.getByRole('button', { name: '질문하기' }).last().click();
-  await expect(section.getByText('서류는 언제까지 내나요?')).toBeVisible();
-  await section.getByRole('button', { name: '답하기' }).click();
-  await section.getByRole('textbox', { name: '답 남기기' }).fill('금요일까지예요');
-  await section.getByRole('button', { name: '답 남기기' }).last().click();
-  await expect(section.getByText('금요일까지예요')).toBeVisible();
-  await head.click();
-  await expect(head).toHaveAccessibleName('질문·후기 후기 1 · 질문 1');
-  await head.click();
-  await review.getByRole('button', { name: '더 보기 메뉴' }).click();
-  await review.getByRole('button', { name: '지우기' }).click();
-  await expect(review.getByText('이 후기를 지울까요?')).toBeVisible();
-  await review.getByRole('group', { name: '지우기' }).getByRole('button', { name: '지우기' }).click();
-  await expect(review).toHaveCount(0);
-});
-
-test('click budget: report takes three clicks from the card menu through confirmation', async ({ page }) => {
-  await setup(page, true);
-  const head = page.getByRole('button', { name: '질문·후기 질문 1' });
-  await head.click();
-  const card = page.getByRole('listitem').filter({ hasText: '면접은 언제인가요?' });
-  const more = card.getByRole('button', { name: '더 보기 메뉴' });
-  const box = (await more.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(44);
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  const reports = () => page.evaluate(() => (window as unknown as { qdb: { reports: string[] } }).qdb.reports);
-  await expect(card.getByRole('button', { name: '신고하기' })).toHaveCount(0);
-  await more.click(); // 카드의 ⋯ 메뉴를 여는 클릭이 추가됐다.
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(card.getByRole('button', { name: '차단하기' })).toBeVisible();
-  await card.getByRole('button', { name: '신고하기' }).click();
-  const confirmation = card.getByRole('group', { name: '신고하기' });
-  await expect(confirmation.getByText('이 질문을 신고할까요?')).toBeVisible();
-  expect(await reports()).toEqual([]);
-  await confirmation.getByRole('button', { name: '신고하기' }).click();
-  await expect.poll(reports).toEqual(['other']);
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-});
-
-test('draft survives closing the review form', async ({ page }) => {
-  await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  const form = section.getByRole('form', { name: '후기 남기기' });
-  await form.getByRole('radio', { name: '업무 만족 5점' }).click();
-  await form.getByRole('button', { name: '닫기' }).click();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  await expect(section.getByRole('form', { name: '후기 남기기' }).getByRole('radio', { name: '업무 만족 5점' })).toHaveAttribute('aria-checked', 'true');
-});
-
-test('"더 보기" only appears on long review bodies; star-only review has one submit button', async ({ page }) => {
-  await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  const form = section.getByRole('form', { name: '후기 남기기' });
-  await expect(form.getByText('필수')).toBeVisible();
-  await expect(form.getByRole('button', { name: '후기 남기기' })).toHaveCount(1);   // 접힌 상태에서도 제출 단추는 하나
-  const more = form.getByRole('button', { name: '더 남기기 (선택)' });
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await more.click();
-  await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(form.getByRole('textbox')).toBeVisible();
-  await expect(form.getByRole('button', { name: '후기 남기기' })).toHaveCount(1);   // 펼쳐도 하나
-  await form.getByRole('radio', { name: '업무 만족 4점' }).click();
-  await form.getByRole('textbox').fill('짧은 후기예요');
-  await more.click();
-  await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect(form.getByRole('textbox')).toBeHidden();
-  await form.getByRole('button', { name: '후기 남기기' }).click();
-  await expect(section.getByText('짧은 후기예요')).toBeVisible();
-  await expect(section.getByRole('button', { name: '더 보기', exact: true })).toHaveCount(0);   // 짧은 글에는 없다
-});
-
-test('a long review body is clamped and "더 보기" expands it', async ({ page }) => {
-  await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '후기 남기기' }).first().click();
-  const form = section.getByRole('form', { name: '후기 남기기' });
-  await form.getByRole('radio', { name: '업무 만족 4점' }).click();
-  await form.getByRole('button', { name: /더 남기기/ }).click();
-  await form.getByRole('textbox').fill('아주 긴 후기예요. '.repeat(30));
-  await form.getByRole('button', { name: '후기 남기기' }).click();
-  const more = section.getByRole('button', { name: '더 보기', exact: true });
-  await expect(more).toBeVisible();
-  await more.click();
-  await expect(section.getByRole('button', { name: '접기' })).toBeVisible();
-});
-
-test('click budget: review is 4 clicks with no typing, question is 3 clicks plus typing', async ({ page }) => {
-  await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  let clicks = 0;
-  const click = async (locator: ReturnType<typeof section.locator>) => { await locator.click(); clicks += 1; };
-  await click(section.getByRole('button', { name: /^질문·후기/ }));                                  // 1 펼치기
-  await click(section.getByRole('button', { name: '후기 남기기' }).first());                          // 2
-  const form = section.getByRole('form', { name: '후기 남기기' });
-  await click(form.getByRole('radio', { name: '업무 만족 4점' }));                                    // 3 별점
-  await click(form.getByRole('button', { name: '후기 남기기' }));                                     // 4 남기기
-  await expect(section.getByText('후기 1개')).toBeVisible();
-  expect(clicks).toBeLessThanOrEqual(4);
-
-  clicks = 0;   // 질문: 이미 펼친 구역에서 질문하기 1 -> 입력 -> 보내기 1 (펼치기까지 3번)
-  await click(section.getByRole('button', { name: '질문하기' }));
-  await section.getByRole('textbox', { name: '질문하기' }).fill('서류는 언제까지 내나요?');
-  await click(section.getByRole('button', { name: '질문하기' }).last());
-  await expect(section.getByText('서류는 언제까지 내나요?')).toBeVisible();
-  expect(clicks + 1).toBeLessThanOrEqual(3);
-});
-
-test('stale question models cannot mutate after an account or epoch change, and the form remounts', async ({ page }) => {
-  await setup(page);
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  await section.getByRole('button', { name: /^질문·후기/ }).click();
-  await section.getByRole('button', { name: '질문하기' }).click();
-  await section.getByRole('textbox', { name: '질문하기' }).fill('계정 A의 글');
+  const section = await openSection(page);
+  await section.getByRole('textbox', { name: '댓글' }).fill('계정 A의 글');
   const result = await page.evaluate(async () => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
     const id = controller.openedId ?? controller.selectedId;
     const old = controller.questionsModel({ id });
     let calls = 0;
     const mutate = async () => { calls++; return 'new-id'; };
-    Object.assign(controller.qeApiOverride, { createQuestion: mutate, createExperience: mutate, editQuestion: mutate, editExperience: mutate, deletePost: mutate, report: mutate, blockAuthor: mutate, unblock: mutate });
+    Object.assign(controller.qeApiOverride, { createComment: mutate, editComment: mutate, deletePost: mutate, report: mutate, blockAuthor: mutate, unblock: mutate });
     const oldBlocks = controller.questionBlocksModel();
-    const writes = () => Promise.all([old.ask('질문'), old.review({ satisfaction: 5 }), old.editQuestion('p', '수정'), old.editReview('p', { satisfaction: 4 }), old.remove('p'), old.report('p'), old.block('p'), oldBlocks.unblock('b')]);
+    const writes = () => Promise.all([old.write('댓글'), old.edit('p', '수정'), old.remove('p'), old.report('p'), old.block('p'), oldBlocks.unblock('b')]);
     controller.subscriptionsEpoch++;
     const changedEpoch = await writes();
     controller.subscriptionsEpoch--;
     controller.authUserId = 'account-b';
     const changedUser = await writes();
+    controller.requestUpdate();
     return { calls, changedEpoch, changedUser };
   });
-  expect(result).toEqual({ calls: 0, changedEpoch: Array(8).fill(false), changedUser: Array(8).fill(false) });
-  await expect(section.getByRole('button', { name: /^질문·후기/ })).toHaveAttribute('aria-expanded', 'false');
+  expect(result).toEqual({ calls: 0, changedEpoch: Array(6).fill(false), changedUser: Array(6).fill(false) });
+  await expect(section.getByRole('button', { name: /^댓글/ })).toHaveAttribute('aria-expanded', 'false');
   await expect(section.getByRole('textbox')).toHaveCount(0);
 });
 
-test('the shared account epoch reset clears an in-flight question write and discards its completion', async ({ page }) => {
+test('a late comment list from the previous account is never shown', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    const id = app.openedId ?? app.selectedId;
+    let finish!: (data: unknown) => void;
+    app.qeApiOverride.listComments = () => new Promise((resolve) => { finish = resolve; });
+    void app.loadQuestions(id);
+    app.advanceAccountEpoch(); app.authUserId = 'account-b';
+    app.qeApiOverride.listComments = async () => ({ open: true, viewerRole: null, hasOperator: false, comments: [] });
+    app.requestUpdate();
+    finish({ open: true, viewerRole: 'writer', hasOperator: true, comments: [{ id: 'old', parentId: null, body: '계정 A의 댓글', anonNo: 1, role: null, createdAt: '', mine: true, hidden: false, detached: false }] });
+  });
+  const section = await openSection(page);
+  await expect(section.getByRole('textbox', { name: '댓글' })).toBeVisible();
+  await expect(section.getByText(/계정 A의 댓글|글쓴이로|운영진/)).toHaveCount(0);
+});
+
+test('the shared account epoch reset clears an in-flight comment write and discards its completion', async ({ page }) => {
   await setup(page);
   const result = await page.evaluate(async () => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
@@ -371,11 +301,11 @@ test('the shared account epoch reset clears an in-flight question write and disc
     let finish!: (id: string) => void;
     const response = new Promise<string>((resolve) => { finish = resolve; });
     let signal: AbortSignal | undefined;
-    controller.qeApiOverride.createQuestion = (_id: string, _body: string, _parent: string | undefined, guard: { signal: AbortSignal }) => {
+    controller.qeApiOverride.createComment = (_id: string, _body: string, _parent: string | undefined, guard: { signal: AbortSignal }) => {
       signal = guard.signal;
       return response;
     };
-    const pending = controller.questionsModel({ id }).ask('질문');
+    const pending = controller.questionsModel({ id }).write('댓글');
     const busyBefore = controller.qeBusy;
     const epochBefore = controller.subscriptionsEpoch;
     controller.advanceAccountEpoch();
@@ -386,55 +316,153 @@ test('the shared account epoch reset clears an in-flight question write and disc
   expect(result).toEqual({ busyBefore: true, reset: [1, false, 0, null, true], result: false, busyAfter: false, countAfter: 0 });
 });
 
-test('reading an existing review clears only its own draft', async ({ page }) => {
+test('a web build ahead of the database hides the comment section', async ({ page }) => {
   await setup(page);
-  await page.getByRole('button', { name: /^질문·후기/ }).click();
-  const keys = await page.evaluate(() => {
-    const controller = (document.querySelector('notice-app') as unknown as App).controller;
-    const id = controller.openedId ?? controller.selectedId;
-    const keys = [`qe-draft:account-a:${id}`, `qe-draft:account-b:${id}`, 'qe-draft:account-a:another-notice'];
-    for (const key of keys) localStorage.setItem(key, JSON.stringify({ satisfaction: 3 }));
-    (window as unknown as { qdb: { reviews: unknown[] } }).qdb.reviews.push({ id: 'r1', satisfaction: 4 });
-    controller.questionsModel({ id }).load();
-    return keys;
-  });
-  await expect(page.getByText('내 후기')).toBeVisible();
-  expect(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key) !== null), keys)).toEqual([false, true, true]);
-});
-
-test('schema cache errors leave the feature available to retry on the next notice', async ({ page }) => {
-  await setup(page);
-  const result = await page.evaluate(async () => {
-    const controller = (document.querySelector('notice-app') as unknown as App).controller;
-    const id = controller.openedId ?? controller.selectedId;
-    let calls = 0;
-    controller.qeApiOverride.listQuestions = async () => {
-      if (++calls === 1) throw { code: 'PGRST202' };
-      return [];
-    };
-    controller.loadQuestions(id);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const failed = controller.qeState.status;
-    const unavailable = controller.qeUnavailable;
-    controller.loadQuestions('next-notice');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    return { failed, unavailable, next: controller.qeState.status };
-  });
-  expect(result).toEqual({ failed: 'failed', unavailable: false, next: 'ready' });
-});
-
-test('a detached reply appears below the unavailable-question message and has no reply button', async ({ page }) => {
-  await setup(page);
-  await page.getByRole('button', { name: /^질문·후기/ }).click();
   await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
-    const id = controller.openedId ?? controller.selectedId;
-    (window as unknown as { qdb: { questions: unknown[] } }).qdb.questions.push({ id: 'detached', body: '남아 있는 답변', detached: true });
-    controller.questionsModel({ id }).load();
+    controller.qeApiOverride.listComments = async () => { throw { code: 'PGRST202' }; };
+    controller.loadQuestions('next-notice');
   });
-  const section = page.getByRole('region', { name: /질문·후기/ });
-  const replies = section.getByRole('list', { name: '답변' });
-  await expect(replies).toContainText('남아 있는 답변');
-  await expect(replies.locator('xpath=preceding-sibling::p')).toHaveText('원래 질문을 볼 수 없어요');
-  await expect(section.getByRole('button', { name: '답하기' })).toHaveCount(0);
+  await expect(sectionOf(page)).toHaveCount(0);
+});
+
+test('a detached reply appears below the unavailable-comment message and has no reply button', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    (window as unknown as { qdb: { comments: unknown[] } }).qdb.comments.push({ id: 'detached', body: '남아 있는 답글', detached: true });
+  });
+  const section = await openSection(page);
+  await page.evaluate(() => {
+    const controller = (document.querySelector('notice-app') as unknown as App).controller;
+    controller.loadQuestions(controller.openedId ?? controller.selectedId);
+  });
+  const replies = section.getByRole('list', { name: '답글' });
+  await expect(replies).toContainText('남아 있는 답글');
+  await expect(replies.locator('xpath=preceding-sibling::p')).toHaveText('원래 댓글을 볼 수 없어요');
+  await expect(section.getByRole('button', { name: '답글 달기' })).toHaveCount(0);
+});
+
+test('an ended operator only gets 지우기 on an 운영진 comment', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    (window as unknown as { qdb: { comments: unknown[] } }).qdb.comments.push({ id: 'op', body: '예전 안내', role: 'operator' });
+  });
+  const section = await openSection(page);
+  await page.evaluate(() => {
+    const controller = (document.querySelector('notice-app') as unknown as App).controller;
+    controller.loadQuestions(controller.openedId ?? controller.selectedId);
+  });
+  await section.getByRole('listitem').filter({ hasText: '예전 안내' }).getByRole('button', { name: '더 보기 메뉴' }).click();
+  await expect(section.getByRole('button', { name: '지우기' })).toBeVisible();
+  await expect(section.getByRole('button', { name: '고치기' })).toHaveCount(0);
+});
+
+/** 연결이 끊긴 것처럼 쓰기와 읽기를 모두 실패시킨다. */
+const goOffline = (page: Page) => page.evaluate(() => {
+  const api = (document.querySelector('notice-app') as unknown as App).controller.qeApiOverride;
+  const db = (window as unknown as { qdb: { reads: number } }).qdb;
+  const fail = async () => { throw { message: 'TypeError: Failed to fetch', code: '' }; };
+  api.listComments = async () => { db.reads++; return fail(); };
+  api.createComment = fail;
+  api.editComment = fail;
+});
+const reads = (page: Page) => page.evaluate(() => (window as unknown as { qdb: { reads: number } }).qdb.reads);
+
+test('offline: a comment, a reply and an edit keep their input, and nothing is read again', async ({ page }) => {
+  await setup(page);
+  const section = await openSection(page);
+  await post(section, '먼저 쓴 댓글');
+  const item = section.getByRole('listitem').filter({ hasText: '먼저 쓴 댓글' });
+  await expect(item).toBeVisible();
+  await goOffline(page);
+  const before = await reads(page);
+  await post(section, '새 댓글 초안');
+  await expect(page.getByText('잠시 뒤에 다시 시도해 주세요')).toBeVisible();
+  await expect(section.getByRole('form', { name: '댓글 남기기' }).getByRole('textbox')).toHaveValue('새 댓글 초안');
+  await item.getByRole('button', { name: '답글 달기' }).click();
+  await item.getByRole('textbox', { name: '답글' }).fill('답글 초안');
+  await item.getByRole('form', { name: '답글 남기기' }).getByRole('button', { name: '등록' }).click();
+  await expect(item.getByRole('textbox', { name: '답글' })).toHaveValue('답글 초안');
+  await item.getByRole('button', { name: '닫기' }).click();
+  await item.getByRole('button', { name: '더 보기 메뉴' }).click();
+  await item.getByRole('button', { name: '고치기' }).click();
+  await section.getByRole('textbox', { name: '댓글 수정' }).fill('고친 초안');
+  await section.getByRole('button', { name: '수정 완료' }).click();
+  await expect(section.getByRole('textbox', { name: '댓글 수정' })).toHaveValue('고친 초안');
+  expect(await reads(page)).toBe(before);
+});
+
+test('a failed re-read keeps the loaded comments and the typed text', async ({ page }) => {
+  await setup(page, { other: true });
+  const section = await openSection(page);
+  await section.getByRole('textbox', { name: '댓글' }).fill('남겨 둘 글');
+  await goOffline(page);
+  await page.evaluate(() => {
+    const controller = (document.querySelector('notice-app') as unknown as App).controller;
+    controller.loadQuestions(controller.openedId ?? controller.selectedId);
+  });
+  await expect(section.getByText('면접은 언제인가요?')).toBeVisible();
+  await expect(section.getByRole('textbox', { name: '댓글' })).toHaveValue('남겨 둘 글');
+});
+
+test('a label that appeared meanwhile is announced first, and the same text goes on the next press', async ({ page }) => {
+  await setup(page);
+  const section = await openSection(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    const api = app.qeApiOverride, list = api.listComments, create = api.createComment;
+    const shown: unknown[] = [];
+    app.shownRoles = shown;
+    api.createComment = async (...args: unknown[]) => {
+      shown.push(args[4]);
+      if (args[4] !== 'operator') throw { message: 'qe_role_changed', code: 'P0001' };
+      return create(args[0], args[1], args[2]);
+    };
+    api.listComments = async () => ({ ...await list(), viewerRole: shown.length ? 'operator' : null });
+  });
+  await post(section, '모임은 수요일이에요');
+  const form = section.getByRole('form', { name: '댓글 남기기' });
+  await expect(form.getByText('운영진으로 표시돼요')).toBeVisible();
+  await expect(form.getByRole('textbox')).toHaveValue('모임은 수요일이에요');
+  await form.getByRole('button', { name: '등록' }).click();
+  await expect(form.getByRole('textbox')).toHaveValue('');
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).controller.shownRoles)).toEqual([null, 'operator']);
+});
+
+test('a removed comment leaves a nameless place above other replies', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.listComments = async () => ({ open: true, viewerRole: null, hasOperator: false, comments: [
+      { id: 'gone', parentId: null, body: '', anonNo: null, role: null, createdAt: '', mine: false, hidden: false, detached: false, removed: 'deleted' },
+      { id: 'r', parentId: 'gone', body: '남의 답글', anonNo: 2, role: null, createdAt: '', mine: false, hidden: false, detached: false },
+    ] });
+    app.loadQuestions(app.openedId ?? app.selectedId);
+  });
+  const section = sectionOf(page);
+  await expect(section.getByRole('button', { name: '댓글 1', exact: true })).toBeVisible();
+  await section.getByRole('button', { name: /^댓글/ }).click();
+  await expect(section.getByText('지운 댓글이에요')).toBeVisible();
+  await expect(section.getByRole('list', { name: '답글' })).toContainText('남의 답글');
+  await expect(section.getByText(/익명 1/)).toHaveCount(0);
+  await expect(section.getByRole('button', { name: '답글 달기' })).toHaveCount(0);
+  await expect(section.getByRole('button', { name: '더 보기 메뉴' })).toHaveCount(1);   // 답글의 것만
+});
+
+test('a blocked row says where it applies', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = (document.querySelector('notice-app') as unknown as App).controller;
+    app.qeApiOverride.listBlocks = async () => [{ id: 'b', createdAt: '2026-11-20T03:00:00Z', label: '패거리' }];
+    app.openSettings('blocks');
+  });
+  await expect(page.locator('platform-settings-screen').getByText('패거리 · 차단한 날 · 2026년 11월 20일')).toBeVisible();
+});
+
+test('review drafts left by the removed screen are cleared on start', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => { localStorage.setItem('qe-draft:account-a:school/1', '{"body":"예전 초안"}'); localStorage.setItem('keep-me', '1'); });
+  await page.reload();
+  await page.locator('notice-rows-screen a.row').first().waitFor();
+  expect(await page.evaluate(() => [localStorage.getItem('qe-draft:account-a:school/1'), localStorage.getItem('keep-me')])).toEqual([null, '1']);
 });

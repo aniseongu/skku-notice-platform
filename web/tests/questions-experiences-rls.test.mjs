@@ -11,16 +11,12 @@ const sameTitle = 'school/3';
 const tables = ['qe_series', 'qe_notice_series', 'qe_question_aliases', 'qe_posts', 'qe_reports', 'qe_actions', 'qe_blocks'];
 const migrationDir = new URL('../../supabase/migrations/', import.meta.url);
 const readMigration = (name) => readFile(new URL(name, migrationDir), 'utf8');
-const migrations = await Promise.all([
-  '20261107030000_public_notices.sql',
-  '20261119100000_team_recruit.sql',
-  '20261121100000_questions_experiences.sql',
-].map(readMigration));
+const commentsMigration = await readMigration('20261225100000_notice_comments.sql');
 
-async function setup(t, allMigrations = false) {
+// 모든 시험은 마지막 스키마에서 돈다. migration 전체 적용은 한 번만 하고 그 사본을 연다.
+const snapshot = (async () => {
   const db = new PGlite();
   await installStorageFixture(db);
-  t.after(() => db.close());
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -33,10 +29,7 @@ async function setup(t, allMigrations = false) {
     $$;
     insert into auth.users values ('${A}'), ('${B}'), ('${C}');
   `);
-  const scripts = allMigrations
-    ? await Promise.all((await readdir(migrationDir)).filter((name) => name.endsWith('.sql')).sort().map(readMigration))
-    : migrations;
-  for (const migration of scripts) await db.exec(migration);
+  for (const name of (await readdir(migrationDir)).filter((file) => file.endsWith('.sql')).sort()) await db.exec(await readMigration(name));
   await db.exec(`
     insert into platform_sources(id,name,url) values
       ('school','학교 게시판','https://www.skku.edu/notice'),
@@ -46,7 +39,25 @@ async function setup(t, allMigrations = false) {
       ('${next}','external','2','데이터 실습 다음 기수','https://example.test/2','2026-11-02',now()),
       ('${sameTitle}','school','3','데이터 인턴','https://www.skku.edu/3','2026-11-03',now());
   `);
+  const dump = await db.dumpDataDir('none');
+  await db.close();
+  return dump;
+})();
+
+async function setup(t) {
+  const db = new PGlite({ loadDataDir: await snapshot });
+  t.after(() => db.close());
+  // 새 후기 쓰기는 닫혔다(notice-comments-db에서 거부를 확인). 닫기 전에 쓴 후기의 읽기·신고·삭제 규칙은 계속 지켜야 해서
+  // 여기서만 실행 권한을 다시 준다.
+  await db.exec('grant execute on function public.qe_create_experience(text, int, int, int, text, boolean) to authenticated');
   return db;
+}
+
+/** 분당 2개 제한은 notice-comments-db에서 본다. 여기서는 앞선 기록을 1분 밖으로 밀어 다른 규칙만 본다. */
+async function cool(db) {
+  const [{ role, user }] = await rows(db, `select current_user as role, current_setting('request.jwt.claim.sub', true) as "user"`);
+  if (role !== 'authenticated' || !user) return;
+  await db.exec(`reset role; update qe_actions set at = at - interval '61 seconds' where user_id = '${user}'; set role authenticated`);
 }
 
 async function as(db, user = '', role = 'authenticated') {
@@ -62,10 +73,14 @@ async function value(db, sql, args = []) {
   return (await rows(db, sql, args))[0].value;
 }
 
-const question = (db, body = '질문이에요', parent = null, target = notice) =>
-  value(db, 'select qe_create_question($1, $2, $3) as value', [target, body, parent]);
-const experience = (db, score = 5, target = notice, learning = null, difficulty = null, body = null, participated = false) =>
-  value(db, 'select qe_create_experience($1, $2, $3, $4, $5, $6) as value', [target, score, learning, difficulty, body, participated]);
+const question = async (db, body = '질문이에요', parent = null, target = notice) => {
+  await cool(db);
+  return value(db, 'select qe_create_question($1, $2, $3) as value', [target, body, parent]);
+};
+const experience = async (db, score = 5, target = notice, learning = null, difficulty = null, body = null, participated = false) => {
+  await cool(db);
+  return value(db, 'select qe_create_experience($1, $2, $3, $4, $5, $6) as value', [target, score, learning, difficulty, body, participated]);
+};
 const questions = (db, target = notice) => rows(db, 'select * from qe_list_questions($1)', [target]);
 const experiences = (db, target = notice) => value(db, 'select qe_list_experiences($1) as value', [target]);
 const report = (db, post) => db.query('select qe_report($1)', [post]);
@@ -78,7 +93,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
   await as(db, A);
   const id = await question(db);
   await db.exec('reset role');
-  await db.exec(migrations.at(-1));
+  await db.exec(commentsMigration);
   const flags = await rows(db, `
     select c.relname, c.relrowsecurity, count(p.oid)::int as policies
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -96,7 +111,7 @@ test('migration reapplication preserves data, RLS and RPC permissions', async (t
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and left(p.proname, 3) = 'qe_'
   `);
-  assert.equal(functions.length, 17);
+  assert.equal(functions.length, 25);
   for (const functionInfo of functions) {
     assert.equal(functionInfo.prosecdef, true, functionInfo.proname);
     assert.deepEqual(functionInfo.proconfig, ['search_path=""'], functionInfo.proname);
@@ -175,8 +190,12 @@ test('answers are one level and detached answers only reach their authors', asyn
   await as(db, C);
   assert.deepEqual(await questions(db), []);
   await rejects(question(db, '삭제된 질문에 답변', root), 'qe_parent_unavailable');
-  await rejects(report(db, reply), 'qe_not_available');
-  await rejects(block(db, reply), 'qe_not_available');
+  // 새 화면은 빈 자리 아래에 답글을 보여 주므로, 남의 답글은 신고하고 차단할 수 있다.
+  const shown = (await value(db, 'select qe_list_comments($1) as value', [notice])).comments;
+  assert.deepEqual(shown.map((c) => [c.id, c.removed ?? null, c.body]), [[root, 'deleted', ''], [reply, null, '답변']]);
+  await report(db, reply);
+  await block(db, reply);
+  assert.deepEqual((await value(db, 'select qe_list_comments($1) as value', [notice])).comments, []);
   await as(db, B);
   const [detached] = await questions(db);
   assert.deepEqual([detached.id, detached.parent_id, detached.detached, detached.mine], [reply, null, true, true]);
@@ -267,18 +286,23 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
   await experience(db, 1);
   const blockId = await block(db, root);
   const [savedBlock] = await rows(db, 'select * from qe_list_blocks()');
-  assert.deepEqual(Object.keys(savedBlock).sort(), ['created_at', 'id']);
+  assert.deepEqual(Object.keys(savedBlock).sort(), ['created_at', 'id', 'label']);
   assert.equal(savedBlock.id, blockId);
   assert.deepEqual(await rows(db, 'select * from team_list_blocks()'), []);
   assert.equal((await rows(db, 'select id from team_list_posts($1)', [notice]))[0].id, team);
   await db.query('select team_unblock($1)', [blockId]);
   assert.deepEqual(await questions(db), []);
+  // 댓글 차단은 평가로 번지지 않는다(다른 곳의 글이 함께 사라지면 같은 사람임이 드러난다). 평가는 따로 차단한다.
+  assert.deepEqual((await experiences(db)).satisfaction, { count: 2, average: 3 });
+  const reviewBlockId = await block(db, review);
+  assert.notEqual(reviewBlockId, blockId);
   assert.deepEqual((await experiences(db)).satisfaction, { count: 1, average: 1 });
   await rejects(report(db, review), 'qe_not_available');
   await rejects(question(db, '차단된 질문에 답변', root), 'qe_parent_unavailable');
   await as(db, A);
   assert.deepEqual(await rows(db, 'select * from qe_list_blocks()'), []);
   await db.query('select qe_unblock($1)', [blockId]);
+  await db.query('select qe_unblock($1)', [reviewBlockId]);
   assert.deepEqual((await experiences(db)).satisfaction, { count: 1, average: 5 });
   await as(db, C);
   assert.equal((await experiences(db)).count, 2);
@@ -288,6 +312,7 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
   const [{ id: teamBlockId }] = await rows(db, 'select id from team_list_blocks()');
   assert.notEqual(teamBlockId, blockId);
   await db.query('select qe_unblock($1)', [blockId]);
+  await db.query('select qe_unblock($1)', [reviewBlockId]);
   await db.query('select qe_unblock($1)', [teamBlockId]);
   assert.deepEqual(await rows(db, 'select * from qe_list_blocks()'), []);
   assert.deepEqual(await rows(db, 'select id from team_list_posts($1)', [notice]), []);
@@ -297,17 +322,22 @@ test('question and experience blocks are two-way, owner-controlled and isolated 
 
 test('frequency is account scoped and applies to both post kinds', async (t) => {
   const db = await setup(t);
+  const raw = (body = '댓글') => value(db, 'select qe_create_question($1, $2) as value', [notice, body]);
   await as(db, A);
-  await experience(db);
-  for (let index = 0; index < 9; index++) await question(db);
-  await rejects(question(db), 'qe_rate_limited');
+  await value(db, 'select qe_create_experience($1, 5) as value', [notice]);
+  const first = await raw();
+  await rejects(raw(), 'qe_rate_limited');
+  await rejects(value(db, 'select qe_create_experience($1, 5) as value', [next]), 'qe_rate_limited');
   await as(db, B);
-  await question(db);
+  await raw();
+  await as(db, A);
+  // 새 글이 아닌 동작까지 더해 분당 10개.
+  for (let index = 0; index < 8; index++) await db.query('select qe_edit($1, $2)', [first, '고침']);
+  await rejects(db.query('select qe_edit($1, $2)', [first, '고침']), 'qe_rate_limited');
   await db.exec(`reset role; update qe_actions set at = now() - interval '2 minutes' where user_id = '${A}'`);
   await as(db, A);
-  for (let index = 0; index < 10; index++) await question(db);
-  await db.exec("reset role; update qe_actions set at = now() - interval '2 minutes'");
-  await as(db, A);
+  // 하루 새 글 20개: 지금까지 2개, 18개를 더 쓰면 막힌다.
+  for (let index = 0; index < 18; index++) await question(db);
   await rejects(question(db), 'qe_rate_limited');
 });
 
@@ -470,7 +500,7 @@ test('account deletion removes authored posts without recycling anonymous number
 });
 
 test('scheduled purge RPC is service-only and cleans question records alongside team retention', async (t) => {
-  const db = await setup(t, true);
+  const db = await setup(t);
   await as(db, A);
   const root = await question(db);
   const review = await experience(db);
@@ -478,12 +508,14 @@ test('scheduled purge RPC is service-only and cleans question records alongside 
   await as(db, B);
   const child = await question(db, '답변', root);
   await as(db, A);
+  const lonely = await question(db, '답글 없는 댓글');
+  await remove(db, lonely);
   await remove(db, root);
   await assert.rejects(db.query('select purge_expired_data()'), { code: '42501' });
   await as(db, '', 'anon');
   await assert.rejects(db.query('select purge_expired_data()'), { code: '42501' });
   await db.exec('reset role');
-  await db.query("update qe_posts set deleted_at = now() - interval '31 days' where id = $1", [root]);
+  await db.query("update qe_posts set deleted_at = now() - interval '31 days' where id = any($1::uuid[])", [[root, lonely]]);
   await db.query("update qe_actions set at = now() - interval '3 days' where user_id = $1", [B]);
   await db.query("update team_posts set deleted_at = now() - interval '8 days' where id = $1", [team]);
   await as(db, '', 'service_role');
@@ -491,7 +523,11 @@ test('scheduled purge RPC is service-only and cleans question records alongside 
   assert.equal(result.qe, 1);
   assert.equal(result.team, 1);
   assert.equal(await value(db, 'select qe_purge() as value'), 0);
-  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id = $1', [child]), 0);
+  // 답글이 없는 댓글은 지우고, 있는 댓글은 본문·계정 없이 자리만 남겨 남의 답글을 지킨다.
+  await db.exec('reset role');
+  assert.deepEqual(await rows(db, 'select id, user_id, body from qe_posts where id = any($1::uuid[])', [[root, lonely]]), [{ id: root, user_id: null, body: '-' }]);
+  assert.equal(await value(db, 'select count(*)::int as value from qe_posts where id = $1', [child]), 1);
+  await as(db, '', 'service_role');
   assert.equal(await value(db, 'select count(*)::int as value from qe_actions where user_id = $1', [B]), 0);
   await as(db, C);
   assert.equal((await experiences(db)).posts[0].id, review);

@@ -184,6 +184,6 @@ export function inboxTime(at: number, now = Date.now()): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 }
 
-/** 내 질문에 답이 달린 알림이면 그 공지의 질문 구역으로, 팀원 모집 알림이면 팀원 모집 구역으로 간다. */
+/** 댓글 알림이면 그 공지의 댓글 구역으로, 팀원 모집 알림이면 팀원 모집 구역으로 간다. */
 export const focusOfItem = (item: Pick<InboxItem, 'focus'>): 'questions' | 'team' | null => item.focus === 'questions' || item.focus === 'team' ? item.focus : null;
 export const noticeIdOfItem = (item: Pick<InboxItem, 'noticeId'>): string | null => isNoticeId(item.noticeId) ? item.noticeId : null;

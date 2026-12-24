@@ -1593,14 +1593,14 @@ test('notifications page: this device and the device list, like the original set
   expect((await calls(page)).filter((c) => c[0] === 'remove')).toEqual([['remove', 'd2']]);
 });
 
-test('notifications page: the question-reply switch is one tap and sits between 이 기기 and 받을 게시판', async ({ page }) => {
+test('notifications page: the comment-reply switch is one tap and sits between 이 기기 and 받을 게시판', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true,
     refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies' });
   expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
-  const toggle = screen.getByRole('switch', { name: /내 질문에 답이 달리면 알려줘요/ });
+  const toggle = screen.getByRole('switch', { name: /내 댓글에 답글이 달리면 알려줘요/ });
   await toggle.scrollIntoViewIfNeeded();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -1638,7 +1638,7 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   // 팀 열만 없으면 그 줄만 숨고 질문 줄과 구역은 남는다.
   await withApp(page, { teamActivity: null });
   await expect(toggle).toHaveCount(0);
-  await expect(section.getByRole('switch', { name: /내 질문에 답이 달리면 알려줘요/ })).toHaveCount(1);
+  await expect(section.getByRole('switch', { name: /내 댓글에 답글이 달리면 알려줘요/ })).toHaveCount(1);
   // 둘 다 없으면 구역도 없다.
   await withApp(page, { questionReplies: null });
   await expect(screen.locator('h2.settings-head', { hasText: '내 활동' })).toHaveCount(0);
