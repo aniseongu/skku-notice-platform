@@ -42,7 +42,7 @@ import { EMPTY_PROFILE, loadProfile, saveProfile as storeProfile, type UserProfi
 import { initialDraft, missingRequired, savedDoubleAnswer, type Draft, type Step } from './onboarding-flow';
 import { note as pushNote, pushReport } from './push-diagnostics';
 import { createEnableChain, deviceEndpoint, disableDevicePush, inspectDevicePush, releaseDevicePush } from './platform-browser-push';
-import { localKey, setLocalOwner } from './local-scope.ts';
+import { localKey, setLocalOwner, clearLocalFor } from './local-scope.ts';
 import { isRememberedOnboarded, rememberOnboarded } from './onboarded-flag.ts';
 import type { Session, Subscription } from '@supabase/supabase-js';
 import { dropDuplicates, groupMates } from './dup-notices';
@@ -3292,7 +3292,8 @@ export class AppController extends Reactive {
       if (!isCurrent()) return;
       await authClient.auth.signOut({ scope: 'local' }).catch(() => undefined);
       if (storedSessionUserId() === userId) clearStoredSession();   // 지운 계정의 기록일 때만(다른 탭의 새 로그인은 건드리지 않는다)
-      this.showToast('계정과 저장된 정보를 모두 지웠어요');
+      clearLocalFor(userId); rememberOnboarded(userId, false);   // 로그아웃으로 주인이 바뀐 뒤에 지워야 화면이 다시 쓰지 않는다
+      this.showToast('계정을 삭제했어요');
     } catch (error) {
       this.accountError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.';
     } finally {
