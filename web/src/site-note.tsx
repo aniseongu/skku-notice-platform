@@ -6,7 +6,7 @@ const LINKS = {
   terms: { label: '이용약관', href: './terms.html' },
   privacy: { label: '개인정보 처리방침', href: './privacy.html', strong: true },
   // 처리방침 9번(문의와 개인정보 보호책임자). 로그인하지 않아도 문의할 곳을 찾을 수 있다.
-  contact: { label: '문의', href: './privacy.html#s9' },
+  contact: { label: '문의·신고', href: './privacy.html#s9' },
   source: { label: '오픈소스', href: 'https://github.com/aniseongu/skku-notice-platform', external: true },
 } as const;
 

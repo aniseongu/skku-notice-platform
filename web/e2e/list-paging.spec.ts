@@ -382,7 +382,7 @@ test('every list tab ends with the site note, once, with three 44px links', asyn
     await page.evaluate((name) => (document.querySelector('notice-app') as any).openTab(name), tab);
     await expect(note(page)).toHaveCount(1);
     await expect(note(page)).toContainText('성균관대 공식 서비스가 아닙니다');
-    await expect(note(page).locator('a')).toHaveText(['이용약관', '개인정보 처리방침', '문의']);
+    await expect(note(page).locator('a')).toHaveText(['이용약관', '개인정보 처리방침', '문의·신고']);
     for (const link of await note(page).locator('a').all()) expect((await link.boundingBox())!.height).toBe(44);
     const list = (await page.locator('main.list-pane .list').boundingBox())!;
     const box = (await note(page).boundingBox())!, pane = (await page.locator('main.list-pane').boundingBox())!;
@@ -414,7 +414,7 @@ test('the note stays below more, well apart, and a trip to the terms or a questi
   await expect(rows(page)).toHaveCount(60);
   await note(page).scrollIntoViewIfNeeded();
   const signedIn = await scrolledTo(page);
-  await note(page).getByRole('button', { name: '문의' }).click();
+  await note(page).getByRole('button', { name: '문의·신고' }).click();
   await expect(page).toHaveURL(/section=feedback/);
   await page.goBack();
   await expect(rows(page)).toHaveCount(60);
