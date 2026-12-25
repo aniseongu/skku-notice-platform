@@ -16,6 +16,8 @@ from urllib.robotparser import RobotFileParser
 
 from selectolax.lexbor import LexborHTMLParser
 
+from skku_notice import school_rest
+from skku_notice.fetch import _check_rest
 from skku_notice.model import Notice
 from skku_notice.parse import ParseError, parse_detail, parse_list
 
@@ -74,6 +76,8 @@ def _public_addresses(host: str) -> list[str]:
 
 def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = False) -> bytes:
     """Connect directly to a vetted IP while verifying the hostname's TLS certificate."""
+    url = f"https://{host}{target}"
+    _check_rest(url)
     address = _public_addresses(host)[0]
     try:
         with socket.create_connection((address, 443), timeout=10) as raw:
@@ -84,6 +88,7 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
                              "Connection: close\r\n\r\n".encode("ascii"))
                 response = http.client.HTTPResponse(conn)
                 response.begin()
+                school_rest.note_status(url, response.status, response.getheader("Retry-After"))
                 if response.status != 200:
                     raise BoardProbeError("page unavailable", http_status=response.status)
                 if image and not response.getheader("Content-Type", "").lower().startswith("image/"):

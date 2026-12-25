@@ -504,6 +504,7 @@ def test_download_limit_raises_only_when_asked(monkeypatch):
     assert fetch.MAX_IMAGE_BYTES >= 10 * 1024 * 1024
 
     class Resp:
+        status_code = 200
         headers = {"Content-Type": "image/webp", "Content-Length": str(fetch.MAX_IMAGE_BYTES + 1)}
 
         def raise_for_status(self):

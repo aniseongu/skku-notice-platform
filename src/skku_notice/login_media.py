@@ -8,8 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from skku_notice import skku_login
-from skku_notice.fetch import FetchError, ImageData, ImageTooLarge, _sniff_image_type
+from skku_notice import school_rest, skku_login
+from skku_notice.fetch import (
+    FetchError,
+    ImageData,
+    ImageTooLarge,
+    _check_rest,
+    _sniff_image_type,
+)
 
 LOGGER = logging.getLogger(__name__)
 BUCKET = "login-board-media"
@@ -88,7 +94,9 @@ class MediaSession(skku_login.Session):
             if not _allowed(url, self._media_hosts | {skku_login.LOGIN_HOST}):
                 raise FetchError("로그인 미디어 주소 거부")
             request = self._client.build_request("GET", url, headers={"Accept-Encoding": "identity"})
+            _check_rest(url)
             response = self._client.send(request, stream=stream)
+            school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
             if not response.is_redirect or not response.headers.get("location"):
                 if stream:
                     size = response.headers.get("content-length")
@@ -276,7 +284,8 @@ class Mirror:
 def mirror_collected_media(store, sources: list[dict]) -> None:
     """One optional stage after body collection, also retries previously unmirrored bodies."""
     try:
-        targets = [s for s in sources if s.get("auth") == "skku-login"]
+        targets = [s for s in sources
+                   if s.get("auth") == "skku-login" and not school_rest.resting(s["url"])]
         if not targets or _login_paused():
             return
         ids = [s["id"] for s in targets if re.fullmatch(r"[a-z0-9-]+", s["id"])]

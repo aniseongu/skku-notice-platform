@@ -19,11 +19,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from skku_notice import school_rest
 from skku_notice.fetch import (
+    BlockedError,
     FetchError,
     ImageData,
     ImageTooLarge,
     UnsafeURL,
+    _check_rest,
     _read_image_response,
     _validate_notice_url,
 )
@@ -88,7 +91,7 @@ class Session:
     def __init__(self, *, transport: httpx.BaseTransport | None = None, user_agent: str = "skku-notice-platform/0.1",
                  timeout: float = 20.0) -> None:
         self._pending_clear = False
-        self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=timeout,
+        self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=httpx.Timeout(timeout, connect=school_rest.CONNECT_TIMEOUT),
                                     follow_redirects=False, transport=transport)
 
     def close(self) -> None:
@@ -103,7 +106,10 @@ class Session:
             response = self._follow(url)
             if urlsplit(str(response.url)).hostname != LOGIN_HOST:
                 if response.status_code != 200:
-                    raise FetchError(f"{urlsplit(url).hostname}: HTTP {response.status_code}")
+                    message = f"{urlsplit(url).hostname}: HTTP {response.status_code}"
+                    if response.status_code in school_rest.REFUSED_STATUS:
+                        raise BlockedError(message, status=response.status_code)
+                    raise FetchError(message)
                 response.encoding = "utf-8"
                 if 'name="userpwd"' in response.text:
                     raise FetchError("로그인 화면이 돌아왔어요")
@@ -161,10 +167,18 @@ class Session:
 
     def _follow(self, url: str, hops: int = 8, *, stream: bool = False) -> httpx.Response:
         def request(target: str) -> httpx.Response:
+            _check_rest(target)
             if stream:
                 req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
-                return self._client.send(req, stream=True)
-            return self._client.get(target)
+                response = self._client.send(req, stream=True)
+            else:
+                response = self._client.get(target)
+            school_rest.note_status(target, response.status_code, response.headers.get("Retry-After"))
+            # 로그인 화면이 거절하면 그 뒤에 자격 증명을 보내지 않는다.
+            if response.status_code in school_rest.REFUSED_STATUS and urlsplit(target).hostname == LOGIN_HOST:
+                response.close()
+                raise BlockedError(f"{LOGIN_HOST}: HTTP {response.status_code}")
+            return response
 
         for _ in range(hops):
             try:
@@ -179,7 +193,13 @@ class Session:
                 if not _school_host(url):
                     raise FetchError("학교 밖 주소로 넘어가요")
                 if urlsplit(url).hostname == LOGIN_HOST:
-                    return request(url)
+                    try:
+                        return request(url)
+                    except httpx.HTTPError as exc:
+                        if stream:
+                            raise
+                        # 그대로 두면 수집이 잡지 못해 실행 전체가 멈춘다.
+                        raise FetchError("로그인 게시판 요청 실패") from exc
                 continue
             return response
         raise FetchError("리디렉션이 너무 많아요")
