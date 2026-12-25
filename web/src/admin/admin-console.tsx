@@ -2,7 +2,7 @@ import { Refine, useCustomMutation } from '@refinedev/core';
 import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
@@ -116,13 +116,23 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
   }, [client, userId, attempt]);
   const own = store && store.userId === userId ? store : null;
   const [tab, setTab] = useState<Tab>(tabFromUrl);
+  // 관리자는 보던 위치를 잇지 않는다(사용자 요청 2026-12-25): 들어올 때·새로고침·탭 바꿈 모두 맨 위. 휴대폰은 창, PC는 목록 칸이 움직인다.
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    history.scrollRestoration = 'manual';
+    return () => { history.scrollRestoration = 'auto'; };
+  }, []);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    root.current?.closest('.list-pane')?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [tab]);
   const pick = (next: Tab) => {
     setTab(next);
     const url = new URL(location.href);
     if (next === 'ops') url.searchParams.delete('tab'); else url.searchParams.set('tab', next);
     history.replaceState(history.state, '', url);
   };
-  return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+  return <div ref={root} className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     {access === 'error' ? <><Tabs tab={tab} onPick={pick} /><Failed onRetry={() => setAttempt(attempt + 1)} /></>
       : own && access === 'yes' ? <Refine dataProvider={dataProvider} options={{ disableTelemetry: true, reactQuery: { clientConfig: queryClient } }}>
         <StoreContext.Provider value={own}><AdminClient.Provider value={client}><Console tab={tab} onPick={pick} /></AdminClient.Provider></StoreContext.Provider>

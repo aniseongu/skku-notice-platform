@@ -15,6 +15,8 @@ function surface() {
 
 export function captureScroll(): ScrollSnapshot {
   const positions: Positions = {};
+  // 관리자 화면은 새로고침·업데이트 뒤에도 맨 위에서 시작한다(사용자 요청 2026-12-25).
+  if (new URLSearchParams(location.search).get('section') === 'admin') return { positions, surface: surface() };
   for (const selector of PANES) {
     const pane = document.querySelector(selector);
     if (pane && pane.scrollTop > 0) positions[selector] = pane.scrollTop;

@@ -1566,3 +1566,47 @@ test('admin pager: when a page fails to load the pager stays and goes back', asy
   await nav.getByRole('button', { name: '이전 쪽' }).click();
   await expect(first(page, 1)).toBeVisible();
 });
+
+// 창(휴대폰)과 목록 칸(PC) 둘 다의 스크롤 위치.
+const tops = (page: Page) => page.evaluate(() => [Math.round(scrollY), Math.round(document.querySelector('.list-pane')?.scrollTop ?? 0)]);
+const scrollDown = async (page: Page) => {
+  await page.evaluate(() => { scrollTo(0, 600); document.querySelector('.list-pane')?.scrollTo(0, 600); });
+  expect(Math.max(...await tops(page))).toBeGreaterThan(100);
+};
+
+test('admin scroll: entering from a scrolled settings home starts at the top', async ({ page }) => {
+  await open(page, 'admin-top', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data' });
+  await row(page).scrollIntoViewIfNeeded();
+  expect(Math.max(...await tops(page))).toBeGreaterThan(0);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  expect(await tops(page)).toEqual([0, 0]);
+});
+
+test('admin scroll: switching tabs starts at the top', async ({ page }) => {
+  await open(page, 'admin-tabtop', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data', pager: { total: 60, offsets: [] } });
+  await row(page).click();
+  const tab = (name: string) => page.getByRole('radio', { name }).evaluate((el: HTMLElement) => el.click());   // 누르려고 화면을 밀지 않는다
+  await tab('사용자');
+  await expect(page.getByText('user0@example.com', { exact: true })).toBeVisible();
+  await tab('운영');
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  await scrollDown(page);
+  await tab('사용자');
+  await expect(page.getByText('user0@example.com', { exact: true })).toHaveCount(1);
+  expect(await tops(page)).toEqual([0, 0]);
+});
+
+test('admin scroll: a reload does not restore the previous scroll position', async ({ page }) => {
+  await open(page, 'admin-reloadtop', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data' });
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(500);
+  await scrollDown(page);
+  await page.reload();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(1500);
+  expect(await tops(page)).toEqual([0, 0]);
+});
