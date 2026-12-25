@@ -259,6 +259,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => requ
 const qs = <T extends Element>(selector: string) => document.querySelector<T>(selector);
 const qsel = (selector: string) => document.querySelector(selector);
 
+type PressEvent = { detail: number; clientX: number; clientY: number };
+
 export class AppController extends Reactive {
   static properties = {
     saveCounts: { state: true },
@@ -512,7 +514,11 @@ export class AppController extends Reactive {
   /** 목록을 어디까지 그렸는지. */
   private page = loadPage();
   /** 방금 펼치거나 키보드로 옮겨서 그려지는 대로 초점·스크롤을 받을 줄. */
-  pendingRow: { id: string; focus: boolean } | null = null;
+  pendingRow: { id: string; focus: boolean; keyboard?: boolean } | null = null;
+  /** "더 보기"로 새로 나온 첫 줄. 초점이 그 줄에 있는 동안의 j/k는 거기서 이어 간다. */
+  private moreRow: string | null = null;
+  /** 누른 자리에 다른 것이 들어오는 단추("더 보기", 끝 줄 "전체 보기")를 손가락·마우스로 누른 곳과 때. */
+  private press: { x: number; y: number; at: number } | null = null;
   selecting = savedSelection() !== null;
   selectedReads: string[] = savedSelection()?.ids ?? [];
   private selectionReady = !authClient;   // 로그인 확인이 없는 환경은 처음부터, 있는 환경은 계정을 확인한 뒤부터 기억한다
@@ -4172,15 +4178,40 @@ export class AppController extends Reactive {
   }
 
   /** "더 보기": 30줄을 더 그리고 새로 나온 첫 줄에 초점을 둔다. */
-  showMoreRows(shown: number, nextId: string) {
+  showMoreRows(shown: number, nextId: string, event: PressEvent) {
     this.page.limit = shown + PAGE_ROWS;
     storePage(this.page);
-    this.pendingRow = { id: nextId, focus: true };
+    this.holdPress(event);
+    this.moreRow = nextId;
+    this.pendingRow = { id: nextId, focus: true, keyboard: !event.detail };
     this.requestUpdate();
+  }
+
+  /** 키보드로 누른 것(detail 0)은 같은 자리를 다시 누를 일이 없어 기억하지 않는다. */
+  private holdPress(event: PressEvent) {
+    this.press = event.detail ? { x: event.clientX, y: event.clientY, at: performance.now() } : null;
+  }
+
+  /** 빠른 두 번 누름의 두 번째: 0.5초(운영체제 기본 두 번 누르기 간격) 안, 40px(눌림 최소 44px) 안. 그 밖의 누름은 막지 않는다. */
+  private repeatPress(event: PressEvent): boolean {
+    const press = this.press;
+    return !!press && event.detail > 0 && performance.now() - press.at < 500 && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 40;
+  }
+
+  /** 목록 끝의 "전체 보기": 조건을 바꾸는 일이라 처음부터 보여 주고, 사라진 단추의 초점은 위 줄 단추로 옮긴다. */
+  showAllFromEnd(event: PressEvent) {
+    this.holdPress(event);
+    this.setInternScope('all');
+    void this.updateComplete.then(() => {
+      window.scrollTo({ top: 0 });
+      qsel('.list-pane')?.scrollTo({ top: 0 });
+      qs<HTMLButtonElement>('.intern-scope button')?.focus({ preventScroll: true, focusVisible: !event.detail } as FocusOptions);
+    });
   }
 
   private resetPage() {
     this.pendingRow = null;
+    this.moreRow = null;
     this.page = firstPage(this.tab());
     storePage(this.page);
   }
@@ -4683,12 +4714,14 @@ export class AppController extends Reactive {
     const onShownRow = !!focusedRow && this.isWide && this.detailOpen && focusedRow.dataset.id === this.shownId;
     if (event.key === 'Enter' && target?.closest(INTERACTIVE) && !onShownRow) return;
     const list = this.visible();
-    // "더 보기" 뒤에는 고른 글이 없어도 초점이 있는 줄에서 이어 간다.
-    const index = list.findIndex((n) => n.id === (this.selectedId ?? focusedRow?.dataset.id ?? this.shownId));
+    // "더 보기" 뒤에는 새로 초점을 받은 줄에서, 고른 글이 없으면 초점이 있는 줄에서 이어 간다.
+    const fromMore = focusedRow && focusedRow.dataset.id === this.moreRow ? this.moreRow : null;
+    const index = list.findIndex((n) => n.id === (fromMore ?? this.selectedId ?? focusedRow?.dataset.id ?? this.shownId));
     const move = (step: number) => {
       const next = list[Math.max(0, Math.min(list.length - 1, index + step))];
       if (!next) return;
       this.clearDeepLink();
+      this.moreRow = null;
       // 다음 묶음으로 넘어가면 먼저 펼치고, 줄이 그려진 뒤에 화면에 들인다.
       this.page.reveal = next.id;
       this.pendingRow = { id: next.id, focus: false };
@@ -4713,6 +4746,8 @@ export class AppController extends Reactive {
   }
 
   onRow(event: MouseEvent, notice: Notice) {
+    if (this.repeatPress(event)) { event.preventDefault(); return; }
+    this.moreRow = null;
     if (this.selecting) { event.preventDefault(); this.toggleReadSelection(notice.id); return; }
     // 행을 누르면 앱 안 상세를 먼저 보여 주고, 원문은 "원문 열기"로 연다(D-013, ux-rules 1절).
     // Ctrl이나 Cmd를 누르고 누르면 브라우저 기본대로 원문을 새 탭에 연다.

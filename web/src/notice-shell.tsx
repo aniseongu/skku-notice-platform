@@ -26,6 +26,7 @@ import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
 import { useScrollBars } from './scroll-bars';
+import { PAGE_ROWS, pagedTab } from './list-page';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
 import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
@@ -452,17 +453,21 @@ function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[]
   useEffect(() => { if (key) app.loadClubAlways(list); }, [key, app.authUserId]);
   return null;
 }
-const MORE_ROWS = `more-rows ${OPTION_HOVER} flex min-h-[52px] w-full cursor-pointer rounded-none items-center justify-center gap-[8px] border-0 border-t border-line bg-transparent px-[16px] py-0 text-[15px] font-semibold text-ink-2 focus-visible:outline-offset-[-2px]`;
+// 줄 전체가 눌리고 안쪽 면이 단추로 읽힌다. 새 줄이 이 자리에 들어오므로 브라우저의 스크롤 고정 대상에서 뺀다.
+const MORE_ROWS = 'more-rows group flex min-h-[60px] w-full cursor-pointer justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[8px] focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
+const MORE_FACE = 'flex min-h-[44px] w-full max-w-[360px] items-center justify-center gap-[8px] rounded-md bg-sunken text-[15px] font-semibold text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line';
+const SCOPE_LINE = 'flex min-h-[44px] items-center gap-[12px] px-[var(--gutter)] min-[720px]:px-[24px]';
+const SCOPE_TEXT = 'min-w-0 truncate text-[13px] leading-[18px] text-ink-2 tabular-nums';
 
-/** 인턴 공고에서 무엇을 보고 있는지와 빠진 수. 한 번 눌러 바꾸고, 단추는 같은 자리(오른쪽 끝)에 남는다. */
+/** 인턴 공고에서 뺀 수와 바꾸는 단추. 단추는 설명 바로 옆에 있고 설명 폭이 같아 바꿔도 자리가 같다. */
 function InternScope({ app, count }: { app: AppController; count: number }) {
   const others = app.internOtherCount();
   const matched = app.internScope === 'matched';
   // 맞는 공고가 0건이면 빈 화면의 단추가 같은 일을 한다.
   if (!others || (matched && !count)) return null;
-  return <div className="intern-scope flex min-h-[44px] items-center justify-between gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px]">
-    <p className="min-w-0 truncate text-[13px] leading-[18px] text-ink-2 tabular-nums">{matched ? `나와 맞는 공고 · ${others}건 숨김` : `전체 공고 · 안 맞는 ${others}건 포함`}</p>
-    <button type="button" className={`${OPTION_ACTION} flex-none font-semibold! text-ink!`} onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '맞는 공고만'}</button>
+  return <div className={`intern-scope ${SCOPE_LINE}`}>
+    <p className={SCOPE_TEXT}>안 맞는 공고 {others}건 {matched ? '숨김' : '포함'}</p>
+    <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '숨기기'}</button>
   </div>;
 }
 
@@ -502,7 +507,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
       // 맞는 공고가 하나도 없으면 빈 화면에서 바로 전체로 간다.
       const others = app.internScope === 'matched' ? app.internOtherCount() : 0;
-      if (others > 0) return <Empty title="나와 맞는 공고가 아직 없어요" body={`AI가 맞지 않다고 본 공고 ${others}건은 전체 보기에 있어요`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
+      if (others > 0) return <Empty title="안 맞는 공고만 있어요" body={`AI가 안 맞는다고 본 공고 ${others}건을 숨겼어요`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
       if (waiting > 0 && !app.query && !app.keyword) return <Empty title={word === '공고' ? `AI가 공고 ${waiting}건을 확인하고 있어요` : `AI가 공지 ${waiting}개를 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
@@ -554,6 +559,8 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   // 화면에 그리는 순서대로 자른다(날짜 묶음을 먼저 만들어야 더 보기가 위에 줄을 끼워 넣지 않는다).
   const ordered = [...groups.values()].flat();
   const end = app.listEnd(ordered.map((notice) => notice.id));
+  // 더 그릴 것이 없으면 목록 끝에서도 숨긴 수를 말하고 전체로 간다.
+  const hidden = end === ordered.length && app.internScope === 'matched' ? app.internOtherCount() : 0;
   let left = end;
   const drawn: [string, Notice[]][] = [];
   for (const [heading, items] of groups) {
@@ -588,7 +595,14 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       reached: () => { app.pendingRow = null; },
     }} />
   </section>)}
-    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={() => app.showMoreRows(end, ordered[end].id)}>더 보기<span className="text-ink-3 tabular-nums">{ordered.length - end}{noticeWord(app) === '공고' ? '건' : '개'} 남음</span></button> : null}
+    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={(event) => app.showMoreRows(end, ordered[end].id, event.nativeEvent)}><span className={MORE_FACE}>더 보기<span className="text-ink-2 tabular-nums">{ordered.length - end}{noticeWord(app) === '공고' ? '건' : '개'} 남음</span></span></button> : null}
+    {hidden ? <div className={`intern-rest ${SCOPE_LINE} border-t border-line py-[8px] [overflow-anchor:none]`}>
+      <p className={SCOPE_TEXT}>안 맞는 공고 {hidden}건 숨김</p>
+      <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={(event) => app.showAllFromEnd(event.nativeEvent)}>전체 보기</button>
+    </div> : null}
+    {/* 토스트(휴대폰은 탭 바 위, 넓은 화면은 아래)가 끝의 단추를 덮지 않게 늘 비워 둔다. 마지막 묶음을 펼쳐도 남아 스크롤이 당겨지지 않는다. */}
+    {/* 마지막 한 줄만 남았던 펼치기는 새 줄이 단추보다 낮아, 그때만 단추 높이(60px)를 더 비운다. */}
+    {hidden || (pagedTab(app.tab()) && ordered.length > PAGE_ROWS) ? <div className={`toast-room [overflow-anchor:none] ${end === ordered.length && ordered.length % PAGE_ROWS === 1 ? 'h-[132px]' : 'h-[72px]'}`} aria-hidden="true" /> : null}
   </>;
 }
 

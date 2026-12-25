@@ -31,6 +31,10 @@ const HIDE = 'bars:hide';
 /** 물러난 상태로 떠났던 목록에 돌아왔을 때 다시 물린다. */
 export function hideBars(): void { window.dispatchEvent(new Event(HIDE)); }
 
+const HOLD = 'bars:hold';
+/** 앱이 곧 옮기는 스크롤로는 막대가 바뀌지 않게 한다. */
+export function holdBars(): void { window.dispatchEvent(new Event(HOLD)); }
+
 /** `locked`인 동안은 숨기지 않는다. `resetKey`가 바뀌면(탭, 상세, 거르기) 다시 보인다. */
 export function useScrollBars(locked: boolean, resetKey: string): void {
   const lockedRef = useRef(locked);
@@ -57,6 +61,8 @@ export function useScrollBars(locked: boolean, resetKey: string): void {
     };
     window.addEventListener(HIDE, hide);
     const arm = () => { armed = true; };
+    const hold = () => { armed = false; };
+    window.addEventListener(HOLD, hold);
     const onScroll = () => {
       const typing = document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]), textarea, select');
       const canHide = armed && !lockedRef.current && !typing
@@ -73,6 +79,7 @@ export function useScrollBars(locked: boolean, resetKey: string): void {
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener(HIDE, hide);
+      window.removeEventListener(HOLD, hold);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', arm);
       window.removeEventListener('touchmove', arm);

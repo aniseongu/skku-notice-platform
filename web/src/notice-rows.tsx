@@ -1,3 +1,4 @@
+import { holdBars } from './scroll-bars';
 import { createRoot, type Root } from 'react-dom/client';
 import { useLayoutEffect, useRef } from 'react';
 import { recruitmentClosed } from './notice-view';
@@ -36,7 +37,7 @@ export interface NoticeRowsModel {
   open: (event: MouseEvent, notice: Notice) => void;
   toggleSelection: (id: string) => void;
   /** 그려지면 화면에 들이거나(키보드 이동) 초점을 줄(더 보기) 줄. */
-  target?: { id: string; focus: boolean } | null;
+  target?: { id: string; focus: boolean; keyboard?: boolean } | null;
   reached?: () => void;
 }
 
@@ -67,8 +68,10 @@ function NoticeRows({ model }: { model: NoticeRowsModel }) {
     if (!target || !row) return;
     model.reached?.();
     // 새로 나온 줄은 "더 보기"가 있던 자리에서 이어지므로 화면을 옮기지 않는다.
-    if (target.focus) row.focus({ preventScroll: true });
-    else row.scrollIntoView({ block: 'nearest' });
+    // 손가락·마우스로 눌렀으면 초점만 옮기고 테두리는 보이지 않는다. 키보드로 눌렀으면 막대에 가린 만큼만 바로 옮긴다.
+    if (target.focus) row.focus({ preventScroll: true, focusVisible: !!target.keyboard } as FocusOptions);
+    if (target.keyboard) holdBars();
+    if (!target.focus || target.keyboard) row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
   return <ol ref={list} className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
     const n = row.notice;
