@@ -8,11 +8,9 @@ export function connectedAiKeys(model: { byok?: ByokInfo | null }): number {
   return (byok?.status && !byok.status.disabled ? 1 : 0) + (byok?.ai?.keys.filter((key) => !key.disabled).length ?? 0);
 }
 
-/** 0·1·2개일 때 AI가 어떻게 일하는지. 한도는 업체마다 달라서, 여러 개를 연결하면 번갈아 쓰고 한 곳이 막히면 다른 곳으로 넘어간다. */
+/** 키가 하나도 없을 때만 무엇을 하면 되는지 말한다. */
 export function aiKeysLead(count: number): string {
-  if (count <= 0) return '하나 이상 연결하면 AI가 공지를 확인해 드려요';
-  if (count === 1) return '다른 곳도 연결하면 번갈아 써서 더 많이 확인해요';
-  return '연결한 키를 번갈아 쓰고, 한 곳이 막히면 다른 곳으로 넘어가요';
+  return count <= 0 ? '하나 이상 연결하면 AI가 공지를 확인해 드려요' : '';
 }
 
 /** AI 키는 첫 설정의 필수가 아니라서(2026-11-18) 마지막 키도 지울 수 있다. 지우면 AI 요약·판정만 멈춘다. */

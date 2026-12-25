@@ -34,7 +34,7 @@ test('React notice list opens the detail and settings', async ({ page }, testInf
   const detail = testInfo.project.name === 'mobile' ? '.reading notice-detail-screen' : '.detail-pane notice-detail-screen';
   await expect(page.locator(`${detail} .detail-title`)).toBeVisible();
   await page.goto('/?view=settings&api=sample/api/v1');
-  await expect(page.locator('platform-settings-screen').getByRole('heading', { name: '계정' })).toBeVisible();
+  await expect(page.locator('platform-settings-screen').getByRole('region', { name: '계정' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -184,8 +184,8 @@ const checkBoardRequest = async (page: import('@playwright/test').Page, root: im
   ]);
 };
 
-test('board request in notification settings', async ({ page }) => {
-  await settingsAt(page, '&section=notifications');
+test('board request in board settings', async ({ page }) => {
+  await settingsAt(page, '&section=boards');
   await withApp(page, { authUserId: 'account-a' });
   await checkBoardRequest(page, page.locator('platform-settings-screen'));
   await expect(page.locator('.toast')).toContainText(/요청을 받았어요|요청을 개발자에게 보냈어요/);
@@ -194,7 +194,7 @@ test('board request in notification settings', async ({ page }) => {
 test('settings hub opens each page in the app, back works and the theme can be changed', async ({ page }) => {
   await settingsAt(page);
   const screen = page.locator('platform-settings-screen');
-  for (const name of ['내 설정', '계정', '화면']) await expect(screen.getByRole('heading', { name })).toBeVisible();
+  for (const name of ['내 설정', '화면']) await expect(screen.getByRole('heading', { name })).toBeVisible();
   await screen.getByRole('link', { name: /관심 키워드/ }).click();
   await expect(page).toHaveURL(/section=keywords/);
   await expect(page.getByRole('heading', { name: '관심 키워드', level: 1 })).toBeVisible();
@@ -285,7 +285,7 @@ test('notification settings show each device state and call the right actions', 
 });
 
 test('board subscriptions: my boards are switches, and more boards are added college first like choosing a major', async ({ page }) => {
-  await settingsAt(page, '&section=notifications');
+  await settingsAt(page, '&section=boards');
   const screen = page.locator('platform-settings-screen');
   await withApp(page, { authUserId: 'account-a', subscriptions: ['skku-notice01'], toggleSubscription: 'fn:toggle' });
   const mine = screen.getByRole('switch', { checked: true }).filter({ hasNotText: /아이캠퍼스|이 기기 알림/ });
@@ -411,15 +411,16 @@ test('connection keys page says how the AI works for 0, 1 and 2 connected keys',
   const key = (provider: string) => ({ provider, keyHint: 'abcd', model: 'm', disabled: false, lastError: null, usedToday: 0 });
   const gemini = { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 };
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false });
-  const states: [string, unknown, unknown[], RegExp][] = [
+  const states: [string, unknown, unknown[], RegExp | null][] = [
     ['아무것도 연결 안 함', null, [], /하나 이상 연결하면/],
-    ['Groq 하나', null, [key('groq')], /다른 곳도 연결하면/],
-    ['Gemini 하나', gemini, [], /다른 곳도 연결하면/],
-    ['Gemini + Groq', gemini, [key('groq')], /번갈아 쓰고, 한 곳이 막히면/],
+    ['Groq 하나', null, [key('groq')], null],   // 연결했으면 덧붙이는 말이 없다
+    ['Gemini 하나', gemini, [], null],
+    ['Gemini + Groq', gemini, [key('groq')], null],
   ];
   for (const [label, byokStatus, aiKeys, text] of states) {
     await withApp(page, { byokStatus, aiKeys });
-    await expect(screen.locator('.settings-lead').first(), label).toContainText(text);
+    if (text) await expect(screen.locator('.settings-lead').first(), label).toContainText(text);
+    else await expect(screen.locator('#s-ai, section[aria-label="AI 연결"]').locator('.settings-lead'), label).toHaveCount(0);
   }
 });
 
@@ -625,7 +626,7 @@ test('pressable elements share one hover response: settings switch row and first
     await target.hover();
     await expect.poll(bg).not.toBe(before);
   };
-  await settingsAt(page, '&section=notifications');
+  await settingsAt(page, '&section=boards');
   await withApp(page, { authUserId: 'account-a', subscriptions: ['skku-notice01'], toggleSubscription: 'fn:toggle' });
   await hoverChanges(page.locator('platform-settings-screen').getByRole('switch').filter({ hasNotText: /아이캠퍼스|이 기기 알림/ }).first());
   await page.goto('/?api=sample/api/v1');
@@ -965,15 +966,18 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   const screen = page.locator('platform-settings-screen');
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, aiStateLoaded: true, accountDataLoaded: true, byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 }, profile: { programs: [{ college: '경영대학', department: '경영학과' }], year: 2, semester: 1, enrollmentStatus: '재학', militaryService: '해당 없음', onboardedAt: 'x', interests: '', wants: '', avoids: '', univ: '', admissionYear: 2022, university3pInternshipSelected: false, deptInternshipDone: false } });
   const heads = await screen.locator('h2.settings-head').allInnerTexts();
-  expect(heads).toEqual(['내 설정', '계정', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
+  expect(heads).toEqual(['내 설정', '동아리·학회', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
   const info = screen.getByRole('region', { name: '안내' });
-  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['이용약관', '개인정보 처리방침', '문의하기', '오픈소스']);
+  expect(await info.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['문의하기', '이용약관', '개인정보 처리방침', '오픈소스']);
   // 약관은 로그인한 뒤에도 설정에서 한 번에 열린다.
   const terms = info.getByRole('link', { name: '이용약관' });
   expect((await terms.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(terms).toHaveAttribute('href', 'terms.html');
   const mine = screen.getByRole('region', { name: '내 설정' }), conn = screen.getByRole('region', { name: '연결' });
-  expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['알림', '관심 키워드', '동아리·학회']);
+  expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['받을 게시판', '알림', '관심 키워드', '차단 관리']);
+  const club = screen.getByRole('region', { name: '동아리·학회' });
+  await expect(club.getByRole('button', { name: '모집 공고 올리기' })).toBeVisible();
+  await expect(club.getByRole('link', { name: '동아리·학회 설정' })).toBeVisible();
   expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
   await expect(conn.getByRole('link', { name: /AI 연결/ })).toContainText('Gemini 연결됨');   // 눌러 들어가지 않고도 상태를 읽는다
   await expect(screen.getByRole('region', { name: '기타' })).toHaveCount(0);
@@ -1001,7 +1005,7 @@ test('settings opens at home after closing the inbox over the notice list', asyn
   await settings.click();
   await expect(page).toHaveURL(/\?view=settings$/);
   await expect(screen.getByRole('heading', { name: '내 설정' })).toBeVisible();
-  await expect(screen.getByRole('heading', { name: '계정' })).toBeVisible();
+  await expect(screen.getByRole('region', { name: '계정' })).toBeVisible();
 });
 
 test('sidebar settings returns home after opening one settings shortcut from another', async ({ page }, testInfo) => {
@@ -1012,7 +1016,7 @@ test('sidebar settings returns home after opening one settings shortcut from ano
   await page.getByRole('button', { name: '키워드 관리하기' }).click();
   await expect(page).toHaveURL(/section=keywords$/);
   await page.getByRole('button', { name: '게시판 더 고르기' }).click();
-  await expect(page).toHaveURL(/section=notifications$/);
+  await expect(page).toHaveURL(/section=boards$/);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page).toHaveURL(/\?view=settings$/);
   await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
@@ -1056,7 +1060,7 @@ test('settings home closes to the notice list after following a shortcut from a 
   test.skip(testInfo.project.name === 'mobile', '게시판 바로가기는 PC 사이드바에 있다');
   await page.goto('/?view=settings&section=keywords&api=sample/api/v1');
   await page.getByRole('button', { name: '게시판 더 고르기' }).click();
-  await expect(page).toHaveURL(/section=notifications/);
+  await expect(page).toHaveURL(/section=boards/);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
   await page.getByRole('button', { name: '설정 닫기' }).click();
@@ -1232,9 +1236,9 @@ test('left board list shows only chosen boards, falls back to boards with notice
   // 지금 보고 있는 게시판은 구독이 아니어도 사라지지 않는다.
   await page.evaluate(() => { (document.querySelector('notice-app') as unknown as { board: string }).board = 'enc-notice'; });
   expect(await labels()).toContain('공과대학');
-  // "게시판 더 고르기"는 설정의 알림 쪽으로 바로 간다.
+  // "게시판 더 고르기"는 설정의 받을 게시판 쪽으로 바로 간다.
   await page.locator('#side-boards').getByRole('button', { name: '게시판 더 고르기' }).click();
-  await expect(page).toHaveURL(/section=notifications/);
+  await expect(page).toHaveURL(/section=boards/);
   // 누르자마자 접힌 게시판 목록이 펼쳐지고 화면 안으로 스크롤된다.
   const more = page.locator('details.board-more-list');
   await expect(more).toHaveJSProperty('open', true);
@@ -1392,7 +1396,7 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByRole('button', { name: '다시 연결하기' })).toBeVisible();
   // 서버에 열쇠가 있으면 자동으로 맞추고 있다고 말하고 다시 연결 단추는 없다.
   await withApp(page, { calendarAuto: { active: true, error: null, lastRunAt: '2026-11-08T03:00:00Z' } });
-  await expect(screen.getByText(/30분마다 자동으로 반영해요/)).toBeVisible();
+  await expect(screen.getByText(/^마지막 반영 /)).toBeVisible();
   await expect(screen.getByRole('button', { name: '다시 연결하기' })).toHaveCount(0);
   // 멈췄으면 이유와 다음 행동(다시 연결)을 보여 준다.
   await withApp(page, { calendarAuto: { active: false, error: '구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요.', lastRunAt: null } });
@@ -1568,7 +1572,9 @@ test('notifications page: this device and the device list, like the original set
     refreshDevices: 'fn:refresh', setCanvasMode: 'fn:mode', removeDevice: 'fn:remove', renameDevice: 'fn:rename', setSummaryTime: 'fn:time', setDeviceAlertAll: 'fn:alertAll' });
   await expect(screen.getByRole('region', { name: '받을 게시판' })).toBeVisible();
   // 위에서 아래로: 이 기기(스위치들) → 받을 게시판 → 알림 기기(마지막). 테스트 알림은 켜져 있을 때만, 이 기기 스위치들 아래 보조 단추 줄.
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '받을 게시판', '알림 기기']);
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '알림 기기']);
+  const boardsBox = await screen.getByRole('region', { name: '받을 게시판' }).boundingBox(), deviceBox = await screen.getByRole('region', { name: '알림 기기' }).boundingBox();
+  expect(boardsBox!.y).toBeLessThan(deviceBox!.y);
   const switches = await screen.getByRole('region', { name: '이 기기' }).getByRole('switch').allInnerTexts();
   expect(switches.map((text) => text.split('\n')[0])).toEqual(['이 기기 알림', '모든 새 공지를 소리와 함께 알리기', '아이캠퍼스 알림']);
   const power = await screen.getByRole('switch', { name: /이 기기 알림/ }).boundingBox(), test = await screen.getByRole('button', { name: /^테스트 알림/ }).boundingBox();
@@ -1616,8 +1622,8 @@ test('notifications page: the comment-reply switch is one tap and sits between �
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true,
     refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies' });
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
-  const toggle = screen.getByRole('switch', { name: /내 댓글에 답글이 달리면 알려줘요/ });
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '알림 기기']);
+  const toggle = screen.getByRole('switch', { name: /댓글·답글 알림/ });
   await toggle.scrollIntoViewIfNeeded();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
@@ -1638,14 +1644,13 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'reminders', createdAt: '2026-11-07T10:00:00Z', alertAllNew: false }];
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices, devicesLoaded: true, thisDeviceId: 'd1', questionReplies: true, teamActivity: true,
     refreshDevices: 'fn:refresh', setQuestionReplies: 'fn:replies', setTeamActivity: 'fn:team' });
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '받을 게시판', '알림 기기']);
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '내 활동', '알림 기기']);
   const section = screen.getByRole('region', { name: '내 활동' });
   await expect(section.getByRole('switch')).toHaveCount(2);
-  const toggle = section.getByRole('switch', { name: /팀원 모집 신청과 결과를 알려줘요/ });
+  const toggle = section.getByRole('switch', { name: /팀원 모집 신청·결과 알림/ });
   await toggle.scrollIntoViewIfNeeded();
   expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
-  await expect(section).toContainText('신청자 정보는 알림에 보이지 않아요');
   await toggle.click();
   expect((await calls(page)).filter((c) => c[0] === 'team')).toEqual([['team', false]]);
   await withApp(page, { teamActivity: false });
@@ -1655,7 +1660,7 @@ test('notifications page: the team-activity switch shares the 내 활동 section
   // 팀 열만 없으면 그 줄만 숨고 질문 줄과 구역은 남는다.
   await withApp(page, { teamActivity: null });
   await expect(toggle).toHaveCount(0);
-  await expect(section.getByRole('switch', { name: /내 댓글에 답글이 달리면 알려줘요/ })).toHaveCount(1);
+  await expect(section.getByRole('switch', { name: /댓글·답글 알림/ })).toHaveCount(1);
   // 둘 다 없으면 구역도 없다.
   await withApp(page, { questionReplies: null });
   await expect(screen.locator('h2.settings-head', { hasText: '내 활동' })).toHaveCount(0);
@@ -1675,15 +1680,15 @@ test('notifications page: 받을 알림 switches are one tap each and there is n
   await school.scrollIntoViewIfNeeded();
   expect((await school.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(school).toHaveAttribute('aria-checked', 'true');
-  await expect(section).toContainText('저장한 공지의 마감 알림은 그대로 와요');
+  await expect(section.locator('.settings-lead')).toHaveCount(0);
   // 인턴 공고 알림은 AI가 고른 것만 간다. 키가 없으면 켜 두어도 오지 않으니 그렇게 말하고, 아직 모르거나 키가 있으면 원래 설명이다.
   const intern = section.getByRole('switch', { name: /인턴 공고/ });
   await withApp(page, { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] });
   await expect(intern).toContainText('AI 키를 연결하면 관련 있는 인턴 공고를 골라 알려요');
   await withApp(page, { byokLoading: true });
-  await expect(intern).toContainText('AI가 관련 있다고 본 인턴 공고만 알려요');
+  await expect(intern.locator('.switch-note')).toHaveCount(0);
   await withApp(page, { byokLoading: false, aiKeys: [{ provider: 'groq', keyHint: '1234', model: null, disabled: false, usedToday: 0 }] });
-  await expect(intern).toContainText('AI가 관련 있다고 본 인턴 공고만 알려요');
+  await expect(intern.locator('.switch-note')).toHaveCount(0);
   await school.click();
   expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'school', false]]);
   await withApp(page, { notifyKinds: { school: false, coop: true, intern: true } });
@@ -1694,7 +1699,7 @@ test('notifications page: 받을 알림 switches are one tap each and there is n
   await withApp(page, { notifyKinds: { school: false, coop: true, intern: false } });
   await expect(section).toContainText('새 공지 알림을 모두 꺼 두었어요');
   await withApp(page, { notifyKinds: { school: false, coop: false, intern: true } });
-  await expect(section).toContainText('저장한 공지의 마감 알림은 그대로 와요');
+  await expect(section.locator('.settings-lead')).toHaveCount(0);
   // 현장실습 공지가 0건이어도 같다.
   await page.evaluate(() => {
     const app = document.querySelector('notice-app') as unknown as { notices: { source_id: string }[] };
@@ -2122,24 +2127,15 @@ for (const width of [412, 1440]) {
       app.profile = { ...app.profile, programs: [{ college: '경영대학', department: '경영학과' }], year: 3, enrollmentStatus: '재학', university3pInternshipSelected: true, university3pInternshipDone: false, onboardedAt: 'x' };
       app.sources = [...app.sources, { ...app.sources.find((s: { external?: boolean }) => !s.external), id: 'test-extra-board' }];
       app.subscriptions = app.sources.filter((s: { external?: boolean }) => !s.external).slice(0, 2).map((s: { id: string }) => s.id);
-      app.openSettings('notifications');
+      app.openSettings('boards');
     });
     const screen = page.locator('platform-settings-screen');
     const right = async (locator: import('@playwright/test').Locator) => { const box = await locator.boundingBox(); expect(box).not.toBeNull(); return box!.x + box!.width; };
     const card = screen.locator('.order-list li').first();
     await expect(card).toBeVisible();
-    // 설명 아래 첫 게시판 칸 사이 간격은 다른 구역의 구분선과 첫 줄 사이 간격(위 여백)과 같다.
-    const gaps = await screen.evaluate((root) => {
-      const top = (el: Element | null) => el!.getBoundingClientRect().top;
-      const bottom = (el: Element | null) => el!.getBoundingClientRect().bottom;
-      const ref = root.querySelector('section:has(#s-notify) .box')!;
-      const refGap = top(ref.querySelector('.switch-label')) - top(ref);
-      const lead = root.querySelector('section:has(#s-boards) .box > p.settings-lead');
-      const first = root.querySelector('section:has(#s-boards) .order-list li');
-      return { refGap, gap: top(first) - (bottom(lead) - parseFloat(getComputedStyle(lead!).paddingBottom)) };
-    });
-    console.log(`board lead gap ${width}: gap=${gaps.gap}, reference=${gaps.refGap}`);
-    expect(gaps.gap).toBeGreaterThanOrEqual(gaps.refGap - 2);
+    // 제목 아래 구분선과 첫 게시판 칸 사이가 붙지 않는다(설명 줄 없이도 위 여백이 있다).
+    const gap = await screen.evaluate((root) => root.querySelector('section:has(#s-boards) .order-list li')!.getBoundingClientRect().top - root.querySelector('section:has(#s-boards) .box')!.getBoundingClientRect().top);
+    expect(gap).toBeGreaterThanOrEqual(14);
     const controls = [screen.locator('.board-more-list summary svg'), screen.getByRole('button', { name: '순서 바꾸기' })];
     // On desktop request actions align right; on phones they follow the other left-aligned settings actions.
     if (width >= 720) controls.push(screen.getByRole('button', { name: '추가 요청', exact: true }));
@@ -2857,7 +2853,6 @@ test('settings: even the only AI key can be removed because AI keys are optional
   const screen = page.locator('platform-settings-screen');
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [liveKey], profile: doneProfile });
   await expect(screen.getByRole('button', { name: 'Groq 키 바꾸기' })).toBeVisible();
-  await expect(screen.getByText('다른 곳도 연결하면 번갈아 써서 더 많이 확인해요')).toBeVisible();
   await expect(screen.getByRole('button', { name: 'Groq 키 연결 끊기' })).toBeVisible();
 });
 
@@ -3508,18 +3503,16 @@ test('the AI connect line stays hidden while the key state is unknown (loading, 
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);   // 요약을 꺼 둔 사용자에게는 안내하지 않는다
 });
 
-test('settings home draws a divider between 차단 관리 (link row) and 로그아웃 (setting row)', async ({ page }) => {
+test('settings home keeps 로그아웃 in the last area, right above 계정 삭제 and visibly apart', async ({ page }) => {
   await settingsAt(page);
   await withApp(page, { authUserId: 'account-a', profileStatus: 'unavailable', onboardingDismissed: true });
   const screen = page.locator('platform-settings-screen');
-  await expect(screen.getByRole('link', { name: /차단 관리/ })).toBeVisible();
-  const logout = screen.locator('.setting', { hasText: '로그아웃' }).first();
-  await expect(logout).toHaveCSS('border-top-width', '1px');
-  const adjacent = await page.evaluate(() => {
-    const link = [...document.querySelectorAll('a.settings-link')].find((el) => el.textContent?.includes('차단 관리'));
-    return link?.nextElementSibling?.textContent?.includes('로그아웃') ?? false;
-  });
-  expect(adjacent).toBe(true);
+  const logout = screen.getByRole('button', { name: '이 기기에서 로그아웃' }), remove = screen.getByRole('button', { name: '계정 삭제' });
+  await expect(logout).toBeVisible();
+  expect(await page.evaluate(() => document.querySelector('section[aria-label="로그아웃"]')?.nextElementSibling?.classList.contains('delete-account'))).toBe(true);
+  const out = (await logout.boundingBox())!, gone = (await remove.boundingBox())!;
+  expect(gone.y - (out.y + out.height)).toBeGreaterThanOrEqual(24);
+  await expect(remove).not.toHaveClass(/ghost-button/);
 });
 
 test('theme segments use one tab stop and keep the selected border in dark mode', async ({ page }) => {

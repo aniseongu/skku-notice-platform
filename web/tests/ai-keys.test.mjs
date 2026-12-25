@@ -4,9 +4,8 @@ import { aiKeysLead, connectedAiKeys } from '../src/ai-keys.ts';
 
 test('키를 0·1·2·3개 연결했을 때 안내가 달라진다', () => {
   assert.match(aiKeysLead(0), /하나 이상 연결하면/);
-  assert.match(aiKeysLead(1), /다른 곳도 연결하면/);       // 하나일 때는 다음 행동(다른 곳 연결)만 말한다
-  assert.match(aiKeysLead(2), /번갈아 쓰고/);
-  assert.equal(aiKeysLead(2), aiKeysLead(3));
+  assert.equal(aiKeysLead(1), '');                          // 연결했으면 덧붙이는 말이 없다
+  assert.equal(aiKeysLead(2), '');
 });
 
 test('연결한 키 개수는 Gemini와 다른 업체를 합치고 끊긴 키는 세지 않는다', () => {

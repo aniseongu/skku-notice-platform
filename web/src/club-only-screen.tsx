@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react';
 import type { AppController } from './app-controller';
 import type { MyClubPost } from './club-apply';
 import { ClubFormHost } from './club-form-host';
+import { DeleteAccount } from './delete-account';
 import { MyClubPosts } from './club-my-posts';
 import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL, ERROR_TEXT } from './cls';
 import { BrandLockup } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
+import { SiteNote } from './site-note';
 import { UpdateBar } from './update-bar';
 
 /** 확인을 기다리는 글이 있으면 결과를 어떻게 알게 되는지. 알림 켜기는 권할 뿐이다. */
@@ -49,6 +51,11 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
       </section>
       <ResultNotice app={app} />
       <button type="button" className={`${GHOST_BUTTON} mt-auto`} onClick={() => app.leaveClubOnly()}>내 공지도 받아 볼래요</button>
+      {/* 첫 설정을 하지 않아 설정에 갈 수 없는 계정이다. 약관·처리방침과 계정 삭제를 여기에 둔다. */}
+      <div>
+        <SiteNote links={['terms', 'privacy']} />
+        <DeleteAccount account={{ busy: app.accountBusy, error: app.accountError, remove: () => { void app.deleteAccount(); } }} />
+      </div>
     </main>
     <ClubFormHost app={app} />
     {peek ? <PostSheet app={app} post={peek} onClose={() => setPeek(null)} /> : null}

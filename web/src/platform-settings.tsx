@@ -9,6 +9,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { MANUAL_INSTALL_HINT, type ManualInstallMode } from './install-hint';
 import { isSoftwareOriginal, threePAnswer, threePFields, type ThreePAnswer } from './graduation-assessment';
 import { AiRows } from './ai-connect';
+import { Icon } from './notice-layout';
+import { DeleteAccount } from './delete-account';
 import { PROVIDER_GUIDE, type AiKeyStatus, type AiPreferences, type AiProvider } from './ai-providers';
 import { type ByokStatus, type CanvasStatus } from './byok';
 import { CANVAS_MODES, composeSummaryTime, displayDeviceName, summaryParts, validDeviceName, type CanvasMode } from './devices';
@@ -70,6 +72,8 @@ export interface SettingsModel {
   authClient?: SupabaseClient | null;
   configured: boolean;
   pending?: boolean;
+  /** 모집 공고 올리기 창을 그 자리에서 연다. */
+  postClub?: () => void;
   userId: string | null;
   email: string | null;
   name: string | null;
@@ -78,7 +82,7 @@ export interface SettingsModel {
   authError: string;
   signIn: () => void;
   signOut: () => void;
-  /** 설정의 하위 쪽: notifications, keywords, profile, keys. null이면 첫 쪽. */
+  /** 설정의 하위 쪽: boards, notifications, keywords, profile, keys 등. null이면 첫 쪽. */
   section: string | null;
   openSection: (section: string | null) => void;
   // 화면
@@ -203,7 +207,6 @@ const SEMESTERS = [1, 2];
 
 // 아이캠퍼스 알림 스위치는 아이캠퍼스 페이지와 알림 페이지가 같은 이름·설명·동작을 쓴다.
 const CANVAS_SWITCH_LABEL = '아이캠퍼스 알림';
-const CANVAS_SWITCH_HELP = '과제 마감과 하루 요약을 이 기기로 받아요';
 function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode { return next ? (current === 'off' ? 'reminders' : current) : 'off'; }
 
 export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
@@ -233,16 +236,20 @@ export function Setting({ name, help, children, className = '' }: { name: string
   </div>;
 }
 
-function SettingsLink({ model, label, help, section }: { model: SettingsModel; label: string; help: string; section: string }) {
+// 일반 클릭은 앱 안에서 넘어가고, 새 탭 같은 동작은 브라우저에 맡긴다.
+const openInApp = (model: SettingsModel, section: string) => (event: MouseEvent) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  model.openSection(section);
+};
+
+// 설정 첫 화면에서 눌러 들어가거나 여는 줄의 공용 모양.
+const HOME_ROW = '[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [.setting+&]:border-t [.setting+&]:border-line [.switch-row+&]:border-t [.switch-row+&]:border-line [&_.setting-name]:block [&_.setting-help]:block [.club-post-row+&]:border-t [.club-post-row+&]:border-line';
+
+function SettingsLink({ model, label, help, section }: { model: SettingsModel; label: string; help?: string; section: string }) {
   const href = section === 'keys' ? '?view=settings&keys=1' : `?view=settings&section=${section}`;
-  // 일반 클릭은 앱 안에서 넘어가고, 새 탭 같은 동작은 브라우저에 맡긴다.
-  const open = (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    model.openSection(section);
-  };
-  return <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [.setting+&]:border-t [.setting+&]:border-line [.switch-row+&]:border-t [.switch-row+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href={href} onClick={open}>
-    <span><span className="setting-name text-[15px] leading-[22px] font-medium">{label}</span><span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</span></span>
+  return <a className={`settings-link ${HOME_ROW}`} href={href} onClick={openInApp(model, section)}>
+    <span><span className="setting-name text-[15px] leading-[22px] font-medium">{label}</span>{help ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</span> : null}</span>
     <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
   </a>;
 }
@@ -276,54 +283,81 @@ function aiConnectState(model: SettingsModel): string {
   return names.length ? `${names.join('·')} 연결됨` : '연결 안 됨';
 }
 
+/** 홈 "받을 게시판" 줄의 상태. 이미 불러온 목록만 쓴다. */
+function boardsState(model: SettingsModel): string | undefined {
+  if (!model.userId) return '로그인하면 고를 수 있어요';
+  const count = model.boardOrder.boards.length;
+  if (count) return `${count}곳 받고 있어요`;
+  return model.loading || model.error || !model.sources.length ? undefined : '아직 고른 게시판이 없어요';
+}
+
+function notificationState(model: SettingsModel): string | undefined {
+  if (model.userId && model.pushStatus === 'on') return '이 기기 알림이 켜져 있어요';
+  if (model.userId && model.pushStatus === 'off') return '이 기기 알림이 꺼져 있어요';
+  return undefined;
+}
+
+/** 계정 한 줄: 아바타, 이름, 메일, 전공·학년. 누르면 프로필 설정이다. */
+function ProfileLink({ model }: { model: SettingsModel }) {
+  return <a className="account-row [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center gap-[14px] py-[16px] text-ink no-underline focus-visible:rounded-sm" style={model.pending ? { visibility: 'visible' } : undefined}
+    href="?view=settings&section=profile" onClick={openInApp(model, 'profile')}>
+    <Avatar src={model.avatar} size={56} />
+    <span className="min-w-0 flex-1 [&>span]:block [overflow-wrap:anywhere]">
+      <span className="setting-name text-[15px] leading-[22px] font-medium">{model.name ?? model.email ?? '로그인됨'}</span>
+      {model.name && model.email ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2">{model.email}</span> : null}
+      <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all]" style={model.pending ? { visibility: 'hidden' } : undefined}>{profileSummary(model.profile)}</span>
+      <span className="visually-hidden">프로필 설정</span>
+    </span>
+    <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
+  </a>;
+}
+
 function Overview({ model }: { model: SettingsModel }) {
   useAdminWarmup(model.isAdmin, model.userId, model.authClient);
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px] settings-overview" style={model.pending ? { visibility: 'hidden' } : undefined}>
-    <Section id="s-preferences" title="내 설정">
-      <SettingsLink model={model} label="알림" help="받을 게시판과 이 기기 알림" section="notifications" />
-      <SettingsLink model={model} label="관심 키워드" help={model.keywords.length ? `${model.keywords.length}개 키워드를 쓰고 있어요` : '관심 있는 공지를 골라 봐요'} section="keywords" />
-      <SettingsLink model={model} label="동아리·학회" help="모집 알림, 관심 동아리, 내가 올린 글" section="club" />
-    </Section>
-    <Section id="s-account" title="계정">
-      {model.userId ? <>
-        <div className="account-row flex items-center gap-[14px] py-[16px] [&_.setting-name]:block [&_.setting-help]:block [&_.setting-name]:[overflow-wrap:anywhere] [&_.setting-help]:[overflow-wrap:anywhere]" style={model.pending ? { visibility: 'visible' } : undefined}>
-          <Avatar src={model.avatar} size={56} />
-          <div><span className="setting-name text-[15px] leading-[22px] font-medium">{model.name ?? model.email ?? '로그인됨'}</span>
-            {model.name && model.email ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{model.email}</span> : null}</div>
-        </div>
-        <SettingsLink model={model} label="프로필 설정" help={profileSummary(model.profile)} section="profile" />
-        <SettingsLink model={model} label="차단 관리" help="댓글에서 차단한 작성자" section="blocks" />
-        <Setting name="로그아웃" help="이 기기에서만 나가요. 구독과 저장은 계정에 남아요">
-          <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
-          {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
-        </Setting>
-      </> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
+    {/* 계정은 맨 위 한 줄(누르면 프로필). 로그아웃과 계정 삭제는 맨 아래에 따로 둔다. */}
+    <Section id="s-account" label="계정">
+      {model.userId ? <ProfileLink model={model} /> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
         {!model.configured ? <p className="field-note text-[14px] leading-[20px] text-ink-2">지금은 로그인할 수 없어요. 잠시 뒤 다시 열어 주세요</p>
           : <button type="button" className={SOLID_BUTTON} disabled={model.authBusy} onClick={model.signIn}>Google 계정으로 계속하기</button>}
         {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
       </Setting>}
     </Section>
-    {/* AI 키, 아이캠퍼스, 구글 캘린더는 모두 바깥 서비스와 잇는 설정이라 "연결" 한 묶음에 둔다. 줄마다 지금 상태를 보여 눌러 들어가지 않고도 읽게 한다. */}
+    <Section id="s-preferences" title="내 설정">
+      <SettingsLink model={model} label="받을 게시판" help={boardsState(model)} section="boards" />
+      <SettingsLink model={model} label="알림" help={notificationState(model)} section="notifications" />
+      <SettingsLink model={model} label="관심 키워드" help={model.keywords.length ? `${model.keywords.length}개 키워드를 쓰고 있어요` : undefined} section="keywords" />
+      {model.userId ? <SettingsLink model={model} label="차단 관리" section="blocks" /> : null}
+    </Section>
+    {/* 올리기는 눈에 띄어야 해서 동아리·학회를 따로 묶는다. 올리기는 그 자리에서 창이 열리고, 설정은 들어간다. */}
+    <Section id="s-club" title="동아리·학회">
+      {model.postClub ? <button type="button" className={`club-post-row ${HOME_ROW} w-full cursor-pointer justify-start! border-0 bg-transparent px-0 text-left`} onClick={model.postClub}>
+        <Icon name="write" />
+        <span className="setting-name min-w-0 text-[15px] leading-[22px] font-medium">모집 공고 올리기</span>
+      </button> : null}
+      <SettingsLink model={model} label="동아리·학회 설정" section="club" />
+    </Section>
     <Section id="s-connect" title="연결">
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />
-      <SettingsLink model={model} label="아이캠퍼스" help="과제 마감과 하루 요약 알림" section="canvas" />
-      <SettingsLink model={model} label="구글 캘린더" help={model.calendar?.connected ? '저장한 공지의 마감을 캘린더에 넣고 있어요' : '저장한 공지의 마감을 구글 캘린더에 넣어요'} section="calendar" />
+      <SettingsLink model={model} label="아이캠퍼스" section="canvas" />
+      <SettingsLink model={model} label="구글 캘린더" help={model.calendar?.connected ? '연결됨' : undefined} section="calendar" />
     </Section>
     <Section id="s-view" title="화면">
-      <Setting name="화면 모드" help="자동은 휴대폰과 PC 설정을 따라요">
+      <Setting name="화면 모드">
         <SegmentedChoice label="화면 모드" options={THEMES} value={model.theme} onPick={model.setTheme} />
       </Setting>
       {/* 컴퓨터(넓은 화면)는 주소창에 브라우저가 설치 단추를 이미 보여 주고, 설치 없이도 알림이 와서 설정에는 두지 않는다. 휴대폰에서만 보인다. */}
-      {model.canInstall ? <Setting name="앱 설치" help="홈 화면에서 바로 열어요" className="min-[720px]:hidden">
+      {model.canInstall ? <Setting name="앱 설치" className="min-[720px]:hidden">
         <button type="button" className={GHOST_BUTTON} onClick={model.install}>앱으로 설치하기</button>
       </Setting> : null}
       {/* 로그인 뒤에도 설치는 팝업이나 배너로 다시 묻지 않고, 설정의 "화면"에서 원할 때 찾게 한다. 설치한 앱으로 열면 두 줄 모두 보이지 않는다. */}
       {model.manualInstall && !model.canInstall ? <Setting name="앱 설치" help={`${MANUAL_INSTALL_HINT[model.manualInstall].lead}${MANUAL_INSTALL_HINT[model.manualInstall].action}${MANUAL_INSTALL_HINT[model.manualInstall].tail}`} className="min-[720px]:hidden" /> : null}
-      <Setting name="단축키" help="키보드로 빠르게 이동해요" className="kbd-only">
+      <Setting name="단축키" className="kbd-only">
         <button type="button" className={GHOST_BUTTON} aria-keyshortcuts="?" onClick={model.showShortcuts}>단축키 보기</button>
       </Setting>
     </Section>
     <Section id="s-info" title="안내">
+      <SettingsLink model={model} label="문의하기" section="feedback" />
       <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="terms.html">
         <span><span className="setting-name text-[15px] leading-[22px] font-medium">이용약관</span>
           <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">서비스를 쓸 때 서로 지킬 일을 알려 드려요</span></span>
@@ -335,7 +369,6 @@ function Overview({ model }: { model: SettingsModel }) {
         <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
       </a>
       {/* 문의하기는 앱 안 양식(꺾쇠), 오픈소스는 GitHub로 나가므로 나가는 표시와 낭독용 안내를 따로 둔다. */}
-      <SettingsLink model={model} label="문의하기" help="궁금한 점이나 바라는 점을 남겨 주세요" section="feedback" />
       <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="https://github.com/aniseongu/skku-notice-platform" target="_blank" rel="noopener noreferrer">
         <span><span className="setting-name text-[15px] leading-[22px] font-medium">오픈소스</span>
           <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">GitHub에서 코드를 볼 수 있어요 · 버전 {__APP_VERSION__}<span className="visually-hidden"> (새 창으로 열려요)</span></span></span>
@@ -344,10 +377,16 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section>
     {/* 안내 묶음도 제목을 보여 운영(관리자만)과 섞여 보이지 않게 한다(2026-12-06 사용자 지시). 운영은 맨 아래. */}
     {model.isAdmin ? <Section id="s-admin" title="운영">
-      <SettingsLink model={model} label="관리자" help="사용자·서버·신고를 한곳에서 봐요" section="admin" />
+      <SettingsLink model={model} label="관리자" section="admin" />
     </Section> : null}
-    {/* 계정 삭제는 되돌릴 수 없어서 설정의 가장 아래에 따로 둔다. */}
-    {model.userId ? <DeleteAccount model={model} /> : null}
+    {/* 로그아웃과 계정 삭제는 마지막 영역에 두되, 삭제는 간격을 띄우고 작은 글자로 구분한다. */}
+    {model.userId ? <Section id="s-signout" label="로그아웃">
+      <Setting name="로그아웃">
+        <button type="button" className={GHOST_BUTTON} disabled={model.authBusy} onClick={model.signOut}>이 기기에서 로그아웃</button>
+        {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
+      </Setting>
+    </Section> : null}
+    {model.userId ? <DeleteAccount account={model.account} className="mt-[24px]" /> : null}
     {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
     <SiteNote className="mt-[24px]" />
   </div>;
@@ -364,7 +403,6 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, []); // account key remounts the page
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Section id="blocked-authors" label="차단한 작성자">
-      {items?.length ? <p className={SECTION_NOTE}>차단은 그 공지에서만, 운영진은 그 동아리에서만 적용돼요</p> : null}
       {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
       {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
@@ -466,32 +504,6 @@ function SummaryTime({ info }: { info: NonNullable<SettingsModel['devicesInfo']>
   </div>;
 }
 
-/** 계정 삭제: 되돌릴 수 없어서 설정 맨 아래에 작게 따로 두고, 누르면 질문과 지워지는 것을 보여 준 뒤 한 번 더 확인한다.
- * 토스 확인창처럼 질문이 먼저, 안전한 "닫기"가 왼쪽, 실행이 오른쪽이다. 열면 "닫기"에 포커스를 둬서 Enter로 바로 지워지지 않게 한다. */
-function DeleteAccount({ model }: { model: SettingsModel }) {
-  const account = model.account;
-  const [confirming, setConfirming] = useState(false);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const opened = useRef(false);
-  useEffect(() => {
-    if (confirming) { opened.current = true; closeRef.current?.focus(); closeRef.current?.closest('.delete-confirm')?.scrollIntoView({ block: 'nearest' }); }
-    else if (opened.current) { opened.current = false; triggerRef.current?.focus(); }
-  }, [confirming]);
-  if (!account) return null;
-  return <div className="delete-account mt-[8px] flex flex-col items-start gap-[10px] pt-[8px] pb-[24px] [&_.text-button]:text-[13px] [&_.text-button]:font-medium [&_.text-button]:text-ink-3">
-    {confirming ? <div className="delete-confirm mt-[16px] flex w-full flex-col items-stretch gap-[8px] rounded-lg bg-surface px-[var(--gutter)] py-[16px] [&_.inline-row]:mt-[4px] [&_.inline-row]:grid [&_.inline-row]:grid-cols-[1fr_1fr] min-[720px]:mt-[8px] min-[720px]:items-start min-[720px]:rounded-none min-[720px]:border-t min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:px-0 min-[720px]:pt-[16px] min-[720px]:pb-0 min-[720px]:[&_.setting-help]:max-w-[34rem] min-[720px]:[&_.inline-row]:flex min-[720px]:[&_.inline-row_button]:min-w-[120px]" role="group" aria-labelledby="delete-account-title" aria-describedby="delete-account-help" aria-busy={account.busy}>
-      <p id="delete-account-title" className="delete-title m-0 text-[15px] leading-[22px] font-semibold text-ink">계정을 삭제할까요?</p>
-      <p id="delete-account-help" className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">구독, 키워드, 저장한 공지 같은 계정 정보가 삭제되고 되돌릴 수 없어요. 공개된 모집 글은 남으니, 지우려면 먼저 내려 주세요</p>
-      <div className="inline-row flex flex-wrap gap-[8px] [&_.input]:min-w-0 [&_.input]:flex-[1_1_200px]">
-        <button type="button" className={GHOST_BUTTON} ref={closeRef} disabled={account.busy} onClick={() => setConfirming(false)}>닫기</button>
-        <button type="button" className="solid-button danger [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-danger-fill text-[oklch(0.99_0.005_25)] text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:opacity-60" disabled={account.busy} onClick={account.remove}>{account.busy ? '삭제하고 있어요' : '삭제하기'}</button>
-      </div>
-    </div> : /* 계정 삭제는 공통 위험 단추의 예외다(사용자 지시 2026-11-17): 눈에 덜 띄는 회색 밑줄 글자로 둔다. */ <button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" ref={triggerRef} onClick={() => setConfirming(true)}>계정 삭제</button>}
-    {account.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{account.error}</p> : null}
-  </div>;
-}
-
 /** 알림 기기 한 줄: 이름(모델이나 기기 종류), 등록일, 아이캠퍼스 알림 모드. 줄을 누르면 그 자리에서 펼쳐져 이름 바꾸기와 지우기가 나온다(자주 하지 않는 일이라 평소에는 숨긴다). */
 function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable<SettingsModel['devicesInfo']> }) {
   const [open, setOpen] = useState(false);
@@ -566,23 +578,23 @@ function Canvas({ model }: { model: SettingsModel }) {
   };
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     {/* 토큰은 계정에 저장하는 값이라 알림을 켜기 전에도 넣을 수 있다. 입력 방식은 AI 연결 쪽과 같은 줄이다. */}
-    <Section id="s-canvas-token" title="토큰"><CanvasRow model={model} alignEnd /></Section>
+    <Section id="s-canvas-token" title="연결"><CanvasRow model={model} alignEnd /></Section>
     <Section id="s-canvas" title="알림">
-      <SwitchRow label={CANVAS_SWITCH_LABEL} description={hasToken ? CANVAS_SWITCH_HELP : '토큰을 연결하면 켤 수 있어요'} checked={shown} disabled={info.busy || !hasToken} onChange={toggle} />
+      <SwitchRow label={CANVAS_SWITCH_LABEL} description={hasToken ? undefined : '토큰을 연결하면 켤 수 있어요'} checked={shown} disabled={info.busy || !hasToken} onChange={toggle} />
       {/* 이 기기 알림이 꺼져 있어도 스위치와 설정은 열린다. 실제로 알림이 가려면 이 기기 알림이 필요해서 같은 자리에서 켜게 한다. */}
       {shown && !pushOn ? <Setting name="이 기기 알림도 켜 주세요" help={pushHelp[model.pushStatus] ?? '알림을 켜면 이 기기로 받아요'}>
         {model.pushStatus === 'off' ? <button type="button" className={GHOST_BUTTON} disabled={model.pushPending} onClick={model.enablePush}>{model.pushRetry ? '다시 시도하기' : '알림 켜기'}</button> : null}
       </Setting> : null}
     </Section>
     {shown ? <>
-      <Section id="s-canvas-time" title="하루 요약">
-        <Setting name="요약 시간" help="모든 기기에 같은 시간을 적용해요. 할 일이 없어도 알려요">
+      <Section id="s-canvas-time" title="요약과 마감">
+        <Setting name="요약 시간">
           <p className="setting-name text-[15px] leading-[22px] font-medium visually-hidden" id="summary-time-label">하루 요약 시간</p>
           <div className="min-[720px]:self-end"><SummaryTime info={info} /></div>
           <p className="field-note text-[14px] leading-[20px] text-ink-2">확인이 늦어지면 알림도 늦어져요</p>
           {info.error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
         </Setting>
-        <Setting name="받을 알림" help="요약과 마감을 고르면 하루 전과 3시간 전에도 알려요">
+        <Setting name="알림 종류">
           <SegmentedChoice label="받을 아이캠퍼스 알림" value={mode === 'summary' ? 'summary' : 'reminders'} disabled={!thisDevice || info.busy}
             options={CANVAS_MODES.filter(([value]) => value !== 'off')} onPick={(next: CanvasMode) => info.setMode(next)} />
         </Setting>
@@ -609,10 +621,10 @@ function Notifications({ model }: { model: SettingsModel }) {
         {model.pushError ? <p className="field-note error pb-[8px] text-[14px] leading-[20px] text-danger" role="alert">{model.pushError}</p> : null}
         {model.pushError && model.sendPushReport ? <button type="button" className={`${SETTINGS_ACTION} -ml-[8px] mb-[8px] w-fit`} onClick={model.sendPushReport}>문제 알려 주기</button> : null}
         {/* 이 기기에만 적용되는 값이라 이 기기 구역에 둔다. 아이캠퍼스 스위치는 아이캠퍼스 쪽과 같은 줄이다. */}
-        {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="모든 새 공지를 소리와 함께 알리기" description="끄면 관심 키워드나 AI가 고른 공지만 소리가 나요" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
-        {info && on && info.hasCanvasToken && thisDevice ? <SwitchRow label={CANVAS_SWITCH_LABEL} description={CANVAS_SWITCH_HELP} checked={thisDevice.canvasMode !== 'off'} disabled={info.busy} onChange={(next) => info.setMode(canvasModeAfterToggle(next, thisDevice.canvasMode))} /> : null}
+        {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="모든 새 공지를 소리와 함께 알리기" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
+        {info && on && info.hasCanvasToken && thisDevice ? <SwitchRow label={CANVAS_SWITCH_LABEL} checked={thisDevice.canvasMode !== 'off'} disabled={info.busy} onChange={(next) => info.setMode(canvasModeAfterToggle(next, thisDevice.canvasMode))} /> : null}
         {/* 테스트 알림은 이 기기 스위치들 맨 아래(사용자 지시). 단추는 '추가 요청'과 같은 보조 단추다. */}
-        {on ? <Setting name="테스트 알림" help="이 기기에 알림이 뜨는지 확인해요" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
+        {on ? <Setting name="테스트 알림" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
         {/* 기기 설정을 저장하지 못했을 때의 안내는 이 구역에서 한 번만 보인다. */}
         {info?.error ? <p className="field-note error pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">{info.error}</p> : null}
       </div>}
@@ -620,13 +632,13 @@ function Notifications({ model }: { model: SettingsModel }) {
     {/* 기기 목록을 받기 전에는 받을 게시판과 알림 기기 구역을 그리지 않는다. 이 기기 구역의 줄이 나중에 늘어 아래가 밀리지 않게. 보통은 로그인 때 미리 받아 둔다. */}
     {waitDevices ? null : <>
     {model.userId && ((info?.notifyKinds && info.setNotifyKind) || model.clubBoards) ? <NotifyKindsSection model={model}
-      noDeviceOn={!!info && info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} /> : null}
+      noDeviceOn={!!info && info.devices.length === 0 && (model.pushStatus === 'off' || model.pushStatus === 'denied' || model.pushStatus === 'unsupported')} />
+      : <Section id="s-boards-link" label="받을 게시판"><BoardsLink model={model} /></Section>}
     {model.userId && info && ((info.questionReplies != null && info.setQuestionReplies) || (info.teamActivity != null && info.setTeamActivity))
       ? <Section id="s-my-activity" title="내 활동">
-        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="내 댓글에 답글이 달리면 알려줘요" description="내 동아리 글의 새 댓글도 알려줘요. 댓글 내용은 알림에 보이지 않아요" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
-        {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청과 결과를 알려줘요" description="신청자 정보는 알림에 보이지 않아요" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
+        {info.questionReplies != null && info.setQuestionReplies ? <SwitchRow label="댓글·답글 알림" checked={info.questionReplies} disabled={info.busy} onChange={info.setQuestionReplies} /> : null}
+        {info.teamActivity != null && info.setTeamActivity ? <SwitchRow label="팀원 모집 신청·결과 알림" checked={info.teamActivity} disabled={info.busy} onChange={info.setTeamActivity} /> : null}
       </Section> : null}
-    <BoardsSection model={model} />
     {model.userId && info && (info.devices.length > 0 || info.loadFailed) ? <Section id="s-devices" title="알림 기기">
       {info.loadFailed
         ? <div className="flex flex-col items-start gap-[8px] py-[16px]">
@@ -644,11 +656,25 @@ function Notifications({ model }: { model: SettingsModel }) {
   </div>;
 }
 
-const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }[] = [
-  { kind: 'school', label: '성균관대 공지', description: '받는 게시판의 새 공지와 수정 소식이에요' },
-  { kind: 'intern', label: '인턴 공고', description: 'AI가 관련 있다고 본 인턴 공고만 알려요' },
+const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string }[] = [
+  { kind: 'school', label: '성균관대 공지' },
+  { kind: 'intern', label: '인턴 공고' },
   // 현장실습 줄은 뺀다: 현장실습 공지는 새 공지 알림이 없어(20261113140000) 켜고 꺼도 달라지는 게 없다. 알림이 생기면 { kind: 'coop', label: '현장실습', ... }를 다시 넣는다. DB 열·필터는 그대로다.
 ];
+
+/** 동아리 모집 알림 줄. 알림 쪽과 동아리·학회 쪽이 같은 이름과 값을 쓴다. 연합 줄은 연합을 받을 때만 있다. */
+function ClubNotifyRows({ model }: { model: SettingsModel }) {
+  const clubs = model.clubBoards!;
+  return <>
+    <SwitchRow label="동아리·학회 모집 알림" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+    {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
+  </>;
+}
+
+/** 게시판 고르기는 따로 있는 쪽이다. 알림 쪽에서 찾는 사람을 위해 들어가는 줄을 둔다. */
+function BoardsLink({ model }: { model: SettingsModel }) {
+  return <SettingsLink model={model} label="받을 게시판" section="boards" />;
+}
 
 /** 인턴 공고 알림은 AI가 골라 줘야 가므로, 연결한 키가 없으면 켜 두어도 오지 않는다. */
 const INTERN_NEEDS_KEY = 'AI 키를 연결하면 관련 있는 인턴 공고를 골라 알려요';
@@ -660,18 +686,20 @@ function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDev
   const kinds = info?.notifyKinds && info.setNotifyKind ? info.notifyKinds : null;
   const clubs = model.clubBoards;
   const byok = model.byok;
-  const noKey = !!byok?.available && !byok.loading && !byok.error && connectedAiKeys(model) === 0;   // 아직 모르면 원래 설명을 둔다
+  const noKey = !!byok?.available && !byok.loading && !byok.error && connectedAiKeys(model) === 0;   // 아직 모르면 안내를 두지 않는다
   const rows = kinds ? NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || !!info?.showCoopKind) : [];   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
   const allOff = !!kinds && rows.every((row) => !kinds[row.kind]) && !clubs?.campusNotify && !(clubs?.federation && clubs.federationNotify);
   return <Section id="s-notify-kinds" title="받을 알림">
     {/* 계정 단위 설정이라 숨기지 않는다. 이 계정의 어느 기기에도 알림이 없으면 줄만 흐리게 하고 이유를 말한다(스위치는 계속 눌린다). 안내는 한 줄만: 모두 끔이 우선. */}
-    <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : noDeviceOn ? '알림을 켜면 받을 수 있어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
     <div className={noDeviceOn ? 'opacity-50' : undefined} data-dimmed={noDeviceOn ? 'true' : undefined}>
-      {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.kind === 'intern' && noKey ? INTERN_NEEDS_KEY : row.description} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
+      {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.kind === 'intern' && noKey ? INTERN_NEEDS_KEY : undefined} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
       {clubs ? <>
-        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+        <ClubNotifyRows model={model} />
       </> : null}
     </div>
+    {/* 안내는 까닭이 있을 때만, 스위치 아래에 둔다(위에 두면 마지막 스위치를 끄는 순간 누른 자리가 밀린다). */}
+    {allOff || noDeviceOn ? <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : '알림을 켜면 받을 수 있어요'}</p> : null}
+    <BoardsLink model={model} />
   </Section>;
 }
 
@@ -683,7 +711,7 @@ function BoardsSection({ model }: { model: SettingsModel }) {
   return <Section id="s-boards" title="받을 게시판"
     action={canMove ? <button type="button" className={`head-action ${SETTINGS_ACTION} -ml-[8px] -my-[13px]`} onClick={() => setEditing(!editing)}>{editing ? '완료' : '순서 바꾸기'}</button> : undefined}>
     {!model.userId ? <LoginNote model={model} what="게시판 구독" /> : <>
-      <p className={SECTION_NOTE}>{!order.boards.length ? '아직 받는 게시판이 없어요. 아래에서 골라 주세요' : editing ? '끌어서 순서를 바꿔요. 바로 저장돼요' : '켠 게시판 순서대로 목록에 보이고, 새 공지는 알림으로 와요'}</p>
+      {!order.boards.length ? <p className={SECTION_NOTE}>아직 받는 게시판이 없어요. 아래에서 골라 주세요</p> : null}
       {model.error ? <><p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.error}</p>
         <button type="button" className={GHOST_BUTTON} onClick={model.retry}>다시 불러오기</button></> : null}
       {order.boards.length ? <BoardOrderList order={order} editing={editing} onToggle={(id) => model.toggle(id, false)} busy={model.loading} /> : null}
@@ -692,6 +720,13 @@ function BoardsSection({ model }: { model: SettingsModel }) {
         listRequests={model.listBoardRequests} submitRequest={model.submitBoardRequest} />
     </>}
   </Section>;
+}
+
+function Boards({ model }: { model: SettingsModel }) {
+  return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+    <Back model={model} />
+    <BoardsSection model={model} />
+  </div>;
 }
 
 // 펼치는 줄(details)은 브라우저 기본 삼각형 대신 다른 곳과 같은 쉐브론을 쓴다. 열리면 위를 향한다.
@@ -723,11 +758,11 @@ function BoardOrderList({ order, editing, onToggle, busy = false }: { order: Set
     position: (id, list) => `${list.indexOf(String(id)) + 1}번째`,
     onCommit: (next) => order.move(next), active: editing,
   });
-  return <div className="order-box py-[4px]">
+  return <div className="order-box pt-[16px] pb-[4px]">
     {shell(<ul className="order-list m-0 flex list-none flex-col gap-[8px] p-0">
       {order.boards.map((board) => <BoardRow key={board.id} board={board} editing={editing} onToggle={onToggle} busy={busy} reorder={state} />)}
     </ul>)}
-    {/* 아래에는 문제가 생겼을 때만 적는다. 저장 성공은 따로 알리지 않는다(바로 저장된다고 위에 이미 적었다). */}
+    {/* 아래에는 문제가 생겼을 때만 적는다. 바로 저장되며 성공은 따로 알리지 않는다. */}
     {editing && order.status === 'failed' ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0 mt-[8px]" role="alert">저장하지 못했어요. 다시 옮기면 또 저장해요</p> : null}
   </div>;
 }
@@ -754,7 +789,7 @@ function Keywords({ model }: { model: SettingsModel }) {
         {model.keywords.length
           ? <ul className="keyword-list m-0 list-none border-t-0 p-0 [&>li]:flex [&>li]:min-h-[60px] [&>li]:items-center [&>li]:justify-between [&>li]:gap-[12px] [&>li]:py-[8px] [&>li]:border-b [&>li]:border-line [&>li]:text-[15px] [&>li:last-child]:border-b-0">{model.keywords.map((word) => <li key={word}><span className="flex min-h-[44px] min-w-0 flex-col justify-center py-[2px] [overflow-wrap:anywhere]"><span>{word}</span>{GENERIC_INTERN_WORD.test(word) ? <span className="field-note text-[14px] leading-[20px] text-ink-2">{INTERN_KEYWORD_NOTE}</span> : null}</span>
             <button type="button" className={DANGER_BUTTON} aria-label={`${word} 삭제`} disabled={model.keywordsPending} onClick={() => model.removeKeyword(word)}>삭제</button></li>)}</ul>
-          : <p className="field-note text-[14px] leading-[20px] text-ink-2 m-0">아직 키워드가 없어요. 위에 입력해서 추가해 보세요</p>}
+          : <p className="field-note text-[14px] leading-[20px] text-ink-2 m-0">아직 키워드가 없어요</p>}
       </div>
     </Section>
   </div>;
@@ -765,11 +800,19 @@ function Keywords({ model }: { model: SettingsModel }) {
 const GENERIC_INTERN_WORD = /^(인턴|인턴십|인턴쉽|intern|internship)$/i;
 const INTERN_KEYWORD_NOTE = '인턴 공고에는 표시하지 않아요. 겨울방학 인턴처럼 좁혀 보세요';
 
-const TEXT_FIELDS: { key: ProfileTextField; name: string; help: string; placeholder: string }[] = [
-  { key: 'interests', name: '관심 분야', help: '어떤 일이나 주제에 관심이 있는지 적어요', placeholder: '예: 인공지능, 백엔드 개발, 데이터 분석' },
-  { key: 'wants', name: '받고 싶은 공지', help: '꼭 알고 싶은 공지의 종류를 적어요', placeholder: '예: 학부생이 지원할 수 있는 인턴, 장학금, 해커톤' },
-  { key: 'avoids', name: '받고 싶지 않은 공지', help: '알림이 오지 않았으면 하는 공지를 적어요', placeholder: '예: 대학원생 전용 모집, 졸업생 대상 채용' },
+const TEXT_FIELDS: { key: ProfileTextField; name: string; placeholder: string }[] = [
+  { key: 'interests', name: '관심 분야', placeholder: '예: 인공지능, 백엔드 개발, 데이터 분석' },
+  { key: 'wants', name: '받고 싶은 공지', placeholder: '예: 학부생이 지원할 수 있는 인턴, 장학금, 해커톤' },
+  { key: 'avoids', name: '받고 싶지 않은 공지', placeholder: '예: 대학원생 전용 모집, 졸업생 대상 채용' },
 ];
+
+/** 소개 글을 실제로 받는 곳: 연결한 키의 업체(판정 워커가 그 키로 보낸다). 연결한 키가 없으면 빈 문자열. */
+function aiReceivers(model: SettingsModel): string {
+  const byok = model.byok;
+  const keys = byok?.ai?.keys.filter((key) => !key.disabled) ?? [];
+  const google = !!byok?.status && !byok.status.disabled;   // Gemini 키
+  return [google ? 'Google' : '', keys.some((key) => key.provider === 'groq') ? 'Groq' : ''].filter(Boolean).join('·');
+}
 
 /** AI에게 알려 줄 주관식 3칸. 글자 수를 세어 보여 주고 한 번에 저장한다(쓰는 중에 저장하지 않는다). */
 function AboutMe({ model }: { model: SettingsModel }) {
@@ -784,11 +827,18 @@ function AboutMe({ model }: { model: SettingsModel }) {
   const over = TEXT_FIELDS.some(({ key }) => length(drafts[key]) > PROFILE_TEXT_LIMIT);
   const changed = JSON.stringify([drafts.interests.trim(), drafts.wants.trim(), drafts.avoids.trim()]) !== stored;
   const ready = model.profileStatus === 'ready';
+  // 키가 없고 써 둔 글도 없으면 입력칸 대신 한 줄만. 써 둔 글은 키가 없어도 보고 고치고 지울 수 있다.
+  const written = Object.values(saved).some(Boolean);
+  if (!written && connectedAiKeys(model) === 0) {
+    const known = !!model.byok?.available && !model.byok.loading && !model.byok.error;
+    return known ? <Section id="s-about" title="나를 소개해요 (선택)"><p className={SECTION_NOTE}>AI 키를 연결하면 나를 소개하는 글을 적을 수 있어요</p></Section> : null;
+  }
+  const to = aiReceivers(model);
   return <Section id="s-about" title="나를 소개해요 (선택)">
-    <Setting name="AI가 읽는 내용" help="나에게 맞는 공지와 인턴 공고를 고를 때 참고해요. Google로 보내는 내용이라 이름, 학번, 연락처, 주소는 적지 마세요" />
-    {TEXT_FIELDS.map(({ key, name, help, placeholder }) => {
+    <Setting name="AI가 읽는 내용" help={`${to ? `${to}로` : 'AI 키를 연결하면 그 업체로'} 보내요. 이름, 학번, 연락처, 주소는 적지 마세요`} />
+    {TEXT_FIELDS.map(({ key, name, placeholder }) => {
       const count = length(drafts[key]);
-      return <Setting key={key} name={name} help={help}>
+      return <Setting key={key} name={name}>
         <textarea className="input min-h-[44px] px-[12px] py-[10px] border border-line rounded-md bg-surface text-ink resize-y leading-[1.5] text-[14px] placeholder:text-ink-3 focus:outline-2 focus:outline-accent focus:outline-offset-[-1px]" rows={3} aria-label={name} placeholder={placeholder} value={drafts[key]} disabled={!ready}
           aria-describedby={`count-${key}`} onChange={(event) => setDrafts({ ...drafts, [key]: event.currentTarget.value })} />
         <span id={`count-${key}`} className={`counter [align-self:flex-end] text-[12px] tabular-nums ${count > PROFILE_TEXT_LIMIT ? 'over text-danger' : 'text-ink-3'}`} aria-live="polite">{count}/{PROFILE_TEXT_LIMIT}</span>
@@ -799,6 +849,8 @@ function AboutMe({ model }: { model: SettingsModel }) {
       <button type="button" className={SOLID_BUTTON} disabled={!ready || !changed || over}
         onClick={() => model.saveProfile({ ...profile, interests: drafts.interests.trim(), wants: drafts.wants.trim(), avoids: drafts.avoids.trim() })}>저장하기</button>
       {over ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{PROFILE_TEXT_LIMIT}자 이하로 적어 주세요</p> : null}
+      {model.profileMessage ? <p className="field-note ok text-[14px] leading-[20px] text-accent" role="status">{model.profileMessage}</p> : null}
+      {model.profileError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.profileError}</p> : null}
     </Setting>
   </Section>;
 }
@@ -816,7 +868,7 @@ function CalendarPage({ model }: { model: SettingsModel }) {
     <Section id="s-calendar" label="구글 캘린더">
       <Setting name="성대 공지 캘린더" help={<>마감이 남은 저장 공지를 넣어요
         {connected ? <StatusText tone={auto.active ? 'ok' : 'bad'}>{auto.active ? '연결됨' : '연결이 끊겼어요'}</StatusText> : null}
-        {connected && auto.active ? <span className="mt-[2px] block">30분마다 자동으로 반영해요{syncedAt ? ` · 마지막 ${syncedAt}` : ''}</span> : null}
+        {connected && auto.active && syncedAt ? <span className="mt-[2px] block">마지막 반영 {syncedAt}</span> : null}
         {connected && !auto.active && auto.error ? <span className="mt-[2px] block">{auto.error}</span> : null}</>}>
         <div className="flex flex-wrap items-center gap-2 min-[720px]:justify-end">
           <span className="flex shrink-0 gap-1">
@@ -894,7 +946,7 @@ function Profile({ model }: { model: SettingsModel }) {
       <ProgramEditor programs={profile.programs} ready={ready} onChange={(programs) => save({ programs })} />
     </Section>
     <Section id="s-school" title="학교 정보">
-      <Setting name="학년" help="인턴 공고의 지원 자격을 가릴 때만 써요"><SegmentedChoice label="학년" value={profile.year} disabled={!ready}
+      <Setting name="학년"><SegmentedChoice label="학년" value={profile.year} disabled={!ready}
         options={YEARS.map((year) => [year, year === 5 ? '5학년~' : `${year}학년`] as const)} onPick={(year) => save({ year })} /></Setting>
       <Setting name="학기"><SegmentedChoice label="학기" value={profile.semester} disabled={!ready}
         options={SEMESTERS.map((value) => [value, `${value}학기`] as const)} onPick={(semester) => save({ semester })} /></Setting>
@@ -905,23 +957,22 @@ function Profile({ model }: { model: SettingsModel }) {
     </Section>
     <Section id="s-internship" title="인턴십 졸업요건">
       {isSoftwareOriginal(profile) ? <>
-        <Setting name="입학 연도" help="입학 연도마다 졸업요건이 달라요. 학번 전체는 받지 않아요">
+        <Setting name="입학 연도">
           <SegmentedChoice label="입학 연도" grid value={profile.admissionYear} disabled={!ready}
             options={[...ADMISSION_YEARS, OLD_ADMISSION_YEAR].map((value) => [value, value === OLD_ADMISSION_YEAR ? '2016 이전' : `${value}`] as const)}
             onPick={(admissionYear) => save({ admissionYear })} /></Setting>
       </> : null}
-      <Setting name="3품 인턴십" help="인턴십 영역을 채웠다면 인턴 공고에서 이 요건을 빼 드려요">
+      <Setting name="3품 인턴십">
         <SegmentedChoice label="3품 인턴십" value={threePAnswer(profile)} disabled={!ready}
           options={[['done', '채웠어요'], ['todo', '아직이에요'], ['no', '안 해요']] as const}
           onPick={(value) => save(threePFields(value as ThreePAnswer))} /></Setting>
       {isSoftwareOriginal(profile) ? <>
-        <Setting name="솦 인턴십" help="마쳤다면 인턴 공고에서 이 요건을 빼 드려요">
+        <Setting name="솦 인턴십">
           <SegmentedChoice label="솦 인턴십" value={profile.deptInternshipDone === null ? null : profile.deptInternshipDone ? 'yes' : 'no'} disabled={!ready}
             options={[['yes', '마쳤어요'], ['no', '아직이에요']] as const}
             onPick={(value) => save({ deptInternshipDone: value === 'yes' })} /></Setting>
       </> : null}
     </Section>
-    <AboutMe model={model} />
     {model.profileMessage ? <p className="field-note ok text-[14px] leading-[20px] text-accent" role="status">{model.profileMessage}</p> : null}
     {model.profileError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.profileError}</p> : null}
     {model.profileStatus === 'unavailable' ? <p className="field-note text-[14px] leading-[20px] text-ink-2">지금은 프로필을 불러올 수 없어요. 잠시 뒤 다시 열어 주세요</p> : null}
@@ -954,8 +1005,8 @@ export function Guide({ label, steps, bare = false, open = false, compact = fals
 export const ext = (href: string, text: string) => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
 
 /** 키 한 줄: 저장 상태와 입력하기·수정하기, 눌러서 펼치는 입력칸, 받는 방법 안내(원본의 연결 키 줄과 같은 모양). */
-function KeyRow({ name, help, state, children, guide }: { name: string; help: string; state: string; children?: ReactNode; guide?: ReactNode }) {
-  return <Setting name={name} help={help}>
+function KeyRow({ name, state, children, guide }: { name: string; state: string; children?: ReactNode; guide?: ReactNode }) {
+  return <Setting name={name}>
     <div className="connection-summary flex min-h-[44px] flex-wrap items-center gap-x-[16px] gap-y-[8px] [&_.field-note]:[overflow-wrap:anywhere]"><span className="setting-state text-[13px] leading-[22px] font-medium text-ink-2">{state}</span>{children}</div>
     {guide}
   </Setting>;
@@ -973,7 +1024,7 @@ const SECRET_LABELS = { empty: '미설정', saved: '저장됨', disabled: ' (사
 /** 비밀 한 줄: 저장 상태, 입력하기·수정하기·지우기, 눌러서 펼치는 입력칸과 받는 방법(Gemini 키와 아이캠퍼스 토큰이 같이 쓴다). */
 export function SecretRow({ name, help, placeholder, status, loading, busy, error, onRegister, onRemove, guide, valid, note, labels = SECRET_LABELS, extra, alignEnd = false, removable = true }: {
   removable?: boolean; note?: string | null; labels?: typeof SECRET_LABELS; extra?: ReactNode; alignEnd?: boolean;
-  name: string; help: string; placeholder: string;
+  name: string; help?: string; placeholder: string;
   status: { keyHint: string; disabled: boolean; lastError: string | null } | null;
   loading: boolean; busy: boolean; error: string;
   onRegister: (value: string) => void; onRemove: () => void; guide: ReactNode; valid?: (value: string) => boolean;
@@ -1028,17 +1079,16 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
 
 function CanvasRow({ model, alignEnd }: { model: SettingsModel; alignEnd: boolean }) {
   const { byok } = model;
-  const help = '과제 마감을 확인하는 데 써요';
-  if (!byok?.available) {
-    return <KeyRow name="아이캠퍼스 토큰" help={help} state="준비 중" guide={null}>
+    if (!byok?.available) {
+    return <KeyRow name="아이캠퍼스 토큰" state="준비 중" guide={null}>
       <span className="field-note text-[14px] leading-[20px] text-ink-2">지금은 토큰을 저장할 수 없어요. 잠시 뒤 다시 열어 주세요</span>
     </KeyRow>;
   }
-  return <><SecretRow name="아이캠퍼스 토큰" help={help} alignEnd={alignEnd} placeholder="토큰을 붙여 넣어 주세요" status={byok.canvas} loading={byok.loading} busy={byok.canvasBusy}
+  return <><SecretRow name="아이캠퍼스 토큰" alignEnd={alignEnd} placeholder="토큰을 붙여 넣어 주세요" status={byok.canvas} loading={byok.loading} busy={byok.canvasBusy}
     labels={{ empty: '연결 안 됨', saved: '연결됨', disabled: ' (사용 중지됨)', broken: '', retry: '', close: '닫기', add: '연결하기', edit: '바꾸기', remove: '연결 끊기', save: '연결하기' }}
     error={byok.canvasError} onRegister={byok.registerCanvas} onRemove={byok.removeCanvas} guide={null}
     valid={(value) => /^[0-9A-Za-z~_-]{16,200}$/.test(value)} />
-    <Guide numbered label="토큰은 어디서 받나요?" sub="무료로 만들 수 있어요" note="읽기만 하고 내용은 바꾸지 않아요"
+    <Guide numbered label="토큰은 어디서 받나요?" note="읽기만 하고 내용은 바꾸지 않아요"
       steps={[<>{ext('https://canvas.skku.edu/profile/settings', '아이캠퍼스 설정')}에서 로그인해요</>, '"새 액세스 토큰"을 눌러요', '이름을 적고 "토큰 생성"을 눌러요', '토큰을 복사해요. 한 번만 보여요', '위 칸에 붙여 넣고 "연결하기"를 눌러요']} /></>;
 }
 
@@ -1051,13 +1101,14 @@ function Keys({ model }: { model: SettingsModel }) {
     <Back model={model} />
     <Section id="s-ai" label="AI 연결">
       {/* 키를 몇 개 연결했느냐에 따라 달라지는 동작을 한 줄로 말한다(구역 제목 바로 아래, 구역마다 하나). */}
-      {model.byok?.available ? <p className={SECTION_NOTE}>{aiKeysLead(connectedAiKeys(model))}</p> : null}
+      {model.byok?.available && connectedAiKeys(model) === 0 ? <p className={SECTION_NOTE}>{aiKeysLead(0)}</p> : null}
       {/* 키가 없을 때만: 받는 곳 링크를 입력칸 위(첫 화면)에 둔다. 단계별 안내는 아래 "키는 어디서 받나요?"에 그대로 있다. */}
       {model.byok?.available && connectedAiKeys(model) === 0 ? <p className="ai-key-links m-0 flex flex-wrap items-center gap-x-[4px] pt-[2px] text-[14px] leading-[21px] text-ink-2">무료 키 받는 곳
         <a className={INLINE_LINK_BUTTON} href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini</a>
         <a className={INLINE_LINK_BUTTON} href={PROVIDER_GUIDE.groq.url} target="_blank" rel="noopener noreferrer">Groq</a></p> : null}
       <AiRows byok={model.byok} alignEnd={allConnected} />
     </Section>
+    <AboutMe model={model} />
   </div>;
 }
 
@@ -1122,7 +1173,7 @@ function Feedback({ model }: { model: SettingsModel }) {
             onChange={(event) => { setBody(event.currentTarget.value); edited(); }} />
           <span id="fb-count" className={`counter [align-self:flex-end] text-[12px] tabular-nums ${over ? 'over text-danger' : body.length >= 450 ? 'text-ink-2' : 'text-ink-3'}`} aria-live="polite">{body.length}/{FEEDBACK_LIMIT}</span>
         </Setting>
-        <Setting name="답장받을 메일" help="답장을 받으려면 적어 주세요. 적지 않아도 보낼 수 있어요">
+        <Setting name="답장받을 메일 (선택)">
           <input className={`${SETTINGS_INPUT} ${mailTouched && mailProblem ? 'border-danger' : ''}`} type="email" autoComplete="email" aria-label="답장받을 메일" placeholder="이메일 주소" value={email} aria-invalid={mailTouched && !!mailProblem}
             onBlur={() => setMailTouched(true)} onChange={(event) => { setEmail(event.currentTarget.value); edited(); }} />
           {mailTouched && mailProblem ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0" role="alert">메일 주소 형식이 맞는지 확인해 주세요</p> : null}
@@ -1138,7 +1189,7 @@ function Feedback({ model }: { model: SettingsModel }) {
 }
 
 
-/** 설정 › 동아리·학회: 알림 → 관심 동아리 → 볼 글 → 내가 올린 글. */
+/** 설정 › 동아리·학회: 볼 글 → 알림 → 관심 동아리 → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
   const app = model.clubDirectory;
   const clubs = model.clubBoards;
@@ -1147,17 +1198,19 @@ function ClubSettings({ model }: { model: SettingsModel }) {
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Back model={model} />
     {!model.userId ? <Section id="s-club" label="동아리·학회"><LoginNote model={model} what="동아리·학회 설정" /></Section> : <>
-      {clubs ? <Section id="s-club-notify" title="알림">
-        <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
-        {clubs.federation ? <SwitchRow label="연합 동아리 모집 알림" description="모든 외부 연합 동아리의 새 모집 글을 알려줘요" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
-      </Section> : null}
-      <Section id="s-club-follows" title="관심 동아리">
-        <SettingsLink model={model} label="동아리 고르기" help={followCount ? `${followCount}곳 · 모집 알림을 꺼도 알려줘요` : '모집 알림을 꺼도 알려줘요'} section="clubs" />
-      </Section>
+      {/* 볼 글을 먼저 정한다. 연합을 켜면 생기는 알림 줄이 아래에 있어 누른 자리가 밀리지 않는다. */}
       {clubs?.hasFederation ? <Section id="s-club-view" title="볼 글">
         <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={clubs.federation} disabled={model.loading} onChange={clubs.setFederation} />
       </Section> : null}
-      {app ? <Section id="s-club-posts" title="내가 올린 글"><MyClubPosts app={app} /></Section> : null}
+      {clubs ? <Section id="s-club-notify" title="알림"><ClubNotifyRows model={model} /></Section> : null}
+      <Section id="s-club-follows" title="관심 동아리">
+        <SettingsLink model={model} label="동아리 고르기" help={followCount ? `${followCount}곳` : undefined} section="clubs" />
+      </Section>
+      {app ? <Section id="s-club-posts" title="내가 올린 글">
+        {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
+        {model.postClub ? <button type="button" className={`${GHOST_BUTTON} mt-[8px] inline-flex w-full items-center justify-center gap-[8px] [&_.i]:size-[18px]`} onClick={model.postClub}><Icon name="write" />모집 공고 올리기</button> : null}
+        <MyClubPosts app={app} />
+      </Section> : null}
     </>}
   </div>;
 }
@@ -1167,6 +1220,7 @@ const adminFrame = <div className="settings px-[var(--gutter)] pt-[16px] min-[72
 export function PlatformSettings({ model }: { model: SettingsModel }) {
   switch (model.section) {
     case 'notifications': return <Notifications model={model} />;
+    case 'boards': return <Boards model={model} />;
     case 'canvas': return <Canvas model={model} />;
     case 'keywords': return <Keywords model={model} />;
     case 'calendar': return <CalendarPage model={model} />;

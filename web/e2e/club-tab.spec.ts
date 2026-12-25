@@ -141,8 +141,8 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await signedIn(page, [...SCHOOL, 'club-campus']);
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
   await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
-  await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toContainText('교내 모든 동아리의 새 모집 글');
-  await expect(page.getByRole('link', { name: /동아리 고르기/ })).toContainText('모집 알림을 꺼도 알려줘요');
+  await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /동아리 고르기/ })).toBeVisible();
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
@@ -319,7 +319,7 @@ const rowNames = (screen: import('@playwright/test').Locator, name: string) => s
 
 test('설정 › 알림: 동아리는 모집 알림 스위치 하나만 있고 게시판 구역에 동아리 묶음이 없다', async ({ page }) => {
   const screen = await openClubSettings(page, '&section=notifications');
-  await expect(screen.locator('h2.settings-head')).toHaveText(['이 기기', '받을 알림', '내 활동', '받을 게시판', '알림 기기']);
+  await expect(screen.locator('h2.settings-head')).toHaveText(['이 기기', '받을 알림', '내 활동', '알림 기기']);
   const receive = await rowNames(screen, '받을 알림');
   expect(receive).toHaveLength(3);
   ['성균관대 공지', '인턴 공고', '동아리·학회 모집 알림'].forEach((label, index) => expect(receive[index]).toContain(label));
@@ -337,7 +337,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   const screen = await openClubSettings(page, '', { clubPosts: posts, openMyClubPost: 'fn:mine', setClubNotify: 'fn:notify' });
   await screen.getByRole('link', { name: /^동아리·학회/ }).click();
   await expect(page).toHaveURL(/section=club(&|$)/);
-  await expect(screen.locator('h2.settings-head')).toHaveText(['알림', '관심 동아리', '볼 글', '내가 올린 글']);
+  await expect(screen.locator('h2.settings-head')).toHaveText(['볼 글', '알림', '관심 동아리', '내가 올린 글']);
   await expect(screen.getByRole('switch', { name: /연합 동아리 모집 알림/ })).toBeVisible();
   const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
   await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글이에요/]);

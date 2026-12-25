@@ -170,7 +170,7 @@ test('first setup finishes before the notice check starts', async ({ page }) => 
 
 test('seeing an added board in settings shares the acknowledgement', async ({ page }) => {
   const reads = await mockRequests(page, () => [added('설정에서 확인한 게시판')]);
-  await page.goto(`${entry}&view=settings&section=notifications`);
+  await page.goto(`${entry}&view=settings&section=boards`);
   await expect(page.getByText('설정에서 확인한 게시판', { exact: true })).toBeVisible();
   await expect(page.getByText('추가됨', { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('platform:board-request-seen:A:same-request-id'))).toBe('1');

@@ -196,11 +196,16 @@ export function NoticeShell({ app }: { app: AppController }) {
         <SideGroup app={app} id="boards" title={app.tab() === 'intern' ? '인턴 공고 사이트' : app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판'} count={app.tab() === 'coop' ? app.coopKinds().length : app.tab() === 'club' ? app.clubKinds().length : app.tabSources().length}>
           {boardChoices(app).map((b) => <SideItem key={b.id} label={b.label} count={null} active={!settings && activeChoice(app) === b.id}
             onClick={() => { pickChoice(app, b.id); if (settings) app.leaveSettings(); }} />)}
-          {app.tab() === 'all' ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('notifications')}>게시판 더 고르기</button> : null}
+          {app.tab() === 'all' ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('boards')}>게시판 더 고르기</button> : null}
           {app.tab() === 'club' && app.authUserId ? <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('club')}>동아리·학회 설정</button> : null}
         </SideGroup>
         </> : null}
         <div className="side-foot mt-auto flex flex-col gap-[1px] pt-[12px]">
+          <SideItem label="모집 공고 올리기" icon="write" count={null} active={false} onClick={() => {
+            // 서랍은 누르면 닫힌다. 창을 닫은 뒤 초점이 갈 곳이 남게 메뉴 단추로 먼저 옮긴다.
+            if (drawerOpen) document.querySelector<HTMLButtonElement>('button[aria-label="메뉴 열기"]')?.focus();
+            postClub(app);
+          }} />
           <SideItem label="설정" count={null} active={settings && settingsSection !== 'explore' && settingsSection !== 'inbox'} onClick={app.openSettingsHome} />
         </div>
       </NoticeSidebar>
@@ -359,6 +364,7 @@ function settingsModel(app: AppController, pending: boolean) {
     configured: !!authClient, userId: app.authUserId, email: app.authEmail, name: app.authName, avatar: app.authAvatar,
     authBusy: app.authBusy, authError: app.authError,
     signIn: () => { void app.signIn(); }, signOut: () => { void app.signOut(); },
+    postClub: () => postClub(app),
     sendFeedback: (kind: FeedbackKind, body: string, email: string) => app.sendFeedback(kind, body, email),
     listBoardRequests: (userId: string) => app.listBoardRequests(userId),
     listMyFeedback: (userId: string) => app.listMyFeedback(userId),
@@ -483,7 +489,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
       if (app.tab() === 'all' && app.noBoards()) {
         return app.profile.onboardedAt
-          ? <Empty title="받을 게시판이 없어요" body="게시판을 고르면 새 공지가 여기에 보여요" action="게시판 고르기" onAction={() => app.openSettings('notifications')} />
+          ? <Empty title="받을 게시판이 없어요" body="게시판을 고르면 새 공지가 여기에 보여요" action="게시판 고르기" onAction={() => app.openSettings('boards')} />
           : <Empty title="아직 설정을 안 했어요" body="첫 설정을 마치면 맞는 게시판을 켜 드려요" />;
       }
       if (app.view === 'saved' && app.opportunityFilter !== 'all' && app.opportunitiesStatus === 'ready') return <Empty title="이 상태의 공지가 없어요" body="다른 상태를 골라 보세요" action="전체 보기" onAction={() => { app.opportunityFilter = 'all'; app.listChanged(); }} />;
@@ -613,6 +619,11 @@ function ViewFilters({ app }: { app: AppController }) {
 }
 
 const CLUB_POST = '공고 올리기';
+
+/** 설정과 왼쪽 메뉴의 "모집 공고 올리기". 로그인 전이면 로그인한 뒤 올리기로 이어진다. */
+function postClub(app: AppController): void {
+  if (app.authUserId) app.openClubForm(); else void app.signIn(true);
+}
 /** 로그인한 사람은 누구나 올릴 수 있다. 버튼은 동아리·학회 탭에만 둔다. */
 const canPostClub = (app: AppController) => !!app.authUserId && app.view !== 'settings' && app.tab() === 'club';
 const OPTION_ACTION = `select-trigger ${OPTION_HOVER} -mx-[4px] inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]`;
@@ -696,7 +707,7 @@ function BoardSelect({ app, toolbar = false }: { app: AppController; toolbar?: b
   const aria = app.tab() === 'coop' ? '기관 구분' : app.tab() === 'club' ? '분류' : '게시판';
   return <MenuSelect label={aria} options={boards} value={value} toolbar={toolbar} open={app.boardMenuOpen} setOpen={(open) => { app.boardMenuOpen = open; }}
     settled={() => app.updateComplete} onPick={(id) => pickChoice(app, id)}
-    footer={app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('notifications')}><span>게시판 더 고르기</span></button>
+    footer={app.tab() === 'all' ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('boards')}><span>게시판 더 고르기</span></button>
       : app.tab() === 'club' && app.authUserId ? <button type="button" className={`board-more ${MENU_OPTION}`} onClick={() => app.openSettings('club')}><span>동아리·학회 설정</span></button> : null} />;
 }
 
