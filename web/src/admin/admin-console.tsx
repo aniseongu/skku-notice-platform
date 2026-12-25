@@ -1,8 +1,8 @@
 import { Refine, useCustomMutation } from '@refinedev/core';
-import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
-import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
 import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
@@ -116,13 +116,23 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
   }, [client, userId, attempt]);
   const own = store && store.userId === userId ? store : null;
   const [tab, setTab] = useState<Tab>(tabFromUrl);
+  // 관리자는 보던 위치를 잇지 않는다(사용자 요청 2026-12-25): 들어올 때·새로고침·탭 바꿈 모두 맨 위. 휴대폰은 창, PC는 목록 칸이 움직인다.
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    history.scrollRestoration = 'manual';
+    return () => { history.scrollRestoration = 'auto'; };
+  }, []);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    root.current?.closest('.list-pane')?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [tab]);
   const pick = (next: Tab) => {
     setTab(next);
     const url = new URL(location.href);
     if (next === 'ops') url.searchParams.delete('tab'); else url.searchParams.set('tab', next);
     history.replaceState(history.state, '', url);
   };
-  return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+  return <div ref={root} className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     {access === 'error' ? <><Tabs tab={tab} onPick={pick} /><Failed onRetry={() => setAttempt(attempt + 1)} /></>
       : own && access === 'yes' ? <Refine dataProvider={dataProvider} options={{ disableTelemetry: true, reactQuery: { clientConfig: queryClient } }}>
         <StoreContext.Provider value={own}><AdminClient.Provider value={client}><Console tab={tab} onPick={pick} /></AdminClient.Provider></StoreContext.Provider>
@@ -723,16 +733,73 @@ function UsersPage() {
 interface ReportRow { kind: 'question' | 'answer' | 'experience' | 'team'; post_id: string; body: string; notice_title: string | null; reports: number; last_reported_at: string | null; created_at: string; hidden_at: string | null }
 const KIND_LABEL: Record<ReportRow['kind'], string> = { question: '댓글', answer: '답글', experience: '예전 평가', team: '팀원 모집' };
 
+/* ── 새 댓글 ── 신고되지 않은 것까지 최근 순으로 본다. 작성자는 익명 번호·표시만 온다. 이 탭을 열거나 쪽을 넘길 때만 읽는다. */
+interface CommentRow { post_id: string; kind: 'question' | 'answer'; body: string; notice_title: string | null; role: string | null; anon_no: number | null; reports: number; created_at: string; hidden_at: string | null; total: number }
+const COMMENTS_KEY = ['admin', 'comments'] as const;
+const COMMENTS_PAGE = 20;
+const COMMENT_ROLE: Record<string, string> = { writer: '글쓴이', operator: '운영진', former_writer: '이전 글쓴이', former_operator: '이전 운영진' };
+/** 숨기기·다시 보이기. 실패하면 false. 신고 목록·새 댓글·대기 건수를 다시 받는다. */
+function useSetHidden() {
+  const { mutation } = useCustomMutation();
+  const queryClient = useQueryClient();
+  const set = async (kind: ReportRow['kind'], postId: string, hidden: boolean) => {
+    let done = true;
+    try {
+      await mutation.mutateAsync({ url: 'admin_set_hidden', method: 'post', values: { p_kind: kind, p_post_id: postId, p_hidden: hidden } });
+    } catch { done = false; }
+    void queryClient.invalidateQueries({ predicate: (query) => { const key = JSON.stringify(query.queryKey); return key.includes('"reports"') || key.includes('"comments"') || key.includes('admin_overview'); } });
+    return done;
+  };
+  return { set, busy: mutation.isPending };
+}
+function HideControls({ hidden, noun, busy, onSet }: { hidden: boolean; noun: '글' | '댓글'; busy: boolean; onSet: (hidden: boolean) => void }) {
+  return <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
+    {hidden ? <span className={BADGE_TONE.danger}>숨김</span> : null}
+    {hidden
+      ? <Confirm label="다시 보이기" question={`이 ${noun}을 다시 보이게 할까요?`} danger={false} disabled={busy} onConfirm={() => onSet(false)} />
+      : <Confirm label="숨기기" question={noun === '댓글' ? '이 댓글을 숨길까요? 쓴 사람은 30일 동안 이 글에 댓글을 못 써요' : `이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
+  </div>;
+}
+function CommentsSection() {
+  const client = useContext(AdminClient);
+  const [page, setPage] = useState(1);
+  const query = useQuery({
+    queryKey: [...COMMENTS_KEY, page], enabled: !!client, retry: 1, staleTime: 30_000, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await client!.rpc('admin_list_comments', { p_limit: COMMENTS_PAGE, p_offset: (page - 1) * COMMENTS_PAGE });
+      if (error) throw Object.assign(new Error(error.message), { statusCode: error.code === '42501' ? 403 : 500 });
+      return (Array.isArray(data) ? data : []) as CommentRow[];
+    },
+  });
+  const { set, busy } = useSetHidden();
+  const [error, setError] = useState('');
+  const rows = query.data ?? [];
+  const total = Number(rows[0]?.total ?? 0);
+  // 마지막 쪽의 댓글이 지워져 비면 앞 쪽으로 간다.
+  useEffect(() => { if (page > 1 && !query.isPlaceholderData && query.data?.length === 0) setPage(page - 1); }, [page, query.data, query.isPlaceholderData]);
+  return <Section title="새 댓글" action={total ? <span className={SIDE_INFO}>{total}개</span> : undefined}>
+    {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
+    {query.isError && !query.data ? <Failed onRetry={() => { void query.refetch(); }} /> : !query.data ? <EmptyLoading />
+      : rows.length === 0 ? <Empty>아직 댓글이 없어요</Empty>
+      : <div className={BOX}>{rows.map((row) => <div key={row.post_id} className={`${ROW} min-[720px]:items-start`}>
+        <div className={ROW_MAIN}>
+          <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, row.role ? COMMENT_ROLE[row.role] ?? row.role : row.anon_no ? `익명 ${row.anon_no}` : null, ago(row.created_at), row.reports ? `신고 ${row.reports}` : null].filter(Boolean).join(' · ')}</p>
+          <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
+        </div>
+        <HideControls hidden={!!row.hidden_at} noun="댓글" busy={busy || query.isPlaceholderData}
+          onSet={(hidden) => { setError(''); void set(row.kind, row.post_id, hidden).then((done) => { if (!done) setError('바꾸지 못했어요. 다시 시도해 주세요.'); }); }} />
+      </div>)}</div>}
+    <Pager label="새 댓글 쪽" page={page} pages={total ? Math.ceil(total / COMMENTS_PAGE) : page} busy={query.isFetching} onPage={setPage} />
+  </Section>;
+}
+
 function ReportsPage() {
   const list = useAdminList<ReportRow>('reports', {});
-  const { mutation } = useCustomMutation();
+  const hide = useSetHidden();
   const [error, setError] = useState('');
   const set = async (row: ReportRow, hidden: boolean) => {
     setError('');
-    try {
-      await mutation.mutateAsync({ url: 'admin_set_hidden', method: 'post', values: { p_kind: row.kind, p_post_id: row.post_id, p_hidden: hidden } });
-    } catch { setError('바꾸지 못했어요. 다시 시도해 주세요.'); }
-    void list.query.refetch();
+    if (!await hide.set(row.kind, row.post_id, hidden)) setError('바꾸지 못했어요. 다시 시도해 주세요.');
   };
   const rows = list.query.data?.data ?? [];
   return <>
@@ -744,17 +811,13 @@ function ReportsPage() {
       : rows.length === 0 ? <Empty>신고된 글이 없어요</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={`${row.kind}-${row.post_id}`} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
-          <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, `신고 ${row.reports}`, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
+          <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, row.reports ? `신고 ${row.reports}` : null, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
           <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-[6px] min-[720px]:justify-end">
-          {row.hidden_at ? <span className={BADGE_TONE.danger}>숨김</span> : null}
-          {row.hidden_at
-            ? <Confirm label="다시 보이기" question="이 글을 다시 보이게 할까요?" danger={false} disabled={mutation.isPending} onConfirm={() => { void set(row, false); }} />
-            : <Confirm label="숨기기" question="이 글을 숨길까요?" disabled={mutation.isPending} onConfirm={() => { void set(row, true); }} />}
-        </div>
+        <HideControls hidden={!!row.hidden_at} noun="글" busy={hide.busy} onSet={(hidden) => { void set(row, hidden); }} />
       </div>)}</div>}
   </Section>
+  <CommentsSection />
   </>;
 }
 
