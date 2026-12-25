@@ -142,6 +142,8 @@ test('an empty entry check runs once, then returning to the app groups newly add
   if (mobile) {
     await expect(install).toBeVisible();
     await expect(page.locator('.update-bar')).toBeHidden();
+    // 닫은 창의 단추 자리를 곧바로 다시 누르면 겹눌림으로 보고 삼킨다. 사람처럼 잠깐 뒤에 누른다.
+    await page.waitForTimeout(700);
     await install.getByRole('button', { name: /다음에 할게요|확인했어요/ }).click();
   } else await expect(install).toHaveCount(0);
   await expect(page.locator('.update-bar')).toBeVisible();
