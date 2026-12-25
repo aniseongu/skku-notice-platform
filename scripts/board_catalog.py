@@ -39,6 +39,8 @@ BOARDS: list[tuple[str, str, str]] = [
     ("history-notice", "사학과 공지", "https://history.skku.edu/history/community/under_notice.do"),
     ("philosophy-notice", "철학과 공지", "https://skb.skku.edu/philosophy/under_notice.do"),
     ("lis-notice", "문헌정보학과 공지", "https://lis.skku.edu/lis/community/under_notice.do"),
+    ("gsg-notice", "행정학과 공지", "https://gsg.skku.edu/gsg/board/notice.do"),
+    ("consumer-notice", "소비자학과 공지", "https://cf.skku.edu/skkucf/community/notice.do"),
     ("psd-notice", "정치외교학과 공지", "https://skb.skku.edu/psd/notice.do"),
     ("mediacomm-notice", "미디어커뮤니케이션학과 공지", "https://mediacomm.skku.edu/mediacomm/community/notice.do"),
     ("soc-notice", "사회학과 공지", "https://soc.skku.edu/soc/notice.do"),
@@ -112,6 +114,7 @@ DEPARTMENT_BOARD = {
     "문과대학/중어중문학과": "chinese-notice", "문과대학/독어독문학과": "german-notice", "문과대학/러시아어문학과": "russian-notice",
     "문과대학/한문학과": "klcc-notice", "문과대학/사학과": "history-notice", "문과대학/철학과": "philosophy-notice",
     "문과대학/문헌정보학과": "lis-notice",
+    "사회과학대학/행정학과": "gsg-notice", "사회과학대학/소비자학과": "consumer-notice",
     "사회과학대학/정치외교학과": "psd-notice", "사회과학대학/미디어커뮤니케이션학과": "mediacomm-notice",
     "사회과학대학/사회학과": "soc-notice", "사회과학대학/사회복지학과": "welfare-notice", "사회과학대학/심리학과": "psych-notice",
     "사회과학대학/아동·청소년학과": "child-notice", "사회과학대학/글로벌리더학부": "gld-notice",
@@ -145,7 +148,7 @@ DEPARTMENT_BOARD = {
 # 부트캠프 모집 안내(청년도약·첨단산업 인재양성)는 성균관대 공지 전체 게시판에도 올라온다. 아래는 사업단이 따로 올리는 게시판이다.
 OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("futurecar-notice", "부트캠프", "수강 모집과 행사 안내", ()),
-    ("aibootcamp-news", "부트캠프", "교육생 모집과 특강 안내", ()),
+    ("aibootcamp-news", "부트캠프", "교육생 모집과 특강 안내", ("정보통신대학/전자전기공학부", "정보통신대학/반도체시스템공학과", "소프트웨어융합대학/소프트웨어학과", "소프트웨어융합대학/글로벌융합학부", "사범대학/컴퓨터교육과")),
     ("startup-notice", "창업", "창업 교육·경진대회·지원사업 안내", ()),
     ("urp3-notice", "연구", "학부생 융합연구학점제 모집 안내", ()),
     ("ssu-notice", "사업단", "반도체 트랙, 장학금, 인턴십 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
@@ -154,7 +157,7 @@ OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("tollgate-notice", "현장실습", "현장실습 모집과 신청 안내", ()),
     ("ase-notice", "융합·연계전공", "차세대 반도체 교육과 인턴 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
     ("fabtech-notice", "융합·연계전공", "반도체 공정과 팹 교육, 학위 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
-    ("bioconv-notice", "융합·연계전공", "바이오 인턴, 특강, 복수전공 모집 안내", ()),
+    ("bioconv-notice", "융합·연계전공", "바이오 인턴, 특강, 복수전공 모집 안내", ("자연과학대학/생명과학과", "자연과학대학/화학과", "생명공학대학/융합생명공학과", "생명공학대학/식품생명공학과", "성균융합원/글로벌바이오메디컬공학과", "약학대학/바이오신약·규제과학과")),
     ("biomedipharm-notice", "융합·연계전공", "수강, 성적, 학위논문 등 학사 안내", ()),
 ]
 

@@ -27,6 +27,8 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'history-notice', name: '사학과 공지', url: 'https://history.skku.edu/history/community/under_notice.do' },
   { id: 'philosophy-notice', name: '철학과 공지', url: 'https://skb.skku.edu/philosophy/under_notice.do' },
   { id: 'lis-notice', name: '문헌정보학과 공지', url: 'https://lis.skku.edu/lis/community/under_notice.do' },
+  { id: 'gsg-notice', name: '행정학과 공지', url: 'https://gsg.skku.edu/gsg/board/notice.do' },
+  { id: 'consumer-notice', name: '소비자학과 공지', url: 'https://cf.skku.edu/skkucf/community/notice.do' },
   { id: 'psd-notice', name: '정치외교학과 공지', url: 'https://skb.skku.edu/psd/notice.do' },
   { id: 'mediacomm-notice', name: '미디어커뮤니케이션학과 공지', url: 'https://mediacomm.skku.edu/mediacomm/community/notice.do' },
   { id: 'soc-notice', name: '사회학과 공지', url: 'https://soc.skku.edu/soc/notice.do' },
@@ -87,7 +89,7 @@ export interface OtherBoard { id: string; name: string; group: string; help: str
 // 같은 묶음 안에서는 이 순서대로 보인다(융합·연계전공은 차세대반도체가 팹테크보다 위, 사용자 지시 2026-11-12).
 export const OTHER_BOARDS: readonly OtherBoard[] = [
   { id: 'futurecar-notice', name: '미래차 부트캠프 공지', group: '부트캠프', help: '수강 모집과 행사 안내', recommendFor: [] },
-  { id: 'aibootcamp-news', name: '인공지능 부트캠프 공지', group: '부트캠프', help: '교육생 모집과 특강 안내', recommendFor: [] },
+  { id: 'aibootcamp-news', name: '인공지능 부트캠프 공지', group: '부트캠프', help: '교육생 모집과 특강 안내', recommendFor: ['정보통신대학/전자전기공학부', '정보통신대학/반도체시스템공학과', '소프트웨어융합대학/소프트웨어학과', '소프트웨어융합대학/글로벌융합학부', '사범대학/컴퓨터교육과'] },
   { id: 'startup-notice', name: '창업지원단 공지', group: '창업', help: '창업 교육·경진대회·지원사업 안내', recommendFor: [] },
   { id: 'urp3-notice', name: '융합연구학점제 공지', group: '연구', help: '학부생 융합연구학점제 모집 안내', recommendFor: [] },
   { id: 'ssu-notice', name: '반도체특성화대학 공지', group: '사업단', help: '반도체 트랙, 장학금, 인턴십 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
@@ -96,7 +98,7 @@ export const OTHER_BOARDS: readonly OtherBoard[] = [
   { id: 'tollgate-notice', name: '현장실습지원센터 공지', group: '현장실습', help: '현장실습 모집과 신청 안내', recommendFor: [] },
   { id: 'ase-notice', name: '차세대반도체공학연계전공 공지', group: '융합·연계전공', help: '차세대 반도체 교육과 인턴 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
   { id: 'fabtech-notice', name: '지능형팹테크융합전공 공지', group: '융합·연계전공', help: '반도체 공정과 팹 교육, 학위 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
-  { id: 'bioconv-notice', name: '바이오융합연계전공 공지', group: '융합·연계전공', help: '바이오 인턴, 특강, 복수전공 모집 안내', recommendFor: [] },
+  { id: 'bioconv-notice', name: '바이오융합연계전공 공지', group: '융합·연계전공', help: '바이오 인턴, 특강, 복수전공 모집 안내', recommendFor: ['자연과학대학/생명과학과', '자연과학대학/화학과', '생명공학대학/융합생명공학과', '생명공학대학/식품생명공학과', '성균융합원/글로벌바이오메디컬공학과', '약학대학/바이오신약·규제과학과'] },
   { id: 'biomedipharm-notice', name: '바이오의약융합전공 공지', group: '융합·연계전공', help: '수강, 성적, 학위논문 등 학사 안내', recommendFor: [] },
 ];
 
@@ -145,6 +147,8 @@ export const DEPARTMENT_BOARD: Readonly<Record<string, string>> = {
   '문과대학/사학과': 'history-notice',
   '문과대학/철학과': 'philosophy-notice',
   '문과대학/문헌정보학과': 'lis-notice',
+  '사회과학대학/행정학과': 'gsg-notice',
+  '사회과학대학/소비자학과': 'consumer-notice',
   '사회과학대학/정치외교학과': 'psd-notice',
   '사회과학대학/미디어커뮤니케이션학과': 'mediacomm-notice',
   '사회과학대학/사회학과': 'soc-notice',
