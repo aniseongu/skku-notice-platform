@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BOARDS: list[tuple[str, str, str]] = [
     ("liberalarts-notice", "문과대학 공지", "https://skb.skku.edu/liberal/community/under_notice.do"),
     ("sscience-notice", "사회과학대학 공지", "https://sscience.skku.edu/sscience/notice.do"),
-    ("sscience-total-notice", "사회과학대학 통합공지", "https://sscience.skku.edu/sscience/notice_total.do"),
+    ("sscience-total-notice", "사회과학대학 교내 소식", "https://sscience.skku.edu/sscience/notice_total.do"),
     ("ecostat-notice", "경제대학 공지", "https://ecostat.skku.edu/ecostat/notice_total.do"),
     ("biz-notice", "경영대학 공지", "https://biz.skku.edu/bizskk/notice.do"),
     ("art-notice", "예술대학 공지", "https://art.skku.edu/art/notice.do"),
@@ -94,6 +94,10 @@ BOARDS: list[tuple[str, str, str]] = [
     ("biomedipharm-notice", "바이오의약융합전공 공지", "https://skb.skku.edu/biomedipharm/notice.do"),
 ]
 
+# 단과대학의 두 번째 게시판. 추천에는 넣지 않고 "게시판 더 보기"의 묶음만 그 단과대로 맞춘다.
+# sscience-total-notice는 학교 사이트 이름이 "통합공지"지만 학부 공지와 거의 겹치지 않는 교내 부서 소식이다(2026-12-25 확인).
+COLLEGE_SECOND_BOARD = {"사회과학대학": "sscience-total-notice"}
+
 # 단과대학 이름 -> 게시판 id (이미 있는 sw-notice 포함)
 COLLEGE_BOARD = {
     "문과대학": "liberalarts-notice", "사회과학대학": "sscience-notice", "경제대학": "ecostat-notice", "경영대학": "biz-notice",
@@ -144,7 +148,7 @@ OTHER_BOARDS: list[tuple[str, str, str, tuple[str, ...]]] = [
     ("aibootcamp-news", "부트캠프", "교육생 모집과 특강 안내", ()),
     ("startup-notice", "창업", "창업 교육·경진대회·지원사업 안내", ()),
     ("urp3-notice", "연구", "학부생 융합연구학점제 모집 안내", ()),
-    ("ssu-notice", "사업단", "반도체 트랙, 장학금, 인턴십 안내", ()),
+    ("ssu-notice", "사업단", "반도체 트랙, 장학금, 인턴십 안내", ("정보통신대학/반도체시스템공학과", "정보통신대학/반도체융합공학과", "정보통신대학/전자전기공학부", "공과대학/화학공학부", "공과대학/신소재공학부")),
     ("aiuniv-notice", "사업단", "AI 교육, 챌린지 안내", ("소프트웨어융합대학",)),
     ("skku-exchange-notice", "국제교류", "교환학생 선발·설명회·장학 안내", ()),
     ("tollgate-notice", "현장실습", "현장실습 모집과 신청 안내", ()),
@@ -190,7 +194,7 @@ def check() -> None:
     assert all(url.startswith("https://") and ".skku.edu/" in url for url in urls), "unexpected host"
     known = set(ids) | set(EXISTING)
     assert all(i in known for i, _, _, _ in OTHER_BOARDS), "unknown other board"
-    for target in [*COLLEGE_BOARD.values(), *DEPARTMENT_BOARD.values(), *DEPARTMENT_EXTRA_BOARD.values()]:
+    for target in [*COLLEGE_BOARD.values(), *DEPARTMENT_BOARD.values(), *DEPARTMENT_EXTRA_BOARD.values(), *COLLEGE_SECOND_BOARD.values()]:
         assert target in known, f"unknown board {target}"
 
 
@@ -234,6 +238,11 @@ def typescript() -> str:
         *college,
         "};",
         "",
+        "/** 단과대의 두 번째 게시판. 추천하지 않고 묶음만 맞춘다. */",
+        "export const COLLEGE_SECOND_BOARD: Readonly<Record<string, string>> = {",
+        *[f"  '{k}': '{v}'," for k, v in COLLEGE_SECOND_BOARD.items()],
+        "};",
+        "",
         "export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {",
         *[f"  '{k}': '{v}'," for k, v in DEPARTMENT_EXTRA_BOARD.items()],
         "};",
@@ -258,7 +267,7 @@ def typescript() -> str:
         "/** 게시판이 속한 단과대(단과대 게시판이면 그 단과대, 학과 게시판이면 학과의 단과대). 없으면 null.",
         " * 첫 설정과 설정의 \"게시판 더 보기\"가 같은 묶음으로 보이도록 둘 다 이 함수를 쓴다. */",
         "export function boardCollege(id: string): string | null {",
-        "  for (const [college, board] of Object.entries(COLLEGE_BOARD)) if (board === id) return college;",
+        "  for (const [college, board] of [...Object.entries(COLLEGE_BOARD), ...Object.entries(COLLEGE_SECOND_BOARD)]) if (board === id) return college;",
         "  for (const [key, board] of Object.entries(DEPARTMENT_BOARD)) if (board === id) return key.split('/')[0];",
         "  return null;",
         "}",
