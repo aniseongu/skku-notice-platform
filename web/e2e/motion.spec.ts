@@ -33,3 +33,36 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`아래 창 닫기, 선택 표시, 토스트 (${reducedMotion})`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion });
+    await fastEntryFixture(page, { user: 'A' });
+    const phone = info.project.name === 'mobile', on = reducedMotion === 'no-preference';
+    await page.goto('/');
+    await rows(page).first().waitFor();
+    const sheet = page.getByRole('dialog', { name: '알림함' });
+    await page.getByRole('button', { name: /^알림함/ }).locator('visible=true').click();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: '닫기', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+    // 내려가는 그림자는 누를 수 없고 곧 사라진다. PC에는 만들지 않는다.
+    const ghosts = page.locator('.sheet-ghost');
+    if (!phone || !on) expect(await ghosts.count()).toBe(0);
+    await expect(ghosts).toHaveCount(0);
+
+    await page.goto('/?view=settings&section=feedback');
+    const radios = page.getByRole('radio');
+    await radios.first().waitFor();
+    await radios.nth(1).click();
+    await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'true');
+    const mark = page.getByRole('radiogroup').first().locator(':scope > span[aria-hidden]');
+    if (!on) expect(await mark.count()).toBe(0);
+    await expect(mark).toHaveCount(0);
+
+    await page.goto('/');
+    await rows(page).first().waitFor();
+    await page.evaluate(() => (document.querySelector('notice-app') as unknown as { showToast(text: string): void }).showToast('알려 드릴게요'));
+    await expect(page.locator('.toast')).toHaveCSS('animation-name', on ? 'toast-rise' : 'none');
+  });
+}
