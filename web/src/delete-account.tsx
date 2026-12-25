@@ -35,7 +35,7 @@ function Confirm({ account, onClose }: { account: Account; onClose: () => void }
       if (busy.current) sheet.open(true); else close.current();
     };
     window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    return () => { window.removeEventListener('popstate', onPop); sheet.release(); };   // 닫지 않고 사라진 창(계정이 없어짐)의 칸을 걷는다.
   }, []);
   const dismiss = () => { if (!busy.current) sheet.close(); };
   return <OverlaySheet title="계정을 삭제할까요?" descriptionId={helpId} centered onClose={dismiss}>

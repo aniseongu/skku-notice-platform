@@ -69,7 +69,7 @@ import { clubErrorMessage, officialInput, deadlineIso as clubDeadlineIso, deadli
 import { makeClubApi } from './club-api';
 import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
 import { sheetEntry } from './sheet-history';
-import { clubIds, clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
+import { clubIds, clubOpError, emptyClubDir, gatherOpen, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
@@ -1084,6 +1084,8 @@ export class AppController extends Reactive {
   resumeDeepLink() {
     const id = this.deepId;
     if (!id || !this.authReady || this.gated || this.view === 'settings') return;
+    // 창의 기록을 걷는 중이면 도착한 뒤(onPopState)에 연다. 지금 기록을 바꾸면 뒤로 가기가 그 위를 되돌린다.
+    if (this.clubSheet.leaving()) return;
     this.loadDetailInfo(id);
     const cached = this.notices.find((notice) => notice.id === id);
     if (!cached && authClient && this.deepLookup?.id !== id) {
@@ -3699,7 +3701,7 @@ export class AppController extends Reactive {
     this.clubDir = { ...this.clubDir, openPending: false };
     try {
       const open = await this.clubApi.loadOpen(ids);
-      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, open: mergeSameName(this.clubDir.clubs.flatMap((row) => clubIds(row).map((id) => ({ ...row, id }))), [...this.clubDir.follows], open).open };
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, open: gatherOpen(this.clubDir.clubs, open) };
     } catch { /* 표시 없이 둔다 */ }
   }
   /** 내가 운영진인 동아리와 내 신청 상태. 한 번만 읽고, 신청한 뒤에만 다시 읽는다. */
@@ -4560,9 +4562,11 @@ export class AppController extends Reactive {
     this.sortMenuOpen = false;
     this.statusMenuOpen = false;
     this.showSection(settingsSectionFromUrl());
+    const sheetLeft = this.clubSheet.leaving();
     const detail = this.clubSheet.popped();   // 앞으로 가기로 창의 칸에 돌아오면 창을 다시 연다.
     const detailId = this.settingsSection === 'clubs' && detail !== undefined ? detail : null;
     if (this.clubDir.detailId !== detailId) this.clubDir = { ...this.clubDir, detailId };
+    if (sheetLeft && this.deepId) queueMicrotask(() => this.resumeDeepLink());   // 아래에서 주소에 맞춘 뒤에 잇는다.
     if (this.returningToSettingsHome) {
       this.returningToSettingsHome = false;
       // 설정 버튼으로 돌아온 첫 기록이 바로가기 하위 쪽이면 홈으로 바꾼다.

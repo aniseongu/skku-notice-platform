@@ -77,6 +77,16 @@ export function groupClubs(rows: readonly ClubRow[]): ClubGroup[] {
   });
 }
 
+/** 합친 줄의 모든 번호에 달린 모집 글을 화면에 보이는 줄의 번호로 모은다. */
+export function gatherOpen(rows: readonly Pick<ClubRow, 'id' | 'ids'>[], open: ReadonlyMap<number, ClubOpen[]>): ReadonlyMap<number, ClubOpen[]> {
+  const merged = new Map(open);
+  for (const row of rows) {
+    const posts = clubIds(row).flatMap((id) => open.get(id) ?? []);
+    if (posts.length) merged.set(row.id, [...new Map(posts.map((post) => [post.noticeId, post])).values()]);
+  }
+  return merged;
+}
+
 /** 이름이 같은 동아리(중앙과 학과에 함께 적힌 곳)는 한 줄로 합친다. 관심 등록한 쪽이 먼저, 없으면 중앙동아리. 모집 글도 그 줄에 모은다. */
 export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open: ReadonlyMap<number, ClubOpen[]>): { clubs: ClubRow[]; open: ReadonlyMap<number, ClubOpen[]> } {
   const followed = new Set(follows), groups = new Map<string, ClubRow[]>();
@@ -85,14 +95,11 @@ export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const rank = (row: ClubRow) => (followed.has(row.id) ? 2 : 0) + (row.kind === 'central' ? 1 : 0);
-  const merged = new Map(open);
   const rows = [...groups.values()].map((group) => {
     const kept = [...group].sort((a, b) => rank(b) - rank(a))[0];
-    const ids = group.map((row) => row.id), posts = ids.flatMap((id) => open.get(id) ?? []);
-    if (posts.length) merged.set(kept.id, [...new Map(posts.map((post) => [post.noticeId, post])).values()]);
-    return { ...kept, ids };
+    return { ...kept, ids: group.map((row) => row.id) };
   });
-  return { clubs: rows, open: merged };
+  return { clubs: rows, open: gatherOpen(rows, open) };
 }
 
 export function clubOpError(error: { message?: string } | null | undefined): string {

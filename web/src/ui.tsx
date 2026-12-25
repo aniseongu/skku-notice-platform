@@ -11,10 +11,12 @@ export function Card({ id, title, children }: { id: string; title: string; child
 }
 
 /** 켜고 끄는 한 줄. 줄 전체가 눌리는 영역이다. */
-export function SwitchRow({ checked, onChange, label, description, badge, disabled }: {
+export function SwitchRow({ checked, onChange, label, description, badge, disabled, busy }: {
   checked: boolean; onChange: (next: boolean) => void; label: string; description?: string; badge?: string; disabled?: boolean;
+  /** 저장 중: 키보드 초점이 남게 disabled 대신 aria-disabled로 알린다. */
+  busy?: boolean;
 }) {
-  return <button type="button" role="switch" className={SWITCH_ROW} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}>
+  return <button type="button" role="switch" className={`${SWITCH_ROW} aria-disabled:opacity-[0.55]`} aria-checked={checked} disabled={disabled} aria-disabled={busy || undefined} onClick={() => { if (!busy) onChange(!checked); }}>
     <span className="switch-text grid gap-[2px]"><span className="switch-label inline-flex items-center gap-[8px] text-[15px] font-medium">{label}{badge ? <>{" "}<span className={BADGE}>{badge}</span></> : null}</span>
       {description ? <span className="switch-note text-[13px] text-ink-2">{description}</span> : null}</span>
     <span className={SWITCH} aria-hidden="true" />

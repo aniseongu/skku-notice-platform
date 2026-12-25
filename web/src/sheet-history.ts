@@ -15,16 +15,24 @@ export function sheetEntry<T>(key: string) {
     reopen = undefined;
     if (!leaving && held() !== undefined) { leaving = true; history.back(); }
   };
+  const popped = (): T | undefined => {
+    leaving = false;
+    if (held() === undefined && mode) { history.scrollRestoration = mode; mode = null; }
+    if (reopen !== undefined) { const value = reopen; reopen = undefined; open(value); }
+    return held();
+  };
   return {
     held, open, close,
+    /** 뒤로 가기가 아직 끝나지 않았다. 이때 기록을 더 바꾸면 엉킨다. */
+    leaving: () => leaving,
+    /** 창이 사라지며 popstate를 더 듣지 못할 때: 칸을 걷고, 도착한 뒤의 정리까지 맡는다. */
+    release(): void {
+      close();
+      if (leaving) window.addEventListener('popstate', () => { popped(); }, { once: true });
+    },
     /** 새로고침으로 창은 사라지고 칸만 남았을 때 걷는다. */
     drop(): void { if (held() !== undefined) { mode = 'auto'; close(); } },
     /** popstate에서 부른다. 도착한 곳이 창의 칸이면 그 값. */
-    popped(): T | undefined {
-      leaving = false;
-      if (held() === undefined && mode) { history.scrollRestoration = mode; mode = null; }
-      if (reopen !== undefined) { const value = reopen; reopen = undefined; open(value); }
-      return held();
-    },
+    popped,
   };
 }
