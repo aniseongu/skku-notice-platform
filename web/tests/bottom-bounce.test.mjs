@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAX_PULL, isIos, rubber, unrubber } from '../src/bottom-bounce.ts';
+import { MAX_BOUNCE, MAX_PULL, bouncePeak, isIos, rubber, unrubber } from '../src/bottom-bounce.ts';
 
 test('the pull follows with resistance and never passes the limit', () => {
   assert.equal(rubber(-10), 0);
@@ -22,4 +22,12 @@ test('iPhone and iPad are left to the system bounce', () => {
   assert.ok(isIos('Mozilla/5.0 (Macintosh)', 'MacIntel', 5));
   assert.ok(!isIos('Mozilla/5.0 (Macintosh)', 'MacIntel', 0));
   assert.ok(!isIos('Mozilla/5.0 (Linux; Android 15; SM-S948N)', 'Linux armv81', 5));
+});
+
+test('a momentum hit bounces with its speed, and a slow one not at all', () => {
+  assert.equal(bouncePeak(0), 0);
+  assert.equal(bouncePeak(0.3), 0);
+  assert.ok(bouncePeak(0.4) <= 1.001);
+  assert.ok(bouncePeak(1) > bouncePeak(0.6));
+  assert.equal(bouncePeak(50), MAX_BOUNCE);
 });

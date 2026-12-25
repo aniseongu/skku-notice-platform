@@ -60,6 +60,98 @@ test.describe('phone', () => {
     await expect.poll(() => edge(page)).not.toBe('none');
   });
 
+  test('a drag that reaches the end keeps pulling from that point without a jump', async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight - 120));
+    await page.waitForTimeout(250);
+    // 올라온 거리를 프레임마다 모은다.
+    await page.evaluate(() => {
+      const seen: number[] = (window as any).seen = [];
+      addEventListener('touchmove', () => {
+        const moved = document.querySelector<HTMLElement>('main.list-pane [style*="translate3d"]');
+        seen.push(moved ? -new DOMMatrixReadOnly(moved.style.transform).m42 : 0);
+      }, { passive: true });
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, 'touchStart', [[200, 600]]);
+    for (let step = 1; step <= 30; step++) { await touch(cdp, 'touchMove', [[200, 600 - step * 10]]); await page.waitForTimeout(30); }
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY)).toBeLessThanOrEqual(3);
+    expect((await lifted(page)).y).toBeGreaterThan(20);
+    const seen: number[] = await page.evaluate(() => (window as any).seen);
+    expect(seen.find((y) => y > 0)!).toBeLessThan(12);
+    await touch(cdp, 'touchEnd');
+    await expect.poll(() => lifted(page)).toEqual({ count: 0, y: 0 });
+  });
+
+  // 헤드리스의 터치는 관성이 일정하지 않아, 실제 터치로 밀고 뗀 뒤 이어지는 스크롤을 프레임마다 흉내 낸다.
+  const record = (page: Page) => page.evaluate(() => {
+    const peaks: number[] = (window as any).peaks = [];
+    const original = Element.prototype.animate;
+    Element.prototype.animate = function (frames: any, options: any) {
+      if (Array.isArray(frames) && frames.length === 3) peaks.push(-new DOMMatrixReadOnly(frames[1].transform).m42);
+      return original.call(this, frames, options);
+    };
+  });
+  const peaks = (page: Page): Promise<number[]> => page.evaluate(() => (window as any).peaks);
+  const nearEnd = async (page: Page) => {
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight - innerHeight - 400));
+    await page.waitForTimeout(250);
+  };
+  /** 손가락을 위로 밀고 떼자마자 프레임마다 step px씩 끝까지 굴린다. hold면 멈췄다가 뗀다. */
+  async function flick(page: Page, step: number, hold = 0) {
+    await page.evaluate((step) => addEventListener('touchend', () => {
+      const tick = () => { scrollBy(0, step); if (scrollY < document.documentElement.scrollHeight - innerHeight - 1) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    }, { once: true, passive: true }), step);
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, 'touchStart', [[200, 500]]);
+    for (let y = 480; y >= 420; y -= 20) await touch(cdp, 'touchMove', [[200, y]]);
+    if (hold) await page.waitForTimeout(hold);
+    await touch(cdp, 'touchEnd');
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY), { timeout: 15000 }).toBeLessThanOrEqual(3);
+    await page.waitForTimeout(400);
+  }
+
+  test('momentum that hits the end bounces once, in proportion to its speed', async ({ page }) => {
+    await open(page);
+    await record(page);
+    await nearEnd(page);
+    await flick(page, 60);
+    const fast = await peaks(page);
+    expect(fast.length).toBeGreaterThan(0);
+    expect(new Set(fast).size).toBe(1);
+    expect(fast[0]).toBeGreaterThan(8);
+    expect(fast[0]).toBeLessThanOrEqual(24);
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await lifted(page)).toEqual({ count: 0, y: 0 });
+    await page.evaluate(() => { (window as any).peaks.length = 0; });
+    await nearEnd(page);
+    await flick(page, 4);
+    expect((await peaks(page))[0] ?? 0).toBeLessThan(4);
+  });
+
+  test('scrolling by the program never bounces', async ({ page }) => {
+    await open(page);
+    await record(page);
+    const roll = () => page.evaluate(() => new Promise<void>((done) => {
+      const tick = () => { scrollBy(0, 60); if (scrollY < document.documentElement.scrollHeight - innerHeight - 1) requestAnimationFrame(tick); else done(); };
+      tick();
+    }));
+    await nearEnd(page);
+    await roll();
+    await page.waitForTimeout(200);
+    // 눌렀다 뗀 뒤(더 보기, 화면 전환)의 자동 스크롤도 같다.
+    await nearEnd(page);
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, 'touchStart', [[5, 300]]);
+    await touch(cdp, 'touchEnd');
+    await roll();
+    await page.waitForTimeout(200);
+    await nearEnd(page);
+    await toBottom(page);
+    expect(await peaks(page)).toEqual([]);
+  });
+
   test('the settings screen bounces too', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 420 });
     await open(page);

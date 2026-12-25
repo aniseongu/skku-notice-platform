@@ -1,12 +1,17 @@
 // 안드로이드 휴대폰의 목록·설정 끝 튕김(사용자 요청, 2026-12-26). iOS는 기본 동작이라 손대지 않는다.
-// 끝에 멈춘 상태에서 시작한 당기기만 받는다. 리스너는 모두 passive이고, 본문 칸에만 transform을 잠깐 주었다가 지운다.
+// 손가락이 끝에 닿은 자리부터 당김을 세고, 손을 뗀 뒤 관성으로 닿으면 속도만큼 한 번 튕긴다. 리스너는 모두 passive이고, 본문 칸에만 transform을 잠깐 주었다가 지운다.
 import { useEffect } from 'react';
 
 export const MAX_PULL = 60;
 const RESISTANCE = 0.55;
 const SLOP = 8;
-const SETTLE_MS = 100;
-const RETURN = { duration: 300, easing: 'cubic-bezier(.2,0,0,1)' };
+const EASE = 'cubic-bezier(.2,0,0,1)';
+const RETURN = { duration: 300, easing: EASE };
+/** 관성 튕김의 최대 높이(px)와, 이보다 느리게(px/ms) 닿으면 움직이지 않는 속도. */
+export const MAX_BOUNCE = 24;
+const MIN_SPEED = 0.3;
+/** 손을 뗀 뒤 이 시간 안에 이어지는 스크롤만 관성으로 본다(ms). */
+const FLING_GAP = 100;
 
 /** 당긴 거리 → 따라 올라오는 거리. 멀리 당길수록 덜 따라오고 MAX_PULL을 넘지 않는다. */
 export function rubber(distance: number): number {
@@ -17,6 +22,10 @@ export function rubber(distance: number): number {
 export function unrubber(offset: number): number {
   const y = Math.min(Math.max(offset, 0), MAX_PULL - 1);
   return (MAX_PULL * y) / (RESISTANCE * (MAX_PULL - y));
+}
+/** 끝에 닿은 속도(px/ms) → 튕기는 높이(px). */
+export function bouncePeak(speed: number): number {
+  return Math.min(MAX_BOUNCE, Math.max(0, speed - MIN_SPEED) * 10);
 }
 export function isIos(userAgent: string, platform: string, touchPoints: number): boolean {
   return /iPad|iPhone|iPod/.test(userAgent) || (platform === 'MacIntel' && touchPoints > 1);
@@ -52,15 +61,15 @@ export function useBottomBounce(): void {
   useEffect(() => {
     const root = document.documentElement;
     let targets: HTMLElement[] = [];
-    let start: { x: number; y: number; base: number } | null = null;
-    let pulling = false;
+    // 손가락 하나의 제스처. anchor는 당김을 세기 시작한 손가락 높이이고, 끝에 닿기 전에는 null이다.
+    let touch: { main: Element; x: number; y: number; lastY: number; movedAt: number; vertical: boolean; anchor: number | null; base: number; slop: number } | null = null;
+    // 위로 밀고 손을 뗀 뒤 이어지는 스크롤. 손가락에서 이어진 것만 튕기므로 프로그램 스크롤은 여기에 들어오지 않는다.
+    let fling: { y: number; at: number; speed: number; height: number } | null = null;
     let offset = 0;
-    let scrolledAt = -Infinity;
     let returning: Animation[] = [];
 
     // 끝에 있을 때만 브라우저의 늘어남 효과를 끈다(platform.css). 맨 위에서는 켜지 않아 당겨서 새로고침은 그대로다.
     const mark = () => { root.toggleAttribute('data-bottom-edge', enabled() && scrollY > 4 && atBottom()); };
-    const onScroll = () => { scrolledAt = performance.now(); mark(); };
 
     const move = (y: number) => {
       offset = y;
@@ -69,13 +78,13 @@ export function useBottomBounce(): void {
         else element.style.removeProperty('transform');
       }
     };
+    const at = (y: number) => ({ transform: `translate3d(0, ${-y}px, 0)` });
     const release = () => {
-      start = null;
-      pulling = false;
+      touch = null;
       const from = offset;
       if (!from) return;
       move(0);
-      returning = targets.flatMap((element) => element.animate?.([{ transform: `translate3d(0, ${-from}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], RETURN) ?? []);
+      returning = targets.flatMap((element) => element.animate?.([at(from), at(0)], RETURN) ?? []);
     };
     /** 돌아가는 중이면 멈추고 지금 올라와 있는 거리를 돌려준다. */
     const catchReturn = () => {
@@ -85,43 +94,87 @@ export function useBottomBounce(): void {
       returning = [];
       return current;
     };
+    const bounce = (main: Element, peak: number) => {
+      catchReturn();
+      targets = movable(main);
+      returning = targets.flatMap((element) => element.animate?.([{ ...at(0), easing: 'ease-out' }, { ...at(peak), offset: 0.35, easing: EASE }, at(0)], { duration: 300 }) ?? []);
+    };
+
+    const onScroll = () => {
+      mark();
+      if (!fling) return;
+      const now = performance.now();
+      const elapsed = now - fling.at;
+      const step = scrollY - fling.y;
+      // 끊긴 스크롤, 되돌아가는 스크롤, 목록 길이가 바뀐 경우는 관성이 아니다.
+      if (elapsed > FLING_GAP || step < 0 || root.scrollHeight !== fling.height) { fling = null; return; }
+      const speed = step / Math.max(elapsed, 8);
+      if (!atBottom()) { fling = { ...fling, y: scrollY, at: now, speed }; return; }
+      // 마지막 한 걸음은 끝에서 잘리므로 바로 앞 속도와 견준다.
+      const peak = bouncePeak(Math.max(speed, fling.speed));
+      fling = null;
+      const main = document.querySelector('main.list-pane');
+      if (peak >= 1 && main && enabled() && !blocked()) bounce(main, peak);
+    };
+    const cancelFling = () => { fling = null; };
 
     const onStart = (event: TouchEvent) => {
+      fling = null;
       if (event.touches.length !== 1) { release(); return; }
       const held = catchReturn();
-      start = null;
-      pulling = false;
+      touch = null;
       mark();
       const main = event.target instanceof Element ? event.target.closest('main.list-pane') : null;
-      // 방금까지 굴러가던 화면(관성)을 멈추려고 댄 손가락은 받지 않는다.
-      if (!main || !enabled() || !atBottom() || performance.now() - scrolledAt < SETTLE_MS || blocked()
-        || insideScroller(event.target as Element, main)) { move(0); return; }
-      targets = movable(main);
+      if (!main || !enabled() || blocked() || insideScroller(event.target as Element, main)) { move(0); return; }
       const { clientX: x, clientY: y } = event.touches[0];
-      start = { x, y, base: unrubber(held) };
-      move(held);
+      touch = { main, x, y, lastY: y, movedAt: performance.now(), vertical: false, anchor: null, base: 0, slop: SLOP };
+      if (atBottom()) {
+        targets = movable(main);
+        touch.anchor = y;
+        touch.base = unrubber(held);
+      }
+      move(touch.anchor === null ? 0 : held);
     };
     const onMove = (event: TouchEvent) => {
-      if (!start) return;
+      if (!touch) return;
       if (event.touches.length !== 1) { release(); return; }
-      const dx = event.touches[0].clientX - start.x;
-      const dy = start.y - event.touches[0].clientY;
-      if (!pulling) {
+      const { clientX: x, clientY: y } = event.touches[0];
+      const up = y < touch.lastY;
+      if (y !== touch.lastY) touch.movedAt = performance.now();
+      touch.lastY = y;
+      if (!touch.vertical) {
+        const dx = x - touch.x;
+        const dy = touch.y - y;
         if (Math.max(Math.abs(dx), Math.abs(dy)) < SLOP) return;
-        // 가로 밀기(뒤로 가기, 칩 넘기기)와 아래로 끌기는 브라우저에 맡긴다.
-        if (Math.abs(dx) >= Math.abs(dy) || dy < 0) { release(); return; }
-        pulling = true;
+        // 가로 밀기(뒤로 가기, 칩 넘기기)는 브라우저에 맡긴다.
+        if (Math.abs(dx) >= Math.abs(dy)) { release(); return; }
+        touch.vertical = true;
       }
-      move(rubber(start.base + dy - SLOP));
+      // 되돌아 내리거나 끝에서 벗어나면 당김을 접고, 다시 닿을 때를 기다린다.
+      if (touch.anchor !== null && (y > touch.anchor || !atBottom())) { move(0); touch.anchor = null; }
+      if (touch.anchor === null) {
+        // 같은 드래그로 끝에 닿으면 그 자리부터 센다(앞서 움직인 거리는 빼서 튀지 않는다).
+        if (up && atBottom()) { targets = movable(touch.main); Object.assign(touch, { anchor: y, base: 0, slop: 0 }); }
+        return;
+      }
+      move(rubber(touch.base + touch.anchor - y - touch.slop));
     };
-
+    const onEnd = () => {
+      // 위로 밀던 손가락을 멈추지 않고 뗐고 아직 끝이 아니면 관성으로 닿는지 지켜본다.
+      const now = performance.now();
+      if (touch?.vertical && touch.lastY < touch.y && now - touch.movedAt < FLING_GAP && !atBottom()) fling = { y: scrollY, at: now, speed: 0, height: root.scrollHeight };
+      release();
+    };
     const passive = { passive: true } as const;
     window.addEventListener('scroll', onScroll, passive);
     window.addEventListener('resize', mark, passive);
     window.addEventListener('touchstart', onStart, passive);
     window.addEventListener('touchmove', onMove, passive);
-    window.addEventListener('touchend', release, passive);
+    window.addEventListener('touchend', onEnd, passive);
     window.addEventListener('touchcancel', release, passive);
+    window.addEventListener('wheel', cancelFling, passive);
+    window.addEventListener('keydown', cancelFling);
+    window.addEventListener('popstate', cancelFling);
     // 스크롤 없이 목록 길이가 바뀌어도 끝 표시가 남지 않게 한다.
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(mark);
     sizes?.observe(document.body);
@@ -130,8 +183,11 @@ export function useBottomBounce(): void {
       window.removeEventListener('resize', mark);
       window.removeEventListener('touchstart', onStart);
       window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('touchend', release);
+      window.removeEventListener('touchend', onEnd);
       window.removeEventListener('touchcancel', release);
+      window.removeEventListener('wheel', cancelFling);
+      window.removeEventListener('keydown', cancelFling);
+      window.removeEventListener('popstate', cancelFling);
       sizes?.disconnect();
       catchReturn();
       move(0);
