@@ -11,10 +11,10 @@ test('교내 동아리 게시판은 구독과 상관없이, 외부 연합은 받
 });
 
 test('알림은 꺼져 있다고 아는 때에만 한 번 묻는다', () => {
-  const base = { asked: false, online: true, hasBoard: true, subscriptionsReady: true, subscribed: true, notify: false };
+  const base = { asked: false, online: true, hasBoard: true, subscriptionsReady: true, subscribed: true, notify: false, deviceRefused: false };
   assert.equal(shouldAskClubAlert(base), true);
   assert.equal(shouldAskClubAlert({ ...base, subscribed: false, notify: undefined }), true);
-  for (const change of [{ asked: true }, { online: false }, { hasBoard: false }, { subscriptionsReady: false }, { notify: true }, { notify: undefined }])
+  for (const change of [{ asked: true }, { online: false }, { hasBoard: false }, { subscriptionsReady: false }, { notify: true }, { notify: undefined }, { deviceRefused: true }])
     assert.equal(shouldAskClubAlert({ ...base, ...change }), false, JSON.stringify(change));
 });
 

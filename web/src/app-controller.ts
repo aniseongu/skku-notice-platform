@@ -806,7 +806,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubAskOpen = false; this.clubVisitPending = false; this.clubAskBack = false; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
+          this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -918,6 +918,7 @@ export class AppController extends Reactive {
     window.addEventListener('keydown', (event) => this.onKey(event));
     document.addEventListener('pointerdown', this.closeBoardMenuOutside);
     window.addEventListener('popstate', this.onPopState);
+    this.closeClubAsk();
     window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); this.install = event as InstallPrompt; });
     window.addEventListener('appinstalled', () => { this.install = null; });
   }
@@ -935,6 +936,14 @@ export class AppController extends Reactive {
     if (message?.type !== 'open-notice' || !isNoticeId(message.noticeId) || !this.authReady
       || !event.source || event.source !== navigator.serviceWorker.controller || !event.ports[0]) return;
     const id = message.noticeId, focus = focusFromValue(message.focus);
+    // 알림 묻기 창이 떠 있으면 그 기록 칸부터 걷고 공지를 연다.
+    if (this.clubAskOpen) { this.afterClubAsk = () => this.openPushedNotice(id, focus); this.closeClubAsk(); }
+    else this.openPushedNotice(id, focus);
+    event.ports[0].postMessage(true);
+    event.ports[0].close();
+  };
+
+  private openPushedNotice(id: string, focus: ReturnType<typeof focusFromValue>): void {
     this.restoringNotice = false;
     this.restoredSharedId = null;
     this.deepLookup = null;
@@ -953,9 +962,7 @@ export class AppController extends Reactive {
       this.deepId = id; this.deepFocus = focus;
       this.resumeDeepLink();
     }
-    event.ports[0].postMessage(true);
-    event.ports[0].close();
-  };
+  }
 
   /** 알림으로 이미 켜진 앱에 들어오면 그 공지의 AI 결과(졸업요건·판정·번역)가 알림 뒤에 바뀌었을 수 있어 캐시를 비우고 다시 받는다. */
   private refreshForNotification(noticeId: string): void {
@@ -3477,7 +3484,7 @@ export class AppController extends Reactive {
     this.pushStatus = 'busy'; this.pushError = '';
     try {
       await current.chain.run();
-      if (isCurrent()) { this.setCheckedPush(userId, epoch, 'on'); this.pushRetry = false; }
+      if (isCurrent()) { this.setCheckedPush(userId, epoch, 'on'); this.pushRetry = false; remember('push-off', '0'); }
       if (this.pushChain === current) this.pushChain = null;
     } catch (error) {
       if (isCurrent()) {
@@ -3536,6 +3543,7 @@ export class AppController extends Reactive {
       const cleaned = await disableDevicePush(authClient, userId, registration, localStorage, () => this.isCurrentAccount(userId, epoch));
       if (epoch === this.subscriptionsEpoch) {
         this.setCheckedPush(userId, epoch, 'off');
+        remember('push-off', '1');   // 스스로 끈 기기에는 알림을 다시 권하지 않는다(동아리 탭의 묻기 창)
         if (!cleaned) this.pushError = '이 기기의 알림은 껐지만 서버 정리는 끝나지 않았어요. 다시 확인해 주세요.';
       }
     } catch (error) {
@@ -3613,7 +3621,6 @@ export class AppController extends Reactive {
         this.subscriptions = sources;
         this.recordSetting(userId, epoch, 'subscriptions', sources);
         if (sources.some((id) => id.startsWith('club-'))) void this.refreshClubNotify(userId, epoch);
-        if (this.sources.some((s) => s.club) && sources.some((id) => id.startsWith('club-'))) void this.refreshClubMine(userId, epoch);
       }
     } catch {
       if (epoch === this.subscriptionsEpoch) this.subscriptionsError = '구독을 불러오지 못했어요. 다시 시도해 주세요.';
@@ -3836,15 +3843,22 @@ export class AppController extends Reactive {
     try { await navigator.clipboard.writeText(text); this.showToast('복사했어요'); } catch { this.showToast('복사하지 못했어요. 다시 시도해 주세요'); }
   }
 
-  /** 내가 올린 모집 글 번호(내리기 메뉴를 보일 글). 구독과 함께 한 번 읽는다. */
+  /** 내가 올린 모집 글 번호(내리기 메뉴를 보일 글). 게시판을 받지 않아도 올릴 수 있어 구독과 상관없이, 동아리 글을 처음 볼 때 한 번 읽는다. */
   clubMine = new Set<string>();
+  private clubMineFor = '';
+  loadClubMine(): void {
+    const userId = this.authUserId;
+    if (!authClient || !userId || this.clubMineFor === userId) return;
+    this.clubMineFor = userId;
+    void this.refreshClubMine(userId, this.subscriptionsEpoch);
+  }
   async refreshClubMine(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
       const { data, error } = await authClient.rpc('club_my_submission_ids');
       if (error) throw error;
       if (this.isCurrentAccount(userId, epoch)) this.clubMine = new Set((Array.isArray(data) ? data : []).map((row: unknown) => typeof row === 'string' ? row : String((row as Record<string, unknown>)?.club_my_submission_ids ?? '')).filter(Boolean));
-    } catch { /* 못 읽으면 내리기 메뉴만 안 보인다 */ }
+    } catch { this.clubMineFor = ''; /* 못 읽으면 내리기 메뉴만 안 보인다. 다음에 볼 때 다시 읽는다 */ }
   }
 
   /** 올리기 창의 동아리 이름 제안. 세션에 한 번만 읽고(최대 300행) 못 읽으면 제안 없이 직접 적게 한다. */
@@ -4048,9 +4062,14 @@ export class AppController extends Reactive {
   /** 창을 닫으며 되돌린 기록 이동. 그 popstate는 화면을 바꾸지 않는다. */
   private clubAskBack = false;
 
+  /** 창을 닫은 기록 이동이 끝난 뒤에 할 일(창 위로 온 알림 누르기). */
+  private afterClubAsk: (() => void) | null = null;
+
   openClubAsk(): void {
     const subscribed = this.subscriptions.includes(CLUB_CAMPUS);
-    if (!shouldAskClubAlert({ asked: remember('club-ask') === '1', online: navigator.onLine, hasBoard: this.sources.some((source) => source.id === CLUB_CAMPUS),
+    // 브라우저에서 막았거나 설정에서 이 기기 알림을 끈 사람에게는 권하지 않는다.
+    const deviceRefused = this.pushStatus === 'denied' || (this.pushStatus === 'off' && remember('push-off') === '1');
+    if (!shouldAskClubAlert({ deviceRefused, asked: remember('club-ask') === '1', online: navigator.onLine, hasBoard: this.sources.some((source) => source.id === CLUB_CAMPUS),
       subscriptionsReady: !!this.authUserId && !this.subscriptionsLoading && !this.subscriptionsError, subscribed, notify: this.clubNotify[CLUB_CAMPUS] })) return;
     remember('club-ask', '1');
     history.pushState({ ...history.state, clubAsk: true }, '');
@@ -4058,11 +4077,10 @@ export class AppController extends Reactive {
     this.requestUpdate();
   }
 
+  /** 창을 닫고 창이 쌓은 기록 칸을 걷는다. 새로고침으로 창은 사라지고 칸만 남은 때에도 쓴다. */
   closeClubAsk = (): void => {
-    if (!this.clubAskOpen) return;
-    this.clubAskOpen = false;
-    if (history.state?.clubAsk) { this.clubAskBack = true; history.back(); }
-    this.requestUpdate();
+    if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); }
+    if (!this.clubAskBack && history.state?.clubAsk) { this.clubAskBack = true; history.back(); }
   };
 
   /** [알림 받기]. 브라우저 허용 창은 누른 동작 안에서 떠야 하므로 기기 알림 켜기를 먼저 부른다. */
@@ -4573,7 +4591,13 @@ export class AppController extends Reactive {
 
   onPopState = () => {
     // 알림 묻기 창의 기록 칸: 뒤로 가기는 창만 닫는다.
-    if (this.clubAskBack) { this.clubAskBack = false; return; }
+    if (this.clubAskBack) {
+      this.clubAskBack = false;
+      const next = this.afterClubAsk;
+      this.afterClubAsk = null;
+      next?.();
+      return;
+    }
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
     const wasReading = !!this.openedId && !this.usesDetailPane;
     this.closeInbox();

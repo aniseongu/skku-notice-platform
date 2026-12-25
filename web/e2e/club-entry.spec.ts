@@ -18,10 +18,10 @@ const post = (n: number, source = 'club-campus', category = '중앙동아리') =
 const SCHOOL = ['skku-notice01', 'cse-notice'];
 
 interface Options { posts?: number; subscribed?: boolean; notify?: boolean; saveFails?: boolean; subsFail?: boolean }
-interface Server { writes: string[] }
+interface Server { writes: string[]; mine: number }
 
 async function open(page: Page, user: string, options: Options = {}, path = '/?api=sample/api/v1'): Promise<Server> {
-  const server: Server = { writes: [] };
+  const server: Server = { writes: [], mine: 0 };
   let subscriptions = [...SCHOOL, ...(options.subscribed === false ? [] : ['club-campus'])];
   let notify = options.notify ?? false;
   await page.route('**/notices.json', async (route) => {
@@ -49,6 +49,7 @@ async function open(page: Page, user: string, options: Options = {}, path = '/?a
     }
     // 프로필 표가 없다고 답하면 첫 설정을 띄우지 않는다.
     if (url.pathname.endsWith('/rest/v1/user_profiles')) return json({ code: 'PGRST205', message: 'missing' }, 404);
+    if (url.pathname.endsWith('/rest/v1/rpc/club_my_submission_ids')) { server.mine++; return json(['club-campus/9100']); }
     return json(url.pathname.includes('/rpc/') ? null : []);
   });
   await page.addInitScript(([key, value]) => {
@@ -62,6 +63,7 @@ async function open(page: Page, user: string, options: Options = {}, path = '/?a
 const tabButton = (page: Page) => page.getByRole('button', { name: /^동아리·학회/ }).locator('visible=true').first();
 const ask = (page: Page) => page.getByRole('dialog', { name: '동아리 모집 글이 올라오면 알려 드릴까요?' });
 const hint = (page: Page) => page.locator('.club-post-hint');
+const end = (page: Page) => page.locator('.club-post-end button');
 const rows = (page: Page) => page.locator('notice-rows-screen a.row');
 const app = (page: Page, run: string) => page.evaluate(`(async () => { const app = document.querySelector('notice-app'); ${run} })()`);
 /** 계정 정보까지 온 뒤에 탭을 고른다. */
@@ -86,7 +88,8 @@ test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮�
     await open(page, user, {}, '/?api=sample/api/v1&tab=all');
     await enter(page);
     await expect(ask(page)).toBeVisible();
-    await expect(hint(page)).toBeHidden();
+    // 안내 줄은 창 뒤에 처음부터 보인다(빈 띠를 두지 않고, 창을 닫아도 목록이 밀리지 않는다).
+    await expect(hint(page)).toBeVisible();
     const widths = await ask(page).getByRole('button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
     expect(widths[0]).toBe(widths[1]);
     const before = await rows(page).first().boundingBox();
@@ -96,7 +99,6 @@ test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮�
     if (close === 'backdrop') await page.mouse.click(5, 5);
     await expect(ask(page)).toHaveCount(0);
     await expect(page).toHaveURL(/tab=club/);
-    // 안내 줄은 자리를 미리 잡아 창을 닫아도 목록이 밀리지 않는다.
     await expect(hint(page)).toBeVisible();
     expect((await rows(page).first().boundingBox())!.y).toBe(before!.y);
     await page.getByRole('button', { name: /^성대 공지/ }).locator('visible=true').first().click();
@@ -182,7 +184,7 @@ test('계정이 바뀌면 물은 기록과 올리기 안내 닫음이 섞이지 
   await expect(ask(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(hint(page)).toBeVisible();
-  await hint(page).getByRole('button', { name: '올리기', exact: true }).click();
+  await hint(page).getByRole('button', { name: '모집 공고 올리기' }).click();
   await expect(page.getByRole('dialog', { name: '모집 공고 올리기' })).toBeVisible();
 });
 
@@ -196,23 +198,31 @@ test('설정의 모집 알림 스위치는 구독이 없어도 보인다', async
   expect(server.writes.map((write) => write.split(' ')[0])).toEqual(['POST', 'PATCH']);
 });
 
-for (const posts of [0, 1, 40]) {
+for (const posts of [0, 1, 8, 9, 40]) {
   test(`글 ${posts}건: 올리기 길이 겹치지 않고 가로로 넘치지 않는다`, async ({ page }, testInfo) => {
     const mobile = testInfo.project.name.endsWith('mobile');
-    if (mobile) await page.setViewportSize({ width: 360, height: 780 });
+    if (mobile) await page.setViewportSize({ width: 360, height: 740 });
     await open(page, 'account-a', { posts, notify: true }, '/?api=sample/api/v1&tab=club');
     await page.waitForLoadState('networkidle');
-    const end = page.getByRole('button', { name: '모집 공고 올리기', exact: true });
+    const named = page.getByRole('button', { name: '모집 공고 올리기', exact: true }).locator('visible=true');
     if (!posts) {
       await expect(page.getByText('지금 모집 중인 동아리·학회가 없어요')).toBeVisible();
-      await expect(end).toHaveCount(0);
+      await expect(end(page)).toHaveCount(0);
       await expect(hint(page)).toHaveCount(0);
-      await expect(page.getByRole('button', { name: '공고 올리기', exact: true }).locator('visible=true')).toHaveCount(mobile ? 1 : 2);
+      await expect(named).toHaveCount(mobile ? 1 : 2);
     } else {
       await expect(rows(page)).toHaveCount(posts);
-      await expect(end).toBeVisible();
-      expect((await end.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-      await expect(hint(page)).toBeVisible();
+      // 위 한 줄이 보이는 동안에는 목록 끝 단추를 두지 않는다.
+      await expect(hint(page)).toContainText('모집 공고를 직접 올릴 수 있어요');
+      await expect(hint(page).getByRole('button', { name: '모집 공고 올리기' })).toHaveText('올리기');
+      await expect(end(page)).toHaveCount(0);
+      expect((await hint(page).boundingBox())!.height).toBeLessThanOrEqual(mobile ? 48 : 52);
+      expect(await hint(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+      if (mobile) expect((await rows(page).first().boundingBox())!.y).toBeLessThanOrEqual(740 * 0.43);
+      await hint(page).getByRole('button', { name: '올리기 안내 닫기' }).click();
+      // 닫은 뒤에는 글이 많아 도구 줄 단추가 안 보일 때를 위해 끝에 둔다.
+      await expect(end(page)).toHaveCount(posts >= 9 ? 1 : 0);
+      if (posts >= 9) expect((await end(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     if (mobile && posts) {
       // 거르기 줄은 360px에서 한 줄이다.
@@ -222,6 +232,81 @@ for (const posts of [0, 1, 40]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test('내가 올린 글 번호는 구독이 없어도 동아리 탭에 처음 들어올 때 한 번만 읽는다', async ({ page }) => {
+  const server = await open(page, 'account-a', { subscribed: false, notify: true }, '/?api=sample/api/v1&tab=all');
+  await rows(page).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  expect(server.mine).toBe(0);
+  await enter(page);
+  await expect.poll(() => page.evaluate(() => [...(document.querySelector('notice-app') as unknown as { clubMine: Set<string> }).clubMine])).toEqual(['club-campus/9100']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^성대 공지/ }).locator('visible=true').first().click();
+  await tabButton(page).click();
+  await page.waitForLoadState('networkidle');
+  expect(server.mine).toBe(1);
+});
+
+test('기기 알림이 꺼진 사람에게는 다른 알림도 온다고 말하고, 스스로 끈 사람에게는 묻지 않는다', async ({ page, context }) => {
+  await page.addInitScript(() => localStorage.setItem('push-sheet', `3:${Date.now()}`));
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await rows(page).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  await app(page, `app.pushStatus = 'off';`);
+  await tabButton(page).click();
+  await expect(ask(page)).toContainText('이 기기 알림이 켜져서 켜 둔 다른 공지 알림도 함께 와요');
+  const other = await context.newPage();
+  await other.addInitScript(() => localStorage.setItem('push-off', '1'));
+  await open(other, 'account-b', {}, '/?api=sample/api/v1&tab=all');
+  await rows(other).first().waitFor();
+  await other.waitForLoadState('networkidle');
+  await app(other, `app.pushStatus = 'off';`);
+  await tabButton(other).click();
+  await expect(rows(other).first()).toContainText('시험동아리');
+  await expect(ask(other)).toHaveCount(0);
+});
+
+test('창이 떠 있는 동안에는 알림 패널이 올라오지 않는다', async ({ page }) => {
+  await open(page, 'account-a', {});
+  await enter(page);
+  await expect(ask(page)).toContainText('설정에서 언제든 바꿀 수 있어요');
+  await app(page, `app.pushStatus = 'off'; await app.updateComplete;`);
+  await page.waitForTimeout(300);
+  await expect(page.locator('.push-sheet')).toHaveCount(0);
+});
+
+test('설치 배너는 묻기를 미루지 않고, 창이 뜨면 숨는다', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.endsWith('mobile'), '설치 배너는 휴대폰에만 있다');
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await rows(page).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  await app(page, `app.install = { prompt() {} };`);
+  await expect(page.locator('.install-banner')).toBeVisible();
+  await app(page, `app.openTab('club');`);
+  await expect(ask(page)).toBeVisible();
+  await expect(page.locator('.install-banner')).toHaveCount(0);
+});
+
+test('창이 열린 채 새로고침해도 뒤로 가기가 헛돌지 않는다', async ({ page }) => {
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await enter(page);
+  await expect(ask(page)).toBeVisible();
+  await page.reload();
+  await rows(page).first().waitFor();
+  await expect.poll(() => page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
+  await expect(ask(page)).toHaveCount(0);
+});
+
+test('창 위로 알림 누르기가 오면 창의 기록 칸을 걷고 그 글을 연다', async ({ page }) => {
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await enter(page);
+  await expect(ask(page)).toBeVisible();
+  await app(page, `const fake = {}; Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get: () => fake });
+    app.controller.onWorkerMessage({ data: { type: 'open-notice', noticeId: 'club-campus/9101' }, source: fake, ports: [{ postMessage() {}, close() {} }] });`);
+  await expect(ask(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('notice-app') as unknown as { selectedId: string | null }).selectedId)).toBe('club-campus/9101');
+  expect(await page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
+});
 
 test('PC에서 목록이 길어도 문서는 화면보다 길지 않다', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name.endsWith('mobile'), '휴대폰은 창이 스크롤된다');

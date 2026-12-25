@@ -16,11 +16,13 @@ export interface ClubAlertState {
   subscribed: boolean;
   /** 구독한 게시판의 알림 값. 아직 못 읽었으면 undefined. */
   notify: boolean | undefined;
+  /** 이 기기 알림을 브라우저에서 막았거나 스스로 껐는지. */
+  deviceRefused: boolean;
 }
 
 /** 물어도 되는지. 알림이 이미 켜져 있거나 켜져 있는지 모르면 묻지 않는다. */
 export function shouldAskClubAlert(state: ClubAlertState): boolean {
-  if (state.asked || !state.online || !state.hasBoard || !state.subscriptionsReady) return false;
+  if (state.asked || state.deviceRefused || !state.online || !state.hasBoard || !state.subscriptionsReady) return false;
   return !state.subscribed || state.notify === false;
 }
 
