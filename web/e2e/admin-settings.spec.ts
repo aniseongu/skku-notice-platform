@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 // 관리자 계정에게만 설정 홈에 "관리자" 줄이 보이고, 눌러 열리는 하위 쪽이 관리자 화면을 그대로 보여 주는지 본다.
 // 서버는 가짜 Supabase 주소(mock-admin)로 뜨며 모든 요청은 여기서 가로챈다(playwright.config.ts의 admin-* 프로젝트).
 const KEY = 'sb-mock-admin-auth-token';
+const SHOTS = process.env.ADMC_SHOTS ?? 'test-results/admc';
 const session = (id: string) => ({
   access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 36000, expires_at: Math.floor(Date.now() / 1000) + 36000,
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: '2026-01-01T00:00:00Z' },
@@ -1609,4 +1610,69 @@ test('admin scroll: a reload does not restore the previous scroll position', asy
   await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
   await page.waitForTimeout(1500);
   expect(await tops(page)).toEqual([0, 0]);
+});
+
+/** 새 댓글 더미 total개. 1번이 가장 새 것이다. */
+async function openComments(page: Page, total: number, calls: { list: Record<string, number>[]; set: unknown[]; fail?: boolean }) {
+  const hidden = new Set<string>();
+  await mock(page, true);
+  await page.route('https://mock-admin.supabase.co/rest/v1/rpc/admin_list_comments', async (route) => {
+    const body = route.request().postDataJSON() as { p_limit: number; p_offset: number };
+    calls.list.push(body);
+    const rows = Array.from({ length: Math.max(0, Math.min(body.p_limit, total - body.p_offset)) }, (_, i) => {
+      const n = body.p_offset + i + 1;
+      return { post_id: `c${n}`, kind: n === 2 ? 'answer' : 'question', body: n === 1 ? '언제 모여요?\n' + '긴 댓글도 모두 보여요. '.repeat(12) : `댓글 ${n}`,
+        notice_title: '로봇 동아리 부원 모집', role: n === 2 ? 'writer' : null, anon_no: n === 2 ? null : n, reports: n === 3 ? 1 : 0, created_at: ago(n * 60_000), hidden_at: hidden.has(`c${n}`) ? ago(1000) : null, total };
+    });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+  });
+  await page.route('https://mock-admin.supabase.co/rest/v1/rpc/admin_set_hidden', async (route) => {
+    const body = route.request().postDataJSON() as { p_post_id: string; p_hidden: boolean };
+    calls.set.push(body);
+    if (calls.fail) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' });
+    if (body.p_hidden) hidden.add(body.p_post_id); else hidden.delete(body.p_post_id);
+    await route.fulfill({ status: 204, body: '' });
+  });
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, value); }, [KEY, JSON.stringify(session('admin-comments'))]);
+  await page.goto('/?api=sample/api/v1&view=settings');
+  await settled(page);
+  await row(page).click();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
+  expect(calls.list).toEqual([]);                        // 신고 탭을 열기 전에는 읽지 않는다
+  await page.getByRole('radio', { name: /^신고/ }).click();
+  return page.getByRole('region', { name: '새 댓글' });
+}
+
+test('admin comments: recent comments with anonymous labels, hide asks once and can be undone', async ({ page }, info) => {
+  const calls = { list: [] as Record<string, number>[], set: [] as unknown[], fail: false };
+  const section = await openComments(page, 45, calls);
+  await expect(section).toContainText('45개');
+  await expect(section).toContainText('댓글 · 로봇 동아리 부원 모집 · 익명 1');
+  await expect(section).toContainText('답글 · 로봇 동아리 부원 모집 · 글쓴이');
+  await expect(section).toContainText('익명 3 · 3분 전 · 신고 1');
+  await noOverflow(page);
+  await page.screenshot({ path: `${SHOTS}/${info.project.name}-comments.png`, fullPage: true });
+  const first = section.locator('.setting').filter({ hasText: '언제 모여요?' });
+  await first.getByRole('button', { name: '숨기기' }).click();
+  expect(calls.set).toEqual([]);                         // 한 번 묻는다
+  await page.screenshot({ path: `${SHOTS}/${info.project.name}-confirm.png` });
+  await first.getByRole('group', { name: '숨기기' }).getByRole('button', { name: '숨기기' }).click();
+  await expect(first.getByText('숨김', { exact: true })).toBeVisible();
+  await first.getByRole('button', { name: '다시 보이기' }).click();
+  await first.getByRole('group', { name: '다시 보이기' }).getByRole('button', { name: '다시 보이기' }).click();
+  await expect(first.getByText('숨김', { exact: true })).toHaveCount(0);
+  expect(calls.set).toEqual([{ p_kind: 'question', p_post_id: 'c1', p_hidden: true }, { p_kind: 'question', p_post_id: 'c1', p_hidden: false }]);
+  calls.fail = true;
+  await first.getByRole('button', { name: '숨기기' }).click();
+  await first.getByRole('group', { name: '숨기기' }).getByRole('button', { name: '숨기기' }).click();
+  await expect(section.getByRole('alert')).toHaveText('바꾸지 못했어요. 다시 시도해 주세요.');
+  await section.getByRole('navigation', { name: '새 댓글 쪽' }).getByRole('button', { name: '다음 쪽' }).click();
+  await expect(section.getByText('댓글 21', { exact: true })).toBeVisible();
+  expect(calls.list.at(-1)).toEqual({ p_limit: 20, p_offset: 20 });
+});
+
+test('admin comments: nothing written yet is said in words and there is no pager', async ({ page }) => {
+  const section = await openComments(page, 0, { list: [], set: [] });
+  await expect(section).toContainText('아직 댓글이 없어요');
+  await expect(section.getByRole('navigation')).toHaveCount(0);
 });
