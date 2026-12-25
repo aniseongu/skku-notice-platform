@@ -6,7 +6,7 @@ import { UpdateBar } from './update-bar';
 import { aiConnectModel } from './ai-connect-model';
 import { loadedSavedReorder, useScreenLoaded, warmScreens } from './lazy-screens';
 import { visibleTracks } from './graduation-assessment';
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject, useLayoutEffect } from 'react';
 import { applyBoardOrder } from './board-order';
 import { BoardRequestNotice, useBoardRequestNotice } from './board-request-notice';
 import { type IconName, type Notice, boardName, keywordMatches, deadlineGroup, deadlinePassed, kstDateOf, postedGroup, safeUrl, todayKst } from './data';
@@ -15,6 +15,7 @@ import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
 import { CHECKBOX, GHOST_BUTTON, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON, SEARCH_BOX } from './cls';
 import { SiteNote } from './site-note';
+import { enterDetail, enterList, leaveList, markBack } from './motion';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
@@ -515,7 +516,9 @@ const savedNothing = (app: AppController, list: Notice[]) => app.view === 'saved
 
 /** 목록 화면. 휴대폰은 공지가 적어도 한 화면을 채워 사이트 안내가 더 내려야 보인다. */
 function ListScreen({ children }: { children: ReactNode }) {
-  return <div className="list-screen max-[719px]:min-h-[calc(100svh-var(--tabbar-h)-env(safe-area-inset-bottom))]">{children}</div>;
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { enterList(ref.current); return leaveList; }, []);
+  return <div ref={ref} className="list-screen max-[719px]:min-h-[calc(100svh-var(--tabbar-h)-env(safe-area-inset-bottom))]">{children}</div>;
 }
 
 /** 긴 동아리 목록 끝의 올리기. */
@@ -880,9 +883,15 @@ function Detail({ app, notice }: { app: AppController; notice: Notice }) {
 
 /** 휴대폰 앱 안 상세 화면: 뒤로 가기, 상세, 바닥의 원문 열기 */
 function ReadingView({ app, notice }: { app: AppController; notice: Notice }) {
+  // 본문만 움직인다. 위 막대와 바닥 단추(fixed)는 제자리다.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => enterDetail(body.current), []);
   return <Fragment>
-    <ReadingHeader onBack={app.sharedDetail ? app.closeSharedDetail : () => history.back()} />
-    <div className="reading px-[var(--gutter)] pt-[16px] pb-[calc(96px+env(safe-area-inset-bottom))] [notice-app:has(.update-bar)_&]:pb-[calc(200px+env(safe-area-inset-bottom))]"><Detail app={app} notice={notice} /></div>
+    <ReadingHeader onBack={() => { markBack(); if (app.sharedDetail) app.closeSharedDetail(); else history.back(); }} />
+    {/* 밀려 들어오는 동안 가로로 넘치지 않게 자른다. */}
+    <div className="overflow-x-clip">
+      <div ref={body} className="reading px-[var(--gutter)] pt-[16px] pb-[calc(96px+env(safe-area-inset-bottom))] [notice-app:has(.update-bar)_&]:pb-[calc(200px+env(safe-area-inset-bottom))]"><Detail app={app} notice={notice} /></div>
+    </div>
     <div className="read-actions glass fixed inset-x-0 bottom-0 z-[3] flex gap-[8px] border-t border-line px-[var(--gutter)] pt-[12px] pb-[calc(12px+env(safe-area-inset-bottom))] [&>*]:flex-1 [&>:is(.save-button,.share-button)]:flex-none">
       <SaveButton app={app} notice={notice} />
       <ShareButton app={app} notice={notice} />

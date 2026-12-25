@@ -3,6 +3,25 @@ const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const phoneMotion = () => matchMedia('(max-width: 719px)').matches && !reduced();
 const EASE = 'cubic-bezier(.32,.72,0,1)';
 
+let listLeftAt = -Infinity;
+let goingBack = false;
+
+/** 목록이 화면에서 빠진 때. 바로 이어서 상세가 뜨면 목록에서 들어온 것이다. */
+export function leaveList(): void { listLeftAt = performance.now(); }
+/** 상세의 뒤로 단추를 눌렀을 때. 기기의 뒤로 밀기는 브라우저가 이미 움직여 주므로 부르지 않는다. */
+export function markBack(): void { goingBack = true; }
+
+const slide = (element: Element | null, from: string) => {
+  element?.animate?.([{ transform: `translateX(${from})` }, { transform: 'translateX(0)' }], { duration: 250, easing: EASE });
+};
+export function enterDetail(element: Element | null): void {
+  if (performance.now() - listLeftAt < 200 && phoneMotion()) slide(element, '100%');
+}
+export function enterList(element: Element | null): void {
+  if (goingBack && phoneMotion()) slide(element, '-24%');
+  goingBack = false;
+}
+
 /** 아래 창이 닫힐 때 내려간다. 창은 바로 없어지므로 모양만 남긴 그림자를 내려 보낸다(누름·낭독 대상이 아니다). */
 export function sinkSheet(dialog: HTMLDialogElement): void {
   if (!dialog.open || !phoneMotion() || !dialog.animate) return;
