@@ -650,19 +650,24 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string; description: string }
   // 현장실습 줄은 뺀다: 현장실습 공지는 새 공지 알림이 없어(20261113140000) 켜고 꺼도 달라지는 게 없다. 알림이 생기면 { kind: 'coop', label: '현장실습', ... }를 다시 넣는다. DB 열·필터는 그대로다.
 ];
 
+/** 인턴 공고 알림은 AI가 골라 줘야 가므로, 연결한 키가 없으면 켜 두어도 오지 않는다. */
+const INTERN_NEEDS_KEY = 'AI 키를 연결하면 관련 있는 인턴 공고를 골라 알려요';
+
 /** 계정 전체의 받을 알림: 공지 종류와 동아리 모집(나머지 동아리 설정은 설정 › 동아리·학회). 끈 종류는 목록·알림함에는 그대로 있고 푸시만 안 와요.
  *  현장실습 줄은 현장실습 탭이 보일 때만 그린다(저장된 값은 숨겨져도 유지). 동아리 줄은 성균관대 공지와 따로 켜고 끈다. */
 function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDeviceOn: boolean }) {
   const info = model.devicesInfo;
   const kinds = info?.notifyKinds && info.setNotifyKind ? info.notifyKinds : null;
   const clubs = model.clubBoards;
+  const byok = model.byok;
+  const noKey = !!byok?.available && !byok.loading && !byok.error && connectedAiKeys(model) === 0;   // 아직 모르면 원래 설명을 둔다
   const rows = kinds ? NOTIFY_KIND_ROWS.filter((row) => row.kind !== 'coop' || !!info?.showCoopKind) : [];   // 현장실습 줄은 NOTIFY_KIND_ROWS에 없다(위 주석)
   const allOff = !!kinds && rows.every((row) => !kinds[row.kind]) && !clubs?.campusNotify && !(clubs?.federation && clubs.federationNotify);
   return <Section id="s-notify-kinds" title="받을 알림">
     {/* 계정 단위 설정이라 숨기지 않는다. 이 계정의 어느 기기에도 알림이 없으면 줄만 흐리게 하고 이유를 말한다(스위치는 계속 눌린다). 안내는 한 줄만: 모두 끔이 우선. */}
     <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : noDeviceOn ? '알림을 켜면 받을 수 있어요' : '저장한 공지의 마감 알림은 그대로 와요'}</p>
     <div className={noDeviceOn ? 'opacity-50' : undefined} data-dimmed={noDeviceOn ? 'true' : undefined}>
-      {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.description} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
+      {kinds ? rows.map((row) => <SwitchRow key={row.kind} label={row.label} description={row.kind === 'intern' && noKey ? INTERN_NEEDS_KEY : row.description} checked={kinds[row.kind]} disabled={!!info?.busy} onChange={(next) => info?.setNotifyKind?.(row.kind, next)} />) : null}
       {clubs ? <>
         <SwitchRow label="동아리·학회 모집 알림" description="교내 모든 동아리의 새 모집 글을 알려줘요" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
       </> : null}
