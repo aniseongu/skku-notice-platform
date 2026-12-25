@@ -14,6 +14,7 @@ import { APP_NAME } from './brand';
 import type { FeedbackKind } from './feedback';
 import { installMode, isStandalone } from './install-hint';
 import { CHECKBOX, GHOST_BUTTON, CHEVRON_RIGHT, CHIP, CHIPS, CHIP_ADD, HEADER_ICON_BUTTON, NOTE_TEXT, OPTION_HOVER, SELECT_BAR_GHOST, SELECT_BAR_TEXT, SOLID_BUTTON, TEXT_BUTTON, SEARCH_BOX } from './cls';
+import { SiteNote } from './site-note';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
 import { keywordCounts } from './keyword-counts';
@@ -25,6 +26,8 @@ import { ClubDetailSheet } from './club-directory';
 import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
+import { useScrollBars } from './scroll-bars';
+import { PAGE_ROWS, pagedTab } from './list-page';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
 import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
@@ -133,6 +136,10 @@ export function NoticeShell({ app }: { app: AppController }) {
   }, [app.authUserId]);
   const boardRequestNotice = useBoardRequestNotice(app, accountReady ? app.authUserId : null);
 
+  // 선택, 검색, 창, 첫 설정 중에는 막대를 물리지 않는다. 탭·상세·거르기가 바뀌면 다시 보인다.
+  useScrollBars(app.view === 'settings' || app.selecting || Boolean(app.query) || app.inboxOpen || onboarding,
+    [app.view, app.sharedDetail, app.openedId, app.keyword, app.board, app.coopKind, app.clubKind, app.unreadOnly, app.graduationOnly].join('|'));
+
   if (!app.authReady) return <LoginStatus />;
   // 모집 공고만 올리러 온 사람에게는 첫 설정 대신 올리기 화면을 보인다. 뜻을 아직 옮기지 못한 첫 그림에는 첫 설정이 비치지 않게 한다.
   if (app.clubOnly && !app.gated) return <ClubOnlyScreen app={app} />;
@@ -189,7 +196,7 @@ export function NoticeShell({ app }: { app: AppController }) {
         <SideGroup app={app} id="keywords" title="관심 키워드" count={keywordTotals.total}>
           {app.keywords.map((word) => <SideItem key={word} label={word} count={keywordTotals.counts[word]}
             active={!settings && app.keyword === word} onClick={() => app.setKeyword(settings || app.keyword !== word ? word : null)}
-            ariaLabel={`${word}, 공지 ${keywordTotals.counts[word]}개`} />)}
+            ariaLabel={`${word}, 공지 ${keywordTotals.counts[word]}건`} />)}
           <button type="button" className={`side-item add ${SIDE_ITEM} text-ink-3 ${SIDE_ITEM_IDLE}`} onClick={() => app.openSettings('keywords')}>{app.keywords.length ? '키워드 관리하기' : '키워드 추가하기'}</button>
         </SideGroup>
         {/* 현장실습은 출처가 톨게이트 하나라 기관 구분(대기업, 중소기업, 스타트업 등)으로 고른다. */}
@@ -215,19 +222,19 @@ export function NoticeShell({ app }: { app: AppController }) {
         {!usesDetailPane && missing ? <><ReadingHeader onBack={app.closeSharedDetail} />{missing}</> : null}
         {(!mobileReading || shared) ? <div className={mobileReading ? 'hidden' : 'contents'}>
           <div className="navigation-head contents">
-            <header className={`${TOPBAR} ${settings ? TOPBAR_SETTINGS : TOPBAR_FEED}`}>
+            <header className={`${TOPBAR} ${settings ? TOPBAR_SETTINGS : `${TOPBAR_FEED} ${BAR_TOP}`}`}>
               {drawerMode ? <button type="button" className={`${HEADER_ICON_BUTTON} max-[719px]:hidden! min-[1080px]:hidden! -ml-[8px]`} aria-label="메뉴 열기" aria-expanded={drawerOpen} onClick={() => setDrawer(true)}><MenuIcon /></button> : null}
               {settings ? <button type="button" className={`${HEADER_ICON_BUTTON} narrow-only back -ml-[12px] min-[720px]:hidden!`} aria-label={app.settingsSection && !app.settingsLeavesDirectly ? '설정으로 돌아가기' : '설정 닫기'} onClick={app.backSettings}><Icon name="back" /></button> : null}
               {settings ? null : <Brand className="brand-mark narrow-only min-[720px]:hidden! mr-[8px] h-[36px] w-[36px] flex-none text-accent" />}
               <div className={TOPBAR_TEXT}>
                 <h1 className={`${TOPBAR_H1} ${settings ? '' : 'max-[719px]:text-[24px] max-[719px]:leading-[32px] max-[719px]:font-bold'}`}>{title}</h1>
                 {settings ? null : app.view === 'saved' && ready
-                  ? <p className={`${UPDATED} text-ink-2`}>저장한 공지 {list.length}개</p>
+                  ? <p className={`${UPDATED} text-ink-2`}>저장한 공지 {list.length}건</p>
                   : <UpdatedLine app={app} count={list.length} />}
               </div>
               {settings ? null : <>
                 <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3 wide-only max-[719px]:hidden min-[720px]:flex min-[720px]:h-[36px] min-[720px]:min-w-[120px] min-[720px]:w-[260px] min-[720px]:flex-[0_1_260px] min-[720px]:px-[12px] min-[720px]:py-0"><Icon name="search" />
-                  <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" aria-keyshortcuts="/" value={app.query}
+                  <input type="search" placeholder={`${noticeWord(app)} 찾기`} autoComplete="off" aria-label={searchName(app)} aria-keyshortcuts="/" value={app.query}
                     onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
                   {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>
                 {canPostClub(app) && !app.selecting ? <button type="button" className={`${TEXT_BUTTON} wide-only max-[719px]:hidden inline-flex items-center gap-[6px] whitespace-nowrap [&_.i]:size-[18px]`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : null}
@@ -248,18 +255,20 @@ export function NoticeShell({ app }: { app: AppController }) {
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className={SEARCH_BOX}><Icon name="search" />
-                <input type="search" placeholder="공지 찾기" autoComplete="off" aria-label="공지 검색" value={app.query}
+                <input type="search" placeholder={`${noticeWord(app)} 찾기`} autoComplete="off" aria-label={searchName(app)} value={app.query}
                   onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} /></label>
               <div className={CHIPS} role="group" aria-label="관심 키워드">
                 {app.keywords.length ? <button type="button" className={CHIP} aria-pressed={!app.keyword} onClick={() => app.setKeyword(null)}>모두</button> : null}
                 {app.keywords.map((word) => <button type="button" className={CHIP} key={word} aria-pressed={app.keyword === word}
-                  aria-label={`${word}, 공지 ${keywordTotals.counts[word]}개`}
+                  aria-label={`${word}, 공지 ${keywordTotals.counts[word]}건`}
                   onClick={() => app.setKeyword(app.keyword === word ? null : word)}>{word}{ready ? ` ${keywordTotals.counts[word]}` : ''}</button>)}
                 <button type="button" className={CHIP_ADD} onClick={() => app.openSettings('keywords')}><Icon name="plus" />키워드 추가하기</button>
               </div>
             </div>
             <ViewFilters app={app} />
+            <InternScope app={app} count={list.length} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
+            <ListEnd app={app} list={list} />
           </>}
         </div> : null}
       </main>
@@ -424,7 +433,9 @@ function inboxModel(app: AppController, goNotifications: () => void): InboxModel
 }
 
 // 상단 바. 휴대폰은 위에 붙는 한 줄(홈 목록은 바탕과 같은 면에 선 없음), 720px부터는 64px 머리 줄이다.
-const TOPBAR_FEED = 'feed-topbar max-[719px]:relative max-[719px]:top-auto max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
+const TOPBAR_FEED = 'feed-topbar max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
+// 휴대폰 목록에서 아래로 내리면 위 막대만 물러나고 조금 올리면 바로 나온다(scroll-bars.ts). 아래 탭 막대는 늘 눌 수 있게 둔다.
+const BAR_TOP = 'max-[719px]:transition-[translate,box-shadow] max-[719px]:duration-200 motion-reduce:transition-none! max-[719px]:has-[:focus-visible]:translate-y-0! max-[719px]:[html[data-bars=float]_&]:shadow-[0_1px_0_var(--line)] max-[719px]:[html[data-bars=hidden]_&]:-translate-y-full';
 // 설정은 전체 폭을 쓰므로 닫기 단추는 머리 줄의 오른쪽 끝(내용 오른쪽 끝선)에 둔다.
 const TOPBAR_SETTINGS = '';
 const TOPBAR_TEXT = 'topbar-text min-w-0 flex-1 min-[720px]:min-w-[88px]';
@@ -450,7 +461,30 @@ function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[]
   useEffect(() => { if (key) app.loadClubAlways(list); }, [key, app.authUserId]);
   return null;
 }
+// 줄 전체가 눌리고 안쪽 면이 단추로 읽힌다. 새 줄이 이 자리에 들어오므로 브라우저의 스크롤 고정 대상에서 뺀다.
+const MORE_ROWS = 'more-rows group flex min-h-[60px] w-full cursor-pointer justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[8px] focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
+const MORE_FACE = 'flex min-h-[44px] w-full max-w-[360px] items-center justify-center gap-[8px] rounded-md bg-sunken text-[15px] font-semibold text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line';
+const SCOPE_LINE = 'flex min-h-[44px] items-center gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px]';
+const SCOPE_TEXT = 'min-w-0 text-[13px] leading-[18px] text-ink-2 tabular-nums';
+
+/** 인턴 공고에서 뺀 수와 바꾸는 단추. 단추는 설명 바로 옆에 있고 설명 폭이 같아 바꿔도 자리가 같다. */
+function InternScope({ app, count }: { app: AppController; count: number }) {
+  const others = app.internOtherCount();
+  const matched = app.internScope === 'matched';
+  // 맞는 공고가 0건이면 빈 화면의 단추가 같은 일을 한다.
+  if (!others || (matched && !count)) return null;
+  return <div className={`intern-scope ${SCOPE_LINE}`}>
+    {/* 두 상태의 글 폭을 같게 해 단추가 같은 자리에 있다. 다른 쪽 글은 폭만 차지한다. */}
+    <p className={`${SCOPE_TEXT} grid`}>
+      <span>{`AI가 안 맞는다고 본 ${others}건${matched ? '을 숨겼어요' : '도 보여요'}`}</span>
+      <span className="invisible h-0 overflow-hidden before:content-[attr(data-other)]" data-other={`AI가 안 맞는다고 본 ${others}건${matched ? '도 보여요' : '을 숨겼어요'}`} aria-hidden="true" />
+    </p>
+    <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '숨기기'}</button>
+  </div>;
+}
+
 const noticeWord = (app: AppController) => ['intern', 'coop', 'club'].includes(app.tab()) ? '공고' : '공지';
+const searchName = (app: AppController) => noticeWord(app) === '공고' ? '공고 찾기' : '공지 검색';
 
 // 목록 기준 시각과 AI 확인 상태를 함께 보여 주고 공간이 부족하면 줄을 바꾼다.
 function UpdatedLine({ app, count }: { app: AppController; count?: number }) {
@@ -470,9 +504,18 @@ function UpdatedTime({ app, count }: { app: AppController; count?: number }) {
   return <p className={`${UPDATED} ${stale ? 'stale text-ink-2' : 'text-ink-3'}`}>{stale ? `${time} 이후 새 공지를 못 가져왔어요` : `${total}${time} 기준`}</p>;
 }
 
+/** 처음 불러오는 동안은 목록 자리를 비워 둔다. 기다린다는 말은 위의 기준 시각 줄 한 곳에만 있다(공지를 불러오고 있어요). */
+const listPending = (app: AppController, list: Notice[]) => (app.loading && !app.notices.length && !list.length) || !app.listReady();
+
+/** 모든 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다. */
+function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
+  if (listPending(app, list)) return null;
+  return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] [overflow-anchor:none]"
+    onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />;
+}
+
 function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
-  // 처음 불러오는 동안은 목록 자리를 비워 둔다. 기다린다는 말은 위의 기준 시각 줄 한 곳에만 있다(공지를 불러오고 있어요).
-  if ((app.loading && !app.notices.length && !list.length) || !app.listReady()) return null;
+  if (listPending(app, list)) return null;
   if (app.failed && !app.notices.length) {
     return <Empty title="목록을 불러오지 못했어요" body="공지 데이터를 연결하는 중이에요. 잠시 뒤 다시 확인해 주세요" action="다시 불러오기" onAction={() => { void app.refresh(); }} />;
   }
@@ -484,8 +527,11 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     const word = noticeWord(app);
     const note = (() => {
       if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
+      // 맞는 공고가 하나도 없으면 빈 화면에서 바로 전체로 간다.
+      const others = app.internScope === 'matched' ? app.internOtherCount() : 0;
+      if (others > 0) return <Empty title="안 맞는 공고만 있어요" body={`AI가 안 맞는다고 본 ${others}건을 숨겼어요`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
-      if (waiting > 0 && !app.query && !app.keyword) return <Empty title={word === '공고' ? `AI가 공고 ${waiting}건을 확인하고 있어요` : `AI가 공지 ${waiting}개를 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
+      if (waiting > 0 && !app.query && !app.keyword) return <Empty title={`AI가 ${word} ${waiting}건을 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
       if (app.tab() === 'all' && app.noBoards()) {
         return app.profile.onboardedAt
@@ -527,11 +573,24 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       : app.sortFor(app.tab()) === 'deadline'
       ? tracking(notice) ? '지원 진행 중' : closed ? '마감 지난 글' : !notice.deadline ? '마감일 미정' : deadlineGroup(notice.deadline, today)
       : saved ? (app.sortFor('saved') === 'latest' ? postedGroup(savedDay.get(notice.id) ?? notice.posted_on, today) : '저장한 공지') : postedGroup(notice.posted_on, today);
-    groups.set(key, [...(groups.get(key) ?? []), notice]);
+    const group = groups.get(key);
+    if (group) group.push(notice); else groups.set(key, [notice]);
   }
   const closedGroup = groups.get('마감 지난 글');
   if (closedGroup) { groups.delete('마감 지난 글'); groups.set('마감 지난 글', closedGroup); }
-  return <>{[...groups].map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
+  // 화면에 그리는 순서대로 자른다(날짜 묶음을 먼저 만들어야 더 보기가 위에 줄을 끼워 넣지 않는다).
+  const ordered = [...groups.values()].flat();
+  const end = app.listEnd(ordered.map((notice) => notice.id));
+  // 더 그릴 것이 없으면 목록 끝에서도 숨긴 수를 말하고 전체로 간다.
+  const hidden = end === ordered.length && app.internScope === 'matched' ? app.internOtherCount() : 0;
+  let left = end;
+  const drawn: [string, Notice[]][] = [];
+  for (const [heading, items] of groups) {
+    if (!left) break;
+    drawn.push([heading, items.length > left ? items.slice(0, left) : items]);
+    left -= Math.min(left, items.length);
+  }
+  return <>{drawn.map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
     <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' && (index > 0 || app.reordering) ? 'max-[719px]:hidden!' : ''}`}><h2 className={`shrink-0 text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && !app.reordering ? <BoardSelect app={app} /> : null}</div>
     {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
     <ClubAlways app={app} list={list} />
@@ -554,8 +613,19 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       today, selecting: app.selecting, savedView: app.view === 'saved',
       open: (event: MouseEvent, notice: Notice) => app.onRow(event, notice),
       toggleSelection: (id: string) => app.toggleReadSelection(id),
+      target: app.pendingRow,
+      reached: () => { app.pendingRow = null; },
     }} />
-  </section>)}</>;
+  </section>)}
+    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={(event) => app.showMoreRows(end, ordered[end].id, event.nativeEvent)}><span className={MORE_FACE}>더 보기<span className="text-ink-2 tabular-nums">{ordered.length - end}건 남음</span></span></button> : null}
+    {hidden ? <div className={`intern-rest ${SCOPE_LINE} border-t border-line py-[8px] [overflow-anchor:none]`}>
+      <p className={SCOPE_TEXT}>AI가 안 맞는다고 본 {hidden}건을 숨겼어요</p>
+      <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={(event) => app.showAllFromEnd(event.nativeEvent)}>전체 보기</button>
+    </div> : null}
+    {/* 토스트가 끝의 단추를 덮지 않는 자리는 아래 사이트 안내(ListEnd)가 만든다.
+        마지막 한 줄만 남았던 펼치기는 새 줄이 단추보다 낮아, 스크롤이 당겨지지 않게 그때만 단추 높이를 비운다. */}
+    {pagedTab(app.tab()) && ordered.length > PAGE_ROWS && end === ordered.length && ordered.length % PAGE_ROWS === 1 ? <div className="end-room h-[60px] [overflow-anchor:none]" aria-hidden="true" /> : null}
+  </>;
 }
 
 function ViewFilters({ app }: { app: AppController }) {
@@ -574,15 +644,15 @@ function ViewFilters({ app }: { app: AppController }) {
     return <div className="view-options select-options flex items-center justify-between gap-x-[4px] px-[var(--gutter)] min-[720px]:px-[24px] min-[720px]:bg-surface min-[720px]:sticky min-[720px]:top-[var(--head-h)] min-[720px]:z-[2] flex-wrap gap-y-[8px] min-h-[48px] py-[4px] max-[719px]:min-h-[44px] max-[719px]:py-0 min-[720px]:pt-[4px] min-[720px]:pb-0" role="group" aria-label="공지 선택">
       <label className={`select-all order-1 inline-flex min-h-[44px] cursor-pointer items-center gap-[8px] text-[14px] font-medium ${count ? 'text-ink' : 'text-ink-2'}`}><input className={CHECKBOX} type="checkbox" ref={allBox} checked={everyone} disabled={!list.length}
         onChange={(event) => { app.selectedReads = event.currentTarget.checked ? list.map((notice) => notice.id) : []; }} />
-        <span aria-live="polite">{count ? `${count}개 선택됨` : '전체 선택'}</span>
+        <span aria-live="polite">{count ? `${count}건 선택됨` : app.listCut(list.length) ? `전체 ${list.length}건 선택` : '전체 선택'}</span>
 </label>
       <button type="button" className={`${SELECT_BAR_TEXT} order-2 ml-auto min-[720px]:ml-0 min-[720px]:order-3 min-[720px]:ml-[4px]`} onClick={() => app.closeSelection()}><Icon name="close" />선택 끝내기</button>
       <div className={`order-3 flex gap-[8px] min-[720px]:gap-[4px] min-[720px]:order-2 min-[720px]:ml-auto ${count ? '' : 'max-[719px]:hidden'} max-[719px]:fixed max-[719px]:inset-x-0 max-[719px]:bottom-0 max-[719px]:pb-[calc(16px+env(safe-area-inset-bottom))] max-[719px]:z-[3] max-[719px]:bg-[var(--glass)] max-[719px]:backdrop-blur-[20px] max-[719px]:backdrop-saturate-[1.6] max-[719px]:border-t max-[719px]:border-line max-[719px]:px-[var(--gutter)] max-[719px]:pt-[8px] min-[720px]:order-2 min-[720px]:ml-auto`}>
         <button type="button" className={SELECT_BAR_GHOST} disabled={!selectedUnread}
-          aria-label={`선택한 읽지 않은 공지 ${selectedUnread}개 읽음으로 표시`}
+          aria-label={`선택한 읽지 않은 공지 ${selectedUnread}건 읽음으로 표시`}
           onClick={() => app.markSelectedRead(true)}><Icon name="mail-open" />읽음으로 표시</button>
         <button type="button" className={SELECT_BAR_GHOST} disabled={!selectedRead}
-          aria-label={`선택한 읽은 공지 ${selectedRead}개 읽지 않음으로 표시`}
+          aria-label={`선택한 읽은 공지 ${selectedRead}건 읽지 않음으로 표시`}
           onClick={() => app.markSelectedRead(false)}><Icon name="mail" />읽지 않음으로 표시</button>
       </div>
       <div className="order-4"><SortSelect app={app} /></div>

@@ -49,7 +49,7 @@ export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = f
   children?: ReactNode;
 }) {
   const open = useDrawerOpen();
-  const drawerClass = drawer ? ` max-[1079px]:fixed max-[1079px]:inset-y-0 max-[1079px]:left-0 max-[1079px]:z-[6] max-[1079px]:w-[280px] max-[1079px]:transition-transform max-[1079px]:duration-200 ${open ? 'max-[1079px]:shadow-[var(--shadow-pop)]' : 'max-[1079px]:invisible max-[1079px]:-translate-x-full'}` : '';
+  const drawerClass = drawer ? ` max-[1079px]:fixed max-[1079px]:inset-y-0 max-[1079px]:left-0 max-[1079px]:z-[6] max-[1079px]:w-[280px] max-[1079px]:transition-[translate,visibility] max-[1079px]:duration-200 motion-reduce:transition-none! ${open ? 'max-[1079px]:shadow-[var(--shadow-pop)]' : 'max-[1079px]:invisible max-[1079px]:-translate-x-full'}` : '';
   return <aside onClick={drawer ? (event) => { if ((event.target as Element).closest('button')) setDrawer(false); } : undefined} className={"sidebar hidden border-r border-line bg-mica px-[12px] pt-0 pb-[12px] min-[720px]:flex min-[720px]:min-h-0 min-[720px]:flex-col min-[720px]:overflow-y-auto" + drawerClass} aria-label="탐색">
     <div className="pane-head brand min-[720px]:-mx-[12px] min-[720px]:mt-0 min-[720px]:mb-[12px] min-[720px]:flex min-[720px]:h-[var(--head-h)] min-[720px]:flex-none min-[720px]:items-center min-[720px]:gap-[8px] min-[720px]:border-b min-[720px]:border-line min-[720px]:px-[24px] min-[720px]:text-[17px] min-[720px]:font-bold min-[720px]:tracking-[-0.02em] min-[720px]:[&_.brand-mark]:text-accent min-[720px]:[&_.brand-mark]:size-[32px]"><BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" /></div>
     <nav className="side-group flex flex-col gap-[1px]" aria-label="보기">

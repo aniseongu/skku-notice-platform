@@ -942,7 +942,7 @@ test('refresh button and R refetch the notice list, lock while loading, and keep
   await expect(page.getByText('새 공지가 없어요')).toBeVisible();        // 목록이 그대로여도 끝났다고 알린다
   mode = 'new';
   await button.click();
-  await expect(page.getByText('새 공지 1개를 가져왔어요')).toBeVisible();
+  await expect(page.getByText('새 공지 1건을 가져왔어요')).toBeVisible();
   await expect(rows.filter({ hasText: '새로 올라온 공지' })).toHaveCount(1);
   mode = 'slow';
   await button.click();
@@ -2072,7 +2072,7 @@ test('selection mode click order: enter → tick → count → action → toast 
   // 3. 두 줄을 고르면 개수와 일부 선택 표시가 바뀐다. 하나를 풀면 1개.
   await rowBoxes.nth(0).check();
   await rowBoxes.nth(2).check();
-  await expect(bar.getByText('2개')).toBeVisible();
+  await expect(bar.getByText('2건')).toBeVisible();
   await expect(bar.getByText('선택됨')).toBeVisible();
   expect(await bar.locator('.select-all input').evaluate((el: HTMLInputElement) => el.indeterminate)).toBe(true);
   // 단추 반응 통일: 초록 채움은 어디에도 없고, 마우스를 올리면 배경만 bg-hover 토큰 색이 깔린다(글자색은 그대로).
@@ -2089,12 +2089,12 @@ test('selection mode click order: enter → tick → count → action → toast 
     await page.mouse.move(0, 0);
   }
   await rowBoxes.nth(2).uncheck();
-  await expect(bar.getByText('1개')).toBeVisible();
+  await expect(bar.getByText('1건')).toBeVisible();
 
   // 4. 전체 선택은 보이는 줄을 모두 고르고, 한 번 더 누르면 모두 푼다.
   const total = await rowBoxes.count();
   await bar.locator('.select-all input').check();
-  await expect(bar.getByText(`${total}개`)).toBeVisible();
+  await expect(bar.getByText(`${total}건`)).toBeVisible();
   await bar.locator('.select-all input').uncheck();
 
   // 5. 선택 끝내기: 막대가 사라지고 포커스가 선택 단추로 돌아온다. 휴대폰은 탭 바도 돌아온다.
@@ -2109,12 +2109,12 @@ test('selection mode click order: enter → tick → count → action → toast 
   await expect(bar).toBeVisible();
   await rowBoxes.nth(0).focus();
   await page.keyboard.press('Space');
-  await expect(bar.getByText('1개')).toBeVisible();
+  await expect(bar.getByText('1건')).toBeVisible();
   const action = bar.locator('button:enabled', { hasText: '으로 표시' }).first();
   await expect(action).toBeEnabled();
   await action.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/1개를 (읽음|읽지 않음)으로 표시했어요/)).toBeVisible();
+  await expect(page.getByText(/1건을 (읽음|읽지 않음)으로 표시했어요/)).toBeVisible();
   await expect(bar).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
@@ -2313,7 +2313,7 @@ test('selection mode survives a reload with the same ticks, and the detail pane 
   await page.locator('.selection-check input').first().check();
   await page.reload();
   await expect(page.locator('.select-all')).toBeVisible();
-  await expect(page.locator('.select-all')).toContainText('1개 선택됨');
+  await expect(page.locator('.select-all')).toContainText('1건 선택됨');
   await expect(page.locator('.selection-check input').first()).toBeChecked();
   await expect(page.locator('.detail-pane notice-detail-screen .detail-title')).toBeHidden();
   await page.getByRole('button', { name: '선택 끝내기' }).click();
