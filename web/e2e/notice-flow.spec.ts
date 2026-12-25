@@ -201,10 +201,21 @@ test('settings hub opens each page in the app, back works and the theme can be c
   await page.goBack();
   await expect(page).not.toHaveURL(/section=/);
   await expect(screen.getByRole('heading', { name: '내 설정' })).toBeVisible();
-  await screen.getByRole('radio', { name: '어둡게' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(screen.getByRole('radio', { name: '어둡게' })).toHaveAttribute('aria-checked', 'true');
-  await screen.getByRole('radio', { name: '자동' }).click();
+  // 휴대폰은 줄 오른쪽의 고르기 창, PC는 세 칸 막대다.
+  if (page.viewportSize()!.width < 720) {
+    const pick = async (from: string, to: string) => {
+      await screen.getByRole('button', { name: `화면 모드: ${from}` }).click();
+      await screen.getByRole('group', { name: '화면 모드 선택' }).getByRole('button', { name: to }).click();
+    };
+    await pick('자동', '어둡게');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await pick('어둡게', '자동');
+  } else {
+    await screen.getByRole('radio', { name: '어둡게' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(screen.getByRole('radio', { name: '어둡게' })).toHaveAttribute('aria-checked', 'true');
+    await screen.getByRole('radio', { name: '자동' }).click();
+  }
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   await screen.getByRole('link', { name: /알림/ }).first().click();
   // 뒤로 가기는 머리 줄의 단추 하나뿐이다(본문에 같은 일을 하는 밑줄 링크를 따로 두지 않는다).
@@ -1388,8 +1399,8 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByRole('heading', { name: '알아 두세요' })).toHaveCount(0);
   // 단계 안내: 누르면 무슨 일이 생기는지, "확인되지 않은 앱"이 나오면 어떻게 하는지 알려 준다.
   await screen.getByText('연결하는 방법').click();
-  await expect(screen.getByText(/고급.*을 누른 뒤.*계속/)).toBeVisible();
-  await expect(screen.getByText(/"성대 공지" 캘린더가 생기고/)).toBeVisible();
+  await expect(screen.getByText(/"고급", "계속"을 눌러요/)).toBeVisible();
+  await expect(screen.getByText(/"성대 공지" 캘린더가 생겨요/)).toBeVisible();
   await screen.getByRole('button', { name: '구글 캘린더에 연결하기' }).click();
   expect(await calls(page)).toEqual([['connect']]);
   await withApp(page, { calendarId: 'abc123@group.calendar.google.com', calendarSyncedAt: '2026-11-08T03:00:00Z', calendarAuto: { active: false, error: null, lastRunAt: null } });
@@ -3520,6 +3531,7 @@ test('settings home keeps 로그아웃 in the last area, right above 계정 삭�
 });
 
 test('theme segments use one tab stop and keep the selected border in dark mode', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 720, '휴대폰은 막대 대신 고르기 창');
   await settingsAt(page);
   const group = page.getByRole('radiogroup', { name: '화면 모드' });
   const auto = group.getByRole('radio', { name: '자동' });

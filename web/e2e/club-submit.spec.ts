@@ -106,7 +106,8 @@ test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기
 test('키보드로 올리고, 선택 모드에서는 단추가 없고, 목록이 비어도 올릴 수 있다', async ({ page }) => {
   await setup(page);
   await page.getByRole('button', { name: '선택', exact: true }).locator('visible=true').click();
-  await expect(postButton(page)).toHaveCount(0);
+  // 사이드바의 올리기(PC)는 고르는 중에도 제자리다. 도구 줄에는 없다.
+  await expect(page.locator('main').getByRole('button', { name: '모집 공고 올리기', exact: true }).locator('visible=true')).toHaveCount(0);
   await page.getByRole('button', { name: '선택 끝내기' }).click();
   await postButton(page).focus();
   await page.keyboard.press('Enter');
