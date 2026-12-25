@@ -142,6 +142,21 @@ test('알림 받기는 구독이 없으면 만들고 켜며, 기기 알림은 �
   expect(server.writes[1]).toContain('"notifications_enabled":true');
 });
 
+test('다른 패널이 떠 있으면 이번에는 묻지 않고, 패널을 닫은 뒤 다시 들어오면 묻는다', async ({ page }) => {
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await rows(page).first().waitFor();
+  await page.waitForLoadState('networkidle');
+  await app(page, `app.pushStatus = 'off';`);
+  await expect(page.locator('.push-sheet')).toBeVisible();
+  // 패널이 탭 막대를 가릴 수 있어 컨트롤러의 탭 고르기를 직접 부른다.
+  await app(page, `app.openTab('club');`);
+  await expect(rows(page).first()).toContainText('시험동아리');
+  await expect(ask(page)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('platform:user:account-a:club-ask'))).toBeNull();
+  await app(page, `app.pushStatus = 'unsupported'; app.openTab('all'); await app.updateComplete; app.openTab('club');`);
+  await expect(ask(page)).toBeVisible();
+});
+
 test('지원하지 않는 기기와 저장 실패를 알린다', async ({ page, context }) => {
   await open(page, 'account-a');
   await enter(page);

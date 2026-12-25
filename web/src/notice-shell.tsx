@@ -522,9 +522,9 @@ function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
 function ClubPostHint({ app, list }: { app: AppController; list: Notice[] }) {
   if (!canPostClub(app) || app.selecting || listPending(app, list) || !list.length || !app.clubPostHintShown()) return null;
   return <div className={`club-post-hint mx-[var(--gutter)] mb-[4px] flex items-center gap-[4px] rounded-md bg-sunken pl-[12px] min-[720px]:mx-[24px] ${app.clubAskOpen ? 'invisible' : ''}`}>
-    <p className="m-0 min-w-0 flex-1 py-[8px] text-[14px] leading-[20px] text-ink break-keep">동아리 모집 글을 직접 올릴 수 있어요</p>
+    <p className="m-0 min-w-0 flex-1 py-[8px] text-[14px] leading-[20px] text-ink break-keep min-[720px]:flex-none">동아리 모집 글을 직접 올릴 수 있어요</p>
     <button type="button" className={`${TEXT_BUTTON} flex-none font-semibold! text-ink!`} onClick={() => app.openClubForm()}>올리기</button>
-    <button type="button" className={`${HEADER_ICON_BUTTON} size-[44px]! flex-none`} aria-label="올리기 안내 닫기" onClick={() => app.dismissClubPostHint()}><Icon name="close" /></button>
+    <button type="button" className={`${HEADER_ICON_BUTTON} size-[44px]! flex-none min-[720px]:ml-auto`} aria-label="올리기 안내 닫기" onClick={() => app.dismissClubPostHint()}><Icon name="close" /></button>
   </div>;
 }
 
