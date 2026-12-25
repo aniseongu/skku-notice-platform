@@ -102,7 +102,7 @@ export const SELECT_BAR_GHOST = `ghost-button ${BAR_BASE} max-[719px]:border max
 export const SELECT_BAR_TEXT = 'inline-flex min-h-[44px] items-center justify-center gap-[6px] [&_.i]:size-[18px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 '+OPTION_HOVER;
 
 /** 화면 아래 토스트와 업데이트 알림 줄이 같이 쓰는 껍데기와 자리(아래 가운데). */
-export const TOAST_SHELL = 'rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]';
+export const TOAST_SHELL = 'text-balance rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]';
 export const TOAST_PLACE = 'fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)]';
 /** 어두운 토스트 위의 글자 단추(눌림 44px는 위아래 여백으로 늘려 줄 높이를 키우지 않는다). 강조는 밑줄·굵기, 보조는 흐린 글자. */
 const TOAST_BUTTON = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm border-0 bg-transparent px-[8px] [font:inherit] [@media(hover:hover)]:hover:bg-on-toast/10 active:bg-on-toast/10 -my-[11px]';

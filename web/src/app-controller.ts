@@ -4736,8 +4736,9 @@ export class AppController extends Reactive {
     const move = (step: number) => {
       // 초점 줄이 고른 줄과 다르면(더 보기·Tab 뒤) 첫 j/k는 그 줄을 고른다. 그 뒤로는 초점이 고른 줄을 따라간다.
       const mark = this.selectedId ?? (this.isWide && this.detailOpen ? this.shownId : null);
-      const pickFocused = !!focusedRow && focusedRow.dataset.id !== mark && (!!mark || !!fromMore);
-      const from = pickFocused ? list.findIndex((n) => n.id === focusedRow.dataset.id) : index;
+      const pickFocused = !!focusedRow && focusedRow.dataset.id !== mark;
+      // 고른 줄도 초점 줄도 없으면(-1) 첫 j/k는 첫 줄이다. 상세 칸이 닫혀 강조가 없는 PC에서 둘째 줄로 건너뛰지 않는다.
+      const from = list.findIndex((n) => n.id === (pickFocused ? focusedRow.dataset.id : mark));
       const next = list[pickFocused ? from : Math.max(0, Math.min(list.length - 1, from + step))];
       if (!next) return;
       this.clearDeepLink();
@@ -4755,7 +4756,8 @@ export class AppController extends Reactive {
     const actions: Record<string, () => void> = {
       '/': () => qs<HTMLInputElement>('.search input')?.focus(),
       j: () => move(1), ArrowDown: () => move(1), k: () => move(-1), ArrowUp: () => move(-1),
-      Enter: () => { const notice = this.deepShown(this.sharedDetail) ?? list[index]; if (notice) { this.markRead(notice); const url = this.primaryUrl(notice); if (url) window.open(url, '_blank', 'noopener'); } },
+      // PC는 강조된(상세에 열린) 공지만 연다. 휴대폰 폭은 강조가 없어 키보드로 고른 글을 연다.
+      Enter: () => { const notice = this.deepShown(this.sharedDetail) ?? (!this.isWide ? list[index] : this.detailOpen ? list.find((item) => item.id === this.shownId) ?? this.deepShown(this.shownId) : undefined); if (notice) { this.markRead(notice); const url = this.primaryUrl(notice); if (url) window.open(url, '_blank', 'noopener'); } },
       r: () => this.collectNow(), 1: () => this.openTab('all'), 2: () => this.openTab('intern'), 3: () => { if (this.hasCoop()) this.openTab('coop'); }, 4: () => this.openTab('saved'), 5: () => { if (this.clubTabShown()) this.openTab('club'); },
       s: () => {
         const id = this.openedId ?? (this.detailOpen ? this.shownId : null);
