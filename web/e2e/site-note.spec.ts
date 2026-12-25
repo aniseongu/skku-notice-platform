@@ -61,13 +61,54 @@ test('the notice list ends with the note once, the tab bar has none; settings en
   await page.goto('/');
   await expect(page.locator('notice-rows-screen')).toBeAttached();
   // 로그인한 사람의 문의·신고는 처리방침이 아니라 앱의 문의하기로 가는 단추다.
+  // 휴대폰은 목록 끝에, PC는 왼쪽 사이드바 아래에 한 번만 있다.
+  const phone = page.viewportSize()!.width < 720;
   await expect(note(page)).toHaveCount(1);
+  await expect(page.locator(phone ? '.list-pane .site-note' : '.sidebar .site-note')).toHaveCount(1);
   await expect(note(page).getByRole('button', { name: '문의·신고' })).toHaveCount(1);
   await expect(page.locator('nav.tabbar .site-note')).toHaveCount(0);
   await page.goto('/?view=settings');
-  await expect(note(page)).toHaveText('성균관대 공식 서비스가 아닙니다');
-  await expect(note(page).getByRole('link')).toHaveCount(0);
-  await note(page).scrollIntoViewIfNeeded();
+  const shown = page.locator('.site-note:visible');
+  await expect(shown).toHaveCount(1);
+  if (phone) {
+    await expect(shown).toHaveText('성균관대 공식 서비스가 아닙니다');
+    await expect(shown.getByRole('link')).toHaveCount(0);
+  } else await expect(page.locator('.sidebar .site-note')).toBeVisible();
+  await shown.scrollIntoViewIfNeeded();
   await noOverflow(page);
   if (process.env.CAPS) await page.screenshot({ path: `${process.env.CAPS}/settings-${page.viewportSize()!.width}.png` });
+});
+
+test('휴대폰은 공지가 적어도 안내가 첫 화면에 없고 끝까지 내리면 탭 막대 위에 보인다', async ({ page }, info) => {
+  test.skip(info.project.name !== 'mobile', '휴대폰 배치');
+  await fastEntryFixture(page, { user: 'A' });
+  for (const size of widths.slice(0, 2)) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(note(page)).toBeAttached();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const barTop = async () => (await page.locator('nav.tabbar').boundingBox())!.y;
+    expect((await note(page).boundingBox())!.y).toBeGreaterThanOrEqual(await barTop());
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = (await note(page).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(await barTop());
+    await noOverflow(page);
+  }
+});
+
+test('PC와 서랍은 사이드바 맨 아래에 두고 창이 낮아도 닿는다', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'PC 배치');
+  await fastEntryFixture(page, { user: 'A' });
+  for (const size of [{ width: 1440, height: 900 }, { width: 1440, height: 480 }, { width: 900, height: 700 }]) {
+    await page.setViewportSize(size);
+    await page.goto('/');
+    await expect(page.locator('.sidebar .site-note')).toBeAttached();
+    await expect(page.locator('.list-pane .site-note')).toHaveCount(0);
+    if (size.width < 1080) await page.getByRole('button', { name: '메뉴 열기' }).click();
+    const foot = page.locator('.sidebar .side-foot'), side = page.locator('.sidebar .site-note');
+    await side.scrollIntoViewIfNeeded();
+    const a = (await foot.boundingBox())!, b = (await side.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height);
+  }
 });

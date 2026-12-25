@@ -362,6 +362,8 @@ test('every list tab ends with the site note, once, with three 44px links', asyn
     await expect(note(page)).toContainText('성균관대 공식 서비스가 아닙니다');
     await expect(note(page).locator('a')).toHaveText(['이용약관', '개인정보 처리방침', '문의·신고']);
     for (const link of await note(page).locator('a').all()) expect((await link.boundingBox())!.height).toBe(44);
+    // PC는 왼쪽 사이드바 아래에 있다.
+    if (!phone(page)) { await expect(page.locator('.sidebar .site-note')).toHaveCount(1); continue; }
     const list = (await page.locator('main.list-pane .list').boundingBox())!;
     const box = (await note(page).boundingBox())!, pane = (await page.locator('main.list-pane').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(list.y + list.height - 1);
@@ -375,11 +377,13 @@ test('the note stays below more, well apart, and a trip to the terms or a questi
   await more(page).scrollIntoViewIfNeeded();
   await expect(note(page)).toHaveCount(1);
   const button = (await more(page).boundingBox())!, link = (await note(page).locator('a').first().boundingBox())!;
-  expect(link.y - (button.y + button.height)).toBeGreaterThanOrEqual(24);
+  if (phone(page)) expect(link.y - (button.y + button.height)).toBeGreaterThanOrEqual(24);
   await more(page).click();
   await expect(rows(page)).toHaveCount(60);
   await expect(note(page)).toHaveCount(1);
-  await note(page).scrollIntoViewIfNeeded();
+  // 휴대폰은 안내까지, PC는(안내가 사이드바에 있어) 목록 끝까지 내린 자리에서 다녀온다.
+  const toEnd = () => phone(page) ? note(page).scrollIntoViewIfNeeded() : page.locator('.list-pane').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await toEnd();
   const before = await scrolledTo(page);
   expect(before).toBeGreaterThan(500);
   await note(page).getByRole('link', { name: '이용약관' }).click();
@@ -390,7 +394,7 @@ test('the note stays below more, well apart, and a trip to the terms or a questi
   // 로그인한 사람의 "문의"는 앱의 문의하기로 바로 간다.
   await page.evaluate(() => { const app = document.querySelector('notice-app') as any; Object.assign(app, { profileStatus: 'unavailable', authUserId: 'e2e-user', onboardingDismissed: true, accountDataLoaded: true, aiStateLoaded: true, subscriptions: app.sources.map((s: { id: string }) => s.id), subscriptionsLoading: false, listCachePending: false }); app.requestUpdate(); });
   await expect(rows(page)).toHaveCount(60);
-  await note(page).scrollIntoViewIfNeeded();
+  await toEnd();
   const signedIn = await scrolledTo(page);
   await note(page).getByRole('button', { name: '문의·신고' }).click();
   await expect(page).toHaveURL(/section=feedback/);
@@ -422,7 +426,8 @@ test('at the very end a toast leaves the note links free', async ({ page }) => {
     const toast = (await page.locator('.toast').boundingBox())!;
     for (const link of await note(page).locator('a').all()) {
       const box = (await link.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual(toast.y);
+      if (width < 720) expect(box.y + box.height).toBeLessThanOrEqual(toast.y);
+      else expect(box.x + box.width <= toast.x || box.x >= toast.x + toast.width || box.y + box.height <= toast.y || box.y >= toast.y + toast.height).toBe(true);
     }
     expect(await page.locator('.toast').evaluate((el) => getComputedStyle(el).textWrapStyle)).toBe('balance');
   }

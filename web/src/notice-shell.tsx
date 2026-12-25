@@ -99,9 +99,15 @@ declare module 'react' {
   }
 }
 
+const SIDEBAR_WIDTH = matchMedia('(min-width: 720px)');
+const watchSidebar = (changed: () => void) => { SIDEBAR_WIDTH.addEventListener('change', changed); return () => SIDEBAR_WIDTH.removeEventListener('change', changed); };
+/** 720px부터는 왼쪽 사이드바(좁으면 서랍)가 있다. */
+const useSidebarShown = () => useSyncExternalStore(watchSidebar, () => SIDEBAR_WIDTH.matches);
+
 export function NoticeShell({ app }: { app: AppController }) {
   useSyncExternalStore(app.subscribe, app.getVersion);
   const inboxTrigger = useRef<HTMLButtonElement>(null);
+  const beside = useSidebarShown();
   const drawerOpen = useDrawerOpen();
   useEffect(() => {
     if (!drawerOpen) return;
@@ -218,6 +224,9 @@ export function NoticeShell({ app }: { app: AppController }) {
           }} />
           <SideItem label="설정" count={null} active={settings && settingsSection !== 'explore' && settingsSection !== 'inbox'} onClick={app.openSettingsHome} />
         </div>
+        {/* PC의 사이트 안내는 목록이 아니라 여기 한 번. 창이 낮으면 사이드바째 스크롤한다. */}
+        {beside ? <SiteNote links={['terms', 'privacy', 'contact']} className="list-end flex-none pt-[12px]"
+          onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} /> : null}
       </NoticeSidebar>
 
       <main className={`list-pane min-[720px]:relative min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] min-[720px]:[notice-app:has(.update-bar)_&]:pb-[160px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.update-bar):not(:has(.push-sheet,.install-banner))_&]:pb-[calc(var(--tabbar-h)+160px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
@@ -255,6 +264,7 @@ export function NoticeShell({ app }: { app: AppController }) {
 
           {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
+            <ListScreen>
             {nothingToSift ? null : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className={SEARCH_BOX}><Icon name="search" />
@@ -272,6 +282,8 @@ export function NoticeShell({ app }: { app: AppController }) {
             </>}
             <ClubPostHint app={app} list={list} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
+            <ClubPostEnd app={app} list={list} />
+            </ListScreen>
             <ListEnd app={app} list={list} />
           </>}
         </div> : null}
@@ -501,20 +513,29 @@ const listPending = (app: AppController, list: Notice[]) => (app.loading && !app
 const savedNothing = (app: AppController, list: Notice[]) => app.view === 'saved' && !listPending(app, list) && app.userDataReady()
   && !app.selecting && !app.query && !app.keyword && app.savedNotices().length === 0;
 
-/** 모든 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다.
- *  아래 72px은 토스트 자리다: 끝까지 내리면 링크가 토스트 위로 올라온다. */
+/** 목록 화면. 휴대폰은 공지가 적어도 한 화면을 채워 사이트 안내가 더 내려야 보인다. */
+function ListScreen({ children }: { children: ReactNode }) {
+  return <div className="list-screen max-[719px]:min-h-[calc(100svh-var(--tabbar-h)-env(safe-area-inset-bottom))]">{children}</div>;
+}
+
+/** 긴 동아리 목록 끝의 올리기. */
+function ClubPostEnd({ app, list }: { app: AppController; list: Notice[] }) {
+  // 빈 목록에는 가운데에 올리기 단추가 있어 겹쳐 두지 않는다. 목록 위의 안내 줄이 보이는 동안에도 두지 않고,
+  // 닫은 뒤에는 글이 많아 위의 단추가 안 보일 때를 위해 둔다.
+  if (listPending(app, list) || !canPostClub(app) || app.selecting || list.length < CLUB_POST_END_FROM || app.clubPostHintShown()) return null;
+  return <div className="club-post-end px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px] [overflow-anchor:none]">
+    <button type="button" className="group flex min-h-[44px] w-full items-center justify-center border-0 bg-transparent px-0 py-[4px]" onClick={() => app.openClubForm()}>
+      <span className={END_FACE}><Icon name="write" />{CLUB_POST}</span></button>
+  </div>;
+}
+
+/** 휴대폰 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다.
+ *  아래 72px은 토스트 자리다: 끝까지 내리면 링크가 토스트 위로 올라온다. PC는 사이드바 아래에 있다. */
 function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
-  if (listPending(app, list)) return null;
-  return <>
-    {/* 빈 목록에는 가운데에 올리기 단추가 있어 겹쳐 두지 않는다. */}
-    {/* 목록 위의 안내 줄이 보이는 동안에는 두지 않는다. 닫은 뒤에는 글이 많아 위의 단추가 안 보일 때를 위해 둔다. */}
-    {canPostClub(app) && !app.selecting && list.length >= CLUB_POST_END_FROM && !app.clubPostHintShown() ? <div className="club-post-end px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px] [overflow-anchor:none]">
-      <button type="button" className="group flex min-h-[44px] w-full items-center justify-center border-0 bg-transparent px-0 py-[4px]" onClick={() => app.openClubForm()}>
-        <span className={END_FACE}><Icon name="write" />{CLUB_POST}</span></button>
-    </div> : null}
-    <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] pb-[72px] [overflow-anchor:none]"
-      onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />
-  </>;
+  const beside = useSidebarShown();
+  if (beside || listPending(app, list)) return null;
+  return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] pb-[72px] [overflow-anchor:none]"
+    onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />;
 }
 
 /** 동아리·학회 목록 맨 위의 한 줄. 다른 목록 안내 줄(인턴 공고의 뺀 수)과 같은 모양이다. */

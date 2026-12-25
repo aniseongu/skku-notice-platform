@@ -392,7 +392,8 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section> : null}
     {model.userId ? <DeleteAccount account={model.account} className="mt-[24px]" /> : null}
     {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
-    <SiteNote className="mt-[24px]" />
+    {/* PC는 왼쪽 사이드바 아래에 있어 여기서는 휴대폰만. */}
+    <SiteNote className="mt-[24px] min-[720px]:hidden" />
   </div>;
 }
 
