@@ -79,3 +79,10 @@ test('교내 글은 교내와 분류, 외부 연합 글은 외부 연합만, 저
   assert.equal(clubPlace(campus, true).source, '교내 동아리');
   assert.equal(clubPlace({ source_id: 'cse-notice', category: '학사' }), null);
 });
+
+test('검색은 띄어쓰기와 대소문자를 무시하고 칸을 넘어 잇지는 않는다', () => {
+  const row = { name: '검도부', org: 'Art 대학', summary: '', op_summary: null };
+  assert.equal(matchClub(row, '검도 부'), true);
+  assert.equal(matchClub(row, ' art대학 '), true);
+  assert.equal(matchClub(row, '부art'), false);
+});

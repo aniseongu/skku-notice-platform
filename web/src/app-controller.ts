@@ -3666,7 +3666,6 @@ export class AppController extends Reactive {
   /** 동아리 찾기. 동아리 목록·내 관심·모집 중 글은 세션에 한 번만 읽고(최대 400행) 따로 폴링하지 않는다. 서버 호출은 clubApi로만 한다. */
   clubApi = makeClubApi(() => authClient);
   clubDir: ClubDirState = emptyClubDir();
-  setClubDirQuery(query: string): void { this.clubDir = { ...this.clubDir, query }; }
   setClubDirGroup(id: string, open: boolean): void { this.clubDir = { ...this.clubDir, groups: { ...this.clubDir.groups, [id]: open } }; }
   async loadClubDirectory(force = false): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
@@ -3762,13 +3761,26 @@ export class AppController extends Reactive {
     this.openClubNotice(noticeId);
   }
 
-  openClubDetail(id: number): void { this.clubDir = { ...this.clubDir, detailId: id }; }
-  closeClubDetail(): void { this.clubDir = { ...this.clubDir, detailId: null }; }
+  // 상세 창은 기록 한 칸을 쌓는다. 뒤로 가기(브라우저·안드로이드)가 화면이 아니라 창만 닫게 한다.
+  private clubDetailScroll: ScrollRestoration | null = null;
+  openClubDetail(id: number): void {
+    if (!history.state?.clubDetail) {
+      // 돌아올 때 브라우저가 옛 스크롤로 되돌리면 창에서 켠 만큼 보던 줄이 밀린다.
+      this.clubDetailScroll = history.scrollRestoration;
+      history.scrollRestoration = 'manual';
+      history.pushState({ ...history.state, clubDetail: true }, '');
+    }
+    this.clubDir = { ...this.clubDir, detailId: id };
+  }
+  closeClubDetail(): void {
+    this.clubDir = { ...this.clubDir, detailId: null };
+    if (history.state?.clubDetail) history.back();
+  }
   /** 동아리 상세(설정 › 관심 동아리)의 모집 글을 누르면 설정을 닫고 동아리·학회 탭의 그 공지를 연다. */
   openClubNotice(noticeId: string): void {
     const notice = this.notices.find((item) => item.id === noticeId);
-    this.closeClubDetail();
-    if (!notice) return;
+    if (!notice) { this.closeClubDetail(); return; }
+    this.clubDir = { ...this.clubDir, detailId: null };   // 쌓은 칸은 아래 closeSettings가 함께 되돌린다
     // 알림함에서 고른 공지와 같은 길: 설정을 닫은 뒤 딥링크로 연다.
     this.inboxOpenId = noticeId; this.inboxOpenFocus = null;
     this.closeSettings();
@@ -4406,7 +4418,7 @@ export class AppController extends Reactive {
   closeSettings = () => {
     if (this.closingSettings) return;
     const depth = this.settingsDepth();
-    if (depth > 0) { this.closingSettings = true; history.go(-depth); return; }   // 이동이 끝나면 onPopState가 이어서 알림함의 공지를 연다
+    if (depth > 0) { this.closingSettings = true; history.go(-depth - (history.state?.clubDetail ? 1 : 0)); return; }   // 이동이 끝나면 onPopState가 이어서 알림함의 공지를 연다
     const last = normalizeTab(remember('tab'));
     this.setView(isTab(last) ? last : 'all');
   };
@@ -4422,7 +4434,10 @@ export class AppController extends Reactive {
     this.sortMenuOpen = false;
     this.statusMenuOpen = false;
     this.settingsSection = settingsSectionFromUrl();
-    if (this.settingsSection !== 'clubs' && this.clubDir.detailId != null) this.closeClubDetail();
+    if (!history.state?.clubDetail) {
+      if (this.clubDetailScroll) { history.scrollRestoration = this.clubDetailScroll; this.clubDetailScroll = null; }
+      if (this.clubDir.detailId != null) this.clubDir = { ...this.clubDir, detailId: null };
+    }
     if (this.returningToSettingsHome) {
       this.returningToSettingsHome = false;
       // 설정 버튼으로 돌아온 첫 기록이 바로가기 하위 쪽이면 홈으로 바꾼다.

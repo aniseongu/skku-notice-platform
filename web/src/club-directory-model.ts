@@ -52,8 +52,9 @@ export function clubLinks(row: Pick<ClubRow, 'links' | 'op_links'>): { type: str
 export const clubSummary = (row: Pick<ClubRow, 'summary' | 'op_summary'>): string => (row.op_summary ?? row.summary ?? '').trim();
 
 export function matchClub(row: ClubRow, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  return !q || `${row.name} ${row.org ?? ''} ${clubSummary(row)}`.toLowerCase().includes(q);
+  const squash = (text: string) => text.replace(/\s+/g, '').toLowerCase();
+  const q = squash(query);
+  return !q || [row.name, row.org ?? '', clubSummary(row)].some((text) => squash(text).includes(q));
 }
 
 export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
@@ -119,10 +120,10 @@ export interface ClubDirState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   clubs: ClubRow[]; follows: ReadonlySet<number>; followBusy: ReadonlySet<number>; open: ReadonlyMap<number, ClubOpen[]>;
   opClubs: ReadonlySet<number>; opReady: boolean; requests: ClubOpRequest[];
-  detailId: number | null; query: string;
+  detailId: number | null;
   /** 동아리 고르기에서 직접 펼치거나 접은 묶음. 없으면 화면의 기본값을 따른다. */
   groups: Readonly<Record<string, boolean>>;
 }
 export const emptyClubDir = (): ClubDirState => ({
-  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, query: '', groups: {},
+  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, groups: {},
 });
