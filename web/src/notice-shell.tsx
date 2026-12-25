@@ -21,6 +21,7 @@ import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
 import { ClubFormHost } from './club-form-host';
+import { ClubAsk } from './club-ask';
 import { ClubOnlyScreen } from './club-only-screen';
 import { ClubDetailSheet } from './club-directory';
 import { CLUB_KINDS } from './club-kinds';
@@ -262,6 +263,7 @@ export function NoticeShell({ app }: { app: AppController }) {
             </div>
             <ViewFilters app={app} />
             <InternScope app={app} count={list.length} />
+            <ClubPostHint app={app} list={list} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
             <ListEnd app={app} list={list} />
           </>}
@@ -290,6 +292,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     {entryPanelsAllowed ? <BottomSheets app={app} blocked={entryPanelsBlocked} /> : null}
     {!settings && !onboarding && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && !noticeShown && !app.selecting ? <AiKeySheet key={app.authUserId} app={app} listReady={ready && accountReady && !mobileReading} summaryEmpty={!!aiSheetNotice && !app.myInfo(aiSheetNotice)?.summary && app.summarizing !== aiSheetNotice.id} otherSheetOpen={() => entryPanelsBlocked || app.pushStatus === 'checking' || (entryPanelsAllowed && (pushSheetShown(app, false) || installBannerWanted(app)))} /> : null}
     {noticeShown ? <BoardRequestNotice rows={boardRequestNotice.rows} onClose={boardRequestNotice.dismiss} /> : null}
+    <ClubAsk app={app} blocked={!canPostClub(app) || !entryPanelsAllowed || entryPanelsBlocked || noticeShown || app.inboxOpen || app.shortcutsOpen || drawerOpen || app.clubFormOpen} />
     {/* 토스트는 모든 화면 폭에서 아래 가운데(TDS Toast의 아래 위치: 동작 단추를 둘 수 있다). 휴대폰은 탭 바 위, 넓은 화면은 바닥에서 24px. */}
     <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
       <a className={`${TOAST_ACTION} underline`} href={app.toastLink} target={app.toastLink.startsWith('?') ? '_self' : '_blank'} rel="noopener noreferrer">{app.toastLinkLabel}</a>
@@ -384,8 +387,8 @@ function settingsModel(app: AppController, pending: boolean) {
       status: app.authUserId && app.boardOrderAccount ? app.boardOrderStatus : '' as const, move: (ids: string[]) => app.setBoardOrder(ids) },
     subscriptions: subscriptions ?? app.subscriptions, loading: app.subscriptionsLoading || (!!subscriptions && !app.subscriptionsError), error: app.subscriptionsError,
     toggle: (id: string, enabled: boolean) => { void app.toggleSubscription(id, enabled); },
-    clubBoards: app.sources.some((source) => source.club && source.id === 'club-campus') && app.subscriptions.includes('club-campus')
-      ? { campusNotify: app.clubNotify['club-campus'] === true, federation: app.subscriptions.includes(CLUB_FEDERATION), hasFederation: app.sources.some((source) => source.id === CLUB_FEDERATION), federationNotify: app.clubNotify[CLUB_FEDERATION] === true,
+    clubBoards: app.authUserId && app.sources.some((source) => source.club && source.id === 'club-campus')
+      ? { campusNotify: app.subscriptions.includes('club-campus') && app.clubNotify['club-campus'] === true, federation: app.subscriptions.includes(CLUB_FEDERATION), hasFederation: app.sources.some((source) => source.id === CLUB_FEDERATION), federationNotify: app.clubNotify[CLUB_FEDERATION] === true,
         setCampusNotify: (enabled: boolean) => { void app.setClubNotify('club-campus', enabled); },
         setFederationNotify: (enabled: boolean) => { void app.setClubNotify(CLUB_FEDERATION, enabled); },
         setFederation: (enabled: boolean) => { void app.toggleSubscription(CLUB_FEDERATION, enabled); },
@@ -504,8 +507,25 @@ const listPending = (app: AppController, list: Notice[]) => (app.loading && !app
 /** 모든 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다. */
 function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
   if (listPending(app, list)) return null;
-  return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] [overflow-anchor:none]"
-    onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />;
+  return <>
+    {/* 빈 목록에는 가운데에 올리기 단추가 있어 겹쳐 두지 않는다. */}
+    {canPostClub(app) && !app.selecting && list.length ? <div className="club-post-end px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px] [overflow-anchor:none]">
+      <button type="button" className="group flex min-h-[44px] w-full items-center justify-center border-0 bg-transparent px-0 py-[4px]" onClick={() => app.openClubForm()}>
+        <span className={MORE_FACE}><Icon name="write" />모집 공고 올리기</span></button>
+    </div> : null}
+    <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] [overflow-anchor:none]"
+      onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />
+  </>;
+}
+
+/** 동아리·학회 목록 맨 위의 한 줄. 목록과 같은 그림에 함께 그려 자리를 잡고, 알림 묻기 창이 떠 있는 동안은 자리만 둔다. */
+function ClubPostHint({ app, list }: { app: AppController; list: Notice[] }) {
+  if (!canPostClub(app) || app.selecting || listPending(app, list) || !list.length || !app.clubPostHintShown()) return null;
+  return <div className={`club-post-hint mx-[var(--gutter)] mb-[4px] flex items-center gap-[4px] rounded-md bg-sunken pl-[12px] min-[720px]:mx-[24px] ${app.clubAskOpen ? 'invisible' : ''}`}>
+    <p className="m-0 min-w-0 flex-1 py-[8px] text-[14px] leading-[20px] text-ink break-keep">동아리 모집 글을 직접 올릴 수 있어요</p>
+    <button type="button" className={`${TEXT_BUTTON} flex-none font-semibold! text-ink!`} onClick={() => app.openClubForm()}>올리기</button>
+    <button type="button" className={`${HEADER_ICON_BUTTON} size-[44px]! flex-none`} aria-label="올리기 안내 닫기" onClick={() => app.dismissClubPostHint()}><Icon name="close" /></button>
+  </div>;
 }
 
 function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
@@ -516,7 +536,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   if (!list.length) {
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
     const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
-    const picker = (app.tab() === 'all' && app.noBoards()) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
+    const picker = (app.tab() === 'all' && app.noBoards()) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <ClubPostButton app={app} className="mr-auto" /> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
@@ -674,7 +694,7 @@ function ViewFilters({ app }: { app: AppController }) {
         {saved ? <StatusSelect app={app} /> : null}
       </div>
       <div className={VIEW_ACTIONS}>
-        {canPostClub(app) ? <button type="button" className={`${OPTION_ACTION} min-[720px]:hidden!`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : null}
+        {canPostClub(app) ? <ClubPostButton app={app} /> : null}
         {frozen ? <button type="button" className={`${OPTION_ACTION} font-semibold! text-ink!`} onClick={() => { app.reordering = false; }}>완료</button> : select}
         <SortSelect app={app} />
       </div>
@@ -683,6 +703,12 @@ function ViewFilters({ app }: { app: AppController }) {
 }
 
 const CLUB_POST = '공고 올리기';
+/** 휴대폰의 올리기 단추: 더 보기와 같은 계열의 옅은 면에 기본 글자색. 눌리는 높이는 44px, 면은 36px. */
+function ClubPostButton({ app, className = '' }: { app: AppController; className?: string }) {
+  return <button type="button" className={`club-post group inline-flex min-h-[44px] flex-none items-center border-0 bg-transparent p-0 min-[720px]:hidden! ${className}`} onClick={() => app.openClubForm()}>
+    <span className="inline-flex h-[36px] items-center gap-[6px] rounded-md bg-sunken px-[10px] text-[14px] font-semibold whitespace-nowrap text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line [&_.i]:size-[18px]"><Icon name="write" />{CLUB_POST}</span>
+  </button>;
+}
 /** 로그인한 사람은 누구나 올릴 수 있다. 버튼은 동아리·학회 탭에만 둔다. */
 const canPostClub = (app: AppController) => !!app.authUserId && app.view !== 'settings' && app.tab() === 'club';
 const OPTION_ACTION = `select-trigger ${OPTION_HOVER} -mx-[4px] inline-flex min-h-[44px] min-w-[44px] items-center gap-[6px] border-0 bg-transparent px-[8px] py-0 text-[14px] font-medium whitespace-nowrap text-ink-2 disabled:text-ink-3 [&_.i]:size-[18px]`;

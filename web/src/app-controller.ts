@@ -21,6 +21,7 @@ import type { TeamModel } from './team-section';
 import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, qeErrorCode, qeErrorMessage, type Comments, type CommentsApi, type CommentsSessionGuard } from './questions';
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
+import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -79,6 +80,7 @@ export type Tab = 'all' | 'intern' | 'coop' | 'club' | 'saved';
 const CLUB_KIND_ORDER: string[] = CLUB_KINDS.map((kind) => kind.category);
 const clubKindOf = (notice: { category: string | null }) => CLUB_KIND_ORDER.includes(notice.category ?? '') ? notice.category! : '동아리';
 export const CLUB_FEDERATION = 'club-federation';
+const CLUB_NOTIFY_FAILED = '알림 설정을 저장하지 못했어요. 다시 시도해 주세요';
 export type View = Tab | 'settings';
 type ReloadScreen = Pick<AppController, 'view' | 'listTab' | 'selectedId' | 'detailOpen' | 'openedId' | 'sharedDetail'
   | 'board' | 'coopKind' | 'clubKind' | 'keyword' | 'query' | 'unreadOnly' | 'graduationOnly' | 'opportunityFilter'
@@ -198,7 +200,7 @@ function rememberSelected(id?: string | null): string | null {
 
 export function remember(key: string, value?: string): string | null {
   try {
-    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed'].includes(key) ? localKey(key) : key;
+    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'club-post-hint'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -275,7 +277,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubAskOpen: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -804,7 +806,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
+          this.clubNotify = {}; this.clubAskOpen = false; this.clubVisitPending = false; this.clubAskBack = false; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -1016,7 +1018,6 @@ export class AppController extends Reactive {
         if (shared) this.selectSharedTab(shared);
       }
       remember('has-coop', this.hasCoop() ? '1' : '0');
-      remember('has-club', this.clubSourceIds().length ? '1' : '0');
       if (userId && !initial) {
         if (this.byokBackfill > 0) this.byokPoll?.refetch();   // 판정 채우기 남은 수는 공지 새로고침 때마다 한 번 더 읽는다(수만 읽는 작은 요청)
         void this.refreshMyDeadlines(userId, epoch);
@@ -1053,7 +1054,7 @@ export class AppController extends Reactive {
     } finally {
       if (current()) this.loading = false;
     }
-    // 동아리·학회 게시판 구독이 없어져 메뉴에서 사라졌는데 그 보기에 있으면 성대 공지로 옮긴다.
+    // 동아리·학회 게시판이 없어 메뉴에서 사라졌는데 그 보기에 있으면 성대 공지로 옮긴다.
     if (!this.failed && this.tab() === 'club' && !this.clubTabShown() && !this.sharedDetail && !this.openedId && !(this.detailOpen && this.selectedId)) {
       if (this.view === 'settings') this.listTab = 'all'; else this.setView('all');
     }
@@ -3611,7 +3612,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         this.subscriptions = sources;
         this.recordSetting(userId, epoch, 'subscriptions', sources);
-        if (this.sources.some((s) => s.club) && sources.some((id) => id.startsWith('club-'))) void this.refreshClubNotify(userId, epoch);
+        if (sources.some((id) => id.startsWith('club-'))) void this.refreshClubNotify(userId, epoch);
         if (this.sources.some((s) => s.club) && sources.some((id) => id.startsWith('club-'))) void this.refreshClubMine(userId, epoch);
       }
     } catch {
@@ -3950,6 +3951,7 @@ export class AppController extends Reactive {
     this.clubEditing = null;
     if (!noticeId) return;
     this.clubPosted = '';
+    remember('club-post-hint', '1');
     const waiting = noticeId.startsWith('review/');
     this.showToast(!all ? '글은 보냈어요. 사진은 다 올라가지 않았어요' : waiting ? '올렸어요. 확인한 뒤에 보여요' : editing ? '고쳤어요' : '올렸어요');
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
@@ -4014,19 +4016,70 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) this.clubNotify = next;
     } catch { /* 못 읽으면 꺼짐으로 보인다 */ }
   }
-  async setClubNotify(sourceId: string, enabled: boolean): Promise<void> {
+  /** 구독 행이 없으면(끈 적이 있는 계정) 만들고 켠다. 저장했으면 true. */
+  async setClubNotify(sourceId: string, enabled: boolean): Promise<boolean> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId || this.subscriptionsLoading) return;
+    if (!authClient || !userId || this.subscriptionsLoading) return false;
     this.subscriptionsLoading = true;
     try {
+      if (enabled && !this.subscriptions.includes(sourceId)) {
+        await setSubscription(authClient, userId, sourceId, true);
+        if (!this.isCurrentAccount(userId, epoch)) return false;
+        this.subscriptions = [...this.subscriptions, sourceId];
+        this.recordSetting(userId, epoch, 'subscriptions', this.subscriptions);
+        void patchListSubscriptions(userId, this.subscriptions);
+      }
       await setSourceNotify(authClient, userId, sourceId, enabled);
-      if (this.isCurrentAccount(userId, epoch)) this.clubNotify = { ...this.clubNotify, [sourceId]: enabled };
+      if (!this.isCurrentAccount(userId, epoch)) return false;
+      this.clubNotify = { ...this.clubNotify, [sourceId]: enabled };
+      return true;
     } catch {
-      if (this.isCurrentAccount(userId, epoch)) this.showToast('알림 설정을 저장하지 못했어요. 다시 시도해 주세요');
+      if (this.isCurrentAccount(userId, epoch)) this.showToast(CLUB_NOTIFY_FAILED);
+      return false;
     } finally {
       if (this.isCurrentAccount(userId, epoch)) this.subscriptionsLoading = false;
     }
   }
+
+  /** 동아리·학회 탭에 처음 들어왔을 때 알림을 묻는 창. 기록은 띄울 때 계정별로 남겨 어떻게 닫아도 다시 묻지 않는다. */
+  clubAskOpen = false;
+  /** 사용자가 방금 동아리·학회 탭을 골라 들어왔는지. 화면이 한 번 보고 지운다. */
+  clubVisitPending = false;
+  /** 창을 닫으며 되돌린 기록 이동. 그 popstate는 화면을 바꾸지 않는다. */
+  private clubAskBack = false;
+
+  openClubAsk(): void {
+    const subscribed = this.subscriptions.includes(CLUB_CAMPUS);
+    if (!shouldAskClubAlert({ asked: remember('club-ask') === '1', online: navigator.onLine, hasBoard: this.sources.some((source) => source.id === CLUB_CAMPUS),
+      subscriptionsReady: !!this.authUserId && !this.subscriptionsLoading && !this.subscriptionsError, subscribed, notify: this.clubNotify[CLUB_CAMPUS] })) return;
+    remember('club-ask', '1');
+    history.pushState({ ...history.state, clubAsk: true }, '');
+    this.clubAskOpen = true;
+    this.requestUpdate();
+  }
+
+  closeClubAsk = (): void => {
+    if (!this.clubAskOpen) return;
+    this.clubAskOpen = false;
+    if (history.state?.clubAsk) { this.clubAskBack = true; history.back(); }
+    this.requestUpdate();
+  };
+
+  /** [알림 받기]. 브라우저 허용 창은 누른 동작 안에서 떠야 하므로 기기 알림 켜기를 먼저 부른다. */
+  async acceptClubAlert(): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId) return;
+    const device = this.pushStatus === 'off' ? this.enablePush() : Promise.resolve();
+    this.closeClubAsk();
+    const saved = await this.setClubNotify(CLUB_CAMPUS, true);
+    await device;
+    if (!this.isCurrentAccount(userId, epoch)) return;
+    this.showToast(saved ? clubAlertMessage(this.pushStatus, this.pushError) : CLUB_NOTIFY_FAILED);
+  }
+
+  /** 목록 위의 "직접 올릴 수 있어요" 줄. 닫거나 한 번 올린 계정에는 다시 보이지 않는다. */
+  clubPostHintShown(): boolean { return remember('club-post-hint') !== '1'; }
+  dismissClubPostHint(): void { remember('club-post-hint', '1'); this.requestUpdate(); }
 
   async toggleSubscription(sourceId: string, enabled: boolean): Promise<boolean> {
     const userId = this.authUserId;
@@ -4272,15 +4325,14 @@ export class AppController extends Reactive {
   /** 접수 중인 현장실습이 하나라도 있는지. 기한이 지난 공지는 refresh()에서 이미 빠져 있다. */
   hasCoop(): boolean { return this.notices.some((notice) => this.kindOf(notice) === 'coop'); }
 
-  /** 구독 중인 동아리·학회 게시판(club-campus, 선택 시 club-federation). 구독 정보가 오기 전에는 비어 있다. */
+  /** 목록에 보일 동아리·학회 게시판. 교내 글은 구독과 상관없이 보이고 외부 연합은 켠 사람만 본다. 구독은 알림만 정한다. */
   clubSourceIds(): string[] {
-    if (!this.authUserId || !this.hasKnownSubscriptions()) return [];
-    return this.sources.filter((s) => s.club === true && this.subscriptions.includes(s.id)).map((s) => s.id);
+    return visibleClubSources(!!this.authUserId, this.sources, this.hasKnownSubscriptions() ? this.subscriptions : []);
   }
 
-  /** 동아리·학회 탭이 메뉴에 보이는지. 구독한 동아리 게시판이 있을 때만 보인다(처음 받기 전에는 마지막 상태를 따른다). */
+  /** 동아리·학회 탭은 로그인한 누구에게나 보인다. 게시판을 받기 전에도 두어 메뉴가 뒤늦게 밀리지 않게 한다. */
   clubTabShown(): boolean {
-    return this.sources.length || !this.loading ? this.clubSourceIds().length > 0 : remember('has-club') === '1';
+    return !!this.authUserId && (!this.sources.length || this.sources.some((source) => source.club === true));
   }
 
   /** 현장실습 탭이 메뉴에 보이는지. 설정의 현장실습 알림 스위치도 같은 조건으로 보인다. */
@@ -4341,6 +4393,7 @@ export class AppController extends Reactive {
     remember('view-unread', '0'); remember('view-grad', '0');
     this.setView(tab);
     this.resetPage();
+    this.clubVisitPending = tab === 'club';
   }
 
   /** 설정 첫 쪽을 거치지 않고 하위 쪽으로 바로 들어왔는지. 이때 X는 설정을 닫는다. */
@@ -4519,6 +4572,9 @@ export class AppController extends Reactive {
   leaveSettings = this.backSettings;
 
   onPopState = () => {
+    // 알림 묻기 창의 기록 칸: 뒤로 가기는 창만 닫는다.
+    if (this.clubAskBack) { this.clubAskBack = false; return; }
+    if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
     const wasReading = !!this.openedId && !this.usesDetailPane;
     this.closeInbox();
     this.openedId = typeof history.state?.notice === 'string' ? history.state.notice : null;
