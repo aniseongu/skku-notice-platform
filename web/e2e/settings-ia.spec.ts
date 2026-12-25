@@ -44,7 +44,7 @@ for (const width of [360, 412, 1440]) {
     const home = screen.getByRole('region', { name: '동아리·학회' }).getByRole('button', { name: '모집 공고 올리기' });
     expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await openAndClose(page, home);
-    await screen.getByRole('link', { name: '동아리·학회 설정' }).click();
+    await screen.getByRole('link', { name: '알림과 내 글' }).click();
     const inside = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('button', { name: '모집 공고 올리기' });
     expect((await inside.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await openAndClose(page, inside);
@@ -110,8 +110,8 @@ test('연합 동아리 알림 줄은 연합을 받을 때만 알림 쪽에도 �
     app.requestUpdate();
   });
   const screen = page.locator('platform-settings-screen');
-  const federation = screen.getByRole('switch', { name: '연합 모집 글 모두 알림' });
-  await expect(screen.getByRole('switch', { name: '교내 모집 글 모두 알림' })).toBeVisible();
+  const federation = screen.getByRole('switch', { name: '연합 새 모집 글 모두 알림' });
+  await expect(screen.getByRole('switch', { name: '교내 새 모집 글 모두 알림' })).toBeVisible();
   await expect(federation).toHaveCount(0);
   await patch(page, { subscriptions: ['club-campus', 'club-federation'], clubNotify: { 'club-federation': true } });
   await expect(federation).toBeChecked();
@@ -141,7 +141,7 @@ test('소개 글은 AI 연결에 있다: 키도 글도 없으면 한 줄, 쓴 �
   await expect(about).toContainText('Groq로 보내요');
   await expect(about).not.toContainText('Google');
   await patch(page, { byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 } });
-  await expect(about).toContainText('Google·Groq로 보내요');
+  await expect(about).toContainText('Gemini(Google)·Groq로 보내요');
 });
 
 for (const width of [360, 412]) {
@@ -190,6 +190,7 @@ for (const width of [360, 412, 1440]) {
       // 같은 자리를 두 번 눌러도 삭제되지 않는다.
       await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
       expect(await removed()).toBe(0);
+      await page.waitForTimeout(600);   // 창이 닫힌 직후 같은 자리의 누름은 버린다(빠른 두 번 누름)
       if (!await sheet.count()) await link.click();
       await expect(sheet).toBeVisible();
       await page.waitForTimeout(300);   // 올라오는 동작이 끝난 뒤의 자리를 잰다
@@ -233,4 +234,69 @@ test('계정 삭제 확인창의 닫기를 연달아 눌러도 설정을 벗어�
   await sheet.getByRole('button', { name: '닫기' }).click();
   await expect(sheet).toHaveCount(0);
   expect(page.url()).toBe(url);
+});
+
+// 창을 닫은 단추를 빠르게 두 번 누르면 두 번째 누름이 아래 줄에 닿았다(오픈소스 링크가 새 탭으로 열림).
+for (const which of ['모집 글 창', '계정 삭제 창'] as const) {
+  test(`${which}의 닫기를 빠르게 두 번 눌러도 두 번째 누름은 아래에 닿지 않는다`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open(page, 'view=settings');
+    const opener = which === '모집 글 창'
+      ? page.locator('platform-settings-screen').getByRole('region', { name: '동아리·학회' }).getByRole('button', { name: '모집 공고 올리기' })
+      : page.getByRole('button', { name: '계정 삭제' });
+    await opener.click();
+    const sheet = page.getByRole('dialog', { name: which === '모집 글 창' ? '모집 공고 올리기' : '계정을 삭제할까요?' });
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(400);
+    const at = (await sheet.getByRole('button', { name: '닫기' }).boundingBox())!;
+    const x = at.x + at.width / 2, y = at.y + at.height / 2;
+    await page.evaluate(() => {
+      const w = window as unknown as { under: number }; w.under = 0;
+      document.addEventListener('click', (event) => { if (!(event.target as Element).closest('dialog')) { w.under += 1; event.preventDefault(); } });
+    });
+    const under = () => page.evaluate(() => (window as unknown as { under: number }).under);
+    await page.mouse.click(x, y);
+    await expect(sheet).toHaveCount(0);
+    await page.mouse.click(x, y);
+    expect(await under()).toBe(0);
+    await page.mouse.click(x + 60, y);   // 다른 자리는 막지 않는다
+    expect(await under()).toBe(1);
+    await page.waitForTimeout(600);
+    await page.mouse.click(x, y);        // 조금 뒤의 누름도 막지 않는다
+    expect(await under()).toBe(2);
+  });
+}
+
+test('저장이 0건이면 PC 왼쪽의 키워드·게시판 묶음을 숨기고 탭과 아래 단추는 그대로 둔다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await open(page, '');
+  const side = page.locator('.sidebar'), saved = side.getByRole('button', { name: /^저장/ }), foot = side.locator('.side-foot');
+  const before = [await saved.boundingBox(), await foot.boundingBox()];
+  await expect(side.getByText('관심 키워드', { exact: true })).toBeVisible();
+  await saved.click();
+  await expect(page.getByText('관심 키워드', { exact: true })).toHaveCount(0);
+  await expect(side.getByRole('button', { name: '게시판 더 고르기' })).toHaveCount(0);
+  expect([await saved.boundingBox(), await foot.boundingBox()]).toEqual(before);
+});
+
+test('알림 쪽의 "받을 게시판" 줄은 위 스위치 줄과 선으로 나뉜다', async ({ page }) => {
+  await open(page, 'view=settings&section=notifications');
+  await patch(page, { devicesLoaded: true, devices: [], notifyKinds: { school: true, coop: true, intern: true } });
+  const link = page.locator('platform-settings-screen').getByRole('region', { name: '받을 알림' }).getByRole('link', { name: '받을 게시판' });
+  expect(await link.evaluate((node) => getComputedStyle(node.parentElement!).borderTopWidth)).toBe('1px');
+});
+
+test('알림 받을 동아리 줄은 고른 수를 보이고 0곳이면 아직 안 골랐다고 말한다', async ({ page }) => {
+  await open(page, 'view=settings&section=club');
+  const row = page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ });
+  for (const [count, text] of [[0, '아직 안 골랐어요'], [3, '3곳']] as const) {
+    await page.evaluate((value) => {
+      const app = document.querySelector('notice-app') as unknown as { controller: { loadClubFollowCount(): Promise<void>; clubFollowCount: number; subscriptions: string[]; sources: unknown[] } };
+      app.controller.sources = [{ id: 'club-campus', name: '교내 동아리·학회', url: '', club: true }];
+      app.controller.loadClubFollowCount = () => Promise.resolve();
+      app.controller.subscriptions = ['club-campus'];
+      app.controller.clubFollowCount = value;
+    }, count);
+    await expect(row).toContainText(text);
+  }
 });

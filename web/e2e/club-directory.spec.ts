@@ -53,8 +53,8 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls:
 // 설정 › 동아리·학회 › 관심 동아리. 주입한 상태가 남도록 화면을 새로 열지 않고 눌러서 간다.
 const toDirectory = async (page: Page) => {
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /^동아리·학회/ }).click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: '알림과 내 글' }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible();
 };

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { AppController } from './app-controller';
 import { REJECT_REASONS, type MyClubPost } from './club-apply';
-import { GHOST_BUTTON, SECTION_NOTE, STATUS_META, TEXT_BUTTON } from './cls';
+import { GHOST_BUTTON, SECTION_NOTE, STATUS_META } from './cls';
 import { MoreMenu } from './more-menu';
 
 const STATE = {
@@ -20,8 +20,8 @@ function Row({ app, post, onOpen }: { app: AppController; post: MyClubPost; onOp
     {id ? <button type="button" className={`${ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => { if (onOpen) onOpen(post); else void app.openMyClubPost(id); }}>{title}</button>
       : <div className={ROW}>{title}</div>}
     {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{id ? '. 앞 내용은 그대로 보여요' : ''}</p> : null}
-    <div className="flex items-center">
-      {post.state === 'closed' ? null : <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} onClick={() => app.openClubForm(post)}>고치기</button>}
+    <div className="flex items-center gap-[8px] py-[4px]">
+      {post.state === 'closed' ? null : <button type="button" className={GHOST_BUTTON} onClick={() => app.openClubForm(post)}>고치기</button>}
       <MoreMenu actions={[
         ...(id && (post.state === 'edit_review' || post.state === 'rejected') ? [{ label: '수정 취소', confirm: { question: '고친 내용을 버릴까요?', label: '수정 취소' }, run: () => app.cancelClubEdit(id) }] : []),
         ...(id && post.state !== 'closed' ? [{ label: '마감', confirm: { question: '이 모집을 마감할까요?', label: '마감' }, run: () => app.closeClubPost(id) }] : []),

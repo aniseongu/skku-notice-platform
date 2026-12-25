@@ -193,7 +193,8 @@ export function NoticeShell({ app }: { app: AppController }) {
       {drawerMode && drawerOpen ? <button type="button" className="fixed inset-0 z-[5] hidden border-0 bg-black/30 min-[720px]:max-[1079px]:block" aria-label="메뉴 닫기" onClick={() => setDrawer(false)} /> : null}
       <NoticeSidebar tabs={app.shownTabs()} counts={counts} active={sidebarTab} onPick={(tab) => app.openTab(tab)} shortcuts drawer={drawerMode}>
         {/* 키워드·게시판 묶음은 계정 정보(키워드, 구독)가 온 뒤 한 번에 그린다. 먼저 그리면 늦게 온 항목만큼 길어지며 아래가 밀린다. */}
-        {ready ? <>
+        {/* 저장이 0건이면 키워드·게시판으로 거를 것도 없다(위 도구 줄과 같은 조건). 위의 탭과 아래 고정 단추는 자리가 그대로다. */}
+        {ready && !nothingToSift ? <>
         <SideGroup app={app} id="keywords" title="관심 키워드" count={keywordTotals.total}>
           {app.keywords.map((word) => <SideItem key={word} label={word} count={keywordTotals.counts[word]}
             active={!settings && app.keyword === word} onClick={() => app.setKeyword(settings || app.keyword !== word ? word : null)}

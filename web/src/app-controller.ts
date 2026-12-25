@@ -1,4 +1,5 @@
 import { preloadSavedReorder } from './lazy-screens';
+import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
@@ -148,7 +149,7 @@ export function settingsSectionFromUrl(): string | null {
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '고른 동아리 알림' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '알림 받을 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -239,7 +240,6 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => requ
 const qs = <T extends Element>(selector: string) => document.querySelector<T>(selector);
 const qsel = (selector: string) => document.querySelector(selector);
 
-type PressEvent = { detail: number; clientX: number; clientY: number };
 
 export class AppController extends Reactive {
   static properties = {
@@ -786,7 +786,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
+          this.clubNotify = {}; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -3714,8 +3714,8 @@ export class AppController extends Reactive {
       this.showToast(clubOpError(error as { message?: string }));
     }
   }
-  /** 설정 › 알림의 "관심 동아리" 줄에 보일 개수. 동아리 화면을 연 적이 있으면 그 목록을 쓰고 아니면 내 등록 행만 읽는다. */
-  clubFollowCount = 0;
+  /** 설정 › 알림의 "알림 받을 동아리" 줄에 보일 개수. 동아리 화면을 연 적이 있으면 그 목록을 쓰고 아니면 내 등록 행만 읽는다. */
+  clubFollowCount: number | null = null;   // null은 아직 못 읽음
   async loadClubFollowCount(): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId || this.clubDir.status === 'ready') return;
@@ -4172,26 +4172,16 @@ export class AppController extends Reactive {
   showMoreRows(shown: number, nextId: string, event: PressEvent) {
     this.page.limit = shown + PAGE_ROWS;
     storePage(this.page);
-    this.holdPress(event);
+    this.press = pressOf(event);
     this.moreRow = nextId;
     this.pendingRow = { id: nextId, focus: true, keyboard: !event.detail };
     this.requestUpdate();
   }
 
-  /** 키보드로 누른 것(detail 0)은 같은 자리를 다시 누를 일이 없어 기억하지 않는다. */
-  private holdPress(event: PressEvent) {
-    this.press = event.detail ? { x: event.clientX, y: event.clientY, at: performance.now() } : null;
-  }
-
-  /** 빠른 두 번 누름의 두 번째: 0.5초(운영체제 기본 두 번 누르기 간격) 안, 40px(눌림 최소 44px) 안. 그 밖의 누름은 막지 않는다. */
-  private repeatPress(event: PressEvent): boolean {
-    const press = this.press;
-    return !!press && event.detail > 0 && performance.now() - press.at < 500 && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 40;
-  }
 
   /** 목록 끝의 "전체 보기": 조건을 바꾸는 일이라 처음부터 보여 주고, 사라진 단추의 초점은 위 줄 단추로 옮긴다. */
   showAllFromEnd(event: PressEvent) {
-    this.holdPress(event);
+    this.press = pressOf(event);
     this.setInternScope('all');
     void this.updateComplete.then(() => {
       window.scrollTo({ top: 0 });
@@ -4761,7 +4751,7 @@ export class AppController extends Reactive {
   }
 
   onRow(event: MouseEvent, notice: Notice) {
-    if (this.repeatPress(event)) { event.preventDefault(); return; }
+    if (isRepeatPress(this.press, event)) { event.preventDefault(); return; }
     this.moreRow = null;
     if (this.selecting) { event.preventDefault(); this.toggleReadSelection(notice.id); return; }
     // 행을 누르면 앱 안 상세를 먼저 보여 주고, 원문은 "원문 열기"로 연다(D-013, ux-rules 1절).

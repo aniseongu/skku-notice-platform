@@ -12,7 +12,7 @@ export const DEFAULT_AI_PREFERENCES: AiPreferences = { aiEnabled: true };
 /** 발급 안내. 화면 이름과 한도는 바뀔 수 있어 숫자를 약속하지 않는다. */
 export const PROVIDER_GUIDE: Record<AiProvider, { name: string; url: string; blurb: string; steps: string[]; placeholder: string }> = {
   groq: {
-    name: 'Groq', url: 'https://console.groq.com/keys', placeholder: '키를 붙여 넣어 주세요',
+    name: 'Groq', url: 'https://console.groq.com/keys', placeholder: '키 붙여 넣기',
     blurb: '빠르게 답해요. 무료로 시작할 수 있어요',
     steps: ['Groq 키 만들기 화면을 열고 로그인해요. 처음이면 가입부터 해요',
       '"Create API Key"를 누르고 이름을 아무거나 적어요 (예: 성공)',

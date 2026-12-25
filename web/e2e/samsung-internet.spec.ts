@@ -95,7 +95,7 @@ for (const shown of [true, false]) {
 
 test('all-new-notices switch is reachable by touch when available', async ({ page }) => {
   await settings(page);
-  const toggle = page.locator('platform-settings-screen').getByRole('switch', { name: '키워드 없는 공지도 소리 내기' });
+  const toggle = page.locator('platform-settings-screen').getByRole('switch', { name: '관심 키워드가 없는 공지도 소리 내기' });
   test.skip(await toggle.count() === 0, 'The switch is hidden without Supabase account data in dev mode');
   await toggle.scrollIntoViewIfNeeded();
   await expect(toggle).toBeVisible();

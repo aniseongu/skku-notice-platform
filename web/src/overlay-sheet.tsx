@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { isRepeatPress, pressOf, REPEAT_MS, type Press } from './repeat-press';
 import { BOTTOM_SHEET, BOTTOM_SHEET_CARD, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BUTTON } from './cls';
 
 const ANCHORED_SHEET = `overlay-sheet ${BOTTOM_SHEET} mt-auto p-0 pb-[env(safe-area-inset-bottom)] min-[720px]:inset-x-auto min-[720px]:top-[var(--overlay-top)] min-[720px]:right-[var(--overlay-right)] min-[720px]:bottom-auto min-[720px]:mt-0 min-[720px]:max-h-[min(70dvh,calc(100dvh-var(--overlay-top)-8px))] min-[720px]:w-[400px] min-[720px]:rounded-lg min-[720px]:pb-0 min-[720px]:animate-none`;
@@ -11,6 +12,20 @@ function isBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
   const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
   return event.target === event.currentTarget
     && (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
+}
+
+/** 창을 닫은 누름을 빠르게 한 번 더 누르면 아래에 있던 줄에 닿는다. 같은 자리의 그 두 번째 누름만 버린다. */
+function swallowRepeat(press: Press | null) {
+  if (!press) return;
+  const left = REPEAT_MS - (performance.now() - press.at);
+  if (left <= 0) return;
+  const stop = (event: globalThis.MouseEvent) => {
+    if (!isRepeatPress(press, event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  window.addEventListener('click', stop, true);
+  window.setTimeout(() => window.removeEventListener('click', stop, true), left);
 }
 
 // 되돌릴 수 없는 확인창은 PC에서 화면 가운데에 둔다(휴대폰은 다른 창과 같은 아래 시트).
@@ -30,6 +45,7 @@ export function OverlaySheet({ title, trigger, tall = false, centered = false, d
   const headingId = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const pressedBackdrop = useRef(false);
+  const lastPress = useRef<Press | null>(null);
 
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -58,6 +74,7 @@ export function OverlaySheet({ title, trigger, tall = false, centered = false, d
     return () => {
       if (anchor) window.removeEventListener('resize', position);
       dialog.close();
+      swallowRepeat(lastPress.current);
       if (!locked) root.classList.remove('overflow-hidden');
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     };
@@ -68,6 +85,7 @@ export function OverlaySheet({ title, trigger, tall = false, centered = false, d
     onClose={trigger ? (event) => { if (!event.currentTarget.open) onClose(); } : undefined}
     onCancel={trigger ? undefined : (event) => { event.preventDefault(); onClose(); }}
     onKeyDown={trigger && !tall ? undefined : (event) => event.stopPropagation()}
+    onClickCapture={(event) => { lastPress.current = pressOf(event); }}
     onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
     onClick={(event) => {
       if (pressedBackdrop.current && isBackdrop(event)) {

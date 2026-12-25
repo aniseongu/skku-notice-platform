@@ -109,7 +109,7 @@ export interface SettingsModel {
   error: string;
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
-  clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void; followCount?: number; loadFollowCount?: () => void };
+  clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void; followCount?: number | null; loadFollowCount?: () => void };
   /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱. */
   clubDirectory?: AppController;
   retry: () => void;
@@ -207,7 +207,7 @@ const YEARS = [1, 2, 3, 4, 5];
 const SEMESTERS = [1, 2];
 
 // 아이캠퍼스 알림 스위치는 아이캠퍼스 페이지와 알림 페이지가 같은 이름·설명·동작을 쓴다.
-const CANVAS_SWITCH_LABEL = '아이캠퍼스 과제·퀴즈·강의 마감';
+const CANVAS_SWITCH_LABEL = '아이캠퍼스 마감 알림';
 function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode { return next ? (current === 'off' ? 'reminders' : current) : 'off'; }
 
 export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
@@ -334,7 +334,7 @@ function Overview({ model }: { model: SettingsModel }) {
         <Icon name="write" />
         <span className="setting-name min-w-0 text-[15px] leading-[22px] font-medium">모집 공고 올리기</span>
       </button> : null}
-      <SettingsLink model={model} label="동아리·학회 설정" section="club" />
+      <SettingsLink model={model} label="알림과 내 글" section="club" />
     </Section>
     <Section id="s-connect" title="연결">
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />
@@ -618,7 +618,7 @@ function Notifications({ model }: { model: SettingsModel }) {
         {model.pushError ? <p className="field-note error pb-[8px] text-[14px] leading-[20px] text-danger" role="alert">{model.pushError}</p> : null}
         {model.pushError && model.sendPushReport ? <button type="button" className={`${SETTINGS_ACTION} -ml-[8px] mb-[8px] w-fit`} onClick={model.sendPushReport}>문제 알려 주기</button> : null}
         {/* 이 기기에만 적용되는 값이라 이 기기 구역에 둔다. 아이캠퍼스 스위치는 아이캠퍼스 쪽과 같은 줄이다. */}
-        {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="키워드 없는 공지도 소리 내기" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
+        {info && on && thisDevice?.alertAllNew != null ? <SwitchRow label="관심 키워드가 없는 공지도 소리 내기" checked={thisDevice.alertAllNew} disabled={info.busy} onChange={info.setAlertAll} /> : null}
         {info && on && info.hasCanvasToken && thisDevice ? <SwitchRow label={CANVAS_SWITCH_LABEL} checked={thisDevice.canvasMode !== 'off'} disabled={info.busy} onChange={(next) => info.setMode(canvasModeAfterToggle(next, thisDevice.canvasMode))} /> : null}
         {/* 테스트 알림은 이 기기 스위치들 맨 아래(사용자 지시). 단추는 '추가 요청'과 같은 보조 단추다. */}
         {on ? <Setting name="테스트 알림" className="border-t border-line"><button type="button" className={GHOST_BUTTON} aria-label="테스트 알림 보내기" disabled={model.pushPending} onClick={model.testNotification}>보내기</button></Setting> : null}
@@ -663,8 +663,8 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string }[] = [
 function ClubNotifyRows({ model }: { model: SettingsModel }) {
   const clubs = model.clubBoards!;
   return <>
-    <SwitchRow label="교내 모집 글 모두 알림" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
-    {clubs.federation ? <SwitchRow label="연합 모집 글 모두 알림" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
+    <SwitchRow label="교내 새 모집 글 모두 알림" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+    {clubs.federation ? <SwitchRow label="연합 새 모집 글 모두 알림" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
   </>;
 }
 
@@ -696,7 +696,8 @@ function NotifyKindsSection({ model, noDeviceOn }: { model: SettingsModel; noDev
     </div>
     {/* 안내는 까닭이 있을 때만, 스위치 아래에 둔다(위에 두면 마지막 스위치를 끄는 순간 누른 자리가 밀린다). */}
     {allOff || noDeviceOn ? <p className={SECTION_NOTE}>{allOff ? '새 공지 알림을 모두 꺼 두었어요' : '알림을 켜면 받을 수 있어요'}</p> : null}
-    <BoardsLink model={model} />
+    {/* 스위치 줄과 사이를 다른 줄과 같은 선으로 나눈다(줄들이 감싼 칸 안에 있어 자동으로는 선이 안 생긴다). */}
+    <div className="border-t border-line"><BoardsLink model={model} /></div>
   </Section>;
 }
 
@@ -808,7 +809,7 @@ function aiReceivers(model: SettingsModel): string {
   const byok = model.byok;
   const keys = byok?.ai?.keys.filter((key) => !key.disabled) ?? [];
   const google = !!byok?.status && !byok.status.disabled;   // Gemini 키
-  return [google ? 'Google' : '', keys.some((key) => key.provider === 'groq') ? 'Groq' : ''].filter(Boolean).join('·');
+  return [google ? 'Gemini(Google)' : '', keys.some((key) => key.provider === 'groq') ? 'Groq' : ''].filter(Boolean).join('·');
 }
 
 /** AI에게 알려 줄 주관식 3칸. 글자 수를 세어 보여 주고 한 번에 저장한다(쓰는 중에 저장하지 않는다). */
@@ -1049,7 +1050,7 @@ export function SecretRow({ name, help, placeholder, status, loading, busy, erro
             </svg>
           </button>
         </div>
-        <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] min-w-[96px] shrink-0 px-4 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
+        <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] min-h-[44px] min-w-[96px] shrink-0 px-4 max-[400px]:min-w-0 max-[400px]:px-3 disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" aria-label={`${name} ${labels.save}`} disabled={busy || !value || (valid ? !valid(value) : false)} onClick={() => onRegister(value)}>{busy ? '확인 중' : labels.save}</button>
       </div>
       {extra}
       {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
@@ -1081,7 +1082,7 @@ function CanvasRow({ model, alignEnd }: { model: SettingsModel; alignEnd: boolea
       <span className="field-note text-[14px] leading-[20px] text-ink-2">지금은 토큰을 저장할 수 없어요. 잠시 뒤 다시 열어 주세요</span>
     </KeyRow>;
   }
-  return <><SecretRow name="아이캠퍼스 토큰" alignEnd={alignEnd} placeholder="토큰을 붙여 넣어 주세요" status={byok.canvas} loading={byok.loading} busy={byok.canvasBusy}
+  return <><SecretRow name="아이캠퍼스 토큰" alignEnd={alignEnd} placeholder="토큰 붙여 넣기" status={byok.canvas} loading={byok.loading} busy={byok.canvasBusy}
     labels={{ empty: '연결 안 됨', saved: '연결됨', disabled: ' (사용 중지됨)', broken: '', retry: '', close: '닫기', add: '연결하기', edit: '바꾸기', remove: '연결 끊기', save: '연결하기' }}
     error={byok.canvasError} onRegister={byok.registerCanvas} onRemove={byok.removeCanvas} guide={null}
     valid={(value) => /^[0-9A-Za-z~_-]{16,200}$/.test(value)} />
@@ -1186,11 +1187,11 @@ function Feedback({ model }: { model: SettingsModel }) {
 }
 
 
-/** 설정 › 동아리·학회: 볼 글 → 알림(고른 동아리 알림 포함) → 내가 올린 글. */
+/** 설정 › 동아리·학회: 볼 글 → 알림(알림 받을 동아리 포함) → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
   const app = model.clubDirectory;
   const clubs = model.clubBoards;
-  const followCount = clubs?.followCount ?? 0;
+  const followCount = clubs?.followCount ?? null;
   useEffect(() => { clubs?.loadFollowCount?.(); }, [!!clubs]);
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Back model={model} />
@@ -1201,7 +1202,7 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       </Section> : null}
       <Section id="s-club-notify" title="알림">
         {clubs ? <ClubNotifyRows model={model} /> : null}
-        <SettingsLink model={model} label="고른 동아리 알림" help={followCount ? `${followCount}곳` : undefined} section="clubs" />
+        <SettingsLink model={model} label="알림 받을 동아리" help={followCount == null ? undefined : followCount ? `${followCount}곳` : '아직 안 골랐어요'} section="clubs" />
       </Section>
       {app ? <Section id="s-club-posts" title="내가 올린 글">
         {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
@@ -1227,7 +1228,7 @@ export function PlatformSettings({ model }: { model: SettingsModel }) {
     case 'inbox': return model.inbox ? <InboxPage model={model.inbox} /> : <Overview model={model} />;
     case 'club': return <ClubSettings model={model} />;
     case 'clubs': return <div className="settings pb-[calc(var(--tabbar-h)+32px)] min-[720px]:pb-[48px]">{model.userId && model.clubDirectory ? <ClubDirectory app={model.clubDirectory} />
-      : <div className="px-[var(--gutter)] min-[720px]:px-[24px]"><Section id="s-clubs" label="고른 동아리 알림"><LoginNote model={model} what="동아리 알림" /></Section></div>}</div>;
+      : <div className="px-[var(--gutter)] min-[720px]:px-[24px]"><Section id="s-clubs" label="알림 받을 동아리"><LoginNote model={model} what="동아리 알림" /></Section></div>}</div>;
     case 'explore': return model.explore ? <ExploreMapPage model={model.explore} /> : <Overview model={model} />;
     case 'admin': return !model.isAdmin && model.adminChecked === false && model.userId ? adminFrame : model.isAdmin && model.authClient && model.userId ? <Suspense fallback={adminFrame}><AdminConsole key={model.userId} client={model.authClient} userId={model.userId} onDenied={() => model.onAdminDenied?.()} /></Suspense> : <Overview model={model} />;
     case 'blocks': return model.questionBlocks ? <BlockedAuthors key={model.questionBlocks.key} model={model.questionBlocks} /> : <Overview model={model} />;

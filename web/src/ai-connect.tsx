@@ -10,9 +10,9 @@ type Id = 'groq' | 'gemini';
 const ORDER: readonly Id[] = ['gemini', 'groq'];
 const NAME: Record<Id, string> = { groq: 'Groq', gemini: 'Gemini' };
 const GUIDE: Record<Id, { url: string; placeholder: string; steps: string[] }> = {
-  groq: { url: PROVIDER_GUIDE.groq.url, placeholder: '키를 붙여 넣어 주세요', steps: PROVIDER_GUIDE.groq.steps },
+  groq: { url: PROVIDER_GUIDE.groq.url, placeholder: '키 붙여 넣기', steps: PROVIDER_GUIDE.groq.steps },
   gemini: {
-    url: 'https://aistudio.google.com/apikey', placeholder: '키를 붙여 넣어 주세요',
+    url: 'https://aistudio.google.com/apikey', placeholder: '키 붙여 넣기',
     steps: ['Google AI Studio 키 만들기 화면을 열고 Google 계정으로 로그인해요',
       '"API 키 만들기"를 누르고, 프로젝트를 고르라고 하면 새 프로젝트를 만들어요',
       '만들어진 키를 복사해요',
