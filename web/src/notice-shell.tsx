@@ -22,6 +22,7 @@ import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
 import { ClubFormHost } from './club-form-host';
 import { ClubAsk } from './club-ask';
+import { PolicyAsk } from './policy-sheet';
 import { ClubOnlyScreen } from './club-only-screen';
 import { ClubDetailSheet } from './club-directory';
 import { CLUB_KINDS } from './club-kinds';
@@ -177,7 +178,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const mobileReading = !usesDetailPane && (reading || missing);
   // 첫 로그인 설정 창이 떠 있는 동안 뒤쪽 화면은 비활성으로 두어 Tab 키 포커스와 화면 낭독기가 새지 않게 한다.
   const entryPanelsAllowed = !!app.authUserId && !onboarding && !settings && !mobileReading && !app.selecting;
-  const noticeShown = entryPanelsAllowed && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && boardRequestNotice.rows.length > 0;
+  const noticeShown = entryPanelsAllowed && !app.policyDue() && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && boardRequestNotice.rows.length > 0;
   const entryPanelsBlocked = entryPanelsAllowed && (noticeShown || boardRequestNotice.pending || (!accountReady && !accountWaitOver && app.profileStatus !== 'unavailable'));
   // AI 키 안내 시트는 사용자가 직접 연 공지(휴대폰은 읽는 중, PC는 눌러 고른 공지)에서만 뜬다. 처음 자동으로 골라진 공지에서는 뜨지 않는다.
   const aiSheetNotice = usesDetailPane ? (app.selectedId ? selected : undefined) : reading;
@@ -289,10 +290,12 @@ export function NoticeShell({ app }: { app: AppController }) {
         onClick={() => app.openTab(t.id)}><Icon name={t.icon} /><span>{t.label}</span></button>)}
     </nav>
     {entryPanelsBlocked ? null : <UpdateBar />}
-    {entryPanelsAllowed ? <BottomSheets app={app} blocked={entryPanelsBlocked || app.clubAskOpen} /> : null}
-    {!settings && !onboarding && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && !noticeShown && !app.selecting ? <AiKeySheet key={app.authUserId} app={app} listReady={ready && accountReady && !mobileReading} summaryEmpty={!!aiSheetNotice && !app.myInfo(aiSheetNotice)?.summary && app.summarizing !== aiSheetNotice.id} otherSheetOpen={() => app.clubAskOpen || entryPanelsBlocked || app.pushStatus === 'checking' || (entryPanelsAllowed && (pushSheetShown(app, false) || installBannerWanted(app)))} /> : null}
+    {entryPanelsAllowed ? <BottomSheets app={app} blocked={entryPanelsBlocked || app.clubAskOpen || app.policyFirst()} /> : null}
+    {!settings && !onboarding && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && !noticeShown && !app.selecting ? <AiKeySheet key={app.authUserId} app={app} listReady={ready && accountReady && !mobileReading} summaryEmpty={!!aiSheetNotice && !app.myInfo(aiSheetNotice)?.summary && app.summarizing !== aiSheetNotice.id} otherSheetOpen={() => app.policyFirst() || app.clubAskOpen || entryPanelsBlocked || app.pushStatus === 'checking' || (entryPanelsAllowed && (pushSheetShown(app, false) || installBannerWanted(app)))} /> : null}
     {noticeShown ? <BoardRequestNotice rows={boardRequestNotice.rows} onClose={boardRequestNotice.dismiss} /> : null}
-    <ClubAsk app={app} blocked={!canPostClub(app) || !entryPanelsAllowed || entryPanelsBlocked || noticeShown || app.inboxOpen || app.shortcutsOpen || drawerOpen || app.clubFormOpen} />
+    <PolicyAsk app={app} blocked={!entryPanelsAllowed || !!app.deepId || shared || app.linkedHold || app.inboxOpen || app.shortcutsOpen || drawerOpen || app.clubFormOpen || app.clubDir.detailId != null
+      || (app.profileStatus !== 'ready' && app.profileStatus !== 'unavailable')} />
+    <ClubAsk app={app} blocked={app.policyDue() || !canPostClub(app) || !entryPanelsAllowed || entryPanelsBlocked || noticeShown || app.inboxOpen || app.shortcutsOpen || drawerOpen || app.clubFormOpen} />
     {/* 토스트는 모든 화면 폭에서 아래 가운데(TDS Toast의 아래 위치: 동작 단추를 둘 수 있다). 휴대폰은 탭 바 위, 넓은 화면은 바닥에서 24px. */}
     <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
       <a className={`${TOAST_ACTION} underline`} href={app.toastLink} target={app.toastLink.startsWith('?') ? '_self' : '_blank'} rel="noopener noreferrer">{app.toastLinkLabel}</a>

@@ -62,7 +62,7 @@ export function LoginScreen({ app }: { app: AppController }) {
         <div aria-live="polite" className="mt-[12px] empty:hidden">
           {app.authError ? <p className="m-0 text-[14px] leading-[20px] text-center text-danger" role="alert">{app.authError}</p> : null}
         </div>
-        <p className="m-0 mt-[14px] text-[13px] leading-[20px] text-center text-ink-2 min-[720px]:text-[14px]">계속하면 <a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] text-ink" href="./terms.html">이용약관</a>에 동의하는 거예요. <a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] font-semibold text-ink" href="./privacy.html">개인정보 처리방침</a>도 확인해 주세요</p>
+        <p className="m-0 mt-[14px] text-[13px] leading-[20px] text-center text-ink-2 break-keep min-[720px]:text-[14px]">만 14세 이상만 가입할 수 있어요.<br />계속하면 <a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] text-ink" href="./terms.html">이용약관</a>에 동의하는 거예요. <a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] font-semibold text-ink" href="./privacy.html">개인정보 처리방침</a>도 확인해 주세요</p>
       </div>
     </div>
     <InstallBanner app={app} />

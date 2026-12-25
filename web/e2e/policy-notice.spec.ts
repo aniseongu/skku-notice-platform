@@ -1,0 +1,198 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// 약관·처리방침이 바뀐다는 안내 창: 기존 회원에게 한 번, 다른 창보다 먼저, 링크로 연 공지는 가리지 않는다.
+// 로그인은 가짜 Supabase(mock-admin) 요청을 가로챈다(playwright.config.ts의 admin-* 프로젝트).
+const KEY = 'sb-mock-admin-auth-token';
+const BEFORE = '2026-12-28T12:00:00+09:00';
+const session = (id: string, created: string) => ({
+  access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 36000, expires_at: 4102444800,
+  user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: created },
+});
+
+interface Options { now?: string; created?: string; path?: string }
+async function open(page: Page, user: string, options: Options = {}) {
+  await page.clock.setFixedTime(new Date(options.now ?? BEFORE));
+  await page.route('https://mock-admin.supabase.co/**', async (route) => {
+    const url = new URL(route.request().url());
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname.endsWith('/rest/v1/user_source_subscriptions')) return json(route.request().method() === 'GET' ? [{ source_id: 'skku-notice01' }, { source_id: 'cse-notice' }] : null);
+    if (url.pathname.endsWith('/rest/v1/user_profiles')) return json({ code: 'PGRST205', message: 'missing' }, 404);
+    return json(url.pathname.includes('/rpc/') ? null : []);
+  });
+  await page.addInitScript(([key, value]) => {
+    Reflect.deleteProperty(window, 'PushManager');
+    if (!sessionStorage.getItem('seeded')) { localStorage.setItem(key, value); sessionStorage.setItem('seeded', '1'); }
+  }, [KEY, JSON.stringify(session(user, options.created ?? '2026-01-01T00:00:00Z'))]);
+  await page.goto(options.path ?? '/?api=sample/api/v1');
+}
+
+const sheet = (page: Page) => page.getByRole('dialog', { name: /약관·처리방침이/ });
+const rows = (page: Page) => page.locator('notice-rows-screen a.row');
+const app = (page: Page, run: string) => page.evaluate(`(async () => { const app = document.querySelector('notice-app'); ${run} })()`);
+const seen = (page: Page, user: string) => page.evaluate((u) => localStorage.getItem(`platform:user:${u}:policy-seen`), user);
+const tab = (page: Page, name: RegExp) => page.getByRole('button', { name }).locator('visible=true').first();
+async function settled(page: Page) {
+  await rows(page).first().waitFor();
+  await page.waitForLoadState('networkidle');
+}
+
+test('기존 회원에게 한 번만 보이고, 어느 것으로 닫아도 본 것으로 친다', async ({ context }) => {
+  for (const [index, close] of (['button', 'escape', 'back', 'backdrop'] as const).entries()) {
+    const user = `account-${index}`;
+    const page = await context.newPage();
+    await open(page, user);
+    await expect(sheet(page)).toBeVisible();
+    await expect(sheet(page)).toHaveAccessibleName('1월 5일부터 약관·처리방침이 바뀌어요');
+    await expect(sheet(page).getByRole('listitem')).toHaveText(['권리침해를 신고하는 방법과 처리 절차가 생겨요', '만 14세 이상만 가입하고 쓸 수 있어요']);
+    await expect(sheet(page)).not.toContainText('동의');
+    if (close === 'button') await sheet(page).getByRole('button', { name: '확인했어요' }).click();
+    if (close === 'escape') await page.keyboard.press('Escape');
+    if (close === 'back') await page.goBack();
+    if (close === 'backdrop') await page.mouse.click(5, 5);
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await seen(page, user)).toBe('2027-01-05');
+    await expect.poll(() => page.evaluate(() => !!history.state?.policy)).toBe(false);
+    await page.reload();
+    await settled(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await page.close();
+  }
+});
+
+test('보지 않은 채 새로고침하면 다시 보이고, 뒤로 가기가 헛돌지 않는다', async ({ page }) => {
+  await open(page, 'account-a');
+  await expect(sheet(page)).toBeVisible();
+  const length = await page.evaluate(() => history.length);
+  await page.reload();
+  await expect(sheet(page)).toBeVisible();
+  await expect(sheet(page)).toHaveCount(1);
+  expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(length);
+  expect(await seen(page, 'account-a')).toBeNull();
+});
+
+test('단추를 연달아 눌러도 한 번만 닫히고 화면이 남는다', async ({ page }) => {
+  await open(page, 'account-a');
+  await sheet(page).getByRole('button', { name: '확인했어요' }).dblclick();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(rows(page).first()).toBeVisible();
+  expect(await page.evaluate(() => !!history.state?.policy)).toBe(false);
+});
+
+test('글 링크는 새 창으로 열려 창이 그대로 남는다', async ({ page }) => {
+  await open(page, 'account-a');
+  for (const [name, path] of [['이용약관', 'terms'], ['개인정보 처리방침', 'privacy']] as const) {
+    const popup = page.waitForEvent('popup');
+    await sheet(page).getByRole('link', { name }).click();
+    const opened = await popup;
+    await expect(opened).toHaveURL(new RegExp(path));
+    await opened.close();
+    await expect(sheet(page)).toBeVisible();
+  }
+});
+
+test('계정 A에서 본 기록은 B에 넘어가지 않는다', async ({ context }) => {
+  const a = await context.newPage();
+  await open(a, 'account-a');
+  await a.keyboard.press('Escape');
+  await a.close();
+  const b = await context.newPage();
+  await open(b, 'account-b');
+  await expect(sheet(b)).toBeVisible();
+});
+
+test('배포일부터 만든 계정과 가입 시각을 모르는 계정에는 보이지 않는다', async ({ context }) => {
+  for (const [user, created] of [['account-new', '2026-12-26T00:00:00+09:00'], ['account-unknown', '']] as const) {
+    const page = await context.newPage();
+    await open(page, user, { created });
+    await settled(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await page.close();
+  }
+});
+
+test('시행일부터는 지난 시제로, 60일이 지나면 띄우지 않는다', async ({ context }) => {
+  const after = await context.newPage();
+  await open(after, 'account-a', { now: '2027-01-05T00:00:00+09:00' });
+  await expect(sheet(after)).toHaveAccessibleName('1월 5일부터 약관·처리방침이 바뀌었어요');
+  await expect(sheet(after)).toContainText('처리 절차가 생겼어요');
+  const late = await context.newPage();
+  await open(late, 'account-b', { now: '2027-03-07T00:00:00+09:00' });
+  await settled(late);
+  await expect(sheet(late)).toHaveCount(0);
+});
+
+test('알림 패널·설치 배너·AI 키 안내보다 먼저이고, 닫은 그 방문에는 이어서 띄우지 않는다', async ({ page }) => {
+  await open(page, 'account-a');
+  await expect(sheet(page)).toBeVisible();
+  await app(page, `app.pushStatus = 'off'; app.install = { prompt() {} }; await app.updateComplete;`);
+  await page.waitForTimeout(300);
+  await expect(page.locator('.push-sheet, .install-banner, .ai-key-sheet')).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: '확인했어요' }).click();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.push-sheet, .install-banner, .ai-key-sheet')).toHaveCount(0);
+  await page.reload();
+  await settled(page);
+  await app(page, `app.pushStatus = 'off';`);
+  await expect(page.locator('.push-sheet')).toBeVisible();
+});
+
+test('동아리 알림 창보다 먼저다', async ({ page }) => {
+  await page.route('**/notices.json', async (route) => {
+    const res = await route.fetch();
+    const data = await res.json();
+    data.sources.push({ id: 'club-campus', name: '동아리·학회', url: 'https://skku-notice-platform.pages.dev/?club=campus', club: true });
+    await route.fulfill({ response: res, json: data });
+  });
+  await open(page, 'account-a', { path: '/?api=sample/api/v1&tab=all' });
+  await expect(sheet(page)).toBeVisible();
+  await app(page, `app.openTab('club'); await app.updateComplete;`);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
+test('공유·알림 링크로 연 공지는 가리지 않고, 목록으로 돌아오면 띄운다', async ({ page: first, context }, testInfo) => {
+  await open(first, 'account-a');
+  await settled(first);
+  const id = await first.evaluate(() => (document.querySelector('notice-app') as unknown as { notices: { id: string }[] }).notices[0].id);
+  await first.close();
+  const page = await context.newPage();
+  await open(page, 'account-b', { path: `/?api=sample/api/v1&notice=${encodeURIComponent(id)}` });
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('button', { name: /저장/ }).locator('visible=true').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(sheet(page)).toHaveCount(0);
+  // PC에서 다른 줄을 눌러 읽는 중에도 올라오지 않는다.
+  if (!testInfo.project.name.endsWith('mobile')) {
+    await rows(page).nth(1).click();
+    await page.waitForTimeout(300);
+    await expect(sheet(page)).toHaveCount(0);
+    await tab(page, /^성대 공지/).click();
+  } else await page.goBack();
+  await expect(sheet(page)).toBeVisible();
+});
+
+test('창 위로 알림 누르기가 오면 창을 걷고 그 공지를 연 뒤 다음에 다시 알린다', async ({ page }) => {
+  await open(page, 'account-a');
+  await expect(sheet(page)).toBeVisible();
+  const id = await page.evaluate(() => (document.querySelector('notice-app') as unknown as { notices: { id: string }[] }).notices[1].id);
+  await app(page, `const fake = {}; Object.defineProperty(navigator.serviceWorker, 'controller', { configurable: true, get: () => fake });
+    app.controller.onWorkerMessage({ data: { type: 'open-notice', noticeId: ${JSON.stringify(id)} }, source: fake, ports: [{ postMessage() {}, close() {} }] });`);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (document.querySelector('notice-app') as unknown as { selectedId: string | null }).selectedId)).toBe(id);
+  expect(await page.evaluate(() => !!history.state?.policy)).toBe(false);
+  expect(await seen(page, 'account-a')).toBeNull();
+});
+
+test('공고만 올리는 기존 회원은 올리기 창을 닫은 뒤에 본다', async ({ page }) => {
+  await open(page, 'account-a', { path: '/?api=sample/api/v1&view=settings' });
+  await page.waitForFunction(() => !!(document.querySelector('notice-app') as unknown as { authUserId: string | null } | null)?.authUserId);
+  await page.waitForLoadState('networkidle');
+  await app(page, `app.loadClubPosts = () => Promise.resolve(); app.clubPosts = { status: 'ready', rows: [] }; app.clubFormOpen = true; app.clubOnly = true; app.requestUpdate();`);
+  const form = page.getByRole('dialog', { name: '모집 공고 올리기' });
+  await expect(form).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(sheet(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toBeVisible();
+  await sheet(page).getByRole('button', { name: '확인했어요' }).click();
+  await expect(page.getByRole('heading', { name: '내가 올린 글' })).toBeVisible();
+});

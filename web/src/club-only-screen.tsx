@@ -7,6 +7,7 @@ import { MyClubPosts } from './club-my-posts';
 import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL, ERROR_TEXT } from './cls';
 import { BrandLockup } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
+import { PolicyAsk } from './policy-sheet';
 import { UpdateBar } from './update-bar';
 
 /** 확인을 기다리는 글이 있으면 결과를 어떻게 알게 되는지. 알림 켜기는 권할 뿐이다. */
@@ -52,6 +53,8 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
     </main>
     <ClubFormHost app={app} />
     {peek ? <PostSheet app={app} post={peek} onClose={() => setPeek(null)} /> : null}
+    {/* 공고만 올리는 회원도 한 번은 본다. 글 목록을 읽은 뒤, 올리기 창과 글이 닫혀 있을 때만 띄워 글쓰기를 막지 않는다. */}
+    <PolicyAsk app={app} blocked={app.clubFormOpen || app.clubFormAwaited || !!peek || app.clubPosts.status === 'idle' || app.clubPosts.status === 'loading'} />
     {app.clubFormOpen || peek ? null : <UpdateBar />}
     <div className={`toast ${TOAST_SHELL} ${TOAST_PLACE}`} role="status" hidden={!app.toast}>{app.toast}</div>
   </div>;
