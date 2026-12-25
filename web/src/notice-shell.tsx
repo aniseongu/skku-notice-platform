@@ -213,7 +213,7 @@ export function NoticeShell({ app }: { app: AppController }) {
         </div>
       </NoticeSidebar>
 
-      <main className={`list-pane min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] min-[720px]:[notice-app:has(.update-bar)_&]:pb-[160px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.update-bar):not(:has(.push-sheet,.install-banner))_&]:pb-[calc(var(--tabbar-h)+160px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
+      <main className={`list-pane min-[720px]:relative min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] min-[720px]:[notice-app:has(.update-bar)_&]:pb-[160px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.update-bar):not(:has(.push-sheet,.install-banner))_&]:pb-[calc(var(--tabbar-h)+160px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
         {reading ? <ReadingView app={app} notice={reading} /> : null}
         {!usesDetailPane && missing ? <><ReadingHeader onBack={app.closeSharedDetail} />{missing}</> : null}
         {(!mobileReading || shared) ? <div className={mobileReading ? 'hidden' : 'contents'}>
@@ -535,7 +535,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   }
   if (!list.length) {
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
-    const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
+    const emptyClub = emptyClubList(app, list);
     const picker = (app.tab() === 'all' && app.noBoards()) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <ClubPostButton app={app} className="mr-auto" /> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
@@ -694,7 +694,8 @@ function ViewFilters({ app }: { app: AppController }) {
         {saved ? <StatusSelect app={app} /> : null}
       </div>
       <div className={VIEW_ACTIONS}>
-        {canPostClub(app) ? <ClubPostButton app={app} /> : null}
+        {/* 빈 동아리 목록은 가운데 단추가 같은 일을 해서 여기에는 두지 않는다. */}
+        {canPostClub(app) && !emptyClubList(app, list) ? <ClubPostButton app={app} /> : null}
         {frozen ? <button type="button" className={`${OPTION_ACTION} font-semibold! text-ink!`} onClick={() => { app.reordering = false; }}>완료</button> : select}
         <SortSelect app={app} />
       </div>
@@ -703,6 +704,10 @@ function ViewFilters({ app }: { app: AppController }) {
 }
 
 const CLUB_POST = '공고 올리기';
+/** 아무것도 걸러 내지 않았는데 동아리 글이 없는 상태. 가운데에 올리기 단추가 있다. */
+function emptyClubList(app: AppController, list: Notice[]): boolean {
+  return !list.length && !listPending(app, list) && canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
+}
 /** 휴대폰의 올리기 단추: 더 보기와 같은 계열의 옅은 면에 기본 글자색. 눌리는 높이는 44px, 면은 36px. */
 function ClubPostButton({ app, className = '' }: { app: AppController; className?: string }) {
   return <button type="button" className={`club-post group inline-flex min-h-[44px] flex-none items-center border-0 bg-transparent p-0 min-[720px]:hidden! ${className}`} onClick={() => app.openClubForm()}>
