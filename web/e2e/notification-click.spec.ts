@@ -1,7 +1,10 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type BrowserContext } from '@playwright/test';
 import { deepLink, fastEntryFixture, school, sharedTitle, summaryOf } from './fixtures/fast-entry.mjs';
 
 // 알림을 눌러 들어온 화면(딥링크 push=1)에서 속도와 Enter(원문 열기)를 확인한다.
+// 원문(학교 서버)은 가짜로 답한다. 새 탭 이벤트는 첫 응답이 와야 나서, 실제 서버가 느리거나 막히면 시험이 실패한다.
+const stubOriginal = (context: BrowserContext) => context.route('https://www.skku.edu/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>original</title>' }));
+
 for (const [label, id] of [['목록에 있는 공지', `${school}/100`], ['목록에 없는 공유 공지', 'unsubscribed/777']] as const) {
   test(`notification click: ${label}`, async ({ page, context }) => {
     await fastEntryFixture(page, { delay: 120, judgmentOnly: true, hasKey: true });
@@ -16,6 +19,7 @@ for (const [label, id] of [['목록에 있는 공지', `${school}/100`], ['목�
     console.log(`TIMING ${label}: heading=${tHeading}ms summary=${tSummary}ms judgment=${tJudge}ms`);
     const focused = await page.evaluate(() => document.activeElement?.tagName + '.' + (document.activeElement as HTMLElement)?.className?.toString().slice(0, 40));
     console.log(`FOCUS ${label}: ${focused}`);
+    await stubOriginal(context);
     const popup = context.waitForEvent('page', { timeout: 3000 }).catch(() => null);
     await page.keyboard.press('Enter');
     const opened = await popup;
@@ -48,6 +52,7 @@ test('Enter after clicking a row opens the original and keeps the detail open', 
   await row.waitFor();
   await row.click();
   await expect(row).toHaveAttribute('aria-current', 'true');
+  await stubOriginal(context);
   const popup = context.waitForEvent('page', { timeout: 3000 }).catch(() => null);
   await page.keyboard.press('Enter');
   expect(await popup, 'Enter가 원문을 새 탭으로 열어야 한다').not.toBeNull();

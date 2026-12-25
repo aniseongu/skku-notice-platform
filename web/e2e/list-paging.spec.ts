@@ -200,7 +200,8 @@ test('pressing more by touch or mouse moves nothing and shows no focus or select
     const measure = async () => ({ scroll: await scrolledTo(page), row: (await rows(page).nth(29).boundingBox())!.y });
     const before = await measure();
     const button = (await more(page).boundingBox())!;
-    const bars = await page.evaluate(() => document.documentElement.dataset.bars);
+    // 막대 상태는 스크롤 이벤트(다음 프레임)에 바뀌므로, 앞의 스크롤이 반영된 뒤에 읽는다.
+    const bars = await page.evaluate(() => new Promise<string | undefined>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.documentElement.dataset.bars)))));
     await press(page, button.x + button.width / 2, button.y + button.height / 2);
     await expect(rows(page)).toHaveCount(60);
     expect(await measure()).toEqual(before);
