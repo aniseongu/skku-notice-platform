@@ -168,6 +168,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const usesDetailPane = app.usesDetailPane;
   const selected = settings || app.sharedFailure || !usesDetailPane ? undefined : list.find((n) => n.id === app.selectedId) ?? app.deepShown(app.selectedId) ?? (app.reloadNoticePending ? undefined : list[0]);
   app.shownId = selected?.id ?? null;
+  const nothingToSift = savedNothing(app, list);
   const readingId = app.sharedDetail ?? app.openedId;
   const reading = !usesDetailPane && !settings
     ? list.find((n) => n.id === readingId) ?? app.deepShown(readingId) : undefined;
@@ -233,10 +234,10 @@ export function NoticeShell({ app }: { app: AppController }) {
                   : <UpdatedLine app={app} count={list.length} />}
               </div>
               {settings ? null : <>
-                <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3 wide-only max-[719px]:hidden min-[720px]:flex min-[720px]:h-[36px] min-[720px]:min-w-[120px] min-[720px]:w-[260px] min-[720px]:flex-[0_1_260px] min-[720px]:px-[12px] min-[720px]:py-0"><Icon name="search" />
+                {nothingToSift ? null : <label className="search flex h-[44px] items-center gap-[8px] rounded-md bg-sunken px-[16px] text-ink-3 focus-within:outline-2 focus-within:outline-accent [&_.i]:size-[20px] [&_input]:h-full [&_input]:min-w-0 [&_input]:flex-1 [&_input]:border-0 [&_input]:bg-transparent [&_input]:text-ink [&_input]:[outline:0] [&_input]:placeholder:text-ink-3 wide-only max-[719px]:hidden min-[720px]:flex min-[720px]:h-[36px] min-[720px]:min-w-[120px] min-[720px]:w-[260px] min-[720px]:flex-[0_1_260px] min-[720px]:px-[12px] min-[720px]:py-0"><Icon name="search" />
                   <input type="search" placeholder={`${noticeWord(app)} 찾기`} autoComplete="off" aria-label={searchName(app)} aria-keyshortcuts="/" value={app.query}
                     onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
-                  {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>
+                  {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>}
                 {canPostClub(app) && !app.selecting ? <button type="button" className={`${TEXT_BUTTON} wide-only max-[719px]:hidden inline-flex items-center gap-[6px] whitespace-nowrap [&_.i]:size-[18px]`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : null}
                 {app.detailOpen ? null : <button type="button" className={`${!selected ? 'invisible ' : ''}${HEADER_ICON_BUTTON} wide-only max-[719px]:hidden min-[720px]:flex`} aria-label="상세 칸 열기" title="상세 칸 열기"
                   onClick={() => app.setDetail(true)}><Icon name="panel" /></button>}
@@ -253,6 +254,7 @@ export function NoticeShell({ app }: { app: AppController }) {
 
           {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
+            {nothingToSift ? null : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className={SEARCH_BOX}><Icon name="search" />
                 <input type="search" placeholder={`${noticeWord(app)} 찾기`} autoComplete="off" aria-label={searchName(app)} value={app.query}
@@ -266,6 +268,7 @@ export function NoticeShell({ app }: { app: AppController }) {
               </div>
             </div>
             <ViewFilters app={app} />
+            </>}
             <InternScope app={app} count={list.length} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
             <ListEnd app={app} list={list} />
@@ -296,7 +299,7 @@ export function NoticeShell({ app }: { app: AppController }) {
     {!settings && !onboarding && !app.inboxOpen && !app.shortcutsOpen && !drawerOpen && !noticeShown && !app.selecting ? <AiKeySheet key={app.authUserId} app={app} listReady={ready && accountReady && !mobileReading} summaryEmpty={!!aiSheetNotice && !app.myInfo(aiSheetNotice)?.summary && app.summarizing !== aiSheetNotice.id} otherSheetOpen={() => entryPanelsBlocked || app.pushStatus === 'checking' || (entryPanelsAllowed && (pushSheetShown(app, false) || installBannerWanted(app)))} /> : null}
     {noticeShown ? <BoardRequestNotice rows={boardRequestNotice.rows} onClose={boardRequestNotice.dismiss} /> : null}
     {/* 토스트는 모든 화면 폭에서 아래 가운데(TDS Toast의 아래 위치: 동작 단추를 둘 수 있다). 휴대폰은 탭 바 위, 넓은 화면은 바닥에서 24px. */}
-    <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
+    <div className="toast fixed bottom-[calc(var(--tabbar-h)+16px+env(safe-area-inset-bottom))] left-1/2 min-[720px]:bottom-[24px] z-[4] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] text-balance rounded-lg border border-line bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status" hidden={!app.toast}>{app.toast}{app.toastLink ? <div className="toast-actions flex items-center justify-between gap-[12px]">
       <a className={`${TOAST_ACTION} underline`} href={app.toastLink} target={app.toastLink.startsWith('?') ? '_self' : '_blank'} rel="noopener noreferrer">{app.toastLinkLabel}</a>
       <button type="button" className={`${TOAST_ACTION} min-w-[44px] justify-center border-0 bg-transparent px-[4px] py-0`} onClick={() => { app.toast = ''; app.toastLink = null; }}>닫기</button></div> : null}</div>
     {app.inboxOpen && !settings && !mobileReading && !onboarding ? <OverlaySheet title="알림함" trigger={inboxTrigger} onClose={app.closeInbox}>
@@ -507,10 +510,16 @@ function UpdatedTime({ app, count }: { app: AppController; count?: number }) {
 /** 처음 불러오는 동안은 목록 자리를 비워 둔다. 기다린다는 말은 위의 기준 시각 줄 한 곳에만 있다(공지를 불러오고 있어요). */
 const listPending = (app: AppController, list: Notice[]) => (app.loading && !app.notices.length && !list.length) || !app.listReady();
 
-/** 모든 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다. */
+/** 저장이 정말 0건이면 거를 것이 없어 검색·키워드·거르기·선택·정렬·게시판을 숨긴다(거르기 결과 0은 아니다).
+ *  저장을 다 읽기 전에는 숨기지 않는다(도구가 사라졌다 다시 생기지 않게). */
+const savedNothing = (app: AppController, list: Notice[]) => app.view === 'saved' && !listPending(app, list) && app.userDataReady()
+  && !app.selecting && !app.query && !app.keyword && app.savedNotices().length === 0;
+
+/** 모든 목록 탭의 맨 끝: 사이트 안내. 불러오는 동안은 넣지 않는다(뒤늦게 줄이 밀리지 않게). 링크는 더 보기에서 24px 넘게 떨어진다.
+ *  아래 72px은 토스트 자리다: 끝까지 내리면 링크가 토스트 위로 올라온다. */
 function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
   if (listPending(app, list)) return null;
-  return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] [overflow-anchor:none]"
+  return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] pb-[72px] [overflow-anchor:none]"
     onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />;
 }
 
@@ -522,7 +531,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   if (!list.length) {
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
     const emptyClub = canPostClub(app) && !app.federationOff() && app.waitingCount() === 0 && !app.query && !app.keyword && !app.unreadOnly;
-    const picker = (app.tab() === 'all' && app.noBoards()) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
+    const picker = (app.tab() === 'all' && app.noBoards()) || savedNothing(app, list) ? null : <div className="group-head empty-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-end min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]">{canPostClub(app) && !emptyClub ? <button type="button" className={`${OPTION_ACTION} -ml-[8px]! mr-auto min-[720px]:hidden!`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : <span></span>}<BoardSelect app={app} /></div>;
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
