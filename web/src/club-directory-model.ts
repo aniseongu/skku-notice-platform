@@ -1,4 +1,5 @@
 import { CLUB_KINDS } from './club-kinds.ts';
+import { COLLEGES } from './skku-programs.ts';
 // 동아리 찾기의 순수 규칙: 링크 검사, 상태 이름, 홍보 문구 틀, 오류 문구. 서버(club_link_ok)와 같은 모양만 연다.
 export type ClubKind = 'central' | 'college' | 'academic' | 'federation';
 export type ClubStatus = 'upcoming' | 'open' | 'closing_soon' | 'closed';
@@ -64,17 +65,23 @@ export const isFollowed = (row: Pick<ClubRow, 'id' | 'ids'>, follows: ReadonlySe
 export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
 
 export interface ClubGroup { id: string; label: string; rows: ClubRow[] }
-/** 동아리 고르기의 묶음: 중앙동아리(캠퍼스별) → 단과대 동아리 → 학회 → 외부 연합. 빈 묶음은 두지 않는다.
- *  캠퍼스 값은 중앙동아리에만 있다. 단과대 동아리는 같은 단과대(학과)끼리 붙여 둔다. */
+const collegeOf = (org: string): string => COLLEGES.find((college) => college.name === org || college.departments.includes(org))?.name ?? org;
+/** 동아리 고르기의 묶음 칸: 중앙(캠퍼스별) → 단과대(학교 순서, 학과에 적힌 곳은 그 단과대로) → 학회 → 외부 연합. 빈 묶음은 두지 않는다.
+ *  캠퍼스 값은 중앙동아리에만 있다. 단과대 안에서는 같은 소속끼리 붙여 둔다. */
 export function groupClubs(rows: readonly ClubRow[]): ClubGroup[] {
-  return CLUB_KINDS.flatMap(({ id, label }) => {
-    const mine = rows.filter((row) => row.kind === id);
-    const groups: ClubGroup[] = id === 'central'
-      ? [...(['인사', '자과'] as const).map((campus) => ({ id: `${id}-${campus}`, label: `${label} · ${campus}캠퍼스`, rows: mine.filter((row) => row.campus === campus) })),
-        { id, label, rows: mine.filter((row) => row.campus !== '인사' && row.campus !== '자과') }]
-      : [{ id, label, rows: id === 'college' ? [...mine].sort((a, b) => (a.org ?? '').localeCompare(b.org ?? '', 'ko')) : mine }];
-    return groups.filter((group) => group.rows.length > 0);
-  });
+  const of = (kind: ClubKind) => rows.filter((row) => row.kind === kind);
+  const central = of('central'), college = of('college');
+  const rank = (name: string) => { const i = COLLEGES.findIndex((item) => item.name === name); return i < 0 ? COLLEGES.length : i; };
+  const colleges = [...new Set(college.map((row) => (row.org ? collegeOf(row.org) : '단과대 동아리')))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'ko'));
+  const cell = (label: string, list: ClubRow[]): ClubGroup => ({ id: label, label, rows: list });
+  return [
+    cell('중앙 · 인사캠', central.filter((row) => row.campus === '인사')),
+    cell('중앙 · 자과캠', central.filter((row) => row.campus === '자과')),
+    cell('중앙동아리', central.filter((row) => row.campus !== '인사' && row.campus !== '자과')),
+    ...colleges.map((name) => cell(name, college.filter((row) => (row.org ? collegeOf(row.org) : '단과대 동아리') === name).sort((a, b) => (a.org ?? '').localeCompare(b.org ?? '', 'ko')))),
+    cell('학회', of('academic')),
+    cell('외부 연합', of('federation')),
+  ].filter((group) => group.rows.length > 0);
 }
 
 /** 합친 줄의 모든 번호에 달린 모집 글을 화면에 보이는 줄의 번호로 모은다. */
@@ -134,9 +141,11 @@ export interface ClubDirState {
   detailId: number | null;
   /** 공지 목록이 오기 전에 읽어 모집 중 표시를 아직 묻지 못했다. */
   openPending: boolean;
-  /** 동아리 고르기에서 직접 펼치거나 접은 묶음. 없으면 화면의 기본값을 따른다. */
+  /** 동아리 고르기에서 직접 접거나 펼친 '알림 받는 동아리'. 없으면 펼친다. */
   groups: Readonly<Record<string, boolean>>;
+  /** 들어가 있는 묶음 칸. null이면 묶음 고르기. 방문 기록 한 칸과 함께 움직인다. */
+  group: string | null;
 }
 export const emptyClubDir = (): ClubDirState => ({
-  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, openPending: false, groups: {},
+  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, openPending: false, groups: {}, group: null,
 });

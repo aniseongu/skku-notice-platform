@@ -2,20 +2,20 @@ import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { EMPTY_CLUB_FORM, officialInput, validateClubForm, type ClubForm, type ClubFormErrors } from './club-apply';
 import { CLUB_ERROR, CLUB_LABEL, ClubPostFields } from './club-post-fields';
 import { photoFailureText, useClubPhotos } from './club-story-fields';
-import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, groupClubs, safeClubLink, LINK_LABEL, clubIds, isFollowed, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
+import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, groupClubs, type ClubGroup, safeClubLink, LINK_LABEL, clubIds, isFollowed, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
 import { ERROR_TEXT, FORM_ACTIONS, GHOST_BUTTON, HEADER_ICON_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY } from './cls';
 import { Empty } from './empty';
 import { Icon } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
-import { SwitchRow, useDelayed } from './ui';
+import { BackToGroups, GroupGrid, SwitchRow, useDelayed } from './ui';
 
 const AREA = 'min-h-[88px] w-full resize-y leading-[22px]';
 const RANK: Record<ClubStatus, number> = { closing_soon: 3, open: 2, upcoming: 1, closed: 0 };
 const bestOpen = (list: readonly ClubOpen[] | undefined): ClubOpen | null => list?.length ? [...list].sort((a, b) => RANK[b.status] - RANK[a.status])[0] : null;
 
 const MINE = 'mine';
-/** 묶음 제목 한 줄: 이름과 수 ··· 꺾쇠. 펼친 묶음은 제목이 상단 막대 아래에 붙어 있어 어디서든 접는다. */
+/** '알림 받는 동아리' 제목 한 줄: 이름과 수 ··· 꺾쇠. 펼치면 제목이 상단 막대 아래에 붙어 있어 어디서든 접는다. */
 const GROUP_HEAD = '[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] font-semibold text-ink';
 const GROUP_STICKY = 'sticky top-[calc(var(--wco-h)+65px+env(safe-area-inset-top))] z-[1] bg-bg min-[720px]:top-[var(--head-h)] min-[720px]:bg-surface';
 
@@ -58,7 +58,7 @@ function useKeepPlace(app: AppController) {
 
 const ROW_FOCUS = 'scroll-mt-[calc(var(--wco-h)+65px+env(safe-area-inset-top)+64px)] min-[720px]:scroll-mt-[calc(var(--head-h)+64px)]';
 
-/** 동아리 고르기(설정 › 동아리·학회). 검색하거나 묶음을 펼쳐 고르고, 줄 오른쪽 스위치로 새 모집 글 알림을 켠다. */
+/** 동아리 고르기(설정 › 동아리·학회). 위에 켠 곳, 아래에서 검색하거나 묶음 칸을 골라(게시판 고르기와 같은 방식), 줄 오른쪽 스위치로 새 모집 글 알림을 켠다. */
 export function ClubDirectory({ app }: { app: AppController }) {
   const dir = app.clubDir;
   // 검색어는 이 화면에 있는 동안만 남는다. 상세 창을 닫고 돌아와도 그대로다.
@@ -80,53 +80,70 @@ export function ClubDirectory({ app }: { app: AppController }) {
   const mine = dir.clubs.filter((row) => isFollowed(row, own) || clubIds(row).some((id) => dir.followBusy.has(id) && dir.follows.has(id))).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   const count = dir.clubs.filter((row) => isFollowed(row, dir.follows)).length;
   const searching = !!query.trim();
-  const rows = searching ? dir.clubs.filter((row) => matchClub(row, query)) : dir.clubs;
+  const found = searching ? dir.clubs.filter((row) => matchClub(row, query)) : [];
   const search = (next: string) => { place.release(); setQuery(next); };
-  const toggle = (id: string, next: boolean, section: HTMLElement | null) => {
+  const groups = groupClubs(dir.clubs);
+  const current = groups.find((item) => item.id === dir.group) ?? null;
+  const picker = useRef<HTMLDivElement>(null);
+  useEffect(() => { app.syncClubGroup(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 묶음을 들어가거나 나올 때 고르기의 첫 줄이 위에 가려져 있으면 보이는 곳으로 옮긴다.
+  const shownGroup = useRef(dir.group);
+  useLayoutEffect(() => {
+    if (shownGroup.current === dir.group) return;
+    shownGroup.current = dir.group;
     place.release();
-    app.setClubDirGroup(id, next);
-    // 붙어 있는 제목으로 긴 묶음을 접으면 보던 자리가 사라진다. 접은 묶음이 화면에 남게 옮긴다.
-    if (!next) requestAnimationFrame(() => section?.scrollIntoView({ block: 'nearest' }));
-  };
+    const el = picker.current;
+    if (el && el.getBoundingClientRect().top < parseFloat(getComputedStyle(el).scrollMarginTop)) el.scrollIntoView({ block: 'start' });
+  });
   const items = (list: readonly ClubRow[], grouped: boolean, hideOrg: boolean) => list.map((row) => <ClubItem key={row.id} app={app} row={row} grouped={grouped} hideOrg={hideOrg} onPress={place.hold} />);
-  const group = (id: string, label: string, list: ClubRow[], total: number, openByDefault: boolean, grouped: boolean) => {
-    const open = searching || (dir.groups[id] ?? openByDefault);
-    const title = <span>{label} <span className="font-normal text-ink-3">{total}</span></span>;
-    // 단과대 묶음은 소속을 소제목으로 한 번만 적는다. 검색 결과는 소제목 없이 줄마다 적는다.
-    const byOrg = id === 'college' && !searching;
-    return <section key={id} className="club-group scroll-mt-[calc(var(--head-h)+8px)] border-b border-line">
-      <h2 className={`m-0 ${open && !searching ? GROUP_STICKY : ''}`}>
-        {searching ? <span className="flex min-h-[44px] items-center text-[15px] font-semibold">{title}</span>
-          : <button type="button" className={GROUP_HEAD} aria-expanded={open} aria-controls={`club-group-${id}`} onClick={(event) => toggle(id, !open, event.currentTarget.closest('section'))}>
-            {title}
-            <svg className={`size-[20px] flex-none fill-none stroke-current text-ink-3 [stroke-width:1.8] [stroke-linecap:round] [stroke-linejoin:round] transition-transform duration-150 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-          </button>}
-      </h2>
-      {id === MINE && count ? <DevicePush app={app} /> : null}
-      {byOrg ? <div id={`club-group-${id}`} className="border-t border-line" hidden={!open}>
-        {open ? [...new Set(list.map((row) => row.org ?? ''))].map((org) => <div key={org} className="border-b border-line last:border-b-0">
-          {org ? <h3 className="m-0 pt-[12px] text-[13px] leading-[18px] font-semibold text-ink-2">{org}</h3> : null}
-          <ul className="m-0 list-none p-0" aria-label={org || label}>{items(list.filter((row) => (row.org ?? '') === org), grouped, true)}</ul>
-        </div>) : null}
-      </div> : <ul id={`club-group-${id}`} className="m-0 list-none border-t border-line p-0" aria-label={label} hidden={!open}>
-        {open ? items(list, grouped, false) : null}
-      </ul>}
-    </section>;
+  const list = (label: string, rows: readonly ClubRow[], grouped: boolean, hideOrg = false) => <ul className="m-0 list-none border-t border-line p-0" aria-label={label}>{items(rows, grouped, hideOrg)}</ul>;
+  const mineOpen = dir.groups[MINE] ?? true;
+  // 단과대 묶음은 소속(학과)을 소제목으로 한 번만 적는다. 소속이 묶음 이름과 같으면 소제목도 없다.
+  const inGroup = (group: ClubGroup) => {
+    const orgs = [...new Set(group.rows.map((row) => (row.kind === 'college' ? row.org ?? '' : '')))];
+    return orgs.map((org) => {
+      const rows = orgs.length > 1 || org ? group.rows.filter((row) => (row.org ?? '') === org) : group.rows;
+      return <div key={org}>
+        {org && org !== group.label ? <h3 className="m-0 pt-[12px] pb-[2px] text-[13px] leading-[18px] font-semibold text-ink-2">{org}</h3> : null}
+        {list(org || group.label, rows, true, true)}
+      </div>;
+    });
   };
   return <div ref={place.root} className="club-directory min-w-0 [overflow-anchor:none]">
-    <div className="mx-[var(--gutter)] mt-[12px] mb-[8px] min-[720px]:mx-[24px]">
-      <label className={SEARCH_BOX}><Icon name="search" />
-        <input ref={input} type="search" className="[&::-webkit-search-cancel-button]:appearance-none" placeholder="이름이나 학과로 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
-          onChange={(event) => search(event.currentTarget.value)} />
-        {query ? <button type="button" className={`${HEADER_ICON_BUTTON} -mr-[14px] size-[44px]!`} aria-label="검색어 지우기" onClick={() => { search(''); input.current?.focus(); }}><Icon name="close" /></button> : null}</label>
-    </div>
     {dir.status === 'error' ? <Empty title="동아리를 불러오지 못했어요" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
       : dir.status !== 'ready' && !dir.clubs.length ? <Loading />
       : !dir.clubs.length ? <Empty title="아직 동아리가 없어요" body="동아리가 등록되면 여기에 보여요" />
-      : !rows.length ? <Empty title={`'${query.trim()}'에 맞는 동아리가 없어요`} body="다른 단어로 찾아보세요" />
       : <div className="mx-[var(--gutter)] pb-[24px] min-[720px]:mx-[24px]">
-        {!searching && mine.length ? group(MINE, '알림 받는 동아리', mine, count, true, false) : null}
-        {groupClubs(rows).map((item) => group(item.id, item.label, item.rows, item.rows.length, false, true))}
+        {mine.length ? <section className="club-group border-b border-line">
+          <h2 className={`m-0 ${mineOpen ? GROUP_STICKY : ''}`}>
+            <button type="button" className={GROUP_HEAD} aria-expanded={mineOpen} aria-controls="club-group-mine" onClick={(event) => {
+              place.release();
+              app.setClubDirGroup(MINE, !mineOpen);
+              // 붙어 있는 제목으로 긴 묶음을 접으면 보던 자리가 사라진다. 접은 묶음이 화면에 남게 옮긴다.
+              const section = event.currentTarget.closest('section');
+              if (mineOpen) requestAnimationFrame(() => section?.scrollIntoView({ block: 'nearest' }));
+            }}>
+              <span>알림 받는 동아리 <span className="font-normal text-ink-3">{count}</span></span>
+              <svg className={`size-[20px] flex-none fill-none stroke-current text-ink-3 [stroke-width:1.8] [stroke-linecap:round] [stroke-linejoin:round] transition-transform duration-150 motion-reduce:transition-none ${mineOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          </h2>
+          {count ? <DevicePush app={app} /> : null}
+          <div id="club-group-mine" hidden={!mineOpen}>{mineOpen ? list('알림 받는 동아리', mine, false) : null}</div>
+        </section> : null}
+        <div ref={picker} className={`${ROW_FOCUS} grid grid-cols-[minmax(0,1fr)] gap-[8px] pt-[12px]`}>
+          <label className={SEARCH_BOX}><Icon name="search" />
+            <input ref={input} type="search" className="[&::-webkit-search-cancel-button]:appearance-none" placeholder="이름이나 학과로 찾기" aria-label="동아리 검색" autoComplete="off" value={query}
+              onChange={(event) => search(event.currentTarget.value)} />
+            {query ? <button type="button" className={`${HEADER_ICON_BUTTON} -mr-[14px] size-[44px]!`} aria-label="검색어 지우기" onClick={() => { search(''); input.current?.focus(); }}><Icon name="close" /></button> : null}</label>
+          {searching
+            ? found.length ? list('검색 결과', found, false) : <Empty title={`'${query.trim()}'에 맞는 동아리가 없어요`} body="다른 단어로 찾아보세요" />
+            : current
+              ? <div>
+                <BackToGroups current={current.label} noun="묶음" onBack={() => app.closeClubGroup()} />
+                {inGroup(current)}
+              </div>
+              : <GroupGrid label="동아리 묶음 선택" names={groups.map((item) => item.label)} onPick={(label) => app.openClubGroup(label)} />}
+        </div>
       </div>}
     <div ref={place.spacer} aria-hidden="true" />
   </div>;

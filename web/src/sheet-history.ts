@@ -1,14 +1,14 @@
 /** 창 몫의 방문 기록 한 칸(history.state[key]). 뒤로 가기가 화면이 아니라 창만 닫게 한다. */
-export function sheetEntry<T>(key: string) {
+export function sheetEntry<T>(key: string, { holdScroll = true } = {}) {
   let leaving = false, reopen: T | undefined, mode: ScrollRestoration | null = null;
   const held = () => history.state?.[key] as T | undefined;
-  const open = (value: T): void => {
+  /** `patch`는 새 칸을 쌓을 때만 함께 적는다. */
+  const open = (value: T, patch?: Record<string, unknown>): void => {
     if (leaving) { reopen = value; return; }   // 나가는 중인 칸에는 얹지 않고, 도착한 뒤에 다시 쌓는다.
     if (held() !== undefined) { history.replaceState({ ...history.state, [key]: value }, ''); return; }
     // 돌아올 때 브라우저가 옛 스크롤로 되돌리면 창에서 바꾼 만큼 보던 줄이 밀린다.
-    mode = history.scrollRestoration;
-    history.scrollRestoration = 'manual';
-    history.pushState({ ...history.state, [key]: value }, '');
+    if (holdScroll) { mode = history.scrollRestoration; history.scrollRestoration = 'manual'; }
+    history.pushState({ ...history.state, ...patch, [key]: value }, '');
   };
   /** 연달아 불러도 뒤로 가기는 한 번만 나간다. */
   const close = (): void => {

@@ -57,24 +57,31 @@ const toDirectory = async (page: Page) => {
   await page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림|알림 받을 동아리/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
-  await expect(page.locator('.club-group').first()).toBeVisible();
+  await expect(directory(page).getByRole('group', { name: '동아리 묶음 선택' })).toBeVisible();
 };
-const CENTRAL = '중앙동아리 · 자과캠퍼스';
+const CENTRAL = '중앙 · 자과캠';
 const groupHead = (page: Page, label: string) => page.getByRole('button', { name: new RegExp(`^${label} \\d+$`) });
-const openGroup = async (page: Page, label = CENTRAL) => {
-  await groupHead(page, label).click();
-  await expect(page.getByRole('list', { name: label })).toBeVisible();
+const toGroups = async (page: Page) => {
+  const back = page.getByRole('button', { name: /다른 묶음 고르기$/ });
+  if (await back.count()) await back.click();
 };
+const cell = (page: Page, label: string) => directory(page).getByRole('group', { name: '동아리 묶음 선택' }).getByRole('button', { name: label, exact: true });
+const openGroup = async (page: Page, label = CENTRAL) => {
+  await toGroups(page);
+  await cell(page, label).click();
+};
+
 
 test('동아리 고르기: 처음은 묶음 제목만 → 펼치기 → 스위치, 켜도 누른 줄은 그 자리다', async ({ page }) => {
   await setup(page);
   await toDirectory(page);
-  await expect(page.getByRole('switch')).toHaveCount(0);   // 고른 곳이 없으면 묶음은 모두 접혀 있고 "알림 받는" 묶음도 없다
+  await expect(page.getByRole('switch')).toHaveCount(0);   // 고른 곳이 없으면 묶음 칸만 있고 "알림 받는" 묶음도 없다
   await expect(page.getByRole('radio')).toHaveCount(0);
   await expect(groupHead(page, '알림 받는 동아리')).toHaveCount(0);
-  await groupHead(page, CENTRAL).focus();
-  await page.keyboard.press('Enter');   // 키보드로도 펼친다
-  await expect(groupHead(page, CENTRAL)).toHaveAttribute('aria-expanded', 'true');
+  await cell(page, CENTRAL).focus();
+  await page.keyboard.press('Enter');   // 키보드로도 들어간다
+  const back = page.getByRole('button', { name: /다른 묶음 고르기$/ });
+  await expect(back).toBeVisible();
   const item = page.getByRole('list', { name: CENTRAL }).getByRole('listitem');
   await expect(item).toContainText('모집 중');
   await expect(item).toContainText('알고리즘 스터디');
@@ -93,7 +100,7 @@ test('동아리 고르기: 처음은 묶음 제목만 → 펼치기 → 스위�
     if (page.viewportSize()!.width >= 720) break;
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-    for (const target of [groupHead(page, CENTRAL), sw, item.getByRole('button')]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const target of [back, sw, item.getByRole('button')]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   // 검색하면 접혀 있던 묶음의 결과도 바로 보이고 빈 묶음은 숨는다.
   await page.getByRole('searchbox', { name: '동아리 검색' }).first().fill('독서');
@@ -125,7 +132,7 @@ test('알림 받는 동아리는 처음부터 펼쳐 있고, 끈 줄은 남아 �
   await expect(groupHead(page, '알림 받는 동아리')).toHaveText(/2$/);
   await expect(mine.getByRole('listitem')).toHaveCount(2);
   await groupHead(page, '알림 받는 동아리').click();
-  await openGroup(page, '알림 받는 동아리');
+  await groupHead(page, '알림 받는 동아리').click();
   await expect(mine.getByRole('listitem')).toHaveCount(2);
 });
 
@@ -322,7 +329,7 @@ const movement = (target: ReturnType<typeof toggle>) => target.evaluate(async (e
   return worst;
 });
 
-test('상세 창에서 뒤로 가면 창만 닫히고 펼친 묶음과 스크롤이 그대로다', async ({ page }) => {
+test('상세 창에서 뒤로 가면 창만 닫히고 들어간 묶음과 스크롤이 그대로다', async ({ page }) => {
   const clubs = Array.from({ length: 40 }, (_, i) => club(100 + i, `모임 ${String(i).padStart(2, '0')}`, 'central', null, '자과'));
   await seed(page, clubs);
   await openGroup(page);
@@ -334,12 +341,14 @@ test('상세 창에서 뒤로 가면 창만 닫히고 펼친 묶음과 스크롤
   await page.goBack();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/section=clubs/);
-  await expect(groupHead(page, CENTRAL)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('list', { name: CENTRAL })).toBeVisible();
   expect((await row.boundingBox())!.y).toBeCloseTo(before, 0);
   // 닫기 단추로 닫아도 기록이 남지 않아 다음 뒤로 가기는 설정 앞 쪽으로 간다.
   await row.click();
   await page.getByRole('dialog').getByRole('button', { name: '닫기' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goBack();
+  await expect(cell(page, CENTRAL)).toBeVisible();   // 묶음에서는 묶음 고르기로 먼저
   await page.goBack();
   await expect(page).not.toHaveURL(/section=clubs/);
 });
@@ -383,7 +392,7 @@ test('화면을 나갔다 오면 검색어를 비우고, 상세 창을 닫으면
 
 test('단과대 동아리는 소속을 소제목으로 한 번만 적는다', async ({ page }) => {
   await seed(page);
-  await groupHead(page, '단과대 동아리').click();
+  await openGroup(page, '문과대학');
   await expect(directory(page).getByRole('heading', { name: '철학과' })).toHaveCount(1);
   await expect(directory(page).getByText('철학과')).toHaveCount(1);
   await expect(page.getByRole('list', { name: '철학과' }).getByRole('listitem')).toHaveCount(2);
@@ -554,21 +563,19 @@ test('키보드 Space로 켜고 꺼도 초점이 스위치에 남고, 저장 중
 
 test('Shift+Tab으로 거슬러 가도 초점 줄이 붙은 제목 밑에 가리지 않는다', async ({ page }) => {
   const clubs = Array.from({ length: 30 }, (_, i) => club(100 + i, `모임 ${String(i).padStart(2, '0')}`, 'central', null, '자과'));
-  await seed(page, clubs);
+  await seed(page, clubs, clubs.slice(0, 15).map((item) => item.id));
   await openGroup(page);
   await toggle(page, CENTRAL, '모임 29').focus();
-  const head = page.getByRole('button', { name: new RegExp(`^${CENTRAL}`) });
   let hidden = 0;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     await page.keyboard.press('Shift+Tab');
-    hidden += await page.evaluate((label) => {
+    hidden += await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       if (!el.closest('.club-directory li')) return 0;
-      const top = [...document.querySelectorAll<HTMLElement>('.club-directory h2')].find((h) => h.textContent!.startsWith(label))!;
-      return el.getBoundingClientRect().top < top.getBoundingClientRect().bottom - 1 ? 1 : 0;
-    }, CENTRAL);
+      const box = el.getBoundingClientRect(), over = document.elementFromPoint(box.left + box.width / 2, box.top + 2);
+      return over && el.contains(over) ? 0 : 1;
+    });
   }
-  await expect(head).toBeVisible();
   expect(hidden).toBe(0);
 });
 
@@ -623,4 +630,37 @@ test('창을 연 채 계정이 바뀌고 공지 링크가 기다리면, 창의 �
   await page.waitForTimeout(300);
   await page.evaluate(() => (document.querySelector('notice-app') as unknown as { resumeDeepLink(): void }).resumeDeepLink());
   await expect.poll(() => page.evaluate(() => (document.querySelector('notice-app') as unknown as { deepId: string | null }).deepId)).toBe(null);
+});
+
+test('묶음 안에서 뒤로 가면 묶음 고르기가 먼저고, 설정 단추와 X는 한 번에 나간다', async ({ page }) => {
+  await seed(page);
+  const grid = directory(page).getByRole('group', { name: '동아리 묶음 선택' });
+  await expect(grid.getByRole('button')).toHaveText(['중앙 · 자과캠', '문과대학', '공과대학', '학회']);
+  for (const button of await grid.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const inGroup = page.getByRole('list', { name: CENTRAL });
+  const leftToGrid = async () => { await expect(grid).toBeVisible(); await expect(inGroup).toHaveCount(0); await expect(page).toHaveURL(/section=clubs/); };
+  await openGroup(page); await page.goBack(); await leftToGrid();
+  await page.goForward(); await expect(inGroup).toBeVisible();
+  await page.getByRole('button', { name: /다른 묶음 고르기$/ }).click(); await leftToGrid();
+  // 상단의 "설정으로 돌아가기"(휴대폰)도 묶음 고르기가 먼저다.
+  const header = page.getByRole('button', { name: '설정으로 돌아가기' }).locator('visible=true');
+  if (await header.count()) { await openGroup(page); await header.click(); await leftToGrid(); }
+  // 묶음 안의 상세 창: 뒤로 가기는 창, 그다음 묶음.
+  await openGroup(page);
+  await inGroup.getByRole('button', { name: /^누리/ }).click();
+  await page.goBack(); await expect(page.getByRole('dialog')).toHaveCount(0); await expect(inGroup).toBeVisible();
+  await page.goBack(); await leftToGrid();
+  // 뒤로 한 번이면 고르기 앞 쪽이고, 다시 들어오면 묶음 고르기부터다.
+  await page.goBack(); await expect(page).not.toHaveURL(/section=clubs/);
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^(고른 동아리 알림|알림 받을 동아리)/ }).click();
+  await leftToGrid();
+  await openGroup(page);
+  const settings = page.getByRole('button', { name: '설정', exact: true }).locator('visible=true');   // PC의 왼쪽 메뉴
+  if (await settings.count()) await settings.first().click();
+  else {   // 묶음 → 묶음 고르기 → 동아리·학회 → 설정 첫 쪽
+    await header.click(); await leftToGrid();
+    await header.click(); await expect(page).toHaveURL(/section=club$/);
+    await header.click();
+  }
+  await expect(page).toHaveURL(/view=settings$/);
 });

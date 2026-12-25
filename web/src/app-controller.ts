@@ -3798,6 +3798,21 @@ export class AppController extends Reactive {
     this.openClubNotice(noticeId);
   }
 
+  // 고르기의 묶음도 기록 한 칸이다. 설정의 깊이에 세어 X·설정 단추의 history.go가 함께 되돌린다.
+  private clubGroupEntry = sheetEntry<string>('clubGroup', { holdScroll: false });   // 돌아올 때 스크롤은 브라우저가 되돌린다
+  openClubGroup(id: string): void {
+    this.clubGroupEntry.open(id, { view: 'settings', depth: this.settingsDepth() + 1, direct: false });
+    this.clubDir = { ...this.clubDir, group: id };
+  }
+  closeClubGroup(): void {
+    this.clubDir = { ...this.clubDir, group: null };
+    this.clubGroupEntry.close();
+  }
+  /** 새로고침·다시 들어옴: 화면의 묶음을 지금 방문 기록에 맞춘다. */
+  syncClubGroup(): void {
+    const group = this.settingsSection === 'clubs' ? this.clubGroupEntry.held() ?? null : null;
+    if (this.clubDir.group !== group) this.clubDir = { ...this.clubDir, group };
+  }
   // 상세 창은 기록 한 칸을 쌓는다. 뒤로 가기(브라우저·안드로이드)가 화면이 아니라 창만 닫게 한다.
   private clubSheet = sheetEntry<number>('clubDetail');
   openClubDetail(id: number): void {
@@ -4466,6 +4481,7 @@ export class AppController extends Reactive {
   /** 뒤로 가기 화살표와 "설정으로": 하위 쪽에서는 첫 쪽으로 한 단계, 첫 쪽에서는 설정을 닫는다. */
   backSettings = () => {
     if (!this.settingsSection) { this.closeSettings(); return; }
+    if (this.settingsSection === 'clubs' && this.clubGroupEntry.held() !== undefined) { this.closeClubGroup(); return; }   // 묶음 안에서는 묶음 고르기로 먼저
     if (history.state?.direct) { this.closeSettings(); return; }
     if (this.settingsDepth() > 1) { history.back(); return; }
     this.replaceWithSettingsHome();
@@ -4566,6 +4582,8 @@ export class AppController extends Reactive {
     const detail = this.clubSheet.popped();   // 앞으로 가기로 창의 칸에 돌아오면 창을 다시 연다.
     const detailId = this.settingsSection === 'clubs' && detail !== undefined ? detail : null;
     if (this.clubDir.detailId !== detailId) this.clubDir = { ...this.clubDir, detailId };
+    this.clubGroupEntry.popped();
+    this.syncClubGroup();
     if (sheetLeft && this.deepId) queueMicrotask(() => this.resumeDeepLink());   // 아래에서 주소에 맞춘 뒤에 잇는다.
     if (this.returningToSettingsHome) {
       this.returningToSettingsHome = false;
