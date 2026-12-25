@@ -90,7 +90,7 @@ export const OTHER_BOARDS: readonly OtherBoard[] = [
   { id: 'aibootcamp-news', name: '인공지능 부트캠프 공지', group: '부트캠프', help: '교육생 모집과 특강 안내', recommendFor: [] },
   { id: 'startup-notice', name: '창업지원단 공지', group: '창업', help: '창업 교육·경진대회·지원사업 안내', recommendFor: [] },
   { id: 'urp3-notice', name: '융합연구학점제 공지', group: '연구', help: '학부생 융합연구학점제 모집 안내', recommendFor: [] },
-  { id: 'ssu-notice', name: '반도체특성화대학 공지', group: '사업단', help: '반도체 트랙, 장학금, 인턴십 안내', recommendFor: [] },
+  { id: 'ssu-notice', name: '반도체특성화대학 공지', group: '사업단', help: '반도체 트랙, 장학금, 인턴십 안내', recommendFor: ['정보통신대학/반도체시스템공학과', '정보통신대학/반도체융합공학과', '정보통신대학/전자전기공학부', '공과대학/화학공학부', '공과대학/신소재공학부'] },
   { id: 'aiuniv-notice', name: 'AI중심대학사업단 공지', group: '사업단', help: 'AI 교육, 챌린지 안내', recommendFor: ['소프트웨어융합대학'] },
   { id: 'skku-exchange-notice', name: '교환학생 공지', group: '국제교류', help: '교환학생 선발·설명회·장학 안내', recommendFor: [] },
   { id: 'tollgate-notice', name: '현장실습지원센터 공지', group: '현장실습', help: '현장실습 모집과 신청 안내', recommendFor: [] },

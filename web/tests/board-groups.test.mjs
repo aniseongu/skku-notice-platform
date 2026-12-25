@@ -18,3 +18,12 @@ test('the second 사회과학대학 board is grouped but not recommended, and na
   assert.ok(!boardsForPrograms([{ college: '사회과학대학', department: '행정학과' }]).includes('sscience-total-notice'));
   assert.equal(new Set(BOARD_CATALOG.map((board) => board.name)).size, BOARD_CATALOG.length);
 });
+
+test('반도체특성화대학 is a program group, recommended to the same majors as the semiconductor boards', () => {
+  assert.equal(boardCollege('ssu-notice'), null);   // 단과대가 아니라 학교 사업단이다
+  for (const [college, department] of [['정보통신대학', '반도체시스템공학과'], ['정보통신대학', '전자전기공학부'], ['공과대학', '신소재공학부']]) {
+    const ids = boardsForPrograms([{ college, department }]);
+    assert.ok(ids.includes('ssu-notice') && ids.includes('ase-notice'), department);
+  }
+  assert.ok(!boardsForPrograms([{ college: '경영대학', department: '경영학과' }]).includes('ssu-notice'));
+});
