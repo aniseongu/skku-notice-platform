@@ -140,33 +140,13 @@ export function settingsSectionFromUrl(): string | null {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'keys';
   const section = params.get('section');
-  return section && ['notifications', 'canvas', 'keywords', 'calendar', 'profile', 'feedback', 'inbox', 'explore', 'blocks', 'admin', 'club', 'clubs'].includes(section) ? section : null;
-}
-
-/** 설정 머리의 부제. 쪽마다 그 쪽에서 하는 일을 말한다. */
-export function settingsSubtitle(): string {
-  switch (settingsSectionFromUrl()) {
-    case 'notifications': return '받을 게시판과 이 기기 알림을 정해요';
-    case 'canvas': return '과제 마감과 하루 요약을 알려 드려요';
-    case 'keywords': return '관심 있는 공지를 골라 봐요';
-    case 'calendar': return '저장한 공지의 마감을 구글 캘린더에 넣어요';
-    case 'profile': return '내 정보와 AI에게 알려 줄 내용을 적어요';
-    case 'keys': return 'AI 키를 관리해요';
-    case 'feedback': return '궁금한 점이나 바라는 점을 남겨 주세요';
-    case 'inbox': return '이 기기가 받은 알림을 다시 봐요';
-    case 'explore': return '기록한 활동이 어느 영역에 있는지 봐요';
-    case 'blocks': return '차단한 작성자를 관리해요';
-    case 'club': return '모집 알림과 내가 올린 글을 관리해요';
-    case 'clubs': return '동아리를 찾아 골라요';
-    case 'admin': return '사용자와 서버 상태를 봐요';
-    default: return '알림과 연결을 정해요';
-  }
+  return section && ['boards', 'notifications', 'canvas', 'keywords', 'calendar', 'profile', 'feedback', 'inbox', 'explore', 'blocks', 'admin', 'club', 'clubs'].includes(section) ? section : null;
 }
 
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '알림 받을 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '알림 받을 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -2010,8 +1990,10 @@ export class AppController extends Reactive {
     if (!this.authUserId) return true;
     const cached = this.storedSettings;
     if (cached?.profile && cached.ai && cached.keywords) {
-      if (this.settingsSection === 'notifications') {
-        if (cached.push && cached.devices && cached.subscriptions && cached.boardOrder) return true;
+      if (this.settingsSection === 'boards') {
+        if (cached.subscriptions && cached.boardOrder) return true;
+      } else if (this.settingsSection === 'notifications') {
+        if (cached.push && cached.devices) return true;
       } else if (this.settingsSection !== 'canvas' || (cached.push && cached.devices && cached.canvas !== undefined)) {
         return true;
       }
@@ -2461,10 +2443,10 @@ export class AppController extends Reactive {
         { name: 'boardOrder', skip: () => this.reordering, run: () => this.refreshBoardOrder(userId, epoch) },
         { name: 'savedOrder', skip: () => this.reordering, run: () => this.refreshSavedOrder(userId, epoch) },
         // 프로필 쪽을 보는 중이면 쓰던 글이 지워질 수 있고, 첫 설정 중이면 입력이 바뀔 수 있어 건너뛴다(응답이 온 뒤에도 다시 확인).
-        { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.byokBusy || !this.profile.onboardedAt || this.settingsSection === 'profile', run: async () => {
+        { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.byokBusy || !this.profile.onboardedAt || this.settingsSection === 'profile' || this.settingsSection === 'keys', run: async () => {
           const before = this.profile;
           const row = await loadProfile(client, userId);
-          if (!current() || this.byokBusy || this.profile !== before || this.settingsSection === 'profile' || !this.profile.onboardedAt || !row || JSON.stringify(row) === JSON.stringify(this.profile)) return;
+          if (!current() || this.byokBusy || this.profile !== before || this.settingsSection === 'profile' || this.settingsSection === 'keys' || !this.profile.onboardedAt || !row || JSON.stringify(row) === JSON.stringify(this.profile)) return;
           this.profile = row; this.recordSetting(userId, epoch, 'profile', row);
         } },
       ], current);
@@ -4325,7 +4307,7 @@ export class AppController extends Reactive {
 
   /** "게시판 더 고르기"를 누르면 접힌 게시판 목록을 펼치고 그 자리로 스크롤한다. 화면이 그려질 때까지 잠깐 기다린다. */
   private revealBoards(section: string | null) {
-    if (section !== 'notifications') return;
+    if (section !== 'boards') return;
     let tries = 0;
     const run = () => {
       const details = document.querySelector<HTMLDetailsElement>('details.board-more-list');

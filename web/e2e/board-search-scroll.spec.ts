@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { BOARD_CATALOG, OTHER_BOARDS } from '../src/skku-boards';
 
 test('board search keeps its position when the result list shrinks', async ({ page }) => {
-  await page.goto('/?view=settings&section=notifications&api=sample/api/v1');
+  await page.goto('/?view=settings&section=boards&api=sample/api/v1');
   await page.locator('platform-settings-screen').waitFor();
   await page.waitForLoadState('networkidle');
   await page.evaluate(({ catalog, other }) => {

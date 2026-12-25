@@ -1,0 +1,216 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// 설정 구조(2026-12-25): 받을 게시판 분리, 모집 공고 올리기 자리, 소개 글은 AI 연결, 공고만 올리는 계정의 약관·삭제.
+type AppHandle = Record<string, unknown>;
+const profile = { programs: [{ college: '경영대학', department: '경영학과' }], year: 3, semester: null, enrollmentStatus: '재학', militaryService: null,
+  onboardedAt: 'x', interests: '', wants: '', avoids: '', university3pInternshipSelected: true, university3pInternshipDone: false };
+const signedIn = { authUserId: 'account-a', authName: '홍길동', authEmail: 'a@g.skku.edu', profile, profileStatus: 'ready', onboardingDismissed: true, settingsCapped: true };
+
+const patch = (page: Page, values: AppHandle) => page.evaluate((v) => {
+  const app = document.querySelector('notice-app') as unknown as AppHandle & { requestUpdate(): void };
+  app.loadClubPosts = () => Promise.resolve();
+  Object.assign(app, v);
+  app.requestUpdate();
+}, values);
+const open = async (page: Page, query: string, values: AppHandle = signedIn) => {
+  await page.goto(`/?${query}${query ? '&' : ''}api=sample/api/v1`);
+  await page.waitForLoadState('networkidle');
+  await patch(page, values);
+};
+const form = (page: Page) => page.getByRole('dialog', { name: '모집 공고 올리기' });
+const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+/** 단추를 눌러 창을 열고 닫으면 주소·스크롤이 그대로이고 초점이 돌아온다. */
+async function openAndClose(page: Page, button: Locator, back: Locator = button) {
+  await button.scrollIntoViewIfNeeded();
+  const where = () => page.evaluate(() => [location.search, window.scrollY, ...Array.from(document.querySelectorAll('.list-pane, .sidebar'), (el) => el.scrollTop)]);
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44 - 4);
+  await button.focus();
+  const before = await where();
+  await button.click();
+  await expect(form(page)).toBeVisible();
+  await noOverflow(page);
+  await page.keyboard.press('Escape');
+  await expect(form(page)).toHaveCount(0);
+  await expect(back).toBeFocused();
+  expect(await where()).toEqual(before);
+}
+
+for (const width of [360, 412, 1440]) {
+  test(`모집 공고 올리기는 설정 첫 화면과 동아리·학회 설정에서 한 번에 열린다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, 'view=settings');
+    const screen = page.locator('platform-settings-screen');
+    const home = screen.getByRole('region', { name: '동아리·학회' }).getByRole('button', { name: '모집 공고 올리기' });
+    expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await openAndClose(page, home);
+    await screen.getByRole('link', { name: '동아리·학회 설정' }).click();
+    const inside = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('button', { name: '모집 공고 올리기' });
+    expect((await inside.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await openAndClose(page, inside);
+    await noOverflow(page);
+  });
+}
+
+test('PC 왼쪽 메뉴: 설정 바로 위의 "모집 공고 올리기"는 어느 탭에서나 창을 열고 선택 표시가 남지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await open(page, '');
+  const foot = page.locator('.side-foot');
+  await expect(foot.getByRole('button')).toHaveText(['모집 공고 올리기', '설정']);
+  const post = foot.getByRole('button', { name: '모집 공고 올리기' });
+  await openAndClose(page, post);
+  await expect(post).toHaveAttribute('aria-current', 'false');
+  // 낮은 화면에서도 설정은 잘리지 않는다.
+  await expect(foot.getByRole('button', { name: '설정' })).toBeInViewport({ ratio: 1 });
+});
+
+test('좁은 PC의 서랍 메뉴에서 열면 서랍이 닫히고, 창을 닫으면 메뉴 단추로 돌아온다', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await open(page, '');
+  const menu = page.getByRole('button', { name: '메뉴 열기' });
+  await menu.click();
+  await page.locator('.side-foot').getByRole('button', { name: '모집 공고 올리기' }).click();
+  await expect(form(page)).toBeVisible();
+  await noOverflow(page);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('로그인 전의 "모집 공고 올리기"는 올리기용 로그인으로 이어진다', async ({ page }) => {
+  await open(page, 'view=settings', {});
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as AppHandle;
+    app.signIn = (forPost?: boolean) => { (window as unknown as { signIns: unknown[] }).signIns = [forPost]; return Promise.resolve(); };
+  });
+  await page.locator('platform-settings-screen').getByRole('button', { name: '모집 공고 올리기' }).click();
+  expect(await page.evaluate(() => (window as unknown as { signIns: unknown[] }).signIns)).toEqual([true]);
+  await expect(form(page)).toHaveCount(0);
+});
+
+test('받을 게시판은 따로 있는 쪽이고, 알림 쪽의 옛 주소에서도 한 번에 간다', async ({ page }) => {
+  await open(page, 'view=settings&section=notifications');
+  const screen = page.locator('platform-settings-screen');
+  await expect(page.getByRole('heading', { name: '알림', level: 1 })).toBeVisible();
+  await expect(screen.getByRole('region', { name: '받을 게시판' }).locator('.order-list')).toHaveCount(0);
+  await screen.getByRole('link', { name: '받을 게시판' }).click();
+  await expect(page).toHaveURL(/section=boards/);
+  await expect(page.getByRole('heading', { name: '받을 게시판', level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/section=notifications/);
+  await open(page, 'view=settings&section=boards');
+  await expect(page.getByRole('heading', { name: '받을 게시판', level: 1 })).toBeVisible();
+});
+
+test('연합 동아리 알림 줄은 연합을 받을 때만 알림 쪽에도 있고 같은 값이다', async ({ page }) => {
+  await open(page, 'view=settings&section=notifications', { ...signedIn, subscriptions: ['club-campus'], clubNotify: {} });
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { sources: { id: string }[]; requestUpdate(): void };
+    app.sources = [...app.sources, ...['club-campus', 'club-federation'].map((id) => ({ id, name: id, club: true }))];
+    app.requestUpdate();
+  });
+  const screen = page.locator('platform-settings-screen');
+  const federation = screen.getByRole('switch', { name: '연합 동아리 모집 알림' });
+  await expect(screen.getByRole('switch', { name: '동아리·학회 모집 알림' })).toBeVisible();
+  await expect(federation).toHaveCount(0);
+  await patch(page, { subscriptions: ['club-campus', 'club-federation'], clubNotify: { 'club-federation': true } });
+  await expect(federation).toBeChecked();
+});
+
+test('소개 글은 AI 연결에 있다: 키도 글도 없으면 한 줄, 쓴 글은 키가 없어도 고치고 지울 수 있다', async ({ page }) => {
+  await open(page, 'view=settings&section=profile');
+  await expect(page.locator('platform-settings-screen').getByRole('textbox', { name: '관심 분야' })).toHaveCount(0);
+  const byok = { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] };
+  await open(page, 'view=settings&keys=1', { ...signedIn, ...byok });
+  const screen = page.locator('platform-settings-screen');
+  const about = screen.getByRole('region', { name: '나를 소개해요 (선택)' });
+  await expect(about).toContainText('AI 키를 연결하면 나를 소개하는 글을 적을 수 있어요');
+  await expect(about.getByRole('textbox')).toHaveCount(0);
+  await patch(page, { profile: { ...profile, interests: '데이터 분석' } });
+  const interests = about.getByRole('textbox', { name: '관심 분야' });
+  await expect(interests).toHaveValue('데이터 분석');
+  await expect(about).toContainText('AI 키를 연결하면 그 업체로 보내요');
+  await interests.fill('');
+  await expect(about.getByRole('button', { name: '저장하기' })).toBeEnabled();
+  // 같은 내용을 다시 읽어 와도 쓰던 글은 그대로다.
+  await interests.fill('쓰던 글');
+  await patch(page, { profile: { ...profile, interests: '데이터 분석' } });
+  await expect(interests).toHaveValue('쓰던 글');
+  const key = (provider: string) => ({ provider, keyHint: 'abcd', model: 'm', disabled: false, lastError: null, usedToday: 0 });
+  await patch(page, { aiKeys: [key('groq')] });
+  await expect(about).toContainText('Groq로 보내요');
+  await expect(about).not.toContainText('Google');
+  await patch(page, { byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 } });
+  await expect(about).toContainText('Google·Groq로 보내요');
+});
+
+for (const width of [360, 412]) {
+  test(`공고만 올리는 계정의 화면에도 약관, 처리방침, 계정 삭제가 있다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?api=sample/api/v1');
+    await page.locator('notice-rows-screen a.row').first().waitFor();
+    await page.evaluate(() => sessionStorage.setItem('club-post-intent', JSON.stringify({ at: Date.now() })));
+    await patch(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: false });
+    await expect(form(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    const terms = page.getByRole('link', { name: '이용약관' }), privacy = page.getByRole('link', { name: '개인정보 처리방침' });
+    await expect(terms).toHaveAttribute('href', './terms.html');
+    await expect(privacy).toHaveAttribute('href', './privacy.html');
+    const remove = page.getByRole('button', { name: '계정 삭제' });
+    for (const target of [terms, privacy, remove]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await remove.click();
+    await expect(page.getByRole('dialog', { name: '계정을 삭제할까요?' })).toBeVisible();
+    await noOverflow(page);
+  });
+}
+
+/** 확인창은 처음 누른 자리에 "삭제하기"를 두지 않고, 닫기·Esc·바깥·뒤로 가기로 닫히며 삭제 중에는 닫히지 않는다. */
+for (const width of [360, 412, 1440]) {
+  for (const where of ['설정', '공고만 올리는 화면'] as const) {
+    test(`계정 삭제 확인창 (${where}, ${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 720 ? 700 : 800 });
+      if (where === '설정') await open(page, 'view=settings');
+      else {
+        await page.goto('/?api=sample/api/v1');
+        await page.locator('notice-rows-screen a.row').first().waitFor();
+        await page.evaluate(() => sessionStorage.setItem('club-post-intent', JSON.stringify({ at: Date.now() })));
+        await patch(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: false });
+        await page.keyboard.press('Escape');
+      }
+      await page.evaluate(() => {
+        const app = document.querySelector('notice-app') as unknown as AppHandle & { requestUpdate(): void };
+        const w = window as unknown as { removed: number }; w.removed = 0;
+        app.deleteAccount = () => { w.removed += 1; app.accountBusy = true; app.requestUpdate(); return Promise.resolve(); };
+      });
+      const removed = () => page.evaluate(() => (window as unknown as { removed: number }).removed);
+      const link = page.getByRole('button', { name: '계정 삭제' }), sheet = page.getByRole('dialog', { name: '계정을 삭제할까요?' });
+      await link.scrollIntoViewIfNeeded();
+      const url = page.url();
+      const at = (await link.boundingBox())!;
+      // 같은 자리를 두 번 눌러도 삭제되지 않는다.
+      await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
+      expect(await removed()).toBe(0);
+      if (!await sheet.count()) await link.click();
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(300);   // 올라오는 동작이 끝난 뒤의 자리를 잰다
+      const close = sheet.getByRole('button', { name: '닫기' }), confirm = sheet.locator('button.danger');
+      const left = (await close.boundingBox())!, right = (await confirm.boundingBox())!;
+      expect(left.x).toBeLessThan(right.x);
+      expect(Math.abs(left.width - right.width)).toBeLessThanOrEqual(1);
+      expect(left.height).toBeGreaterThanOrEqual(44);
+      expect(right.x >= at.x + at.width || right.x + right.width <= at.x || right.y >= at.y + at.height || right.y + right.height <= at.y).toBe(true);
+      await noOverflow(page);
+      const closedBack = async () => { await expect(sheet).toHaveCount(0); await expect(link).toBeFocused(); expect(page.url()).toBe(url); };
+      await close.click(); await closedBack();
+      await link.click(); await page.keyboard.press('Escape'); await closedBack();
+      await link.click(); await page.mouse.click(5, 5); await closedBack();
+      await link.click(); await expect(sheet).toBeVisible(); await page.goBack(); await closedBack();
+      await link.click(); await confirm.click(); await confirm.click({ force: true });
+      expect(await removed()).toBe(1);
+      await page.keyboard.press('Escape'); await page.mouse.click(5, 5);
+      await expect(sheet).toBeVisible();
+      await page.goBack();
+      await expect(sheet).toBeVisible();
+    });
+  }
+}

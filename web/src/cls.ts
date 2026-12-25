@@ -20,7 +20,7 @@ export const CHIPS = 'chips mt-[4px] mb-0 mx-[calc(-1*var(--gutter))] flex gap-[
 export const CHIP = 'chip [@media(hover:hover)]:[&:hover:not([aria-pressed=true])]:bg-hover active:[&:not([aria-pressed=true])]:bg-hover relative min-h-[36px] flex-none rounded-pill border border-line bg-surface px-[14px] py-0 text-[14px] font-medium text-ink-2 before:absolute before:inset-x-0 before:inset-y-[-4px] before:content-[\'\'] aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-bg [.setting-control_&[aria-pressed=true]]:border-line [.setting-control_&[aria-pressed=true]]:bg-sunken [.setting-control_&[aria-pressed=true]]:font-semibold [.setting-control_&[aria-pressed=true]]:text-ink [.setting-control_&[aria-pressed=false]]:text-ink-3 [.setting-control_&[aria-pressed=false]]:line-through';
 export const CHIP_ADD = 'chip-add [@media(hover:hover)]:hover:bg-hover active:bg-hover relative inline-flex min-h-[36px] flex-none items-center gap-[4px] rounded-pill border border-line bg-transparent py-0 pr-[14px] pl-[10px] text-[14px] font-medium text-ink-2 before:absolute before:inset-x-0 before:inset-y-[-4px] before:content-[\'\'] [&_.i]:size-[18px]';
 /** 켜고 끄는 줄과 스위치. 켜짐은 aria-checked가 정한다. */
-export const SWITCH_ROW = 'switch-row group/sw [@media(hover:hover)]:hover:enabled:bg-hover active:enabled:bg-hover flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 border-t border-line bg-transparent px-0 py-[6px] text-left text-ink disabled:opacity-[0.55] [.setting-control>&:first-child]:border-t-0 [.box>&:first-child]:border-t-0';
+export const SWITCH_ROW = 'switch-row group/sw [@media(hover:hover)]:hover:enabled:bg-hover active:enabled:bg-hover flex min-h-[52px] w-full items-center justify-between gap-[12px] border-0 border-t border-line bg-transparent px-0 py-[6px] has-[.switch-note]:py-[12px] text-left text-ink disabled:opacity-[0.55] [.setting-control>&:first-child]:border-t-0 [.box>&:first-child]:border-t-0';
 export const SWITCH_ONLY = 'switch-row switch-only group/sw [@media(hover:hover)]:hover:enabled:bg-hover active:enabled:bg-hover flex min-h-[44px] w-auto flex-none items-center justify-between gap-[12px] border-0 bg-transparent p-0 ml-auto text-left text-ink disabled:opacity-[0.55]';
 export const SWITCH = 'switch relative h-[28px] w-[46px] flex-none rounded-pill border border-ink-2 bg-[color-mix(in_oklch,var(--text-3)_16%,var(--surface))] [transition:background_.15s,border-color_.15s] group-aria-checked/sw:border-accent group-aria-checked/sw:bg-accent after:absolute after:top-[2px] after:left-[2px] after:size-[22px] after:rounded-[50%] after:bg-[light-dark(var(--surface),var(--text-2))] group-aria-checked/sw:after:bg-surface after:content-[\'\'] after:[box-shadow:0_1px_2px_oklch(0.2_0.02_var(--h)/0.25)] after:[transition:transform_.15s] group-aria-checked/sw:after:[transform:translateX(18px)] motion-reduce:[transition:none] motion-reduce:after:[transition:none]';
 export const BADGE = 'badge rounded-pill bg-sunken px-[8px] py-[1px] text-[12px] font-semibold text-ink-2';
@@ -35,7 +35,8 @@ export const BADGE_COUNT = 'badge inline-flex h-[18px] min-w-[18px] items-center
 
 /** 같은 폭으로 나누는 세그먼트. 열 수는 쓰는 화면에서 정한다. */
 const SEGMENTED = 'segmented rounded-md bg-sunken p-[3px] [align-self:flex-start]';
-export const SEGMENTED_GRID = `${SEGMENTED} grid w-full gap-[2px]`;
+// 넓은 화면에서 끝까지 늘리면 짧은 글자 사이가 멀어져 포인터가 많이 움직인다. 휴대폰만 전체 폭이다(사용자 지시 2026-12-25).
+export const SEGMENTED_GRID = `${SEGMENTED} grid w-full gap-[2px] min-[720px]:max-w-[480px]`;
 export const SEGMENTED_INLINE = `${SEGMENTED} inline-flex [&_button]:px-[14px]`;
 export const SEGMENTED_OPTION = 'min-h-[38px] rounded-[8px] border-0 bg-transparent p-0 text-[14px] font-medium text-ink-2 max-[719px]:min-h-[44px] [@media(pointer:coarse)]:min-h-[44px] [@media(hover:hover)]:[&:hover:enabled:not([aria-checked=true])]:bg-hover active:[&:enabled:not([aria-checked=true])]:bg-hover aria-checked:bg-[light-dark(var(--surface),color-mix(in_oklch,var(--line)_80%,var(--text-3)))] aria-checked:font-semibold aria-checked:text-ink aria-checked:[box-shadow:0_1px_2px_light-dark(oklch(0_0_0/0.08),transparent)]';
 
@@ -70,6 +71,8 @@ export const TEXT_BUTTON_DANGER = `${TEXT_BUTTON_BASE} py-0 text-[14px] font-sem
 export const TEXT_BUTTON_BODY = `${TEXT_BUTTON_BASE} py-[8px] text-left text-[15px] font-normal text-ink underline decoration-ink-3 underline-offset-[3px] whitespace-pre-wrap [overflow-wrap:anywhere]`;
 /** 구역·카드 안의 안내 한 줄(13px). 구역 제목(13px ink-3)보다 진하되 크지 않다. */
 export const NOTE_TEXT = 'm-0 text-[13px] leading-[19px] text-ink-2';
+/** 설정 구역 안의 안내·빈 상태·불러오는 중 한 줄. 위 구분선에서 16px, 아래 12px 띄운다. 불러오는 중과 빈 상태의 높이가 같다. */
+export const SECTION_NOTE = 'settings-lead m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]';
 /** 오류 한 줄. NOTE_TEXT에 text-danger를 더하면 NOTE_TEXT의 회색이 이겨 따로 둔다. */
 export const ERROR_TEXT = 'm-0 text-[13px] leading-[19px] text-danger';
 /** 고르는 칩(상태·인원 등 하나를 고르는 것). 고른 것은 채움이 아니라 중립 면+굵기+체크다. aria-checked로 정한다. */

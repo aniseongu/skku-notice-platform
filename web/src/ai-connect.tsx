@@ -9,10 +9,6 @@ type Id = 'groq' | 'gemini';
 /** 처음 보는 사람에게 권하는 순서. 연결 상태가 바뀌어도 자리는 그대로 둔다. */
 const ORDER: readonly Id[] = ['gemini', 'groq'];
 const NAME: Record<Id, string> = { groq: 'Groq', gemini: 'Gemini' };
-const BLURB: Record<Id, string> = {
-  groq: '빠르게 답해요',
-  gemini: '공지 요약과 번역에 써요',
-};
 const GUIDE: Record<Id, { url: string; placeholder: string; steps: string[] }> = {
   groq: { url: PROVIDER_GUIDE.groq.url, placeholder: '키를 붙여 넣어 주세요', steps: PROVIDER_GUIDE.groq.steps },
   gemini: {
@@ -47,13 +43,13 @@ export function AiRows({ byok, alignEnd = false }: { byok?: Byok; alignEnd?: boo
     {ORDER.map((id) => {
       const name = `${NAME[id]} 키`;
       if (id === 'gemini') {
-        return <SecretRow key={id} name={name} help={BLURB[id]} placeholder={GUIDE[id].placeholder} status={byok.status} loading={byok.loading} busy={byok.busy}
+        return <SecretRow key={id} name={name} placeholder={GUIDE[id].placeholder} status={byok.status} loading={byok.loading} busy={byok.busy}
           error={byok.error} alignEnd={alignEnd} labels={LABELS} guide={null} valid={looksLikeAiKey}
           removable={!byok.status || canRemoveKey(byok.status, usable)}
           onRegister={byok.register} onRemove={byok.remove} />;
       }
       const status = ai.keys.find((key) => key.provider === id) ?? null;
-      return <SecretRow key={id} name={name} help={BLURB[id]} placeholder={GUIDE[id].placeholder} status={status} loading={byok.loading} busy={ai.busy}
+      return <SecretRow key={id} name={name} placeholder={GUIDE[id].placeholder} status={status} loading={byok.loading} busy={ai.busy}
         error={last === id ? ai.error : ''} alignEnd={alignEnd} labels={LABELS} guide={null} valid={looksLikeAiKey}
         removable={!status || canRemoveKey(status, usable)}
         onRegister={(key) => { setLast(id); ai.register(id as AiProvider, key); }} onRemove={() => { setLast(id); ai.remove(id as AiProvider); }} />;

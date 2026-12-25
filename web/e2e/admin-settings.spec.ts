@@ -854,7 +854,7 @@ async function sampleReload(page: Page, path: string, ready: () => Promise<unkno
     w.__frames = [];
     const tick = () => {
       const h1 = Array.from(document.querySelectorAll('h1')).map((el) => (el.textContent ?? '').trim()).join('|');
-      const home = (document.querySelector('notice-app')?.textContent ?? '').includes('받을 게시판과 이 기기 알림');
+      const home = (document.querySelector('notice-app')?.textContent ?? '').includes('내 설정');
       const blank = h1.includes('관리자') && !document.querySelector('[role=radio],[aria-busy=true]');
       if ((home || blank) && !(w as unknown as { __dump?: string }).__dump) (w as unknown as { __dump?: string }).__dump = (document.querySelector('notice-app')?.textContent ?? '').slice(0, 300);
       w.__frames.push(`${location.search}#${h1}#${home ? 'home' : blank ? 'blank' : ''}`);
@@ -1110,7 +1110,7 @@ test('applying the update on settings > admin reopens the same admin screen with
     const tick = () => {
       const text = document.querySelector('notice-app')?.textContent ?? '';
       const h1 = Array.from(document.querySelectorAll('h1')).map((el) => (el.textContent ?? '').trim()).join('|');
-      const home = text.includes('받을 게시판과 이 기기 알림');
+      const home = text.includes('내 설정');
       const blank = h1.includes('관리자') && !document.querySelector('[role=radio],[aria-busy=true]');
       const err = text.includes('확인하지 못했어요');
       w.__frames.push(`${location.search}#${h1}#${home ? 'home' : blank ? 'blank' : err ? 'error' : ''}`);

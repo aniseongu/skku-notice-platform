@@ -50,11 +50,11 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
 }
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
-// 설정 › 동아리·학회 › 관심 동아리. 주입한 상태가 남도록 화면을 새로 열지 않고 눌러서 간다.
+// 설정 › 동아리·학회 › 알림 받을 동아리. 주입한 상태가 남도록 화면을 새로 열지 않고 눌러서 간다.
 const toDirectory = async (page: Page) => {
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /^동아리·학회/ }).click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /동아리 고르기/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
   await expect(page.locator('.club-group').first()).toBeVisible();
@@ -376,7 +376,7 @@ test('화면을 나갔다 오면 검색어를 비우고, 상세 창을 닫으면
   await expect(box).toHaveValue('');
   await box.fill('검도');
   await page.goBack();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /동아리 고르기/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^알림 받을 동아리/ }).click();
   await expect(box).toHaveValue('');
 });
 
