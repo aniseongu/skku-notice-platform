@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clubPlace } from '../src/club-kinds.ts';
-import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink, mergeSameName } from '../src/club-directory-model.ts';
+import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink, mergeSameName, groupClubs } from '../src/club-directory-model.ts';
 
 test('공식 채널 링크는 종류별 호스트와 경로 모양만 연다', () => {
   assert.equal(safeClubLink('instagram', 'https://www.instagram.com/skku_club/'), 'https://www.instagram.com/skku_club/');
@@ -28,10 +28,19 @@ test('소개는 운영진 글이 먼저이고 검색은 이름·소속·소개�
   assert.equal(clubSummary({ summary: '학교 소개', op_summary: '운영진 소개' }), '운영진 소개');
   assert.equal(clubSummary({ summary: '학교 소개', op_summary: null }), '학교 소개');
   const row = { id: 1, name: '코딩 동아리', kind: 'central', campus: '자과', org: null, summary: '알고리즘 스터디', links: [], op_summary: null, op_links: [] };
-  assert.ok(matchClub(row, '알고리즘', 'all'));
-  assert.ok(matchClub(row, '', 'central'));
-  assert.ok(!matchClub(row, '', 'academic'));
-  assert.ok(!matchClub(row, '요리', 'all'));
+  assert.ok(matchClub(row, '알고리즘'));
+  assert.ok(matchClub(row, ''));
+  assert.ok(matchClub({ ...row, org: '기계공학부' }, '기계'));
+  assert.ok(!matchClub(row, '요리'));
+});
+
+test('묶음은 중앙(캠퍼스별)·단과대·학회·연합 순이고 빈 묶음은 없으며 단과대는 학과끼리 붙는다', () => {
+  const row = (id, kind, campus = null, org = null) => ({ id, name: `동아리${id}`, kind, campus, org, summary: '', links: [], op_summary: null, op_links: [] });
+  const groups = groupClubs([row(1, 'academic'), row(2, 'college', null, '철학과'), row(3, 'central', '자과'), row(4, 'central', '인사'),
+    row(5, 'college', null, '기계공학부'), row(6, 'college', null, '철학과'), row(7, 'central')]);
+  assert.deepEqual(groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [
+    ['중앙동아리 · 인사캠퍼스', [4]], ['중앙동아리 · 자과캠퍼스', [3]], ['중앙동아리', [7]], ['단과대 동아리', [5, 2, 6]], ['학회', [1]]]);
+  assert.deepEqual(groupClubs([row(8, 'federation')]).map((g) => g.label), ['외부 연합']);
 });
 
 test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다', () => {

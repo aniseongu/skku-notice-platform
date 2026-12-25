@@ -166,7 +166,7 @@ export function settingsSubtitle(): string {
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '관심 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '알림 받을 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -3662,7 +3662,7 @@ export class AppController extends Reactive {
   clubApi = makeClubApi(() => authClient);
   clubDir: ClubDirState = emptyClubDir();
   setClubDirQuery(query: string): void { this.clubDir = { ...this.clubDir, query }; }
-  setClubDirKind(kind: string): void { this.clubDir = { ...this.clubDir, kind }; }
+  setClubDirGroup(id: string, open: boolean): void { this.clubDir = { ...this.clubDir, groups: { ...this.clubDir.groups, [id]: open } }; }
   async loadClubDirectory(force = false): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId || this.clubDir.status === 'loading' || (this.clubDir.status === 'ready' && !force)) return;

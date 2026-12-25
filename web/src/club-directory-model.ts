@@ -14,7 +14,6 @@ export interface ClubOpen { noticeId: string; status: ClubStatus }
 
 export const CLUBS_COLUMNS = 'id, name, kind, campus, org, summary, links, op_summary, op_links';
 export const CLUB_KIND_LABEL = Object.fromEntries(CLUB_KINDS.map((kind) => [kind.id, kind.label])) as Record<ClubKind, string>;
-export const CLUB_FILTERS: readonly (readonly [string, string])[] = [['all', '전체'], ...CLUB_KINDS.map((kind) => [kind.id, kind.label] as const)];
 export const LINK_LABEL: Record<string, string> = { instagram: '인스타그램', linktree: '링크트리', homepage: '홈페이지', blog: '블로그' };
 export const STATUS_LABEL: Record<ClubStatus, string> = { open: '모집 중', closing_soon: '마감 임박', closed: '마감', upcoming: '곧 시작' };
 export const STATUS_CLASS: Record<ClubStatus, string> = { open: 'text-accent', closing_soon: 'text-soon', closed: 'text-ink-3', upcoming: 'text-ink-2' };
@@ -52,13 +51,26 @@ export function clubLinks(row: Pick<ClubRow, 'links' | 'op_links'>): { type: str
 
 export const clubSummary = (row: Pick<ClubRow, 'summary' | 'op_summary'>): string => (row.op_summary ?? row.summary ?? '').trim();
 
-export function matchClub(row: ClubRow, query: string, kind: string): boolean {
-  if (kind !== 'all' && row.kind !== kind) return false;
+export function matchClub(row: ClubRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   return !q || `${row.name} ${row.org ?? ''} ${clubSummary(row)}`.toLowerCase().includes(q);
 }
 
 export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
+
+export interface ClubGroup { id: string; label: string; rows: ClubRow[] }
+/** 동아리 고르기의 묶음: 중앙동아리(캠퍼스별) → 단과대 동아리 → 학회 → 외부 연합. 빈 묶음은 두지 않는다.
+ *  캠퍼스 값은 중앙동아리에만 있다. 단과대 동아리는 같은 단과대(학과)끼리 붙여 둔다. */
+export function groupClubs(rows: readonly ClubRow[]): ClubGroup[] {
+  return CLUB_KINDS.flatMap(({ id, label }) => {
+    const mine = rows.filter((row) => row.kind === id);
+    const groups: ClubGroup[] = id === 'central'
+      ? [...(['인사', '자과'] as const).map((campus) => ({ id: `${id}-${campus}`, label: `${label} · ${campus}캠퍼스`, rows: mine.filter((row) => row.campus === campus) })),
+        { id, label, rows: mine.filter((row) => row.campus !== '인사' && row.campus !== '자과') }]
+      : [{ id, label, rows: id === 'college' ? [...mine].sort((a, b) => (a.org ?? '').localeCompare(b.org ?? '', 'ko')) : mine }];
+    return groups.filter((group) => group.rows.length > 0);
+  });
+}
 
 /** 이름이 같은 동아리(중앙과 학과에 함께 적힌 곳)는 한 줄로 합친다. 관심 등록한 쪽이 먼저, 없으면 중앙동아리. 모집 글도 그 줄에 모은다. */
 export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open: ReadonlyMap<number, ClubOpen[]>): { clubs: ClubRow[]; open: ReadonlyMap<number, ClubOpen[]> } {
@@ -107,8 +119,10 @@ export interface ClubDirState {
   status: 'idle' | 'loading' | 'ready' | 'error';
   clubs: ClubRow[]; follows: ReadonlySet<number>; followBusy: ReadonlySet<number>; open: ReadonlyMap<number, ClubOpen[]>;
   opClubs: ReadonlySet<number>; opReady: boolean; requests: ClubOpRequest[];
-  detailId: number | null; query: string; kind: string;
+  detailId: number | null; query: string;
+  /** 동아리 고르기에서 직접 펼치거나 접은 묶음. 없으면 화면의 기본값을 따른다. */
+  groups: Readonly<Record<string, boolean>>;
 }
 export const emptyClubDir = (): ClubDirState => ({
-  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, query: '', kind: 'all',
+  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, query: '', groups: {},
 });
