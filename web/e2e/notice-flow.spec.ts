@@ -1078,15 +1078,15 @@ for (const width of [800, 1366]) test(`opening settings from the side menu highl
   const openMenu = async () => { if (width < 1080) await page.getByRole('button', { name: '메뉴 열기' }).click(); };
   await expect(sidebar.locator('.side-item[aria-current="page"]')).not.toHaveCount(0); // 목록에서는 보기 탭이 강조된다
   await openMenu();
-  await page.locator('.side-foot .side-item').click();
+  await page.locator('.side-foot .side-item', { hasText: '설정' }).click();
   await expect(page).toHaveURL(/view=settings/);
   await expect(sidebar.locator('.side-item[aria-current="page"]')).toHaveCount(1);
-  await expect(sidebar.locator('.side-foot .side-item')).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar.locator('.side-foot .side-item', { hasText: '설정' })).toHaveAttribute('aria-current', 'page');
   await openMenu();
   const board = sidebar.locator('nav.side-group').first().locator('.side-item').first();
   await board.click();
   await expect(page).not.toHaveURL(/view=settings/);
-  await expect(sidebar.locator('.side-foot .side-item')).toHaveAttribute('aria-current', 'false');
+  await expect(sidebar.locator('.side-foot .side-item', { hasText: '설정' })).toHaveAttribute('aria-current', 'false');
   await expect(sidebar.locator('.side-item[aria-current="page"]')).not.toHaveCount(0);
 });
 
@@ -1095,7 +1095,7 @@ test('sidebar keyword shortcut opened from inside settings still closes back to 
   const list = page.locator('notice-rows-screen a.row').first();
   await page.goto('/?api=sample/api/v1');
   await list.waitFor();
-  await page.locator('.side-foot .side-item').click();
+  await page.locator('.side-foot .side-item', { hasText: '설정' }).click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /알림/ }).first().click();
   await page.getByRole('button', { name: /키워드 (관리|추가)하기/ }).first().click();
   await expect(page).toHaveURL(/section=keywords/);
@@ -1108,7 +1108,7 @@ test('settings X goes up one level and leaves settings only from the first page,
   const mobile = testInfo.project.name === 'mobile';
   const screen = page.locator('platform-settings-screen');
   const list = page.locator('notice-rows-screen a.row').first();
-  const openSettings = () => (mobile ? page.getByRole('button', { name: '설정', exact: true }).click() : page.locator('.side-foot .side-item').click());
+  const openSettings = () => (mobile ? page.getByRole('button', { name: '설정', exact: true }).click() : page.locator('.side-foot .side-item', { hasText: '설정' }).click());
   // 데스크톱은 X, 모바일은 뒤로 가기 화살표가 같은 일을 한다(하위 쪽에서는 첫 쪽으로, 첫 쪽에서는 닫기).
   const up = () => (mobile ? page.getByRole('button', { name: '설정으로 돌아가기' }) : page.getByRole('button', { name: '설정으로 돌아가기' }).first());
   const close = () => page.getByRole('button', { name: '설정 닫기' }).first();
@@ -1269,6 +1269,10 @@ test('account shows an icon, name and email and leads to profile settings where 
   await expect(page).toHaveURL(/section=profile/);
   await expect(page.getByRole('heading', { name: '프로필 설정', level: 1 })).toBeVisible();
   await expect(screen.locator('.profile-hero')).toContainText('홍길동');
+  // 나를 소개하는 글은 AI 연결에 있다.
+  await page.goBack();
+  await withApp(page, { byokOn: true, byokLoading: false, byokStatus: null, aiKeys: [{ provider: 'groq', keyHint: 'abcd', model: 'm', disabled: false, lastError: null, usedToday: 0 }] });
+  await screen.getByRole('link', { name: /AI 연결/ }).click();
   // Gemini에게 알려 줄 주관식: 글자 수를 세고, 바뀐 뒤에만 저장할 수 있으며, 300자를 넘으면 막는다.
   const interests = screen.getByRole('textbox', { name: '관심 분야' });
   const save = screen.getByRole('button', { name: '저장하기' });
@@ -1303,7 +1307,7 @@ test('the side menu has no profile entry; the profile lives inside settings, and
     app.profileStatus = 'ready'; app.onboardingDismissed = true;
   });
   const screen = page.locator('platform-settings-screen');
-  const menu = () => (mobile ? page.getByRole('button', { name: '설정', exact: true }) : page.locator('.side-foot .side-item'));
+  const menu = () => (mobile ? page.getByRole('button', { name: '설정', exact: true }) : page.locator('.side-foot .side-item', { hasText: '설정' }));
   await menu().click();
   // 설정 안의 계정 줄에 아이콘과 이름, 프로필 설정이 있다.
   await expect(screen.locator('.account-row .avatar svg')).toBeVisible();
@@ -1361,10 +1365,10 @@ test('core settings tasks finish within their click budget and in the expected o
   expect((await calls(page))[0]).toEqual(['saveProfile', expect.objectContaining({ year: 3 })]);
   await page.goBack();
   await hub();
-  // 5) 게시판 하나 더 받기: 알림 → 게시판 더 보기 → 단과대 → 게시판 = 4클릭(전공 고르기와 같은 흐름). 검색하면 단과대를 건너뛴다.
+  // 5) 게시판 하나 더 받기: 받을 게시판 → 게시판 더 보기 → 단과대 → 게시판 = 4클릭(전공 고르기와 같은 흐름). 검색하면 단과대를 건너뛴다.
   await withApp(page, {});
   log.length = 0;
-  await click('알림', screen.getByRole('link', { name: /알림/ }).first());
+  await click('받을 게시판', screen.getByRole('link', { name: /받을 게시판/ }));
   await click('게시판 더 보기', screen.locator('details.board-more-list > summary'));
   await click('단과대', screen.getByRole('group', { name: '단과대와 기타 묶음 선택' }).getByRole('button').first());
   await click('게시판 추가', screen.locator('.choice-list[aria-label$=" 게시판"] button').first());
@@ -1768,7 +1772,7 @@ test('iCampus page: token → switch → summary time, each in its own section, 
   await expect(sw).toContainText('토큰을 연결하면 켤 수 있어요');
   await expect(screen.getByLabel('아이캠퍼스 토큰', { exact: true })).toBeVisible();
   await expect(screen.getByRole('group', { name: '하루 요약 시간' })).toHaveCount(0);
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['토큰', '알림']);
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['연결', '알림']);
   let clicks = 0;
   // 1) 키 입력: 형식이 맞지 않으면 저장할 수 없다. 맞으면 저장 한 번.
   const input = screen.getByLabel('아이캠퍼스 토큰', { exact: true });
@@ -1798,8 +1802,8 @@ test('iCampus page: token → switch → summary time, each in its own section, 
   await sw.click(); clicks += 1;
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   expect((await calls(page)).filter((c) => c[0] === 'mode')).toEqual([['mode', 'reminders']]);
-  // 구역은 토큰 → 알림 → 하루 요약 순으로 따로 제목이 있다.
-  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['토큰', '알림', '하루 요약']);
+  // 구역은 연결 → 알림 → 요약과 마감 순으로 따로 제목이 있다.
+  expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['연결', '알림', '요약과 마감']);
   const time = screen.getByRole('group', { name: '하루 요약 시간' });
   await expect(time.getByRole('radio', { name: '오전' })).toBeEnabled();
   await time.getByRole('radio', { name: '오전' }).click(); clicks += 1;
@@ -1936,24 +1940,23 @@ test('delete account needs two steps, says what goes away, and shows a failure w
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, deleteAccount: 'fn:delete' });
   const row = screen.locator('.delete-account');
   await expect(row).not.toContainText('되돌릴 수 없어요');                            // 평소에는 작은 글자 버튼 하나만 보인다
-  await row.getByRole('button', { name: '계정 삭제' }).click();                      // 1단계: 결과 설명과 확인 문구가 나온다
+  await row.getByRole('button', { name: '계정 삭제' }).click();                      // 1단계: 창에서 결과 설명과 확인 문구가 나온다
   expect(await calls(page)).toEqual([]);
-  const confirm = row.getByRole('group', { name: '계정을 삭제할까요?' });              // 질문이 제목이고 지워지는 것을 알려 준다
-  await expect(confirm).toContainText('계정 정보가 삭제되고');
-  await expect(confirm).toContainText('공개된 모집 글은 남으니');
-  await expect(confirm).toContainText('되돌릴 수 없어요');
-  await expect(row.getByRole('alert')).toHaveCount(0);                               // 오류가 아니므로 경고로 읽히지 않는다
-  await expect(row.getByRole('button', { name: '닫기' })).toBeFocused();              // Enter로 바로 지워지지 않게 안전한 단추에 포커스
-  const order = await confirm.getByRole('button').allTextContents();
-  expect(order).toEqual(['닫기', '삭제하기']);                                        // 안전한 단추가 왼쪽, 실행이 오른쪽
-  await row.getByRole('button', { name: '닫기' }).click();                            // 닫으면 아무 일도 없고 포커스가 돌아온다
+  const confirm = page.getByRole('dialog', { name: '계정을 삭제할까요?' });             // 질문이 제목이고 지워지는 것을 알려 준다
+  await expect(confirm).toContainText('계정 정보는 지워지고 되돌릴 수 없어요');
+  await expect(confirm).toContainText('공개한 모집 글은 사진 없이 남으니');
+  await expect(confirm.getByRole('alert')).toHaveCount(0);                           // 오류가 아니므로 경고로 읽히지 않는다
+  await expect(confirm.getByRole('button', { name: '닫기' })).toBeFocused();          // Enter로 바로 지워지지 않게 안전한 단추에 포커스
+  expect(await confirm.getByRole('button').allTextContents()).toEqual(['닫기', '삭제하기']);   // 안전한 단추가 왼쪽, 실행이 오른쪽
+  await confirm.getByRole('button', { name: '닫기' }).click();                        // 닫으면 아무 일도 없고 포커스가 돌아온다
+  await expect(confirm).toHaveCount(0);
   await expect(row.getByRole('button', { name: '계정 삭제' })).toBeFocused();
   expect(await calls(page)).toEqual([]);
   await row.getByRole('button', { name: '계정 삭제' }).click();
-  await row.getByRole('button', { name: '삭제하기' }).click();                      // 2단계: 실제로 지운다
+  await confirm.getByRole('button', { name: '삭제하기' }).click();                    // 2단계: 실제로 지운다
   expect(await calls(page)).toEqual([['delete']]);
   await withApp(page, { accountError: '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.' });
-  await expect(row.getByRole('alert').last()).toContainText('다시 눌러 주세요');
+  await expect(confirm.getByRole('alert')).toContainText('다시 눌러 주세요');            // 실패 문구는 창 안에
 });
 
 test('software original major is asked for the admission year and the internship status, and the detail shows the two tracks as one colored line each', async ({ page }) => {
@@ -2134,8 +2137,8 @@ for (const width of [412, 1440]) {
     const card = screen.locator('.order-list li').first();
     await expect(card).toBeVisible();
     // 제목 아래 구분선과 첫 게시판 칸 사이가 붙지 않는다(설명 줄 없이도 위 여백이 있다).
-    const gap = await screen.evaluate((root) => root.querySelector('section:has(#s-boards) .order-list li')!.getBoundingClientRect().top - root.querySelector('section:has(#s-boards) .box')!.getBoundingClientRect().top);
-    expect(gap).toBeGreaterThanOrEqual(14);
+    const headGap = await screen.evaluate((root) => root.querySelector('section:has(#s-boards) .order-list li')!.getBoundingClientRect().top - root.querySelector('section:has(#s-boards) .box')!.getBoundingClientRect().top);
+    expect(headGap).toBeGreaterThanOrEqual(14);
     const controls = [screen.locator('.board-more-list summary svg'), screen.getByRole('button', { name: '순서 바꾸기' })];
     // On desktop request actions align right; on phones they follow the other left-aligned settings actions.
     if (width >= 720) controls.push(screen.getByRole('button', { name: '추가 요청', exact: true }));
@@ -2166,7 +2169,7 @@ test('board order: edit mode shows drag handles only, the keyboard can lift, mov
     const app = document.querySelector('notice-app') as unknown as Record<string, any>;
     app.authUserId = 'account-a'; app.profileStatus = 'ready'; app.profile = { ...app.profile, programs: [{ college: '경영대학', department: '경영학과' }], year: 3, enrollmentStatus: '재학', university3pInternshipSelected: true, university3pInternshipDone: false, onboardedAt: 'x' };
     app.subscriptions = app.sources.filter((s: { external?: boolean }) => !s.external).slice(0, 3).map((s: { id: string }) => s.id);
-    app.openSettings('notifications');
+    app.openSettings('boards');
   });
   const screen = page.locator('platform-settings-screen');
   const names = () => screen.locator('.order-list li .order-name').allInnerTexts();

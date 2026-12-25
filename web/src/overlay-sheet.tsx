@@ -13,11 +13,16 @@ function isBackdrop(event: MouseEvent<HTMLDialogElement>): boolean {
     && (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom);
 }
 
-export function OverlaySheet({ title, trigger, tall = false, descriptionId, onClose, children }: {
+// 되돌릴 수 없는 확인창은 PC에서 화면 가운데에 둔다(휴대폰은 다른 창과 같은 아래 시트).
+const CENTERED = 'min-[720px]:inset-0! min-[720px]:m-auto! min-[720px]:h-fit';
+
+export function OverlaySheet({ title, trigger, tall = false, centered = false, descriptionId, onClose, children }: {
   title: string;
   trigger?: RefObject<HTMLButtonElement | null>;
   /** 긴 양식(trigger와 함께). */
   tall?: boolean;
+  /** PC에서 가운데 작은 창(trigger 없이). */
+  centered?: boolean;
   descriptionId?: string;
   onClose: () => void;
   children: ReactNode;
@@ -58,7 +63,7 @@ export function OverlaySheet({ title, trigger, tall = false, descriptionId, onCl
     };
   }, [trigger]);
 
-  return <dialog ref={ref} className={`${trigger ? tall ? TALL_SHEET : ANCHORED_SHEET : ENTRY_SHEET} ${BOTTOM_SHEET_MOTION} m-0 w-full max-w-none overscroll-contain text-ink backdrop:bg-[oklch(0.15_0.01_var(--h)/0.4)]`}
+  return <dialog ref={ref} className={`${trigger ? tall ? TALL_SHEET : ANCHORED_SHEET : ENTRY_SHEET} ${centered ? CENTERED : ''} ${BOTTOM_SHEET_MOTION} m-0 w-full max-w-none overscroll-contain text-ink backdrop:bg-[oklch(0.15_0.01_var(--h)/0.4)]`}
     aria-labelledby={headingId} aria-describedby={descriptionId}
     onClose={trigger ? (event) => { if (!event.currentTarget.open) onClose(); } : undefined}
     onCancel={trigger ? undefined : (event) => { event.preventDefault(); onClose(); }}

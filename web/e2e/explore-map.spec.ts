@@ -30,7 +30,7 @@ test('settings opens at home after visiting the explore map', async ({ page }, i
   await page.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page).toHaveURL(/\?view=settings$/);
   await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '계정' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '계정' })).toBeVisible();
   await page.getByRole('button', { name: '설정 닫기' }).click();
   await expect(page).toHaveURL(/\?tab=saved$/);
 });

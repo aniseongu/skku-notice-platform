@@ -1189,7 +1189,7 @@ function Feedback({ model }: { model: SettingsModel }) {
 }
 
 
-/** 설정 › 동아리·학회: 볼 글 → 알림 → 관심 동아리 → 내가 올린 글. */
+/** 설정 › 동아리·학회: 볼 글 → 알림(알림 받을 동아리 포함) → 내가 올린 글. */
 function ClubSettings({ model }: { model: SettingsModel }) {
   const app = model.clubDirectory;
   const clubs = model.clubBoards;
@@ -1202,14 +1202,14 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       {clubs?.hasFederation ? <Section id="s-club-view" title="볼 글">
         <SwitchRow label="외부 연합 동아리 받기" description="학교 밖 단체예요. 종교·정치 단체도 있어요" checked={clubs.federation} disabled={model.loading} onChange={clubs.setFederation} />
       </Section> : null}
-      {clubs ? <Section id="s-club-notify" title="알림"><ClubNotifyRows model={model} /></Section> : null}
-      <Section id="s-club-follows" title="관심 동아리">
-        <SettingsLink model={model} label="동아리 고르기" help={followCount ? `${followCount}곳` : undefined} section="clubs" />
+      <Section id="s-club-notify" title="알림">
+        {clubs ? <ClubNotifyRows model={model} /> : null}
+        <SettingsLink model={model} label="알림 받을 동아리" help={followCount ? `${followCount}곳` : undefined} section="clubs" />
       </Section>
       {app ? <Section id="s-club-posts" title="내가 올린 글">
         {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
         {model.postClub ? <button type="button" className={`${GHOST_BUTTON} mt-[8px] inline-flex w-full items-center justify-center gap-[8px] [&_.i]:size-[18px]`} onClick={model.postClub}><Icon name="write" />모집 공고 올리기</button> : null}
-        <MyClubPosts app={app} />
+        <div className="py-[8px]"><MyClubPosts app={app} /></div>
       </Section> : null}
     </>}
   </div>;

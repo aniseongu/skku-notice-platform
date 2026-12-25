@@ -104,6 +104,11 @@ test('받을 게시판은 따로 있는 쪽이고, 알림 쪽의 옛 주소에�
 
 test('연합 동아리 알림 줄은 연합을 받을 때만 알림 쪽에도 있고 같은 값이다', async ({ page }) => {
   await open(page, 'view=settings&section=notifications', { ...signedIn, subscriptions: ['club-campus'], clubNotify: {} });
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { sources: { id: string }[]; requestUpdate(): void };
+    app.sources = [...app.sources, ...['club-campus', 'club-federation'].map((id) => ({ id, name: id, club: true }))];
+    app.requestUpdate();
+  });
   const screen = page.locator('platform-settings-screen');
   const federation = screen.getByRole('switch', { name: '연합 동아리 모집 알림' });
   await expect(screen.getByRole('switch', { name: '동아리·학회 모집 알림' })).toBeVisible();
@@ -116,7 +121,7 @@ test('소개 글은 AI 연결에 있다: 키도 글도 없으면 한 줄, 쓴 �
   await open(page, 'view=settings&section=profile');
   await expect(page.locator('platform-settings-screen').getByRole('textbox', { name: '관심 분야' })).toHaveCount(0);
   const byok = { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] };
-  await open(page, 'view=settings&keys=1', { ...signedIn, ...byok, saveProfile: () => Promise.resolve() });
+  await open(page, 'view=settings&keys=1', { ...signedIn, ...byok });
   const screen = page.locator('platform-settings-screen');
   const about = screen.getByRole('region', { name: '나를 소개해요 (선택)' });
   await expect(about).toContainText('AI 키를 연결하면 나를 소개하는 글을 적을 수 있어요');
@@ -154,7 +159,58 @@ for (const width of [360, 412]) {
     const remove = page.getByRole('button', { name: '계정 삭제' });
     for (const target of [terms, privacy, remove]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await remove.click();
-    await expect(page.getByRole('group', { name: '계정을 삭제할까요?' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '계정을 삭제할까요?' })).toBeVisible();
     await noOverflow(page);
   });
+}
+
+/** 확인창은 처음 누른 자리에 "삭제하기"를 두지 않고, 닫기·Esc·바깥·뒤로 가기로 닫히며 삭제 중에는 닫히지 않는다. */
+for (const width of [360, 412, 1440]) {
+  for (const where of ['설정', '공고만 올리는 화면'] as const) {
+    test(`계정 삭제 확인창 (${where}, ${width}px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 720 ? 700 : 800 });
+      if (where === '설정') await open(page, 'view=settings');
+      else {
+        await page.goto('/?api=sample/api/v1');
+        await page.locator('notice-rows-screen a.row').first().waitFor();
+        await page.evaluate(() => sessionStorage.setItem('club-post-intent', JSON.stringify({ at: Date.now() })));
+        await patch(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: false });
+        await page.keyboard.press('Escape');
+      }
+      await page.evaluate(() => {
+        const app = document.querySelector('notice-app') as unknown as AppHandle & { requestUpdate(): void };
+        const w = window as unknown as { removed: number }; w.removed = 0;
+        app.deleteAccount = () => { w.removed += 1; app.accountBusy = true; app.requestUpdate(); return Promise.resolve(); };
+      });
+      const removed = () => page.evaluate(() => (window as unknown as { removed: number }).removed);
+      const link = page.getByRole('button', { name: '계정 삭제' }), sheet = page.getByRole('dialog', { name: '계정을 삭제할까요?' });
+      await link.scrollIntoViewIfNeeded();
+      const url = page.url();
+      const at = (await link.boundingBox())!;
+      // 같은 자리를 두 번 눌러도 삭제되지 않는다.
+      await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
+      expect(await removed()).toBe(0);
+      if (!await sheet.count()) await link.click();
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(300);   // 올라오는 동작이 끝난 뒤의 자리를 잰다
+      const close = sheet.getByRole('button', { name: '닫기' }), confirm = sheet.locator('button.danger');
+      const left = (await close.boundingBox())!, right = (await confirm.boundingBox())!;
+      expect(left.x).toBeLessThan(right.x);
+      expect(Math.abs(left.width - right.width)).toBeLessThanOrEqual(1);
+      expect(left.height).toBeGreaterThanOrEqual(44);
+      expect(right.x >= at.x + at.width || right.x + right.width <= at.x || right.y >= at.y + at.height || right.y + right.height <= at.y).toBe(true);
+      await noOverflow(page);
+      const closedBack = async () => { await expect(sheet).toHaveCount(0); await expect(link).toBeFocused(); expect(page.url()).toBe(url); };
+      await close.click(); await closedBack();
+      await link.click(); await page.keyboard.press('Escape'); await closedBack();
+      await link.click(); await page.mouse.click(5, 5); await closedBack();
+      await link.click(); await expect(sheet).toBeVisible(); await page.goBack(); await closedBack();
+      await link.click(); await confirm.click(); await confirm.click({ force: true });
+      expect(await removed()).toBe(1);
+      await page.keyboard.press('Escape'); await page.mouse.click(5, 5);
+      await expect(sheet).toBeVisible();
+      await page.goBack();
+      await expect(sheet).toBeVisible();
+    });
+  }
 }
