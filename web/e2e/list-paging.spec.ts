@@ -24,7 +24,7 @@ const tabButton = (page: Page, name: string) => phone(page) ? page.locator('nav.
 test('30 rows, then more below without moving what was on screen', async ({ page }) => {
   await open(page);
   await expect(rows(page)).toHaveCount(30);
-  await expect(more(page)).toHaveText('더 보기40개 남음');
+  await expect(more(page)).toHaveText('더 보기40건 남음');
   await more(page).scrollIntoViewIfNeeded();
   const top = () => rows(page).nth(29).evaluate((row) => row.getBoundingClientRect().top);
   const before = await top();
@@ -78,9 +78,9 @@ test('coming back from a notice and reloading keep the opened rows and the posit
 test('select all says it covers the rows that are not drawn yet', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: '선택', exact: true }).click();
-  await expect(page.locator('.select-all')).toContainText('전체 70개 선택');
+  await expect(page.locator('.select-all')).toContainText('전체 70건 선택');
   await page.locator('.select-all input').check();
-  await expect(page.locator('.select-all')).toContainText('70개 선택됨');
+  await expect(page.locator('.select-all')).toContainText('70건 선택됨');
   await more(page).click();
   await expect(rows(page)).toHaveCount(60);
   await expect(page.locator('.selection-check input:checked')).toHaveCount(60);
@@ -95,18 +95,47 @@ test('the keyboard walks past the 30th row into the next ones', async ({ page })
   await expect(rows(page).nth(31)).toBeInViewport();
 });
 
-test('after more, j and k go on from the newly focused row, not the old selection', async ({ page }) => {
+/** 강조된 줄과 초점이 있는 줄이 같은 한 줄인지, Enter가 그 줄의 원문을 여는지 본다. */
+async function onlyRow(page: Page, index: number) {
+  await expect(rows(page).nth(index)).toHaveAttribute('aria-current', 'true');
+  await expect(rows(page).nth(index)).toBeFocused();
+  await expect(page.locator('a.row[aria-current="true"]')).toHaveCount(1);
+}
+const openedByEnter = async (page: Page) => {
+  await page.evaluate(() => { (window as any).opened = []; window.open = ((url: string) => { (window as any).opened.push(url); return null; }) as typeof window.open; });
+  await page.keyboard.press('Enter');
+  return page.evaluate(() => (window as any).opened as string[]);
+};
+
+test('after more, the first j picks the focused row and focus follows j and k', async ({ page }) => {
   test.skip(phone(page), '키보드 이동은 PC');
   await open(page);
-  await rows(page).first().click();
-  await more(page).click();
+  await more(page).focus();
+  await page.keyboard.press('Enter');
   await expect(rows(page).nth(30)).toBeFocused();
   await page.keyboard.press('j');
-  await expect(rows(page).nth(31)).toHaveAttribute('aria-current', 'true');
-  await page.keyboard.press('j');   // 초점은 31번째에 남아 있어도 고른 글에서 이어 간다
-  await expect(rows(page).nth(32)).toHaveAttribute('aria-current', 'true');
+  await onlyRow(page, 30);
+  await page.keyboard.press('j');
+  await onlyRow(page, 31);
   await page.keyboard.press('k');
-  await expect(rows(page).nth(31)).toHaveAttribute('aria-current', 'true');
+  await onlyRow(page, 30);
+  await page.keyboard.press('j');
+  expect(await openedByEnter(page)).toEqual([await rows(page).nth(31).getAttribute('href')]);
+});
+
+test('a row focused by Tab is picked by j or k before moving on', async ({ page }) => {
+  test.skip(phone(page), '키보드 이동은 PC');
+  await open(page);
+  await rows(page).nth(3).click();
+  await rows(page).nth(3).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(rows(page).nth(5)).toBeFocused();
+  await page.keyboard.press('k');
+  await onlyRow(page, 5);
+  await page.keyboard.press('k');
+  await onlyRow(page, 4);
+  expect(await openedByEnter(page)).toEqual([await rows(page).nth(4).getAttribute('href')]);
 });
 
 test('a toast never covers the more button at the end of the list', async ({ page }) => {
@@ -119,7 +148,7 @@ test('a toast never covers the more button at the end of the list', async ({ pag
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const place = () => more(page).evaluate((el) => el.getBoundingClientRect().top);
     const before = await place();
-    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12개는 AI가 확인하고 있어요. 확인이 끝나면 보여 드려요', null, '', 60000));
+    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인하고 있어요. 확인이 끝나면 보여 드려요', null, '', 60000));
     const toast = (await page.locator('.toast').boundingBox())!;
     const button = (await more(page).boundingBox())!;
     expect(button.y + button.height).toBeLessThanOrEqual(toast.y);
@@ -260,7 +289,7 @@ test('the end of the list says how many are hidden and leads to everything from 
   await expect(rest(page)).toHaveCount(0);   // 더 보기가 남아 있으면 끝 줄은 없다
   await more(page).click();
   await expect(rows(page)).toHaveCount(40);
-  await expect(rest(page)).toContainText('안 맞는 공고 40건 숨김');
+  await expect(rest(page)).toContainText('AI가 안 맞는다고 본 40건을 숨겼어요');
   const button = rest(page).getByRole('button', { name: '전체 보기' });
   await button.scrollIntoViewIfNeeded();
   const box = (await button.boundingBox())!;
@@ -272,7 +301,7 @@ test('the end of the list says how many are hidden and leads to everything from 
   expect(untouched.reading).toBe(false);
   expect(await opened(page)).toEqual({ current: [], reading: false });
   await expect(rest(page)).toHaveCount(0);
-  await expect(scope(page)).toContainText('40건 포함');
+  await expect(scope(page)).toContainText('40건도 보여요');
   await expect.poll(() => page.evaluate(() => innerWidth < 720 ? scrollY : document.querySelector('.list-pane')!.scrollTop)).toBe(0);
 });
 
@@ -282,7 +311,7 @@ test('interns start with the ones that fit, one click shows everything, and the 
   await expect(more(page)).toContainText('50건 남음');
   // 40개는 해당 없음, 나머지는 해당·확인 필요·판정 없음.
   await judge(page, (i) => i % 2 ? 'not_relevant' : i % 8 === 0 ? 'maybe' : i % 8 === 2 ? null : 'relevant');
-  await expect(scope(page)).toContainText('안 맞는 공고 40건 숨김');
+  await expect(scope(page)).toContainText('AI가 안 맞는다고 본 40건을 숨겼어요');
   await expect(more(page)).toContainText('10건 남음');
   await search(page).fill('2번');   // 2번은 해당 없음: 검색은 전체에서 찾는다
   await expect(rows(page).filter({ hasText: /채용 2번/ })).toHaveCount(1);
@@ -291,16 +320,16 @@ test('interns start with the ones that fit, one click shows everything, and the 
   const box = await button.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
   await button.click();
-  await expect(scope(page)).toContainText('안 맞는 공고 40건 포함');
+  await expect(scope(page)).toContainText('AI가 안 맞는다고 본 40건도 보여요');
   await expect(more(page)).toContainText('50건 남음');
   const after = await button.boundingBox();
   expect([after!.x, after!.y]).toEqual([box!.x, box!.y]);   // 설명 옆 같은 자리
   await page.reload();
   await expect(rows(page).first()).toBeVisible();
   await judge(page, (i) => i % 2 ? 'not_relevant' : 'relevant');
-  await expect(scope(page)).toContainText('40건 포함');
+  await expect(scope(page)).toContainText('40건도 보여요');
   await scope(page).getByRole('button', { name: '숨기기' }).click();
-  await expect(scope(page)).toContainText('40건 숨김');
+  await expect(scope(page)).toContainText('40건을 숨겼어요');
 });
 
 test('when nothing fits, the empty list leads to everything', async ({ page }) => {
@@ -321,6 +350,16 @@ test('the intern tools stay on one line at 360px', async ({ page }) => {
   const tops = await page.locator('.view-options button').evaluateAll((buttons) => new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size);
   expect(tops).toBe(1);
   expect((await scope(page).boundingBox())!.height).toBe(44);
+  // 세 자리 수도 단추와 한 줄에 다 보인다(말줄임·줄바꿈 없음). 인턴 탭은 '공고 찾기'다.
+  await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.internOtherCount = () => 128; app.requestUpdate(); });
+  await expect(scope(page)).toContainText('128건을 숨겼어요');
+  const fits = () => scope(page).evaluate((el) => { const p = el.querySelector('p')!, b = el.querySelector('button')!; return [p.getBoundingClientRect().height <= 18, p.scrollWidth <= p.clientWidth, b.getBoundingClientRect().right <= innerWidth, el.getBoundingClientRect().height]; });
+  expect(await fits()).toEqual([true, true, true, 44]);
+  await expect(page.locator('input[type="search"]:visible')).toHaveAttribute('placeholder', '공고 찾기');
+  await expect(page.getByRole('searchbox', { name: '공고 찾기' })).toBeVisible();
+  // 칩은 36px로 보이고 눌리는 높이는 44px이다.
+  const hit = await page.locator('.chip-add').evaluate((el) => { const box = el.getBoundingClientRect(), x = box.left + box.width / 2; return [box.height, el.contains(document.elementFromPoint(x, box.top - 3.5)), el.contains(document.elementFromPoint(x, box.bottom + 3.5))]; });
+  expect(hit).toEqual([36, true, true]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
@@ -333,4 +372,51 @@ test('saved notices are all drawn', async ({ page }) => {
   await tabButton(page, '저장').click();
   await expect(rows(page)).toHaveCount(40);
   await expect(more(page)).toHaveCount(0);
+});
+
+const note = (page: Page) => page.locator('.site-note');
+
+test('every list tab ends with the site note, once, with three 44px links', async ({ page }) => {
+  await open(page);
+  for (const tab of ['all', 'intern', 'coop', 'club', 'saved']) {
+    await page.evaluate((name) => (document.querySelector('notice-app') as any).openTab(name), tab);
+    await expect(note(page)).toHaveCount(1);
+    await expect(note(page)).toContainText('성균관대 공식 서비스가 아닙니다');
+    await expect(note(page).locator('a')).toHaveText(['이용약관', '개인정보 처리방침', '문의']);
+    for (const link of await note(page).locator('a').all()) expect((await link.boundingBox())!.height).toBe(44);
+    const list = (await page.locator('main.list-pane .list').boundingBox())!;
+    const box = (await note(page).boundingBox())!, pane = (await page.locator('main.list-pane').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(list.y + list.height - 1);
+    expect(box.x).toBeGreaterThanOrEqual(pane.x - 1);
+    expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
+  }
+});
+
+test('the note stays below more, well apart, and a trip to the terms or a question comes back to the same spot', async ({ page }) => {
+  await open(page);
+  await more(page).scrollIntoViewIfNeeded();
+  await expect(note(page)).toHaveCount(1);
+  const button = (await more(page).boundingBox())!, link = (await note(page).locator('a').first().boundingBox())!;
+  expect(link.y - (button.y + button.height)).toBeGreaterThanOrEqual(24);
+  await more(page).click();
+  await expect(rows(page)).toHaveCount(60);
+  await expect(note(page)).toHaveCount(1);
+  await note(page).scrollIntoViewIfNeeded();
+  const before = await scrolledTo(page);
+  expect(before).toBeGreaterThan(500);
+  await note(page).getByRole('link', { name: '이용약관' }).click();
+  await expect(page).toHaveURL(/terms\.html/);
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(60);
+  await expect.poll(() => scrolledTo(page)).toBe(before);
+  // 로그인한 사람의 "문의"는 앱의 문의하기로 바로 간다.
+  await page.evaluate(() => { const app = document.querySelector('notice-app') as any; Object.assign(app, { profileStatus: 'unavailable', authUserId: 'e2e-user', onboardingDismissed: true, accountDataLoaded: true, aiStateLoaded: true, subscriptions: app.sources.map((s: { id: string }) => s.id), subscriptionsLoading: false, listCachePending: false }); app.requestUpdate(); });
+  await expect(rows(page)).toHaveCount(60);
+  await note(page).scrollIntoViewIfNeeded();
+  const signedIn = await scrolledTo(page);
+  await note(page).getByRole('button', { name: '문의' }).click();
+  await expect(page).toHaveURL(/section=feedback/);
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(60);
+  await expect.poll(() => scrolledTo(page)).toBe(signedIn);
 });

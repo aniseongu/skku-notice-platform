@@ -39,7 +39,7 @@ export function SavedReorderList({ app, items }: { app: AppController; items: Re
   const ids = items.map((item) => item.id);
   const { state, shell } = useReorder({
     ids, labelOf: (id) => items.find((item) => item.id === id)?.title ?? '',
-    position: (id, order) => `${order.length}개 중 ${order.indexOf(String(id)) + 1}번째`,
+    position: (id, order) => `${order.length}건 중 ${order.indexOf(String(id)) + 1}번째`,
     onCommit: (next) => app.commitSavedOrder(next), pickHint: '. 위아래 화살표로 옮기고 스페이스로 놓으세요',
   });
   return <div className="saved-reorder px-[var(--gutter)] pt-[8px] pb-[16px] min-[720px]:px-[24px]">

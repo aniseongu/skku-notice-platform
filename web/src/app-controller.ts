@@ -1331,7 +1331,7 @@ export class AppController extends Reactive {
     const shown = this.visible().filter(added).length;
     const tab = this.tab();
     const waiting = tab === 'saved' ? 0 : this.scopeTab(this.filtered(this.decorated(this.notices.filter(added))), tab).filter((n) => this.isWaiting(n)).length;
-    this.showToast(shown ? `새 공지 ${shown}개를 가져왔어요` : waiting ? `새 공지 ${waiting}개는 AI가 확인하고 있어요` : '새 공지가 없어요');
+    this.showToast(shown ? `새 공지 ${shown}건을 가져왔어요` : waiting ? `새 공지 ${waiting}건은 AI가 확인하고 있어요` : '새 공지가 없어요');
   }
 
   updateRead(ids: string[], read: boolean) {
@@ -1441,7 +1441,7 @@ export class AppController extends Reactive {
     if (!changed.length) return;
     this.updateRead(changed.flatMap((notice) => [notice.id, ...this.mates(notice.id).map((mate) => mate.id)]), read);
     this.closeSelection();
-    this.showToast(`${changed.length}개를 ${read ? '읽음' : '읽지 않음'}으로 표시했어요`);
+    this.showToast(`${changed.length}건을 ${read ? '읽음' : '읽지 않음'}으로 표시했어요`);
   }
 
   closeSelection() {
@@ -4409,6 +4409,12 @@ export class AppController extends Reactive {
     }
   }
 
+  /** 목록 끝 안내의 "문의": 돌아오면 보던 자리로 간다(PC는 목록 칸이 새로 그려져 맨 위가 되기 때문). */
+  openFeedbackFromList() {
+    history.replaceState({ ...history.state, noteScroll: innerWidth < 720 ? scrollY : qsel('.list-pane')?.scrollTop ?? 0 }, '');
+    this.openSettings('feedback');
+  }
+
   /** "게시판 더 고르기"를 누르면 접힌 게시판 목록을 펼치고 그 자리로 스크롤한다. 화면이 그려질 때까지 잠깐 기다린다. */
   private revealBoards(section: string | null) {
     if (section !== 'notifications') return;
@@ -4575,6 +4581,10 @@ export class AppController extends Reactive {
       // 위 막대가 물러난 채로 열었으면 그대로 돌아온다. 막대가 다시 나오면 보던 맨 윗줄을 가린다.
       restoreListScroll(history.state.listScroll, history.state.barsHidden === true ? hideBars : undefined);
     }
+    if (view !== 'settings' && typeof history.state?.noteScroll === 'number') {
+      restoreListScroll(history.state.noteScroll);
+      history.replaceState({ ...history.state, noteScroll: undefined }, '');
+    }
     this.handoffInboxOpen();
   };
 
@@ -4724,13 +4734,19 @@ export class AppController extends Reactive {
     const fromMore = focusedRow && focusedRow.dataset.id === this.moreRow ? this.moreRow : null;
     const index = list.findIndex((n) => n.id === (fromMore ?? this.selectedId ?? focusedRow?.dataset.id ?? this.shownId));
     const move = (step: number) => {
-      const next = list[Math.max(0, Math.min(list.length - 1, index + step))];
+      // 초점 줄이 고른 줄과 다르면(더 보기·Tab 뒤) 첫 j/k는 그 줄을 고른다. 그 뒤로는 초점이 고른 줄을 따라간다.
+      const mark = this.selectedId ?? (this.isWide && this.detailOpen ? this.shownId : null);
+      const pickFocused = !!focusedRow && focusedRow.dataset.id !== mark && (!!mark || !!fromMore);
+      const from = pickFocused ? list.findIndex((n) => n.id === focusedRow.dataset.id) : index;
+      const next = list[pickFocused ? from : Math.max(0, Math.min(list.length - 1, from + step))];
       if (!next) return;
       this.clearDeepLink();
       this.moreRow = null;
       // 다음 묶음으로 넘어가면 먼저 펼치고, 줄이 그려진 뒤에 화면에 들인다.
       this.page.reveal = next.id;
-      this.pendingRow = { id: next.id, focus: false };
+      // 강조와 Enter 대상이 갈리지 않게 초점도 옮긴다. 초점 없는 휴대폰 폭에서는 옮기지 않아 Enter가 그대로 원문을 연다.
+      const focus = this.isWide || !!focusedRow;
+      this.pendingRow = { id: next.id, focus, keyboard: focus };
       this.sharedDetail = null;
       this.selectedId = next.id;
       if (this.isWide) { this.setDetail(true); this.markRead(next); }

@@ -171,7 +171,7 @@ export async function loadByokBackfillCount(client: SupabaseClient): Promise<num
 
 /** 키 상태 아래에 보일 안내. 키가 꺼져 있거나 남은 공지가 없으면 null. */
 export function backfillNote(count: number, disabled: boolean): string | null {
-  return count > 0 && !disabled ? `공지 ${count}개를 내 기준으로 다시 보고 있어요` : null;
+  return count > 0 && !disabled ? `공지 ${count}건을 내 기준으로 다시 보고 있어요` : null;
 }
 
 async function failure(error: unknown, fallback: string): Promise<Error> {
