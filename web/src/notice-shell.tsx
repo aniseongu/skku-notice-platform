@@ -18,7 +18,6 @@ import { SiteNote } from './site-note';
 import { enterDetail, enterList, leaveList, markBack } from './motion';
 import { authClient } from './auth';
 import { OPPORTUNITY_LABELS, OPPORTUNITY_STATUSES, type OpportunityStatus } from './opportunities';
-import { keywordCounts } from './keyword-counts';
 import { InboxPage, type InboxModel } from './inbox-view';
 import { OverlaySheet } from './overlay-sheet';
 import { ClubFormHost } from './club-form-host';
@@ -168,11 +167,8 @@ export function NoticeShell({ app }: { app: AppController }) {
   const settingsSection = settings ? app.settingsSection : null;
   const settingsPending = settings && settingsSection !== 'explore' && !app.settingsReady();
   const sidebarTab = settingsSection === 'explore' ? 'saved' : settings ? null : app.tab();
-  const keywordScope = app.tab() === 'saved' ? app.savedNotices() : app.notices.filter((notice) =>
-    app.kindOf(notice) === app.tab() && (!notice.deadline || !deadlinePassed(notice.deadline)));
   const board = app.activeBoard();
-  const keywordTotals = keywordCounts(keywordScope.filter((notice) => board === 'all' || notice.source_id === board),
-    app.keywords, (notice) => app.interests(notice));
+  const keywordTotals = app.keywordTotals();
   const title = settings ? settingsTitle() : app.keyword ? app.keyword : TABS.find((t) => t.id === app.view)!.label;
   const shared = app.sharedDetail !== null;
   const usesDetailPane = app.usesDetailPane;
@@ -220,11 +216,6 @@ export function NoticeShell({ app }: { app: AppController }) {
         </SideGroup>
         </> : null}
         <div className="side-foot mt-auto flex flex-col gap-[1px] pt-[12px]">
-          <SideItem label="모집 공고 올리기" count={null} active={false} onClick={() => {
-            // 서랍은 누르면 닫힌다. 창을 닫은 뒤 초점이 갈 곳이 남게 메뉴 단추로 먼저 옮긴다.
-            if (drawerOpen) document.querySelector<HTMLButtonElement>('button[aria-label="메뉴 열기"]')?.focus();
-            postClub(app);
-          }} />
           <SideItem label="설정" count={null} active={settings && settingsSection !== 'explore' && settingsSection !== 'inbox'} onClick={app.openSettingsHome} />
         </div>
         {/* PC의 사이트 안내는 목록이 아니라 여기 한 번. 창이 낮으면 사이드바째 스크롤한다. */}
@@ -731,7 +722,7 @@ function ViewFilters({ app }: { app: AppController }) {
 
 const CLUB_POST = '모집 공고 올리기';
 
-/** 설정과 왼쪽 메뉴의 "모집 공고 올리기". 로그인 전이면 로그인한 뒤 올리기로 이어진다. */
+/** 설정의 "모집 공고 올리기". 로그인 전이면 로그인한 뒤 올리기로 이어진다. */
 function postClub(app: AppController): void {
   if (app.authUserId) app.openClubForm(); else void app.signIn(true);
 }

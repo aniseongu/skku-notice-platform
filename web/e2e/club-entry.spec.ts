@@ -218,7 +218,7 @@ for (const posts of [0, 1, 8, 9, 40]) {
     if (!posts) {
       await expect(page.getByText('지금 모집 중인 동아리·학회가 없어요')).toBeVisible();
       await expect(end(page)).toHaveCount(0);
-      await expect(named).toHaveCount(mobile ? 1 : 2);
+      await expect(named).toHaveCount(1);   // PC 왼쪽 메뉴에는 올리기가 없어 가운데 단추 하나다.
     } else {
       await expect(rows(page)).toHaveCount(posts);
       // 목록 위에는 안내 줄을 두지 않는다. 글이 많으면 도구 줄 단추가 안 보일 때를 위해 끝에 둔다.

@@ -12,7 +12,6 @@ import {
 } from './data';
 import { type SavedNotice, type SavedSort, SAVED_ORDER_LIMIT, loadSaved, orderSaved, parseSavedOrder, savedOrderToStore, storeSaved, toggleSaved } from './saved-notices';
 import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState } from './read-notices';
-import { keywordCounts } from './keyword-counts';
 import type { Theme } from './theme';
 import { authClient } from './auth';
 import { deadlineIso, isLimitReached, isMissingTable, loadOpportunities, removeOpportunity, saveOpportunity, OPPORTUNITY_LABELS, TITLE_MAX, URL_MAX, type Opportunity, type OpportunityStatus } from './opportunities';
@@ -2072,12 +2071,12 @@ export class AppController extends Reactive {
   }
 
   /** allBoards가 true이면 고른 게시판과 키워드는 무시하고 검색어만 적용한다(왼쪽 메뉴의 탭 숫자용). */
-  filtered(notices = this.notices, allBoards = false): Notice[] {
+  filtered(notices = this.notices, allBoards = false, keyword = this.keyword): Notice[] {
     const query = this.query.trim().toLowerCase();
     const board = this.activeBoard();
     return notices.filter((n) => {
       if (!allBoards && board !== 'all' && n.source_id !== board) return false;
-      if (!allBoards && this.keyword && !this.interests(n).includes(this.keyword)) return false;
+      if (!allBoards && keyword && !this.interests(n).includes(keyword)) return false;
       if (!query) return true;
       return `${n.title} ${n.title_ko ?? ''} ${n.category ?? ''} ${this.judgement(n)?.ai?.reason ?? ''}`.toLowerCase().includes(query);
     });
@@ -4286,12 +4285,12 @@ export class AppController extends Reactive {
     if (tab === 'saved') return list;
     // AI 판정을 기다리는 공지는 끝날 때까지 목록에 두지 않는다(열어 둔 글은 남긴다).
     const ready = this.scopeTab(list, tab, allKinds).filter((n) => !this.isWaiting(n));
-    return tab === 'intern' && this.internScope === 'matched' && this.internScopeApplies(allKinds) ? ready.filter((n) => this.matchesMe(n)) : ready;
+    return tab === 'intern' && this.internScope === 'matched' && this.internScopeApplies() ? ready.filter((n) => this.matchesMe(n)) : ready;
   }
 
-  /** 검색과 관심 키워드는 직접 고른 것이라 전체에서 찾는다. 다른 탭의 숫자는 키워드를 쓰지 않는다. */
-  private internScopeApplies(allKinds: boolean): boolean {
-    return !this.query.trim() && (allKinds || !this.keyword);
+  /** 검색은 직접 찾는 것이라 전체에서 찾는다. 관심 키워드를 고른 목록은 '맞는 공고만' 범위를 그대로 따른다(전체 보기로 넓힌다). */
+  private internScopeApplies(): boolean {
+    return !this.query.trim();
   }
 
   /** 목록에서 흐리게 보이는 줄(AI가 '해당 없음'이고 관심 키워드도 졸업요건 충족도 없는 공고)만 빼고 모두 맞는 공고다.
@@ -4305,7 +4304,7 @@ export class AppController extends Reactive {
 
   /** 지금 인턴 목록에서 '나와 맞는 공고'가 빼는 수(전체 보기일 때도 같은 수). 나눌 것이 없으면 0. */
   internOtherCount(): number {
-    if (this.tab() !== 'intern' || !this.userDataReady() || !this.internScopeApplies(false)) return 0;
+    if (this.tab() !== 'intern' || !this.userDataReady() || !this.internScopeApplies()) return 0;
     return this.scopeTab(this.filtered(this.decorated(this.notices)), 'intern').filter((n) => !this.isWaiting(n) && !this.matchesMe(n)).length;
   }
 
@@ -4355,7 +4354,7 @@ export class AppController extends Reactive {
   tabCount(tab: Tab): number {
     const current = tab === this.tab();
     if (tab === 'saved') return this.savedConditions(this.filtered(this.savedNotices(), !current), !current).length;
-    return this.byTab(this.filtered(this.notices, !current), tab, !current).length;
+    return this.byTab(this.filtered(this.decorated(this.notices), !current), tab, !current).length;
   }
 
   /** 다른 탭과 같은 거르기(읽지 않은 공지만, 인턴십 충족만)를 저장 목록에도 건다. 읽고 있는 글은 남긴다. */
@@ -4423,15 +4422,33 @@ export class AppController extends Reactive {
     return TABS.filter((t) => (t.id !== 'coop' || coop) && (t.id !== 'club' || club));
   }
   visible(): Notice[] {
-    const decorate = (items: Notice[]) => this.decorated(items);
-    if (this.tab() === 'saved') {
-      // 같은 공지의 사본을 따로 저장해 두었어도 한 번만 보여 준다(저장한 목록 안에서만 거르므로 하나만 저장한 공지는 그대로다)
-      const saved = this.savedConditions(this.filtered(decorate(this.savedNotices())));
-      const firstSeen = new Set(dropDuplicates(saved, this.isClubNotice).map((n) => n.id));
-      const unique = saved.filter((n) => firstSeen.has(n.id) || this.keepReading(n.id));
-      return this.opportunityFilter === 'all' || this.opportunitiesStatus !== 'ready' ? unique : unique.filter((n) => this.statusOf(n) === this.opportunityFilter);
-    }
-    return this.byTab(this.filtered(decorate(this.notices)), this.tab());
+    return this.listed(this.filtered(this.listSource()));
+  }
+
+  private listSource(): Notice[] {
+    return this.decorated(this.tab() === 'saved' ? this.savedNotices() : this.notices);
+  }
+
+  /** 게시판·키워드·검색으로 거른 공지에 지금 탭의 나머지 조건을 건다. 목록과 관심 키워드 숫자가 같이 쓴다. */
+  private listed(items: Notice[]): Notice[] {
+    if (this.tab() !== 'saved') return this.byTab(items, this.tab());
+    // 같은 공지의 사본을 따로 저장해 두었어도 한 번만 보여 준다(저장한 목록 안에서만 거르므로 하나만 저장한 공지는 그대로다)
+    const saved = this.savedConditions(items);
+    const firstSeen = new Set(dropDuplicates(saved, this.isClubNotice).map((n) => n.id));
+    const unique = saved.filter((n) => firstSeen.has(n.id) || this.keepReading(n.id));
+    return this.opportunityFilter === 'all' || this.opportunitiesStatus !== 'ready' ? unique : unique.filter((n) => this.statusOf(n) === this.opportunityFilter);
+  }
+
+  /** 관심 키워드마다 눌렀을 때 보이는 목록의 건수. total은 그 목록들에 있는 공지 수(겹치면 한 번). */
+  keywordTotals(): { counts: Record<string, number>; total: number } {
+    const items = this.filtered(this.listSource(), false, null);
+    const shown = new Set<string>();
+    const counts = Object.fromEntries(this.keywords.map((word) => {
+      const list = this.listed(items.filter((n) => this.interests(n).includes(word)));
+      for (const notice of list) shown.add(notice.id);
+      return [word, list.length];
+    })) as Record<string, number>;
+    return { counts, total: shown.size };
   }
 
   setView(view: View) {
@@ -4783,7 +4800,7 @@ export class AppController extends Reactive {
     this.keyword = word;
     this.selectedReads = [];
     this.listChanged();
-    if (this.view === 'settings') this.setView('all');
+    if (this.view === 'settings') this.setView(this.listTab);
   }
 
   setKeywords(words: string[]) {

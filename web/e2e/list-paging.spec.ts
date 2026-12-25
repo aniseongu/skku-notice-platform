@@ -321,6 +321,39 @@ test('when nothing fits, the empty list leads to everything', async ({ page }) =
   await expect(rows(page)).toHaveCount(30);
 });
 
+test('a keyword count equals the list it opens, both for fitting notices and for everything', async ({ page }) => {
+  await open(page, 3, 80, '&tab=intern');
+  await judge(page, (i) => i % 2 ? 'not_relevant' : 'relevant');
+  // '인턴'은 안 맞는 공고를 살리지 않고, 다른 관심 키워드('1번')가 맞으면 남는다.
+  await page.evaluate(() => (document.querySelector('notice-app') as any).controller.setKeywords(['인턴', '1번']));
+  const chip = (word: string) => page.getByRole('button', { name: new RegExp(`^${word}, 공지 \\d+건$`) }).locator('visible=true');
+  const counted = async (word: string) => Number(/(\d+)건/.exec((await chip(word).getAttribute('aria-label'))!)![1]);
+  const shown = async () => {
+    for (let i = 0; i < 4 && await more(page).count(); i++) await more(page).click();
+    return rows(page).count();
+  };
+  for (const scopeLabel of ['전체 보기', '맞는 공고만']) {
+    await expect(scope(page)).toHaveText(scopeLabel);
+    for (const word of ['인턴', '1번']) {
+      const count = await counted(word);
+      await chip(word).click();
+      expect(await shown(), `${word} (${scopeLabel})`).toBe(count);
+      expect(await counted(word), '고른 뒤에도 같은 숫자').toBe(count);
+      await chip(word).click();   // 다시 누르면 키워드가 풀린다
+    }
+    if (scopeLabel === '전체 보기') {
+      expect(await counted('인턴')).toBe(40);
+      await scope(page).click();
+    } else expect(await counted('인턴')).toBe(80);
+  }
+  // 키워드를 고른 채로도 범위 단추로 넓힌다.
+  await scope(page).click();
+  await chip('인턴').click();
+  expect(await shown()).toBe(40);
+  await scope(page).click();
+  expect(await shown()).toBe(80);
+});
+
 test('the intern tools stay on one line at 360px', async ({ page }) => {
   test.skip(!phone(page), '휴대폰 폭');
   await page.setViewportSize({ width: 360, height: 780 });

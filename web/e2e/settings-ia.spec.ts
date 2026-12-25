@@ -52,29 +52,17 @@ for (const width of [360, 412, 1440]) {
   });
 }
 
-test('PC 왼쪽 메뉴: 설정 바로 위의 "모집 공고 올리기"는 어느 탭에서나 창을 열고 선택 표시가 남지 않는다', async ({ page }) => {
+test('PC와 좁은 PC의 왼쪽 메뉴에는 설정만 있고 올리기는 없다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
   await open(page, '');
   const foot = page.locator('.side-foot');
-  await expect(foot.getByRole('button')).toHaveText(['모집 공고 올리기', '설정']);
-  const post = foot.getByRole('button', { name: '모집 공고 올리기' });
-  await openAndClose(page, post);
-  await expect(post).toHaveAttribute('aria-current', 'false');
+  await expect(foot.getByRole('button')).toHaveText(['설정']);
+  await expect(page.locator('.sidebar').getByRole('button', { name: '모집 공고 올리기' })).toHaveCount(0);
   // 낮은 화면에서도 설정은 잘리지 않는다.
   await expect(foot.getByRole('button', { name: '설정' })).toBeInViewport({ ratio: 1 });
-});
-
-test('좁은 PC의 서랍 메뉴에서 열면 서랍이 닫히고, 창을 닫으면 메뉴 단추로 돌아온다', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
-  await open(page, '');
-  const menu = page.getByRole('button', { name: '메뉴 열기' });
-  await menu.click();
-  await page.locator('.side-foot').getByRole('button', { name: '모집 공고 올리기' }).click();
-  await expect(form(page)).toBeVisible();
-  await noOverflow(page);
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeFocused();
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: '메뉴 열기' }).click();
+  await expect(foot.getByRole('button')).toHaveText(['설정']);
 });
 
 test('로그인 전의 "모집 공고 올리기"는 올리기용 로그인으로 이어진다', async ({ page }) => {
@@ -312,14 +300,9 @@ test('삭제 창이 뜬 채 계정이 사라지면 창의 기록 칸과 스크�
   await expect.poll(() => page.evaluate(() => [history.state?.deleteSheet ?? null, history.scrollRestoration])).toEqual([null, 'auto']);
 });
 
-test('PC 왼쪽 메뉴의 올리기는 설정 줄과 같은 글자이고, 아래 안내 링크는 한 줄이다', async ({ page }) => {
+test('PC 왼쪽 메뉴의 아래 안내 링크는 한 줄이다', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, '');
-  const look = (name: string) => page.locator('.side-foot').getByRole('button', { name, exact: true }).evaluate((el) => {
-    const label = el.querySelector('.side-label > span')!, style = getComputedStyle(label);
-    return { x: label.getBoundingClientRect().x, size: style.fontSize, weight: style.fontWeight, icons: el.querySelectorAll('svg').length };
-  });
-  expect(await look('모집 공고 올리기')).toEqual(await look('설정'));
   for (const [width, height] of [[720, 800], [900, 700], [1080, 800], [1280, 800], [1920, 500]]) {
     await page.setViewportSize({ width, height });
     if (width < 1080) await page.getByRole('button', { name: '메뉴 열기' }).click();

@@ -32,7 +32,7 @@ async function setup(page: Page, options: { other?: boolean; viewerRole?: Role; 
 }
 
 const sectionOf = (page: Page) => page.getByRole('region', { name: /^댓글/ });
-const openSection = async (page: Page) => { const section = sectionOf(page); await section.getByRole('button', { name: /^댓글/ }).click(); return section; };
+const headOf = (section: Locator) => section.getByRole('heading', { name: /^댓글/ });
 /** 맨 아래 새 댓글 칸에 쓰고 등록한다. */
 async function post(section: Locator, body: string) {
   const form = section.getByRole('form', { name: '댓글 남기기' });
@@ -44,12 +44,12 @@ test('write, reply, edit and delete with one input and a 등록 button', async (
   await setup(page);
   await expect(page.locator('section.qe')).toHaveCount(1);   // 상세에는 구역이 하나만 그려진다
   const section = sectionOf(page);
-  const head = section.getByRole('button', { name: /^댓글/ });
-  await expect(head).toHaveAttribute('aria-expanded', 'false');   // 기본은 접힌 한 줄
+  const head = headOf(section);
   await expect(head).toHaveText('댓글 0');
-  expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await head.click();
+  await expect(head.getByRole('button')).toHaveCount(0);   // 접는 단추 없이 늘 보인다
   await expect(section.getByRole('textbox')).toHaveCount(1);
+  await expect(section.getByRole('textbox')).not.toBeFocused();
+  await expect(section.getByRole('textbox')).toHaveCSS('font-size', '16px');
   await expect(section.getByText(/후기|질문|별점|운영진|표시돼요/)).toHaveCount(0);
   const form = section.getByRole('form', { name: '댓글 남기기' });
   await expect(form.getByRole('textbox')).toHaveAttribute('placeholder', '익명으로 댓글을 남겨 보세요');
@@ -88,7 +88,7 @@ test('write, reply, edit and delete with one input and a 등록 button', async (
 test('nothing overflows at 360px, even with a long unbroken comment', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await post(section, '가'.repeat(400));
   await expect(section.getByRole('listitem')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -98,7 +98,7 @@ test('nothing overflows at 360px, even with a long unbroken comment', async ({ p
 
 test('club posts tell the writer how they appear, and mention operators only when there are some', async ({ page }) => {
   await setup(page, { viewerRole: 'writer', hasOperator: true });
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await expect(section.getByText('댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있어요')).toBeVisible();
   const form = section.getByRole('form', { name: '댓글 남기기' });
   await expect(form.getByText('글쓴이로 표시돼요')).toBeVisible();   // 쓰기 전에 알린다
@@ -111,7 +111,7 @@ test('club posts tell the writer how they appear, and mention operators only whe
 
 test('report takes three clicks from the card menu and block hides the author', async ({ page }) => {
   await setup(page, { other: true });
-  await page.getByRole('button', { name: '댓글 1' }).click();
+  await expect(page.getByRole('heading', { name: '댓글 1' })).toBeVisible();
   const card = page.getByRole('listitem').filter({ hasText: '면접은 언제인가요?' });
   const more = card.getByRole('button', { name: '더 보기 메뉴' });
   const box = (await more.boundingBox())!;
@@ -134,7 +134,7 @@ test('report takes three clicks from the card menu and block hides the author', 
 
 test('a failed post keeps what was typed', async ({ page }) => {
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await page.evaluate(() => {
     const app = (document.querySelector('notice-app') as unknown as App).controller;
     app.qeApiOverride.createComment = async () => { throw new Error('qe_rate_limited'); };
@@ -198,7 +198,7 @@ test('reopening settings waits for an in-flight unblock', async ({ page }) => {
 
 test('a failed edit preserves the input and can be retried', async ({ page }) => {
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await post(section, '원래 댓글');
   await expect(section.getByText('원래 댓글')).toBeVisible();
   await page.evaluate(() => {
@@ -251,7 +251,7 @@ test('a late block list from the previous account is discarded', async ({ page }
 
 test('stale comment models cannot mutate after an account or epoch change, and the form remounts', async ({ page }) => {
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await section.getByRole('textbox', { name: '댓글' }).fill('계정 A의 글');
   const result = await page.evaluate(async () => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
@@ -271,8 +271,8 @@ test('stale comment models cannot mutate after an account or epoch change, and t
     return { calls, changedEpoch, changedUser };
   });
   expect(result).toEqual({ calls: 0, changedEpoch: Array(6).fill(false), changedUser: Array(6).fill(false) });
-  await expect(section.getByRole('button', { name: /^댓글/ })).toHaveAttribute('aria-expanded', 'false');
-  await expect(section.getByRole('textbox')).toHaveCount(0);
+  await expect(headOf(section)).toHaveText('댓글 0');   // 앞 계정의 개수와 입력이 남지 않는다
+  await expect(section.getByRole('textbox', { name: '댓글' })).toHaveValue('');
 });
 
 test('a late comment list from the previous account is never shown', async ({ page }) => {
@@ -288,7 +288,7 @@ test('a late comment list from the previous account is never shown', async ({ pa
     app.requestUpdate();
     finish({ open: true, viewerRole: 'writer', hasOperator: true, comments: [{ id: 'old', parentId: null, body: '계정 A의 댓글', anonNo: 1, role: null, createdAt: '', mine: true, hidden: false, detached: false }] });
   });
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await expect(section.getByRole('textbox', { name: '댓글' })).toBeVisible();
   await expect(section.getByText(/계정 A의 댓글|글쓴이로|운영진/)).toHaveCount(0);
 });
@@ -331,7 +331,7 @@ test('a detached reply appears below the unavailable-comment message and has no 
   await page.evaluate(() => {
     (window as unknown as { qdb: { comments: unknown[] } }).qdb.comments.push({ id: 'detached', body: '남아 있는 답글', detached: true });
   });
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
     controller.loadQuestions(controller.openedId ?? controller.selectedId);
@@ -347,7 +347,7 @@ test('an ended operator only gets 지우기 on an 운영진 comment', async ({ p
   await page.evaluate(() => {
     (window as unknown as { qdb: { comments: unknown[] } }).qdb.comments.push({ id: 'op', body: '예전 안내', role: 'operator' });
   });
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
     controller.loadQuestions(controller.openedId ?? controller.selectedId);
@@ -370,7 +370,7 @@ const reads = (page: Page) => page.evaluate(() => (window as unknown as { qdb: {
 
 test('offline: a comment, a reply and an edit keep their input, and nothing is read again', async ({ page }) => {
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await post(section, '먼저 쓴 댓글');
   const item = section.getByRole('listitem').filter({ hasText: '먼저 쓴 댓글' });
   await expect(item).toBeVisible();
@@ -394,7 +394,7 @@ test('offline: a comment, a reply and an edit keep their input, and nothing is r
 
 test('a failed re-read keeps the loaded comments and the typed text', async ({ page }) => {
   await setup(page, { other: true });
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await section.getByRole('textbox', { name: '댓글' }).fill('남겨 둘 글');
   await goOffline(page);
   await page.evaluate(() => {
@@ -407,7 +407,7 @@ test('a failed re-read keeps the loaded comments and the typed text', async ({ p
 
 test('a label that appeared meanwhile is announced first, and the same text goes on the next press', async ({ page }) => {
   await setup(page);
-  const section = await openSection(page);
+  const section = sectionOf(page);
   await page.evaluate(() => {
     const app = (document.querySelector('notice-app') as unknown as App).controller;
     const api = app.qeApiOverride, list = api.listComments, create = api.createComment;
@@ -440,8 +440,7 @@ test('a removed comment leaves a nameless place above other replies', async ({ p
     app.loadQuestions(app.openedId ?? app.selectedId);
   });
   const section = sectionOf(page);
-  await expect(section.getByRole('button', { name: '댓글 1', exact: true })).toBeVisible();
-  await section.getByRole('button', { name: /^댓글/ }).click();
+  await expect(section.getByRole('heading', { name: '댓글 1', exact: true })).toBeVisible();
   await expect(section.getByText('지운 댓글이에요')).toBeVisible();
   await expect(section.getByRole('list', { name: '답글' })).toContainText('남의 답글');
   await expect(section.getByText(/익명 1/)).toHaveCount(0);
