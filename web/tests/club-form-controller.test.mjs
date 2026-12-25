@@ -10,7 +10,7 @@ const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n
 let answer;
 // 올린 뒤에는 목록 위의 올리기 안내를 다시 보이지 않게 적어 둔다.
 const remembered = [];
-const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  async submitClub(', '  finishClubForm(', '  private async showPostedClub(', '  async uploadClubPhotos('].map(method).join('\n')} })`)).runInNewContext({
+const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  async submitClub(', '  finishClubForm(', '  private hideClubForm(', '  private async showPostedClub(', '  async uploadClubPhotos('].map(method).join('\n')} })`)).runInNewContext({
   authClient: { rpc: () => new Promise((resolve) => { answer = resolve; }) },
   remember: (key, value) => remembered.push(`${key}=${value}`),
   clubDeadlineIso: () => null, clubErrorMessage: () => 'x', clubTitle: () => '제목',
@@ -21,7 +21,7 @@ const form = { name: 'a', category: 'central', alwaysOpen: true, applyUrl: '', i
 function make() {
   const said = [];
   const app = Object.assign(new Controller(), {
-    said, refreshed: 0, authUserId: 'u', subscriptionsEpoch: 1, clubFormOpen: true, clubPosted: '', notices: [], opened: [], clubEditing: null, clubPosts: { status: 'idle', rows: [] }, clubMine: new Set(), bodies: new Map([['n', 1]]),
+    said, refreshed: 0, authUserId: 'u', subscriptionsEpoch: 1, clubFormOpen: true, clubPosted: '', clubFormBack: { current: null }, clubFormEntry: { close() {} }, notices: [], opened: [], clubEditing: null, clubPosts: { status: 'idle', rows: [] }, clubMine: new Set(), bodies: new Map([['n', 1]]),
     isCurrentAccount: () => true, showToast: (text) => said.push(text), requestUpdate() {},
   });
   app.refresh = () => { app.refreshed++; };

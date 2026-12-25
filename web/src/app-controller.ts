@@ -794,7 +794,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.hidePolicy(); this.policyShownFor = null; this.linkedHold = false; this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
+          this.hidePolicy(); this.policyShownFor = null; this.linkedHold = false; this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.hideClubForm(); this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.aiKnown = false; this.canvasKnown = false; this.calendarKnown = false; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -910,6 +910,7 @@ export class AppController extends Reactive {
     window.addEventListener('popstate', this.onPopState);
     this.closeClubAsk();
     this.clubSheet.drop();   // 창을 연 채 새로고침하면 창 없는 칸만 남는다.
+    this.clubFormEntry.drop();
     window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); this.install = event as InstallPrompt; });
     window.addEventListener('appinstalled', () => { this.install = null; });
   }
@@ -1102,7 +1103,7 @@ export class AppController extends Reactive {
     const id = this.deepId;
     if (!id || !this.authReady || this.gated || this.view === 'settings') return;
     // 창의 기록을 걷는 중이면 도착한 뒤(onPopState)에 연다. 지금 기록을 바꾸면 뒤로 가기가 그 위를 되돌린다.
-    if (this.clubSheet.leaving()) return;
+    if (this.clubSheet.leaving() || this.clubFormEntry.leaving()) return;
     this.loadDetailInfo(id);
     const cached = this.notices.find((notice) => notice.id === id);
     if (!cached && authClient && this.deepLookup?.id !== id) {
@@ -2677,7 +2678,7 @@ export class AppController extends Reactive {
   leaveClubOnly(): void {
     clearClubIntent();
     if (this.authUserId) writeClubHome(this.authUserId, 'left');
-    this.clubFormOpen = false; this.clubEditing = null;
+    this.hideClubForm();
     this.clubOnly = false;
   }
   /** 올리기 화면에서 보는 공개된 내 글의 본문. 못 읽으면 null. */
@@ -3915,7 +3916,17 @@ export class AppController extends Reactive {
   clubNames: { name: string; kind: string }[] | null = null;
   /** 고치는 중인 내 글. 새 글이면 null. */
   clubEditing: MyClubPost | null = null;
+  /** 올리기 창의 기록 칸: 뒤로 가기가 화면이 아니라 창을 닫는다. */
+  private clubFormEntry = sheetEntry<true>('clubForm');
+  /** 창이 뒤로 가기를 받는 자리(club-submit-form). */
+  readonly clubFormBack: { current: (() => boolean) | null } = { current: null };
+  private hideClubForm(): void {
+    this.clubFormOpen = false; this.clubEditing = null; this.clubFormBack.current = null;
+    this.clubFormEntry.close();
+  }
+
   openClubForm(editing: MyClubPost | null = null): void {
+    this.clubFormEntry.open(true);
     this.clubEditing = editing;
     this.clubFormOpen = true;
     this.clubPosted = '';
@@ -4009,9 +4020,8 @@ export class AppController extends Reactive {
   /** 올리기 창을 닫는다. 글을 보냈으면 알리고 내 글 상태와 목록을 한 번 다시 받는다. 사진이 남았으면 그 사실을 알린다. */
   private clubPosted = '';
   finishClubForm(all: boolean): void {
-    this.clubFormOpen = false;
     const noticeId = this.clubPosted, editing = this.clubEditing;
-    this.clubEditing = null;
+    this.hideClubForm();
     if (!noticeId) return;
     this.clubPosted = '';
     const waiting = noticeId.startsWith('review/');
@@ -4688,6 +4698,19 @@ export class AppController extends Reactive {
       this.requestUpdate();   // 걷는 동안 미룬 안내를 다시 살핀다
       return;
     }
+    // 모집 글 창의 기록 칸. 버리면 사라지는 글이 있으면 그 칸으로 되돌아가서 묻는다(새 칸을 쌓지 않는다).
+    if (this.clubFormEntry.leaving()) {
+      this.clubFormEntry.popped();
+      if (this.deepId) queueMicrotask(() => this.resumeDeepLink());
+      return;
+    }
+    if (this.clubFormOpen) {
+      if (this.clubFormEntry.popped()) return;
+      if (this.clubFormBack.current?.()) history.forward();
+      else this.finishClubForm(false);
+      return;
+    }
+    if (history.state?.clubForm) { history.back(); return; }
     if (this.policyOpen) { remember('policy-seen', POLICY.version); this.hidePolicy(); return; }
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
     // 창을 닫은 뒤 '앞으로'를 누르면 남은 창의 빈 기록 칸에 닿는다. 바로 되돌아온다.
