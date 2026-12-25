@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { AppController } from './app-controller';
 import { REJECT_REASONS, type MyClubPost } from './club-apply';
-import { GHOST_BUTTON, NOTE_TEXT, STATUS_META, TEXT_BUTTON } from './cls';
+import { GHOST_BUTTON, SECTION_NOTE, STATUS_META, TEXT_BUTTON } from './cls';
 import { MoreMenu } from './more-menu';
 
 const STATE = {
@@ -35,11 +35,11 @@ function Row({ app, post, onOpen }: { app: AppController; post: MyClubPost; onOp
 export function MyClubPosts({ app, onOpen }: { app: AppController; onOpen?: (post: MyClubPost) => void }) {
   useEffect(() => { void app.loadClubPosts(); }, [app.authUserId]);   // eslint-disable-line react-hooks/exhaustive-deps
   const posts = app.clubPosts;
-  if (posts.status === 'error') return <div className="flex flex-col items-start gap-[8px] py-[16px]">
-    <p className="field-note error m-0 text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
+  if (posts.status === 'error') return <div className="flex flex-col items-start pb-[12px]">
+    <p className="field-note error m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
     <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
   </div>;
-  if (posts.status !== 'ready') return <p className={NOTE_TEXT} role="status">불러오고 있어요</p>;
-  if (!posts.rows.length) return <p className={NOTE_TEXT}>아직 올린 글이 없어요</p>;
+  if (posts.status !== 'ready') return <p className={SECTION_NOTE} role="status">불러오고 있어요</p>;
+  if (!posts.rows.length) return <p className={SECTION_NOTE}>아직 올린 글이 없어요</p>;
   return <ul className="rule-list m-0 grid list-none p-0">{posts.rows.map((post) => <Row key={post.ref} app={app} post={post} onOpen={onOpen} />)}</ul>;
 }

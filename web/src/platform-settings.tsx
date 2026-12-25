@@ -25,7 +25,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
+import { BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
@@ -211,8 +211,6 @@ function canvasModeAfterToggle(next: boolean, current: CanvasMode): CanvasMode {
 
 export const SETTING_ROW_CLASS = 'setting flex flex-col gap-[10px] py-[16px] [.setting+&]:border-t [.setting+&]:border-line [.settings-link+&]:border-t [.settings-link+&]:border-line min-[1280px]:grid min-[1280px]:grid-cols-[minmax(0,1fr)_minmax(0,520px)] min-[1280px]:[align-items:start] min-[1280px]:gap-[24px] min-[1280px]:has-[>.setting-control>.rule-list]:grid-cols-[minmax(0,1fr)] min-[1280px]:has-[>.setting-control>.rule-list]:gap-[8px] min-[1280px]:has-[>.setting-control>.connection-summary]:[&>.setting-text]:pt-[11px] min-[1280px]:has-[>.setting-control>.segmented]:[&>.setting-text]:pt-[14px]';
 
-/** 구역 제목 바로 아래 한 줄 설명. 어느 설정 쪽이든 14px 한 가지이고 아래에 구분선을 두지 않는다. */
-const SECTION_NOTE = 'settings-lead m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]';
 /** 구역 안 줄 묶음의 면. 관리자 화면도 같은 모양을 쓴다. */
 export const BOX = 'box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:bg-transparent min-[720px]:p-0';
 
@@ -364,7 +362,7 @@ function Overview({ model }: { model: SettingsModel }) {
         <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
       </a>
       <a className="settings-link [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center justify-between gap-[16px] py-[16px] text-ink no-underline focus-visible:rounded-sm [.settings-link+&]:border-t [.settings-link+&]:border-line [&_.setting-name]:block [&_.setting-help]:block" href="privacy.html">
-        <span><span className="setting-name text-[15px] leading-[22px] font-medium">개인정보 처리방침</span>
+        <span><span className="setting-name text-[15px] leading-[22px] font-bold">개인정보 처리방침</span>
           <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">어떤 정보를 어디에 쓰고 어떻게 지우는지 알려 드려요</span></span>
         <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
       </a>
@@ -403,8 +401,8 @@ function BlockedAuthors({ model }: { model: NonNullable<SettingsModel['questionB
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, []); // account key remounts the page
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     <Section id="blocked-authors" label="차단한 작성자">
-      {failed ? <><p role="status" className={NOTE_TEXT}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></> : null}
-      {!failed && !items ? <p role="status" className={NOTE_TEXT}>불러오고 있어요</p> : null}
+      {failed ? <div className="flex flex-col items-start pb-[12px]"><p role="status" className={SECTION_NOTE}>차단 목록을 불러오지 못했어요</p><button type="button" className={GHOST_BUTTON} onClick={load}>다시 불러오기</button></div> : null}
+      {!failed && !items ? <p role="status" className={SECTION_NOTE}>불러오고 있어요</p> : null}
       {items?.length === 0 ? <p className={SECTION_NOTE}>차단한 작성자가 없어요</p> : null}
       {items?.map((item, index) => <Setting key={item.id} name={`차단한 작성자 ${index + 1}`} help={[item.label, Number.isNaN(Date.parse(item.createdAt)) ? '날짜를 알 수 없어요' : `차단한 날 · ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' }).format(new Date(item.createdAt))}`].filter(Boolean).join(' · ')}>
         <button type="button" className={GHOST_BUTTON} disabled={busy !== null} aria-label={`차단 해제: 차단한 작성자 ${index + 1}`} onClick={() => { setBusy(item.id); void model.unblock(item.id).then((ok) => { if (alive.current && ok) setItems((old) => old?.filter((row) => row.id !== item.id) ?? null); }, () => { /* 실패는 토스트로 알리고 목록은 그대로 둔다 */ }).finally(() => { if (alive.current) setBusy(null); }); }}>차단 해제</button>
@@ -1208,8 +1206,8 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       </Section>
       {app ? <Section id="s-club-posts" title="내가 올린 글">
         {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
-        {model.postClub ? <button type="button" className={`${GHOST_BUTTON} mt-[8px] inline-flex w-full items-center justify-center gap-[8px] [&_.i]:size-[18px]`} onClick={model.postClub}><Icon name="write" />모집 공고 올리기</button> : null}
-        <div className="py-[8px]"><MyClubPosts app={app} /></div>
+        {model.postClub ? <button type="button" className={`${GHOST_BUTTON} mt-[16px] inline-flex w-full items-center justify-center gap-[8px] [&_.i]:size-[18px]`} onClick={model.postClub}><Icon name="write" />모집 공고 올리기</button> : null}
+        <MyClubPosts app={app} />
       </Section> : null}
     </>}
   </div>;
