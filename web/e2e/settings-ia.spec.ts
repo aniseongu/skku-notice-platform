@@ -311,3 +311,24 @@ test('삭제 창이 뜬 채 계정이 사라지면 창의 기록 칸과 스크�
   await expect(page.getByRole('dialog', { name: '계정을 삭제할까요?' })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => [history.state?.deleteSheet ?? null, history.scrollRestoration])).toEqual([null, 'auto']);
 });
+
+test('PC 왼쪽 메뉴의 올리기는 설정 줄과 같은 글자이고, 아래 안내 링크는 한 줄이다', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, '');
+  const look = (name: string) => page.locator('.side-foot').getByRole('button', { name, exact: true }).evaluate((el) => {
+    const label = el.querySelector('.side-label > span')!, style = getComputedStyle(label);
+    return { x: label.getBoundingClientRect().x, size: style.fontSize, weight: style.fontWeight, icons: el.querySelectorAll('svg').length };
+  });
+  expect(await look('모집 공고 올리기')).toEqual(await look('설정'));
+  for (const [width, height] of [[720, 800], [900, 700], [1080, 800], [1280, 800], [1920, 500]]) {
+    await page.setViewportSize({ width, height });
+    if (width < 1080) await page.getByRole('button', { name: '메뉴 열기' }).click();
+    const links = page.locator('aside .site-note > div > *');
+    await expect(links).toHaveCount(3);
+    const boxes = await links.evaluateAll((list) => list.map((el) => { const r = el.getBoundingClientRect(); return { y: r.y, height: r.height, fits: el.scrollWidth <= el.clientWidth + 1 }; }));
+    expect(new Set(boxes.map((b) => Math.round(b.y))).size, `${width}px`).toBe(1);
+    for (const box of boxes) { expect(box.height).toBeGreaterThanOrEqual(44); expect(box.height).toBeLessThan(48); expect(box.fits).toBe(true); }
+    expect(await page.locator('aside.sidebar').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (width < 1080) await page.locator('button[aria-label="메뉴 닫기"]').click({ position: { x: width - 20, y: 20 } });
+  }
+});

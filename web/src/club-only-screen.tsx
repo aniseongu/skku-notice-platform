@@ -5,7 +5,7 @@ import type { MyClubPost } from './club-apply';
 import { ClubFormHost } from './club-form-host';
 import { DeleteAccount } from './delete-account';
 import { MyClubPosts } from './club-my-posts';
-import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, SOLID_BUTTON, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL, ERROR_TEXT } from './cls';
+import { GHOST_BUTTON, NOTE_TEXT, SECTION_TITLE, TEXT_BUTTON, TOAST_PLACE, TOAST_SHELL, ERROR_TEXT } from './cls';
 import { BrandLockup } from './notice-layout';
 import { OverlaySheet } from './overlay-sheet';
 import { SiteNote } from './site-note';
@@ -45,7 +45,7 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
         <button type="button" className={TEXT_BUTTON} disabled={app.authBusy} onClick={() => { void app.signOut(); }}>로그아웃</button>
       </div>
       <h1 className="m-0 text-[22px] leading-[31px] font-bold">동아리·학회 모집 공고</h1>
-      <button type="button" className={SOLID_BUTTON} onClick={() => app.openClubForm()}>모집 공고 올리기</button>
+      <button type="button" className={GHOST_BUTTON} onClick={() => app.openClubForm()}>모집 공고 올리기</button>
       <section aria-labelledby="club-only-posts">
         <h2 id="club-only-posts" className={SECTION_TITLE}>내가 올린 글</h2>
         <MyClubPosts app={app} onOpen={setPeek} />

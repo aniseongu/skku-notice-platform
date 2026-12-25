@@ -89,7 +89,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환은 없고 올리기 단추는 제목·도구 줄에 하나다.
   await expect(page.getByRole('radio', { name: /^(모집 공고|동아리)$/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '모집 공고 올리기', exact: true }).and(page.locator(':not(aside *)')).locator('visible=true')).toHaveCount(1);
-  // 휴대폰의 올리기 단추는 옅은 면에 기본 글자색이다. 360px에서도 옆의 "선택"과 한 줄에 들어간다.
+  // 휴대폰의 올리기 단추는 바탕 없이 옆의 "선택"과 같은 색이다. 360px에서도 옆의 "선택"과 한 줄에 들어간다.
   if (mobile) {
     const size = page.viewportSize()!;
     await page.setViewportSize({ width: 360, height: size.height });
@@ -97,9 +97,9 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
     const post = await look('모집 공고 올리기');
     expect(post.center).toBe((await look('선택')).center);
     expect(post.height).toBeGreaterThanOrEqual(44);
-    const face = await page.locator('.view-options .club-post > span').evaluate((el) => { const c = getComputedStyle(el); return { color: c.color, ink: getComputedStyle(document.body).color, background: c.backgroundColor }; });
-    expect(face.color).toBe(face.ink);
-    expect(face.background).not.toBe('rgba(0, 0, 0, 0)');
+    const face = await page.locator('.view-options .club-post > span').evaluate((el) => { const c = getComputedStyle(el); return { color: c.color, background: c.backgroundColor }; });
+    expect(face.color).toBe(await page.locator('.view-options').getByRole('button', { name: '선택', exact: true }).evaluate((el) => getComputedStyle(el).color));
+    expect(face.background).toBe('rgba(0, 0, 0, 0)');   // 올리기 단추는 색을 채우지 않는다.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     if (process.env.CAP) await page.screenshot({ path: `${process.env.CAP}/360.png` });
     await page.setViewportSize(size);

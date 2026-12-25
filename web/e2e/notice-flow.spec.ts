@@ -3518,14 +3518,21 @@ test('the AI connect line stays hidden while the key state is unknown (loading, 
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);   // 요약을 꺼 둔 사용자에게는 안내하지 않는다
 });
 
-test('settings home keeps 로그아웃 in the last area, right above 계정 삭제 and visibly apart', async ({ page }) => {
+test('settings home puts 로그아웃 beside the Google account and keeps 계정 삭제 apart at the end', async ({ page }) => {
   await settingsAt(page);
-  await withApp(page, { authUserId: 'account-a', profileStatus: 'unavailable', onboardingDismissed: true });
+  await withApp(page, { authUserId: 'account-a', authEmail: 'very.long.student.address.for.truncation@g.skku.edu', profileStatus: 'unavailable', onboardingDismissed: true });
   const screen = page.locator('platform-settings-screen');
-  const logout = screen.getByRole('button', { name: '이 기기에서 로그아웃' }), remove = screen.getByRole('button', { name: '계정 삭제' });
+  const account = screen.getByRole('region', { name: '계정', exact: true });
+  const logout = account.getByRole('button', { name: '이 기기에서 로그아웃' }), remove = screen.getByRole('button', { name: '계정 삭제' });
   await expect(logout).toBeVisible();
-  expect(await page.evaluate(() => document.querySelector('section[aria-label="로그아웃"]')?.nextElementSibling?.classList.contains('delete-account'))).toBe(true);
-  const out = (await logout.boundingBox())!, gone = (await remove.boundingBox())!;
+  await expect(screen.getByRole('button', { name: '이 기기에서 로그아웃' })).toHaveCount(1);
+  await expect(logout).not.toHaveClass(/ghost-button/);
+  const row = (await account.locator('.account-row').boundingBox())!, out = (await logout.boundingBox())!, gone = (await remove.boundingBox())!;
+  expect(out.height).toBeGreaterThanOrEqual(44);
+  expect(out.x).toBeGreaterThanOrEqual(row.x + row.width);
+  expect(out.y + out.height / 2).toBeGreaterThan(row.y);
+  expect(out.y + out.height / 2).toBeLessThan(row.y + row.height);
+  expect(out.x + out.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(gone.y - (out.y + out.height)).toBeGreaterThanOrEqual(24);
   await expect(remove).not.toHaveClass(/ghost-button/);
 });

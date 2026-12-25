@@ -294,9 +294,9 @@ test('interns start with the ones that fit, the tool row button shows everything
   await search(page).fill('2번');   // 2번은 해당 없음: 검색은 전체에서 찾는다
   await expect(rows(page).filter({ hasText: /채용 2번/ })).toHaveCount(1);
   await search(page).fill('');
-  // 선택 바로 옆, 아이콘 없는 글자 단추.
+  // 선택 바로 옆, 선택처럼 아이콘과 글자.
   await expect(page.locator('.view-actions .intern-scope + .read-all')).toHaveCount(1);
-  await expect(scope(page).locator('svg')).toHaveCount(0);
+  await expect(scope(page).locator('svg')).toHaveCount(1);
   const box = (await scope(page).boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   await scope(page).click();

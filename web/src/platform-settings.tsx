@@ -9,7 +9,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { MANUAL_INSTALL_HINT, type ManualInstallMode } from './install-hint';
 import { isSoftwareOriginal, threePAnswer, threePFields, type ThreePAnswer } from './graduation-assessment';
 import { AiRows } from './ai-connect';
-import { Icon } from './notice-layout';
 import { DeleteAccount } from './delete-account';
 import { PROVIDER_GUIDE, type AiKeyStatus, type AiPreferences, type AiProvider } from './ai-providers';
 import { type ByokStatus, type CanvasStatus } from './byok';
@@ -25,7 +24,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { DEVICE_ACTION, BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY } from './cls';
+import { DEVICE_ACTION, BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { MenuSelect } from './menu-select';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
@@ -299,16 +298,16 @@ function notificationState(model: SettingsModel): string | undefined {
 
 /** 계정 한 줄: 아바타, 이름, 메일, 전공·학년. 누르면 프로필 설정이다. */
 function ProfileLink({ model }: { model: SettingsModel }) {
-  return <a className="account-row [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] items-center gap-[14px] py-[16px] text-ink no-underline focus-visible:rounded-sm" style={model.pending ? { visibility: 'visible' } : undefined}
+  return <a className="account-row [@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] min-w-0 flex-1 items-center gap-[14px] py-[16px] text-ink no-underline focus-visible:rounded-sm" style={model.pending ? { visibility: 'visible' } : undefined}
     href="?view=settings&section=profile" onClick={openInApp(model, 'profile')}>
     <Avatar src={model.avatar} size={56} />
     <span className="min-w-0 flex-1 [&>span]:block [overflow-wrap:anywhere]">
-      <span className="setting-name text-[15px] leading-[22px] font-medium">{model.name ?? model.email ?? '로그인됨'}</span>
-      {model.name && model.email ? <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2">{model.email}</span> : null}
+      {/* 꺾쇠는 이름 옆에 둔다. 줄 끝에 두면 옆의 로그아웃과 한 덩어리로 읽힌다. */}
+      <span className="flex! items-center gap-[4px]"><span className="setting-name min-w-0 truncate text-[15px] leading-[22px] font-medium">{model.name ?? model.email ?? '로그인됨'}</span><span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" /></span>
+      {model.name && model.email ? <span className="setting-help mt-[2px] truncate text-[14px] leading-[20px] text-ink-2">{model.email}</span> : null}
       <span className="setting-help mt-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all]" style={model.pending ? { visibility: 'hidden' } : undefined}>{profileSummary(model.profile)}</span>
       <span className="visually-hidden">프로필 설정</span>
     </span>
-    <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
   </a>;
 }
 
@@ -316,9 +315,15 @@ function Overview({ model }: { model: SettingsModel }) {
   useAdminWarmup(model.isAdmin, model.userId, model.authClient);
   const [themeOpen, setThemeOpen] = useState(false);
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px] settings-overview" style={model.pending ? { visibility: 'hidden' } : undefined}>
-    {/* 계정은 맨 위 한 줄(누르면 프로필). 로그아웃과 계정 삭제는 맨 아래에 따로 둔다. */}
+    {/* 계정은 맨 위 한 줄(누르면 프로필). 로그아웃은 계정 옆 글자 단추, 계정 삭제는 맨 아래에 떨어뜨려 둔다. */}
     <Section id="s-account" label="계정">
-      {model.userId ? <ProfileLink model={model} /> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
+      {model.userId ? <>
+        <div className="flex items-center gap-[8px]">
+          <ProfileLink model={model} />
+          <button type="button" className={`${TEXT_BUTTON} flex-none whitespace-nowrap`} aria-label="이 기기에서 로그아웃" disabled={model.authBusy} onClick={model.signOut}>로그아웃</button>
+        </div>
+        {model.authError ? <p className="field-note error pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
+      </> : <Setting name="계정" help="로그인하면 구독과 저장이 계정에 남아요">
         {!model.configured ? <p className="field-note text-[14px] leading-[20px] text-ink-2">지금은 로그인할 수 없어요. 잠시 뒤 다시 열어 주세요</p>
           : <button type="button" className={SOLID_BUTTON} disabled={model.authBusy} onClick={model.signIn}>Google 계정으로 계속하기</button>}
         {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
@@ -332,8 +337,7 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section>
     {/* 올리기는 눈에 띄어야 해서 동아리·학회를 따로 묶는다. 올리기는 그 자리에서 창이 열리고, 설정은 들어간다. */}
     <Section id="s-club" title="동아리·학회">
-      {model.postClub ? <button type="button" className={`club-post-row ${HOME_ROW} w-full cursor-pointer justify-start! border-0 bg-transparent px-0 text-left`} onClick={model.postClub}>
-        <Icon name="write" />
+      {model.postClub ? <button type="button" className={`club-post-row ${HOME_ROW} w-full cursor-pointer border-0 bg-transparent px-0 text-left`} onClick={model.postClub}>
         <span className="setting-name min-w-0 text-[15px] leading-[22px] font-medium">모집 공고 올리기</span>
       </button> : null}
       <SettingsLink model={model} label="알림과 내 글" section="club" />
@@ -379,16 +383,6 @@ function Overview({ model }: { model: SettingsModel }) {
     {/* 안내 묶음도 제목을 보여 운영(관리자만)과 섞여 보이지 않게 한다(2026-12-06 사용자 지시). 운영은 맨 아래. */}
     {model.isAdmin ? <Section id="s-admin" title="운영">
       <SettingsLink model={model} label="관리자" section="admin" />
-    </Section> : null}
-    {/* 로그아웃과 계정 삭제는 마지막 영역에 두되, 삭제는 간격을 띄우고 작은 글자로 구분한다. */}
-    {model.userId ? <Section id="s-signout" label="로그아웃">
-      <div className="flex flex-col items-start gap-[8px] py-[16px] max-[719px]:items-end">
-        <div className="flex items-center justify-between gap-[12px] max-[719px]:w-full">
-          <p className="m-0 text-[15px] leading-[22px] font-medium min-[720px]:hidden" aria-hidden="true">이 기기</p>
-          <button type="button" className={GHOST_BUTTON} aria-label="이 기기에서 로그아웃" disabled={model.authBusy} onClick={model.signOut}><span className="max-[719px]:hidden">이 기기에서&nbsp;</span>로그아웃</button>
-        </div>
-        {model.authError ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{model.authError}</p> : null}
-      </div>
     </Section> : null}
     {model.userId ? <DeleteAccount account={model.account} className="mt-[24px]" /> : null}
     {/* 약관·처리방침·문의 링크는 위 '안내'에 있어 학교 서비스가 아니라는 말만 적는다. */}
@@ -1218,10 +1212,7 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       </Section>
       {app ? <Section id="s-club-posts" title="내가 올린 글">
         {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
-        {model.postClub ? <>
-          <Setting name="새 모집 글" inline className="min-[720px]:hidden!"><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.postClub}>올리기</button></Setting>
-          <button type="button" className={`${GHOST_BUTTON} my-[16px] inline-flex w-full items-center justify-center gap-[8px] max-[719px]:hidden! [&_.i]:size-[18px]`} onClick={model.postClub}><Icon name="write" />모집 공고 올리기</button>
-        </> : null}
+        {model.postClub ? <Setting name="새 모집 글" inline><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.postClub}>올리기</button></Setting> : null}
         <MyClubPosts app={app} />
       </Section> : null}
     </>}
