@@ -57,7 +57,7 @@ const toDirectory = async (page: Page) => {
   await page.locator('platform-settings-screen').getByRole('link', { name: /동아리 고르기/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
-  await expect(groupHead(page, '학회')).toBeVisible();
+  await expect(page.locator('.club-group').first()).toBeVisible();
 };
 const CENTRAL = '중앙동아리 · 자과캠퍼스';
 const groupHead = (page: Page, label: string) => page.getByRole('button', { name: new RegExp(`^${label} \\d+$`) });

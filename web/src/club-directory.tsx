@@ -88,7 +88,7 @@ function ClubItem({ app, row, grouped }: { app: AppController; row: ClubRow; gro
   return <li className="flex min-h-[64px] w-full min-w-0 items-center gap-[4px] border-b border-line last:border-b-0">
     <button type="button" className="[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[64px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-[2px] rounded-sm border-0 bg-transparent py-[8px] pr-[8px] pl-0 text-left text-ink" onClick={() => app.openClubDetail(row.id)}>
       <span className="flex min-w-0 items-center gap-[8px]">
-        <span className="min-w-0 truncate text-[15px] font-medium">{row.name}</span>
+        <span className="line-clamp-2 min-w-0 text-[15px] font-medium break-keep [overflow-wrap:anywhere]">{row.name}</span>
         {open ? <span className={`${STATUS_META} ${STATUS_CLASS[open.status]}`}>{STATUS_LABEL[open.status]}</span> : null}
       </span>
       {detail ? <span className="truncate text-[13px] leading-[18px] text-ink-2">{detail}</span> : null}
