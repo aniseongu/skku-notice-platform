@@ -132,7 +132,7 @@ for (const background of [false, true]) {
   test(`${background ? 'background' : 'button'} update restores the current tab and both reading positions`, async ({ page }, info) => {
     const mobile = info.project.name === 'mobile';
     await openApp(page);
-    await page.getByRole('searchbox', { name: '공지 검색' }).fill('시험 공고');
+    await page.getByRole('searchbox', { name: '공고 찾기' }).fill('시험 공고');
     const listTarget = mobile ? 'window' : '.list-pane';
     const detailTarget = mobile ? 'window' : '.detail-pane';
     const detail = page.locator(mobile ? '.reading' : '.detail-pane');
@@ -170,7 +170,7 @@ for (const background of [false, true]) {
     await expect.poll(() => page.evaluate(() => (window as unknown as { firstReadingOffset?: number }).firstReadingOffset)).toBe(offset);
     await expect(page).toHaveURL(/tab=intern/);
     if (mobile) await page.getByRole('button', { name: '목록으로' }).click();
-    await expect(page.getByRole('searchbox', { name: '공지 검색' })).toHaveValue('시험 공고');
+    await expect(page.getByRole('searchbox', { name: '공고 찾기' })).toHaveValue('시험 공고');
     await expect(row).toBeVisible();
     const restored = await page.evaluate((selector) => selector === 'window' ? scrollY : document.querySelector(selector)!.scrollTop, listTarget);
     expect(Math.abs(restored - listOffset)).toBeLessThanOrEqual(4);
@@ -257,7 +257,7 @@ test('the tablet silent update cooldown prevents a second reload', async ({ page
 
 test('an update keeps the list filters and the closed detail pane', async ({ page }, info) => {
   await openApp(page);
-  await page.getByRole('searchbox', { name: '공지 검색' }).fill('시험 공고');
+  await page.getByRole('searchbox', { name: '공고 찾기' }).fill('시험 공고');
   await page.evaluate(() => {
     const app = document.querySelector('notice-app') as unknown as { board: string; internSort: string; listChanged(): void };
     app.board = 'update-intern';
@@ -268,7 +268,7 @@ test('an update keeps the list filters and the closed detail pane', async ({ pag
   const updated = page.waitForEvent('load');
   await page.locator('.update-bar').getByRole('button', { name: '업데이트' }).click();
   await updated;
-  await expect(page.getByRole('searchbox', { name: '공지 검색' })).toHaveValue('시험 공고');
+  await expect(page.getByRole('searchbox', { name: '공고 찾기' })).toHaveValue('시험 공고');
   const state = await page.locator('notice-app').evaluate((element) => {
     const app = element as unknown as { board: string; internSort: string; detailOpen: boolean };
     return { board: app.board, internSort: app.internSort, detailOpen: app.detailOpen };
@@ -408,7 +408,7 @@ test('an expired update screen never reopens an old notice on a normal refresh',
   });
   await page.reload();
   await expect(page.locator(rows).first()).toBeVisible();
-  await expect(page.getByRole('searchbox', { name: '공지 검색' })).toHaveValue('');
+  await expect(page.getByRole('searchbox', { name: '공고 찾기' })).toHaveValue('');
   await expect(page.locator('.reading')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('update-screen'))).toBeNull();
 });

@@ -126,7 +126,7 @@ test('my notice info merges what I asked for with the judgment, and always filte
 import { backfillNote, loadByokBackfillCount } from '../src/byok.ts';
 
 test('backfill note appears only while notices are waiting and the key works', () => {
-  assert.equal(backfillNote(12, false), '공지 12개를 내 기준으로 다시 보고 있어요');
+  assert.equal(backfillNote(12, false), '공지 12건을 내 기준으로 다시 보고 있어요');
   assert.equal(backfillNote(0, false), null);
   assert.equal(backfillNote(5, true), null);
 });
