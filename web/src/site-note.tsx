@@ -4,7 +4,7 @@ export const UNOFFICIAL_NOTE = '성균관대 공식 서비스가 아닙니다';
 
 const LINKS = {
   terms: { label: '이용약관', href: './terms.html' },
-  privacy: { label: '개인정보 처리방침', href: './privacy.html', strong: true },
+  privacy: { label: '개인정보 처리방침', href: './privacy.html' },
   // 처리방침 9번(문의와 개인정보 보호책임자). 로그인하지 않아도 문의할 곳을 찾을 수 있다.
   contact: { label: '문의·신고', href: './privacy.html#s9' },
   source: { label: '오픈소스', href: 'https://github.com/aniseongu/skku-notice-platform', external: true },
@@ -17,7 +17,7 @@ export function SiteNote({ links = [], className = '', onContact }: { links?: (k
     {links.length ? <div className="flex flex-wrap items-center justify-center gap-x-[8px]">
       {links.map((key) => {
         const link = LINKS[key];
-        const look = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 ${'strong' in link ? 'font-semibold text-ink-2' : 'text-ink-3'} active:bg-hover [@media(hover:hover)]:hover:bg-hover`;
+        const look = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 text-ink-3 active:bg-hover [@media(hover:hover)]:hover:bg-hover`;
         if (key === 'contact' && onContact) return <button key={key} type="button" className={`${look} cursor-pointer border-0 bg-transparent py-0 text-[12px]`} onClick={onContact}>{link.label}</button>;
         return <a key={key} className={look} href={link.href}
           {...('external' in link ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.label}</a>;

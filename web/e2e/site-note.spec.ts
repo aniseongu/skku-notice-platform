@@ -33,6 +33,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto(deepLink());
       await expect(page.getByRole('heading', { name: sharedTitle })).toBeVisible();
       expect(await names(page)).toEqual(['이용약관', '개인정보 처리방침', '문의·신고']);
+      // 처리방침만 굵거나 진하지 않다.
+      expect(new Set(await note(page).locator('a').evaluateAll((els) => els.map((el) => `${getComputedStyle(el).fontWeight} ${getComputedStyle(el).color}`))).size).toBe(1);
       await noOverflow(page);
       await bigTargets(page);
       if (process.env.CAPS) await page.screenshot({ path: `${process.env.CAPS}/shared-${size.width}-${scheme}.png` });

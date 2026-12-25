@@ -144,6 +144,8 @@ for (const width of [360, 412]) {
     const terms = page.getByRole('link', { name: '이용약관' }), privacy = page.getByRole('link', { name: '개인정보 처리방침' });
     await expect(terms).toHaveAttribute('href', './terms.html');
     await expect(privacy).toHaveAttribute('href', './privacy.html');
+    const weight = (target: typeof terms) => target.evaluate((el) => getComputedStyle(el.querySelector('.setting-name') ?? el).fontWeight);
+    expect(await weight(privacy)).toBe(await weight(terms));
     const remove = page.getByRole('button', { name: '계정 삭제' });
     for (const target of [terms, privacy, remove]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await remove.click();
