@@ -757,7 +757,7 @@ function HideControls({ hidden, noun, busy, onSet }: { hidden: boolean; noun: '�
     {hidden ? <span className={BADGE_TONE.danger}>숨김</span> : null}
     {hidden
       ? <Confirm label="다시 보이기" question={`이 ${noun}을 다시 보이게 할까요?`} danger={false} disabled={busy} onConfirm={() => onSet(false)} />
-      : <Confirm label="숨기기" question={`이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
+      : <Confirm label="숨기기" question={noun === '댓글' ? '이 댓글을 숨길까요? 쓴 사람은 30일 동안 이 글에 댓글을 못 써요' : `이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
   </div>;
 }
 function CommentsSection() {
