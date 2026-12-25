@@ -138,6 +138,7 @@ test('more by keyboard keeps the new row between the bars', async ({ page }) => 
   });
   const scrolled = await page.evaluate(() => scrollY);
   const bars = () => page.evaluate(() => document.documentElement.dataset.bars);
+  await expect.poll(bars).toBe('float'); // 스크롤 알림이 반영된 뒤에 잰다
   const barsBefore = await bars();
   await page.keyboard.press('Enter');
   const row = rows(page).nth(30);
