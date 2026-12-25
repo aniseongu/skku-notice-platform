@@ -25,7 +25,6 @@ import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
 import { DEVICE_ACTION, BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
-import { MenuSelect } from './menu-select';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
@@ -331,7 +330,6 @@ function ProfileLink({ model }: { model: SettingsModel }) {
 
 function Overview({ model }: { model: SettingsModel }) {
   useAdminWarmup(model.isAdmin, model.userId, model.authClient);
-  const [themeOpen, setThemeOpen] = useState(false);
   return <div className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px] settings-overview" style={model.pending ? { visibility: 'hidden' } : undefined}>
     {/* 계정은 맨 위 한 줄(누르면 프로필). 로그아웃은 계정 옆 글자 단추, 계정 삭제는 맨 아래에 떨어뜨려 둔다. */}
     <Section id="s-account" label="계정">
@@ -366,10 +364,8 @@ function Overview({ model }: { model: SettingsModel }) {
       <SettingsLink model={model} label="구글 캘린더" help={calendarState(model)} section="calendar" />
     </Section>
     <Section id="s-view" title="화면">
-      <Setting name="화면 모드" inline>
-        {/* 휴대폰은 값 하나와 고르기, PC는 막대. */}
-        <MenuSelect label="화면 모드" options={THEMES.map(([id, label]) => ({ id, label }))} value={model.theme} onPick={(id) => model.setTheme(id as SettingsModel['theme'])} open={themeOpen} setOpen={setThemeOpen} />
-        <SegmentedChoice label="화면 모드" className="max-[719px]:hidden!" options={THEMES} value={model.theme} onPick={model.setTheme} />
+      <Setting name="화면 모드">
+        <SegmentedChoice label="화면 모드" options={THEMES} value={model.theme} onPick={model.setTheme} />
       </Setting>
       {/* 컴퓨터(넓은 화면)는 주소창에 브라우저가 설치 단추를 이미 보여 주고, 설치 없이도 알림이 와서 설정에는 두지 않는다. 휴대폰에서만 보인다. */}
       {model.canInstall ? <Setting name="앱 설치" inline className="min-[720px]:hidden">

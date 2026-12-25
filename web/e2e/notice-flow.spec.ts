@@ -201,21 +201,11 @@ test('settings hub opens each page in the app, back works and the theme can be c
   await page.goBack();
   await expect(page).not.toHaveURL(/section=/);
   await expect(screen.getByRole('heading', { name: '내 설정' })).toBeVisible();
-  // 휴대폰은 줄 오른쪽의 고르기 창, PC는 세 칸 막대다.
-  if (page.viewportSize()!.width < 720) {
-    const pick = async (from: string, to: string) => {
-      await screen.getByRole('button', { name: `화면 모드: ${from}` }).click();
-      await screen.getByRole('group', { name: '화면 모드 선택' }).getByRole('button', { name: to }).click();
-    };
-    await pick('자동', '어둡게');
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await pick('어둡게', '자동');
-  } else {
-    await screen.getByRole('radio', { name: '어둡게' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(screen.getByRole('radio', { name: '어둡게' })).toHaveAttribute('aria-checked', 'true');
-    await screen.getByRole('radio', { name: '자동' }).click();
-  }
+  // 휴대폰과 PC 모두 세 칸 막대에서 한 번에 고른다.
+  await screen.getByRole('radio', { name: '어둡게' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(screen.getByRole('radio', { name: '어둡게' })).toHaveAttribute('aria-checked', 'true');
+  await screen.getByRole('radio', { name: '자동' }).click();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/);
   await screen.getByRole('link', { name: /알림/ }).first().click();
   // 뒤로 가기는 머리 줄의 단추 하나뿐이다(본문에 같은 일을 하는 밑줄 링크를 따로 두지 않는다).
@@ -3538,7 +3528,6 @@ test('settings home puts 로그아웃 beside the Google account and keeps 계정
 });
 
 test('theme segments use one tab stop and keep the selected border in dark mode', async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 720, '휴대폰은 막대 대신 고르기 창');
   await settingsAt(page);
   const group = page.getByRole('radiogroup', { name: '화면 모드' });
   const auto = group.getByRole('radio', { name: '자동' });
