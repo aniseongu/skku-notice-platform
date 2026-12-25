@@ -54,7 +54,7 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls:
 const toDirectory = async (page: Page) => {
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /^동아리·학회/ }).click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('list', { name: '동아리 목록' })).toBeVisible();
 };

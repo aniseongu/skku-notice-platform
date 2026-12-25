@@ -146,7 +146,7 @@ export function settingsSectionFromUrl(): string | null {
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '관심 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '고른 동아리 알림' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -254,7 +254,7 @@ export class AppController extends Reactive {
     saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
-    byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
+    byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, profileSaving: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
     calendarId: { state: true }, calendarBusy: { state: true }, calendarMessage: { state: true }, calendarError: { state: true }, calendarSyncedAt: { state: true },
     myJudgments: { state: true }, myInterests: { state: true }, graduationStatuses: { state: true }, graduationOnly: { state: true }, graduationBusy: { state: true }, graduationError: { state: true },
     devices: { state: true }, thisDeviceId: { state: true }, devicesBusy: { state: true }, devicesError: { state: true }, devicesLoadFailed: { state: true }, summaryTime: { state: true }, questionReplies: { state: true }, teamActivity: { state: true }, notifyKinds: { state: true },
@@ -330,6 +330,8 @@ export class AppController extends Reactive {
   private stopByokPoll(): void { const poll = this.byokPoll; this.byokPoll = null; poll?.stop(); }
   byokLoading = false;
   byokBusy = false;
+  /** 프로필·소개 글을 저장하는 중. AI 키 연결(byokBusy)과 따로라 서로의 줄을 잠그지 않는다. */
+  profileSaving = false;
   byokError = '';
   canvasStatus: CanvasStatus | null = null;
   canvasBusy = false;
@@ -776,6 +778,7 @@ export class AppController extends Reactive {
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
           this.byokLoading = !!userId && this.byokOn;
+          this.accountError = ''; this.profileSaving = false; this.profileMessage = ''; this.profileError = '';
           this.pushChain = null;
           if (previousUserId) setTimeout(() => {
             void this.releasePush(previousUserId, () => this.isCurrentAccount(userId, epoch));
@@ -2443,10 +2446,10 @@ export class AppController extends Reactive {
         { name: 'boardOrder', skip: () => this.reordering, run: () => this.refreshBoardOrder(userId, epoch) },
         { name: 'savedOrder', skip: () => this.reordering, run: () => this.refreshSavedOrder(userId, epoch) },
         // 프로필 쪽을 보는 중이면 쓰던 글이 지워질 수 있고, 첫 설정 중이면 입력이 바뀔 수 있어 건너뛴다(응답이 온 뒤에도 다시 확인).
-        { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.byokBusy || !this.profile.onboardedAt || this.settingsSection === 'profile' || this.settingsSection === 'keys', run: async () => {
+        { name: 'profile', skip: () => this.profileStatus !== 'ready' || this.profileSaving || !this.profile.onboardedAt || this.settingsSection === 'profile' || this.settingsSection === 'keys', run: async () => {
           const before = this.profile;
           const row = await loadProfile(client, userId);
-          if (!current() || this.byokBusy || this.profile !== before || this.settingsSection === 'profile' || this.settingsSection === 'keys' || !this.profile.onboardedAt || !row || JSON.stringify(row) === JSON.stringify(this.profile)) return;
+          if (!current() || this.profileSaving || this.profile !== before || this.settingsSection === 'profile' || this.settingsSection === 'keys' || !this.profile.onboardedAt || !row || JSON.stringify(row) === JSON.stringify(this.profile)) return;
           this.profile = row; this.recordSetting(userId, epoch, 'profile', row);
         } },
       ], current);
@@ -3364,15 +3367,15 @@ export class AppController extends Reactive {
 
   async saveProfile(profile: UserProfile): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId || this.byokBusy) return;
-    this.byokBusy = true; this.byokError = ''; this.profileMessage = ''; this.profileError = '';
+    if (!authClient || !userId || this.profileSaving) return;
+    this.profileSaving = true; this.profileMessage = ''; this.profileError = '';
     try {
       await storeProfile(authClient, userId, profile);
       if (epoch === this.subscriptionsEpoch) { this.profile = profile; this.recordSetting(userId, epoch, 'profile', profile); this.profileMessage = '저장했어요.'; }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.profileError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
     } finally {
-      if (epoch === this.subscriptionsEpoch) this.byokBusy = false;
+      if (epoch === this.subscriptionsEpoch) this.profileSaving = false;
     }
   }
 
@@ -4198,7 +4201,7 @@ export class AppController extends Reactive {
     this.selecting = false; this.selectedReads = [];
     this.sharedDetail = null;
     this.view = view;
-    if (entering || view !== 'settings') this.settingsSection = null;
+    if (entering || view !== 'settings') this.showSection(null);
     if (view !== 'settings') this.listTab = view;
     this.openedId = null;
     this.boardMenuOpen = false;
@@ -4242,11 +4245,17 @@ export class AppController extends Reactive {
     return `${location.pathname}${query}`;
   }
 
+  /** 설정의 쪽을 바꾼다. 저장 안내는 그 쪽에서만 보이게 옮길 때 비운다. */
+  private showSection(section: string | null) {
+    if (section !== this.settingsSection) { this.profileMessage = ''; this.profileError = ''; }
+    this.settingsSection = section;
+  }
+
   /** 설정의 하위 쪽을 연다. 주소도 원본과 같게 바꿔서 뒤로 가기와 새로고침이 그대로 동작한다. null이면 한 단계 위(첫 쪽)로 간다. */
   openSettingsSection(section: string | null) {
     if (section === null) { this.backSettings(); return; }
     history.pushState({ view: 'settings', depth: this.settingsDepth() + 1 }, '', this.settingsUrl(section));
-    this.settingsSection = section;
+    this.showSection(section);
     window.scrollTo({ top: 0 });
   }
 
@@ -4267,7 +4276,7 @@ export class AppController extends Reactive {
     // 주소로 바로 들어온 경우 X는 이전 브라우저 기록 대신 공지 목록을 연다.
     const state = this.settingsDepth() > 0 ? { view: 'settings', depth: 1 } : null;
     history.replaceState(state, '', this.settingsUrl(null));
-    this.settingsSection = null;
+    this.showSection(null);
     window.scrollTo({ top: 0 });
     qsel('.list-pane')?.scrollTo({ top: 0 });
   }
@@ -4279,7 +4288,7 @@ export class AppController extends Reactive {
       if (!section) { this.openSettingsSection(section); return; }
       // 설정 안에서 왼쪽 바로가기를 눌러도 X 한 번에 설정에 들어오기 전 화면으로 나간다(사용자 요청 2026-11-09).
       history.pushState({ view: 'settings', depth: this.settingsDepth() + 1, direct: true }, '', this.settingsUrl(section));
-      this.settingsSection = section;
+      this.showSection(section);
       window.scrollTo({ top: 0 });
       this.revealBoards(section);
       return;
@@ -4288,7 +4297,7 @@ export class AppController extends Reactive {
     if (section) {
       // direct: 설정 첫 쪽을 거치지 않고 바로 들어왔다. 이때 X와 뒤로 가기는 첫 쪽이 아니라 원래 보던 곳으로 나간다.
       history.replaceState({ view: 'settings', depth: 1, direct: true }, '', this.settingsUrl(section));
-      this.settingsSection = section;
+      this.showSection(section);
       this.revealBoards(section);
     }
   }
@@ -4403,7 +4412,7 @@ export class AppController extends Reactive {
     this.boardMenuOpen = false;
     this.sortMenuOpen = false;
     this.statusMenuOpen = false;
-    this.settingsSection = settingsSectionFromUrl();
+    this.showSection(settingsSectionFromUrl());
     if (this.settingsSection !== 'clubs' && this.clubDir.detailId != null) this.closeClubDetail();
     if (this.returningToSettingsHome) {
       this.returningToSettingsHome = false;

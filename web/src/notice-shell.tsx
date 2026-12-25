@@ -395,7 +395,7 @@ function settingsModel(app: AppController, pending: boolean) {
     pushStatus: push ?? app.pushStatus, pushPending: !!push, pushError: app.pushError, pushRetry: app.pushRetry,
     enablePush: () => { void app.enablePush(); }, disablePush: () => { void app.disablePush(); }, sendPushReport: () => { void app.sendPushReport(); },
     testNotification: () => { void app.testNotification(); },
-    profile: profile ?? app.profile, profileStatus: app.profileStatus, profileMessage: app.profileMessage, profileError: app.profileError,
+    profile: profile ?? app.profile, profileStatus: app.profileStatus, profileMessage: app.profileMessage, profileError: app.profileError, profileSaving: app.profileSaving,
     saveProfile: (profile: UserProfile) => { void app.saveProfile(profile); },
     byok,
     account: { busy: app.accountBusy, error: app.accountError, remove: () => { void app.deleteAccount(); } },

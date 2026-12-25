@@ -44,7 +44,7 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
         <button type="button" className={TEXT_BUTTON} disabled={app.authBusy} onClick={() => { void app.signOut(); }}>로그아웃</button>
       </div>
       <h1 className="m-0 text-[22px] leading-[31px] font-bold">동아리·학회 모집 공고</h1>
-      <button type="button" className={SOLID_BUTTON} onClick={() => app.openClubForm()}>공고 올리기</button>
+      <button type="button" className={SOLID_BUTTON} onClick={() => app.openClubForm()}>모집 공고 올리기</button>
       <section aria-labelledby="club-only-posts">
         <h2 id="club-only-posts" className={SECTION_TITLE}>내가 올린 글</h2>
         <MyClubPosts app={app} onOpen={setPeek} />
@@ -53,7 +53,7 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
       <button type="button" className={`${GHOST_BUTTON} mt-auto`} onClick={() => app.leaveClubOnly()}>내 공지도 받아 볼래요</button>
       {/* 첫 설정을 하지 않아 설정에 갈 수 없는 계정이다. 약관·처리방침과 계정 삭제를 여기에 둔다. */}
       <div>
-        <SiteNote links={['terms', 'privacy']} />
+        <SiteNote links={['terms', 'privacy']} className="text-left! [&>div]:-mx-[6px] [&>div]:justify-start" />
         <DeleteAccount account={{ busy: app.accountBusy, error: app.accountError, remove: () => { void app.deleteAccount(); } }} />
       </div>
     </main>

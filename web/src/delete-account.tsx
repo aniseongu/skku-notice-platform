@@ -25,15 +25,20 @@ function Confirm({ account, onClose }: { account: Account; onClose: () => void }
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => { closeRef.current?.focus(); }, []);
+  const leaving = useRef(false);   // 닫기를 연달아 눌러도 뒤로 가기는 한 번만 부른다(두 번이면 설정까지 벗어난다).
   // 뒤로 가기로도 창만 닫히게 창 몫의 방문 기록을 하나 둔다. 삭제 중이면 닫지 않고 다시 둔다.
   useEffect(() => {
     const push = () => history.pushState({ ...history.state, deleteSheet: true }, '');
     if (!history.state?.deleteSheet) push();
-    const onPop = () => { if (busy.current) push(); else close.current(); };
+    const onPop = () => { if (busy.current) { leaving.current = false; push(); } else close.current(); };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  const dismiss = () => { if (!busy.current) history.back(); };
+  const dismiss = () => {
+    if (busy.current || leaving.current) return;
+    leaving.current = true;
+    history.back();
+  };
   return <OverlaySheet title="계정을 삭제할까요?" descriptionId={helpId} centered onClose={dismiss}>
     {/* 삭제 중에는 Esc로도 닫히지 않는다. */}
     <div onKeyDown={(event) => { if (event.key === 'Escape' && busy.current) event.preventDefault(); }}>
