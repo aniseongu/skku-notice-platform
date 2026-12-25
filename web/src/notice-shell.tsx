@@ -388,6 +388,7 @@ function settingsModel(app: AppController, pending: boolean) {
     configured: !!authClient, userId: app.authUserId, email: app.authEmail, name: app.authName, avatar: app.authAvatar,
     authBusy: app.authBusy, authError: app.authError,
     signIn: () => { void app.signIn(); }, signOut: () => { void app.signOut(); },
+    known: { ai: !!ai || app.aiKnown, canvas: canvas !== undefined || app.canvasKnown, calendar: !!calendar || app.calendarKnown },
     postClub: () => postClub(app),
     sendFeedback: (kind: FeedbackKind, body: string, email: string) => app.sendFeedback(kind, body, email),
     listBoardRequests: (userId: string) => app.listBoardRequests(userId),

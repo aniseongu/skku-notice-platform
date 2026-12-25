@@ -317,3 +317,28 @@ test('PC 왼쪽 메뉴의 아래 안내 링크는 한 줄이다', async ({ page 
     if (width < 1080) await page.locator('button[aria-label="메뉴 닫기"]').click({ position: { x: width - 20, y: 20 } });
   }
 });
+
+for (const width of [360, 1440]) {
+  test(`설정 첫 화면의 연결 세 줄은 상태를 같은 자리에 말하고, 모르면 비운다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, 'view=settings');
+    const conn = page.locator('platform-settings-screen').getByRole('region', { name: '연결' });
+    const states = () => conn.getByRole('link').evaluateAll((els) => els.map((el) => el.querySelector('.setting-help')?.textContent ?? ''));
+    await patch(page, { byokOn: true, byokLoading: false, aiKnown: false, canvasKnown: false, calendarKnown: false });
+    await expect.poll(states).toEqual(['', '', '']);
+    await patch(page, { aiKnown: true, canvasKnown: true, calendarKnown: true });
+    await expect.poll(states).toEqual(['연결 안 됨', '연결 안 됨', '연결 안 됨']);
+    const gemini = { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 };
+    const canvas = { keyHint: 'abcd', disabled: false, lastError: null, lastOkAt: null };
+    await patch(page, { byokStatus: gemini, canvasStatus: canvas, calendarId: 'c', calendarAuto: { active: true, error: null, lastRunAt: null } });
+    await expect.poll(states).toEqual(['Gemini 연결됨', '연결됨', '연결됨']);
+    await patch(page, { byokStatus: { ...gemini, disabled: true }, canvasStatus: { ...canvas, disabled: true }, calendarAuto: { active: false, error: '다시 허용해 주세요', lastRunAt: null } });
+    await expect.poll(states).toEqual(['키를 확인해 주세요', '연결이 끊겼어요', '연결이 끊겼어요']);
+    await patch(page, { canvasStatus: { ...canvas, lastError: '토큰 확인' } });
+    await expect.poll(states).toEqual(['키를 확인해 주세요', '가져오지 못하고 있어요', '연결이 끊겼어요']);
+    await noOverflow(page);
+    // 로그인 전에는 말하지 않는다.
+    await patch(page, { authUserId: null });
+    await expect.poll(states).toEqual(['', '', '']);
+  });
+}

@@ -68,6 +68,8 @@ function useAdminWarmup(isAdmin: boolean | undefined, userId: string | null, cli
 export interface SettingsModel {
   isAdmin?: boolean;
   adminChecked?: boolean;
+  /** 연결 상태를 말할 수 있는지. 읽기 전·조회 실패면 거짓이라 설정 첫 화면은 비워 둔다. */
+  known?: { ai: boolean; canvas: boolean; calendar: boolean };
   onAdminDenied?: () => void;
   authClient?: SupabaseClient | null;
   configured: boolean;
@@ -272,14 +274,29 @@ function profileSummary(profile: UserProfile): string {
   return `${programLabel(main)}${rest.length ? ` 외 ${rest.length}개` : ''}${profile.year ? ` · ${profile.year >= 5 ? '5학년 이상' : `${profile.year}학년`}` : ''}`;
 }
 
-/** 홈 "AI 연결" 줄의 상태. 이미 불러온 연결 정보만 쓴다. */
-function aiConnectState(model: SettingsModel): string {
+/** 홈 "연결" 묶음 세 줄의 상태. 이미 불러온 값만 쓰고, 로그인 전·불러오는 중·조회 실패에는 비워 둔다. */
+function aiConnectState(model: SettingsModel): string | undefined {
   const byok = model.byok;
-  if (!model.userId) return '로그인하면 키를 연결할 수 있어요';
-  if (!byok?.available) return 'Gemini·Groq 키로 공지를 확인해요';
-  if (byok.loading) return '확인하고 있어요';
-  const names = [byok.status && !byok.status.disabled ? 'Gemini' : '', byok.ai?.keys.some((key) => key.provider === 'groq' && !key.disabled) ? 'Groq' : ''].filter(Boolean);
-  return names.length ? `${names.join('·')} 연결됨` : '연결 안 됨';
+  if (!model.userId || !model.known?.ai || !byok?.available || byok.loading) return undefined;
+  const gemini = byok.status, groq = byok.ai?.keys.find((key) => key.provider === 'groq');
+  const names = [gemini && !gemini.disabled ? 'Gemini' : '', groq && !groq.disabled ? 'Groq' : ''].filter(Boolean);
+  if (names.length) return `${names.join('·')} 연결됨`;
+  return gemini || groq ? '키를 확인해 주세요' : '연결 안 됨';
+}
+
+function canvasState(model: SettingsModel): string | undefined {
+  const byok = model.byok;
+  if (!model.userId || !model.known?.canvas || !byok?.available) return undefined;
+  if (!byok.canvas) return '연결 안 됨';
+  if (byok.canvas.disabled) return '연결이 끊겼어요';
+  return byok.canvas.lastError ? '가져오지 못하고 있어요' : '연결됨';
+}
+
+function calendarState(model: SettingsModel): string | undefined {
+  const calendar = model.calendar;
+  if (!model.userId || !model.known?.calendar || !calendar) return undefined;
+  if (!calendar.connected) return '연결 안 됨';
+  return calendar.auto.active ? '연결됨' : '연결이 끊겼어요';
 }
 
 /** 홈 "받을 게시판" 줄의 상태. 이미 불러온 목록만 쓴다. */
@@ -344,8 +361,8 @@ function Overview({ model }: { model: SettingsModel }) {
     </Section>
     <Section id="s-connect" title="연결">
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />
-      <SettingsLink model={model} label="아이캠퍼스" section="canvas" />
-      <SettingsLink model={model} label="구글 캘린더" help={model.calendar?.connected ? '연결됨' : undefined} section="calendar" />
+      <SettingsLink model={model} label="아이캠퍼스" help={canvasState(model)} section="canvas" />
+      <SettingsLink model={model} label="구글 캘린더" help={calendarState(model)} section="calendar" />
     </Section>
     <Section id="s-view" title="화면">
       <Setting name="화면 모드" inline>

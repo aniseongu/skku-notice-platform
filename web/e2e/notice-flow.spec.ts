@@ -974,7 +974,7 @@ test('refresh button and R refetch the notice list, lock while loading, and keep
 test('settings home puts the daily settings first and groups AI, iCampus and Google Calendar under "연결"', async ({ page }) => {
   await settingsAt(page);
   const screen = page.locator('platform-settings-screen');
-  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, aiStateLoaded: true, accountDataLoaded: true, byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 }, profile: { programs: [{ college: '경영대학', department: '경영학과' }], year: 2, semester: 1, enrollmentStatus: '재학', militaryService: '해당 없음', onboardedAt: 'x', interests: '', wants: '', avoids: '', univ: '', admissionYear: 2022, university3pInternshipSelected: false, deptInternshipDone: false } });
+  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, aiStateLoaded: true, aiKnown: true, accountDataLoaded: true, byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 }, profile: { programs: [{ college: '경영대학', department: '경영학과' }], year: 2, semester: 1, enrollmentStatus: '재학', militaryService: '해당 없음', onboardedAt: 'x', interests: '', wants: '', avoids: '', univ: '', admissionYear: 2022, university3pInternshipSelected: false, deptInternshipDone: false } });
   const heads = await screen.locator('h2.settings-head').allInnerTexts();
   expect(heads).toEqual(['내 설정', '동아리·학회', '연결', '화면', '안내']);   // 안내 묶음도 제목을 보인다(2026-12-06), 운영은 관리자만
   const info = screen.getByRole('region', { name: '안내' });

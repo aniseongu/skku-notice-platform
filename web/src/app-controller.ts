@@ -248,7 +248,7 @@ export class AppController extends Reactive {
     saveCounts: { state: true },
     notices: { state: true }, sources: { state: true }, matched: { state: true }, generatedAt: { state: true },
     view: { state: true }, board: { state: true }, keyword: { state: true }, keywords: { state: true }, query: { state: true },
-    loading: { state: true }, devicesLoaded: { state: true }, accountDataLoaded: { state: true }, aiStateLoaded: { state: true }, settingsCapped: { state: true }, failed: { state: true }, selectedId: { state: true }, install: { state: true },
+    loading: { state: true }, devicesLoaded: { state: true }, accountDataLoaded: { state: true }, aiStateLoaded: { state: true }, aiKnown: { state: true }, canvasKnown: { state: true }, calendarKnown: { state: true }, settingsCapped: { state: true }, failed: { state: true }, selectedId: { state: true }, install: { state: true },
     inboxItems: { state: true },
     inboxDialogOwner: { state: true },
     teamState: { state: true }, teamBusy: { state: true }, teamUnavailable: { state: true },
@@ -530,6 +530,10 @@ export class AppController extends Reactive {
   /** 개인 표지와 AI 대기 건수를 처음 계산할 수 있는지. 목록 자체는 피드와 구독 범위가 오면 먼저 그린다. */
   accountDataLoaded = true;
   aiStateLoaded = true;
+  /** 설정 첫 화면의 연결 상태를 말할 수 있는지(이 계정의 값을 실제로 읽었다). 읽기 전·실패에는 비워 둔다. */
+  aiKnown = false;
+  canvasKnown = false;
+  calendarKnown = false;
   /** 설정 화면이 기다리는 상한(FIRST_LOAD_LIMIT_MS)이 지났다. 응답이 없는 항목이 있어도 그때는 그린다. */
   settingsCapped = true;
   private storedSettings: Partial<SettingsData> | null = null;
@@ -565,6 +569,7 @@ export class AppController extends Reactive {
   }
 
   private recordAiSettings(userId: string, epoch: number) {
+    this.aiKnown = true;
     const status = this.byokStatus;
     this.recordSetting(userId, epoch, 'ai', {
       available: this.byokOn,
@@ -575,6 +580,7 @@ export class AppController extends Reactive {
   }
 
   private recordCanvasSettings(userId: string, epoch: number) {
+    this.canvasKnown = true;
     const status = this.canvasStatus;
     this.recordSetting(userId, epoch, 'canvas', status && {
       keyHint: status.keyHint, disabled: status.disabled, lastOkAt: status.lastOkAt, lastError: null,
@@ -789,7 +795,7 @@ export class AppController extends Reactive {
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
           this.hidePolicy(); this.policyShownFor = null; this.linkedHold = false; this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
-          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
+          this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.aiKnown = false; this.canvasKnown = false; this.calendarKnown = false; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
           this.profileStatus = userId ? 'loading' : 'idle'; this.onboardingOpen = false; this.onboardingBusy = false; this.onboardingError = ''; this.onboardingChain = null; this.aiWelcomeUserId = null;
@@ -3180,6 +3186,7 @@ export class AppController extends Reactive {
       if (!this.isCurrentAccount(userId, epoch)) return;
       if (auto) this.calendarAuto = auto;
       else this.calendarAuto = this.cachedSetting('calendar')?.auto ?? this.calendarAuto;
+      this.calendarKnown = !this.calendarId || !!auto || !!this.cachedSetting('calendar');
       this.recordCalendar(userId, epoch);
     } catch { /* 표가 아직 없으면 연결 전으로 보인다 */ }
   }
@@ -3192,7 +3199,7 @@ export class AppController extends Reactive {
       await linkGoogleCalendar(authClient, refreshToken);
       const auto = await loadGoogleAutoStatus(authClient, userId).catch(() => null);
       if (!this.isCurrentAccount(userId, epoch)) return;
-      if (auto) this.calendarAuto = auto;
+      if (auto) { this.calendarAuto = auto; this.calendarKnown = true; }
       this.recordCalendar(userId, epoch);
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) this.calendarError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '자동으로 반영하는 설정을 저장하지 못했어요. 잠시 뒤 다시 연결해 주세요.';
@@ -3257,7 +3264,7 @@ export class AppController extends Reactive {
       const { error } = await authClient.from('user_calendar').delete().eq('user_id', userId);
       if (error) throw error;
       this.forgetGoogleToken();
-      if (epoch === this.subscriptionsEpoch) { this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.recordCalendar(userId, epoch); this.calendarMessage = '연결을 끊었어요. 구글 캘린더의 "성대 공지"는 직접 지워 주세요'; }
+      if (epoch === this.subscriptionsEpoch) { this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarKnown = true; this.recordCalendar(userId, epoch); this.calendarMessage = '연결을 끊었어요. 구글 캘린더의 "성대 공지"는 직접 지워 주세요'; }
     } catch {
       if (epoch === this.subscriptionsEpoch) this.calendarError = '연결을 끊지 못했어요. 잠시 뒤 다시 눌러 주세요';
     } finally {
