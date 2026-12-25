@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { sinkSheet } from './motion';
 import { isRepeatPress, pressOf, REPEAT_MS, type Press } from './repeat-press';
 import { BOTTOM_SHEET, BOTTOM_SHEET_CARD, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BUTTON } from './cls';
 
@@ -73,6 +74,7 @@ export function OverlaySheet({ title, trigger, tall = false, centered = false, d
     if (!trigger) dialog.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
     return () => {
       if (anchor) window.removeEventListener('resize', position);
+      sinkSheet(dialog);
       dialog.close();
       swallowRepeat(lastPress.current);
       if (!locked) root.classList.remove('overflow-hidden');
@@ -83,20 +85,20 @@ export function OverlaySheet({ title, trigger, tall = false, centered = false, d
   return <dialog ref={ref} className={`${trigger ? tall ? TALL_SHEET : ANCHORED_SHEET : ENTRY_SHEET} ${centered ? CENTERED : ''} ${BOTTOM_SHEET_MOTION} m-0 w-full max-w-none overscroll-contain text-ink backdrop:bg-[oklch(0.15_0.01_var(--h)/0.4)]`}
     aria-labelledby={headingId} aria-describedby={descriptionId}
     onClose={trigger ? (event) => { if (!event.currentTarget.open) onClose(); } : undefined}
-    onCancel={trigger ? undefined : (event) => { event.preventDefault(); onClose(); }}
+    onCancel={trigger ? (event) => sinkSheet(event.currentTarget) : (event) => { event.preventDefault(); onClose(); }}
     onKeyDown={trigger && !tall ? undefined : (event) => event.stopPropagation()}
     onClickCapture={(event) => { lastPress.current = pressOf(event); }}
     onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
     onClick={(event) => {
       if (pressedBackdrop.current && isBackdrop(event)) {
-        if (trigger) event.currentTarget.close();
+        if (trigger) { sinkSheet(event.currentTarget); event.currentTarget.close(); }
         else onClose();
       }
       pressedBackdrop.current = false;
     }}>
     {trigger ? <header className="sticky top-0 z-[1] flex min-h-[56px] items-center justify-between gap-[8px] border-b border-line bg-surface pr-[8px] pl-[var(--gutter)] min-[720px]:pl-[24px]">
       <h2 id={headingId} className="text-[17px] font-bold">{title}</h2>
-      <button type="button" className={`${HEADER_ICON_BUTTON} min-[720px]:size-[44px]!`} aria-label="닫기" onClick={() => ref.current?.close()}>
+      <button type="button" className={`${HEADER_ICON_BUTTON} min-[720px]:size-[44px]!`} aria-label="닫기" onClick={() => { if (ref.current) { sinkSheet(ref.current); ref.current.close(); } }}>
         <svg className="i size-[22px] fill-none stroke-current [stroke-width:1.75] [stroke-linecap:round] [stroke-linejoin:round]" aria-hidden="true"><use href="icons/sprite.svg#close" /></svg>
       </button>
     </header> : <h2 id={headingId} tabIndex={-1} className="text-[18px] leading-[25px] font-bold break-keep text-pretty outline-none">{title}</h2>}

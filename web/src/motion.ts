@@ -1,6 +1,25 @@
 // 휴대폰의 iOS식 움직임. transform·opacity만 쓰고 끝나면 아무 것도 남기지 않는다(목록 자리·스크롤·입력에 영향 없음).
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const phoneMotion = () => matchMedia('(max-width: 719px)').matches && !reduced();
 const EASE = 'cubic-bezier(.32,.72,0,1)';
+
+/** 아래 창이 닫힐 때 내려간다. 창은 바로 없어지므로 모양만 남긴 그림자를 내려 보낸다(누름·낭독 대상이 아니다). */
+export function sinkSheet(dialog: HTMLDialogElement): void {
+  if (!dialog.open || !phoneMotion() || !dialog.animate) return;
+  const { height } = dialog.getBoundingClientRect();
+  if (!height) return;
+  const ghost = document.createElement('div');
+  ghost.className = dialog.className.replace('overlay-sheet', 'sheet-ghost');
+  ghost.innerHTML = dialog.innerHTML;
+  ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, { animation: 'none', height: `${height}px`, pointerEvents: 'none', zIndex: '50' });
+  document.body.append(ghost);
+  ghost.scrollTop = dialog.scrollTop;
+  const done = () => ghost.remove();
+  ghost.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(100%)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).finished.then(done, done);
+}
 
 /** 선택 막대의 고른 표시가 앞 칸에서 새 칸으로 미끄러진다. 움직이는 동안에만 표시 조각을 하나 둔다. */
 export function glide(group: HTMLElement, from: HTMLElement, to: HTMLElement): void {
