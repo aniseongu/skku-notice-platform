@@ -4,6 +4,9 @@
     body { overscroll-behavior-y: contain; }
   }
 
+  /* 휴대폰 목록 끝(bottom-bounce.ts): 직접 만든 튕김과 안드로이드의 늘어남 효과가 겹치지 않게 끝에 있을 때만 끈다. */
+  :root[data-bottom-edge], :root[data-bottom-edge] body { overscroll-behavior-y: none; }
+
   /* Windows 설치 앱에서 제목 표시줄을 접으면 그 자리에 앱 이름 막대를 그린다 */
   @media (display-mode: window-controls-overlay) {
     :root { --wco-h: env(titlebar-area-height, 0px); }

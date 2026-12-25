@@ -30,6 +30,7 @@ import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
 import { useScrollBars } from './scroll-bars';
+import { useBottomBounce } from './bottom-bounce';
 import { PAGE_ROWS, pagedTab } from './list-page';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
@@ -148,6 +149,8 @@ export function NoticeShell({ app }: { app: AppController }) {
   // 선택, 검색, 창, 첫 설정 중에는 막대를 물리지 않는다. 탭·상세·거르기가 바뀌면 다시 보인다.
   useScrollBars(app.view === 'settings' || app.selecting || Boolean(app.query) || app.inboxOpen || onboarding,
     [app.view, app.sharedDetail, app.openedId, app.keyword, app.board, app.coopKind, app.clubKind, app.unreadOnly, app.graduationOnly].join('|'));
+
+  useBottomBounce();
 
   if (!app.authReady) return <LoginStatus />;
   // 모집 공고만 올리러 온 사람에게는 첫 설정 대신 올리기 화면을 보인다. 뜻을 아직 옮기지 못한 첫 그림에는 첫 설정이 비치지 않게 한다.
