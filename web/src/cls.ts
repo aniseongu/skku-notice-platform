@@ -35,7 +35,8 @@ export const BADGE_COUNT = 'badge inline-flex h-[18px] min-w-[18px] items-center
 
 /** 같은 폭으로 나누는 세그먼트. 열 수는 쓰는 화면에서 정한다. */
 const SEGMENTED = 'segmented rounded-md bg-sunken p-[3px] [align-self:flex-start]';
-export const SEGMENTED_GRID = `${SEGMENTED} grid w-full gap-[2px]`;
+// 넓은 화면에서 끝까지 늘리면 짧은 글자 사이가 멀어져 포인터가 많이 움직인다. 휴대폰만 전체 폭이다(사용자 지시 2026-12-25).
+export const SEGMENTED_GRID = `${SEGMENTED} grid w-full gap-[2px] min-[720px]:max-w-[480px]`;
 export const SEGMENTED_INLINE = `${SEGMENTED} inline-flex [&_button]:px-[14px]`;
 export const SEGMENTED_OPTION = 'min-h-[38px] rounded-[8px] border-0 bg-transparent p-0 text-[14px] font-medium text-ink-2 max-[719px]:min-h-[44px] [@media(pointer:coarse)]:min-h-[44px] [@media(hover:hover)]:[&:hover:enabled:not([aria-checked=true])]:bg-hover active:[&:enabled:not([aria-checked=true])]:bg-hover aria-checked:bg-[light-dark(var(--surface),color-mix(in_oklch,var(--line)_80%,var(--text-3)))] aria-checked:font-semibold aria-checked:text-ink aria-checked:[box-shadow:0_1px_2px_light-dark(oklch(0_0_0/0.08),transparent)]';
 
