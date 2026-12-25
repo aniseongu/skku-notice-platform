@@ -182,7 +182,7 @@ function rememberSelected(id?: string | null): string | null {
 
 export function remember(key: string, value?: string): string | null {
   try {
-    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'club-post-hint', 'policy-seen'].includes(key) ? localKey(key) : key;
+    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -4008,7 +4008,6 @@ export class AppController extends Reactive {
     this.clubEditing = null;
     if (!noticeId) return;
     this.clubPosted = '';
-    remember('club-post-hint', '1');
     const waiting = noticeId.startsWith('review/');
     this.showToast(!all ? '글은 보냈어요. 사진은 다 올라가지 않았어요' : waiting ? '올렸어요. 확인한 뒤에 보여요' : editing ? '고쳤어요' : '올렸어요');
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
@@ -4177,10 +4176,6 @@ export class AppController extends Reactive {
     if (!this.isCurrentAccount(userId, epoch)) return;
     this.showToast(saved ? clubAlertMessage(this.pushStatus, this.pushError) : CLUB_NOTIFY_FAILED);
   }
-
-  /** 목록 위의 "직접 올릴 수 있어요" 줄. 닫거나 한 번 올린 계정에는 다시 보이지 않는다. */
-  clubPostHintShown(): boolean { return remember('club-post-hint') !== '1'; }
-  dismissClubPostHint(): void { remember('club-post-hint', '1'); this.requestUpdate(); }
 
   async toggleSubscription(sourceId: string, enabled: boolean): Promise<boolean> {
     const userId = this.authUserId;

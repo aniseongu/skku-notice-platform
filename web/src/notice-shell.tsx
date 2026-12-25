@@ -283,7 +283,6 @@ export function NoticeShell({ app }: { app: AppController }) {
             </div>
             <ViewFilters app={app} />
             </>}
-            <ClubPostHint app={app} list={list} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
             <ClubPostEnd app={app} list={list} />
             </ListScreen>
@@ -527,9 +526,8 @@ function ListScreen({ children }: { children: ReactNode }) {
 
 /** 긴 동아리 목록 끝의 올리기. */
 function ClubPostEnd({ app, list }: { app: AppController; list: Notice[] }) {
-  // 빈 목록에는 가운데에 올리기 단추가 있어 겹쳐 두지 않는다. 목록 위의 안내 줄이 보이는 동안에도 두지 않고,
-  // 닫은 뒤에는 글이 많아 위의 단추가 안 보일 때를 위해 둔다.
-  if (listPending(app, list) || !canPostClub(app) || app.selecting || list.length < CLUB_POST_END_FROM || app.clubPostHintShown()) return null;
+  // 글이 많아 위의 단추가 안 보일 때를 위해 둔다. 빈 목록에는 가운데에 올리기 단추가 있다.
+  if (listPending(app, list) || !canPostClub(app) || app.selecting || list.length < CLUB_POST_END_FROM) return null;
   return <div className="club-post-end px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px] [overflow-anchor:none]">
     <button type="button" className="group flex min-h-[44px] w-full items-center justify-center border-0 bg-transparent px-0 py-[4px]" onClick={() => app.openClubForm()}>
       <span className={END_FACE}><Icon name="write" />{CLUB_POST}</span></button>
@@ -543,16 +541,6 @@ function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
   if (beside || listPending(app, list)) return null;
   return <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] pb-[72px] [overflow-anchor:none]"
     onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />;
-}
-
-/** 동아리·학회 목록 맨 위의 한 줄. 다른 목록 안내 줄(인턴 공고의 뺀 수)과 같은 모양이다. */
-function ClubPostHint({ app, list }: { app: AppController; list: Notice[] }) {
-  if (!canPostClub(app) || app.selecting || listPending(app, list) || !list.length || !app.clubPostHintShown()) return null;
-  return <div className={`club-post-hint ${SCOPE_LINE}`}>
-    <p className={SCOPE_TEXT}>모집 공고를 직접 올릴 수 있어요</p>
-    <button type="button" className={`${TEXT_BUTTON} flex-none font-semibold! text-accent!`} aria-label={CLUB_POST} onClick={() => app.openClubForm()}>올리기</button>
-    <button type="button" className={`${HEADER_ICON_BUTTON} size-[44px]! ml-auto flex-none`} aria-label="올리기 안내 닫기" onClick={() => app.dismissClubPostHint()}><Icon name="close" /></button>
-  </div>;
 }
 
 function ListBody({ app, list }: { app: AppController; list: Notice[] }) {

@@ -12,6 +12,8 @@ const session = (id: string, created: string) => ({
 interface Options { now?: string; created?: string; path?: string }
 async function open(page: Page, user: string, options: Options = {}) {
   await page.clock.setFixedTime(new Date(options.now ?? BEFORE));
+  // 본문 그림은 학교 서버에 있다. GitHub에서는 응답이 오지 않아 networkidle이 끝나지 않으므로 바로 끊는다.
+  await page.route('https://www.skku.edu/**', (route) => route.abort());
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });

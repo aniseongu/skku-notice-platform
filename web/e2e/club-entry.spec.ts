@@ -62,7 +62,6 @@ async function open(page: Page, user: string, options: Options = {}, path = '/?a
 
 const tabButton = (page: Page) => page.getByRole('button', { name: /^동아리·학회/ }).locator('visible=true').first();
 const ask = (page: Page) => page.getByRole('dialog', { name: '동아리 모집 글이 올라오면 알려 드릴까요?' });
-const hint = (page: Page) => page.locator('.club-post-hint');
 const end = (page: Page) => page.locator('.club-post-end button');
 const rows = (page: Page) => page.locator('notice-rows-screen a.row');
 const app = (page: Page, run: string) => page.evaluate(`(async () => { const app = document.querySelector('notice-app'); ${run} })()`);
@@ -90,8 +89,6 @@ test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮�
     await open(page, user, {}, '/?api=sample/api/v1&tab=all');
     await enter(page);
     await expect(ask(page)).toBeVisible();
-    // 안내 줄은 창 뒤에 처음부터 보인다(빈 띠를 두지 않고, 창을 닫아도 목록이 밀리지 않는다).
-    await expect(hint(page)).toBeVisible();
     const widths = await ask(page).getByRole('button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
     expect(widths[0]).toBe(widths[1]);
     const before = await rows(page).first().boundingBox();
@@ -101,7 +98,7 @@ test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮�
     if (close === 'backdrop') await page.mouse.click(5, 5);
     await expect(ask(page)).toHaveCount(0);
     await expect(page).toHaveURL(/tab=club/);
-    await expect(hint(page)).toBeVisible();
+    // 창을 닫아도 목록이 밀리지 않는다.
     expect((await rows(page).first().boundingBox())!.y).toBe(before!.y);
     await page.getByRole('button', { name: /^성대 공지/ }).locator('visible=true').first().click();
     await tabButton(page).click();
@@ -123,7 +120,6 @@ test('앱을 켤 때 동아리 탭이 열려 있으면 묻지 않고, 직접 다
 test('알림이 이미 켜져 있거나 구독 정보를 못 받았으면 묻지 않는다', async ({ page, context }) => {
   await open(page, 'account-a', { notify: true });
   await enter(page);
-  await expect(hint(page)).toBeVisible();
   await expect(ask(page)).toHaveCount(0);
   const other = await context.newPage();
   await open(other, 'account-b', { subsFail: true });
@@ -188,20 +184,17 @@ test('창을 닫은 뒤 앞으로 가기를 눌러도 빈 기록 칸에 머물�
   await expect(ask(page)).toHaveCount(0);
 });
 
-test('계정이 바뀌면 물은 기록과 올리기 안내 닫음이 섞이지 않는다', async ({ page: first, context }) => {
+test('계정이 바뀌면 물은 기록이 섞이지 않는다', async ({ page: first, context }) => {
   let page = first;
   await open(page, 'account-a');
   await enter(page);
   await page.keyboard.press('Escape');
-  await hint(page).getByRole('button', { name: '올리기 안내 닫기' }).click();
-  await expect(hint(page)).toHaveCount(0);
   page = await context.newPage();
   await open(page, 'account-b', {}, '/?api=sample/api/v1&tab=all');
   await enter(page);
   await expect(ask(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(hint(page)).toBeVisible();
-  await hint(page).getByRole('button', { name: '모집 공고 올리기' }).click();
+  await page.getByRole('button', { name: '모집 공고 올리기', exact: true }).locator('visible=true').first().click();
   await expect(page.getByRole('dialog', { name: '모집 공고 올리기' })).toBeVisible();
 });
 
@@ -225,20 +218,13 @@ for (const posts of [0, 1, 8, 9, 40]) {
     if (!posts) {
       await expect(page.getByText('지금 모집 중인 동아리·학회가 없어요')).toBeVisible();
       await expect(end(page)).toHaveCount(0);
-      await expect(hint(page)).toHaveCount(0);
       await expect(named).toHaveCount(mobile ? 1 : 2);
     } else {
       await expect(rows(page)).toHaveCount(posts);
-      // 위 한 줄이 보이는 동안에는 목록 끝 단추를 두지 않는다.
-      await expect(hint(page)).toContainText('모집 공고를 직접 올릴 수 있어요');
-      await expect(hint(page).getByRole('button', { name: '모집 공고 올리기' })).toHaveText('올리기');
-      await expect(end(page)).toHaveCount(0);
-      expect((await hint(page).boundingBox())!.height).toBeLessThanOrEqual(mobile ? 48 : 52);
-      expect(await hint(page).evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-      if (mobile) expect((await rows(page).first().boundingBox())!.y).toBeLessThanOrEqual(740 * 0.43);
-      await hint(page).getByRole('button', { name: '올리기 안내 닫기' }).click();
-      // 닫은 뒤에는 글이 많아 도구 줄 단추가 안 보일 때를 위해 끝에 둔다.
+      // 목록 위에는 안내 줄을 두지 않는다. 글이 많으면 도구 줄 단추가 안 보일 때를 위해 끝에 둔다.
+      await expect(page.getByText('모집 공고를 직접 올릴 수 있어요')).toHaveCount(0);
       await expect(end(page)).toHaveCount(posts >= 9 ? 1 : 0);
+      if (mobile) expect((await rows(page).first().boundingBox())!.y).toBeLessThanOrEqual(740 * 0.43);
       if (posts >= 9) expect((await end(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     if (mobile && posts) {

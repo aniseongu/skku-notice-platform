@@ -53,7 +53,6 @@ test('a post sent to review is not opened', async () => {
   assert.equal(app.opened.length, 0);
   assert.equal(app.refreshed, 0);
   assert.equal(app.clubMine.size, 0);
-  assert.ok(remembered.includes('club-post-hint=1'));
 });
 
 test('a photo attached just before closing drops the cached body', async () => {

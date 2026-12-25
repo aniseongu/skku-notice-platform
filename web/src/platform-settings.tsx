@@ -509,6 +509,9 @@ function SummaryTime({ info }: { info: NonNullable<SettingsModel['devicesInfo']>
   </div>;
 }
 
+/** 지금 기기의 옅은 면. 휴대폰은 카드 좌우 끝까지 채우고 첫 줄·끝 줄은 카드 모서리를 따른다. 글자 자리는 다른 줄과 같다. */
+const DEVICE_CURRENT = 'device-current bg-sunken max-[719px]:-mx-[var(--gutter)] max-[719px]:px-[var(--gutter)] max-[719px]:first:rounded-t-lg max-[719px]:last:rounded-b-lg min-[720px]:-mx-[8px] min-[720px]:rounded-md min-[720px]:px-[8px]';
+
 /** 알림 기기 한 줄: 이름과 등록일, 오른쪽에 이름 바꾸기·지우기. 지금 기기는 옅은 면으로 가린다(지우기는 위의 스위치가 맡는다). */
 function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable<SettingsModel['devicesInfo']> }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'remove'>('view');
@@ -516,7 +519,7 @@ function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable
   const name = displayDeviceName(device, info.devices);
   const mine = device.id === info.thisId;
   const save = async () => { if (validDeviceName(draft) && await info.rename(device.id, draft)) setMode('view'); };
-  return <li className={`border-t border-line first:border-t-0 ${mine ? 'device-current -mx-[8px] rounded-md bg-sunken px-[8px]' : ''}`}>
+  return <li className={`border-t border-line first:border-t-0 ${mine ? DEVICE_CURRENT : ''}`}>
     <div className="flex min-h-[56px] items-center justify-between gap-[8px] py-[8px]">
       <span className="grid min-w-0 gap-[2px]">
         <span className="device-name flex flex-wrap items-center gap-x-[8px] text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">{name}{mine ? <b className={`${BADGE} bg-surface!`}>이 기기</b> : null}</span>
