@@ -93,7 +93,7 @@ export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open
 
 export function clubOpError(error: { message?: string } | null | undefined): string {
   const text = error?.message ?? '';
-  if (text.includes('club_follow_limit')) return '관심 동아리는 100개까지 고를 수 있어요. 다른 동아리를 빼 주세요';
+  if (text.includes('club_follow_limit')) return '알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요';
   if (text.includes('club_rate_limited')) return '잠시 뒤에 다시 시도해 주세요';
   if (text.includes('club_already_operator')) return '이미 운영진으로 등록된 동아리예요';
   if (text.includes('club_operator_only')) return '운영진만 쓸 수 있어요';
