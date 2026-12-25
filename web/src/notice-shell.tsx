@@ -408,7 +408,6 @@ function settingsModel(app: AppController, pending: boolean) {
     addKeyword: (word: string) => app.addKeyword(word), removeKeyword: (word: string) => app.removeKeyword(word),
     pushStatus: push ?? app.pushStatus, pushPending: !!push, pushError: app.pushError, pushRetry: app.pushRetry,
     enablePush: () => { void app.enablePush(); }, disablePush: () => { void app.disablePush(); }, sendPushReport: () => { void app.sendPushReport(); },
-    testNotification: () => { void app.testNotification(); },
     profile: profile ?? app.profile, profileStatus: app.profileStatus, profileMessage: app.profileMessage, profileError: app.profileError, profileSaving: app.profileSaving,
     saveProfile: (profile: UserProfile) => { void app.saveProfile(profile); },
     byok,

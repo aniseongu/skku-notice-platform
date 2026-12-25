@@ -4,7 +4,6 @@ import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
 import { isRestricted, isRetryableAuthError, restriction, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
-import { showTestNotification } from './test-notification';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
@@ -2808,17 +2807,6 @@ export class AppController extends Reactive {
       return false;
     } finally {
       if (epoch === this.subscriptionsEpoch) this.onboardingBusy = false;
-    }
-  }
-
-  /** 이 기기에서 알림이 뜨는지 확인하는 테스트 알림(원본의 "테스트 알림 띄우기"). */
-  async testNotification(): Promise<void> {
-    try {
-      const registration = this.pushRegistration ?? await navigator.serviceWorker?.getRegistration() ?? null;
-      if (!registration || Notification.permission !== 'granted') { this.showToast('알림을 먼저 켜 주세요'); return; }
-      this.showToast(await showTestNotification(registration, navigator.userAgent), null, '', 10000);
-    } catch {
-      this.showToast('테스트 알림을 띄우지 못했어요');
     }
   }
 

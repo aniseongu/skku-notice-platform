@@ -67,32 +67,6 @@ test('shows the install button when a prompt arrives before app load', async ({ 
   expect(await page.evaluate(() => (window as unknown as { installCalls: number }).installCalls)).toBe(1);
 });
 
-for (const shown of [true, false]) {
-  test(`test notification ${shown ? 'shows Samsung guidance' : 'reports an unconfirmed notification'}`, async ({ page, context }) => {
-    await context.grantPermissions(['notifications'], { origin: 'http://127.0.0.1:5173' });
-    await settings(page);
-    // The button is hidden without login: inject the display state used by notice-flow.spec.ts.
-    await page.evaluate((visible) => {
-      // Headless Chromium can report denied even after grantPermissions.
-      Object.defineProperty(Notification, 'permission', { configurable: true, value: 'granted' });
-      const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
-      const notifications: { tag: string }[] = [];
-      const registration = {
-        scope: location.origin + '/',
-        showNotification: async (_title: string, options: NotificationOptions) => { notifications.push({ tag: options.tag! }); },
-        getNotifications: async ({ tag }: { tag: string }) => visible ? notifications.filter((n) => n.tag === tag) : [],
-      };
-      Object.defineProperty(navigator.serviceWorker, 'getRegistration', { configurable: true, value: async () => registration });
-      (app.controller as Record<string, unknown>).pushRegistration = null;
-      Object.assign(app, { authUserId: 'account-a', profileStatus: 'unavailable', pushStatus: 'on' });
-    }, shown);
-    expect(await page.evaluate(() => Notification.permission)).toBe('granted');
-    expect(await page.evaluate(async () => !!await navigator.serviceWorker.getRegistration())).toBe(true);
-    await page.locator('platform-settings-screen').getByRole('button', { name: /^테스트 알림/ }).click();
-    await expect(page.locator('.toast')).toContainText(shown ? '삼성 인터넷' : '테스트 알림을 확인하지 못했어요');
-  });
-}
-
 test('all-new-notices switch is reachable by touch when available', async ({ page }) => {
   await settings(page);
   const toggle = page.locator('platform-settings-screen').getByRole('switch', { name: '관심 키워드가 없는 공지도 소리 내기' });

@@ -260,18 +260,17 @@ test('notification settings show each device state and call the right actions', 
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
   await expect(screen.getByText('로그인하면 이 기기로 알림을 받을 수 있어요')).toBeVisible();
-  await withApp(page, { authUserId: 'account-a', pushStatus: 'off', subscriptions: [], enablePush: 'fn:enable', disablePush: 'fn:disable', testNotification: 'fn:test' });
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'off', subscriptions: [], enablePush: 'fn:enable', disablePush: 'fn:disable' });
   await expect(screen.getByText('꺼져 있어요', { exact: false }).first()).toContainText('꺼져 있어요');
   const sw = screen.getByRole('switch', { name: /이 기기 알림/ });
-  await expect(screen.getByRole('button', { name: /^테스트 알림/ })).toHaveCount(0);   // 꺼져 있을 때는 테스트 동작이 없다
   await sw.click();
   expect(await calls(page)).toEqual([['enable']]);
   await withApp(page, { pushStatus: 'on' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await expect(sw).toContainText('켜져 있어요');
-  await screen.getByRole('button', { name: /^테스트 알림/ }).click();
+  await expect(screen.getByRole('button', { name: /테스트 알림/ })).toHaveCount(0);
   await sw.click();
-  expect(await calls(page)).toEqual([['test'], ['disable']]);
+  expect(await calls(page)).toEqual([['disable']]);
   await withApp(page, { pushStatus: 'checking' });
   await expect(sw).toBeDisabled();
   await expect(sw).toContainText('확인하고 있어요');
@@ -1408,7 +1407,7 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByText('연결됨', { exact: true })).toHaveCount(0);
   await withApp(page, { calendarAuto: { active: true, error: null, lastRunAt: null }, connectCalendar: 'fn:connect', syncCalendarNow: 'fn:sync', disconnectCalendar: 'fn:disconnect' });
   await expect(screen.getByRole('button', { name: '구글 캘린더에 연결하기' })).toHaveCount(0);
-  await screen.getByRole('button', { name: '지금 반영하기' }).click();
+  await screen.getByRole('button', { name: '반영하기', exact: true }).click();
   await screen.getByRole('button', { name: '연결 끊기' }).click();
   expect(await calls(page)).toEqual([['sync'], ['disconnect']]);
   await withApp(page, { calendarError: '구글 연결이 만료됐어요. 다시 연결해 주세요' });
@@ -1575,18 +1574,13 @@ test('notifications page: this device and the device list, like the original set
     canvasStatus: { keyHint: 'ZZZZ', disabled: false, lastError: null, lastOkAt: null },
     refreshDevices: 'fn:refresh', setCanvasMode: 'fn:mode', removeDevice: 'fn:remove', renameDevice: 'fn:rename', setSummaryTime: 'fn:time', setDeviceAlertAll: 'fn:alertAll' });
   await expect(screen.getByRole('region', { name: '받을 게시판' })).toBeVisible();
-  // 위에서 아래로: 이 기기(스위치들) → 받을 게시판 → 알림 기기(마지막). 테스트 알림은 켜져 있을 때만, 이 기기 스위치들 아래 보조 단추 줄.
+  // 위에서 아래로: 이 기기(스위치들) → 받을 게시판 → 알림 기기(마지막).
   expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['이 기기', '알림 기기']);
   const boardsBox = await screen.getByRole('region', { name: '받을 게시판' }).boundingBox(), deviceBox = await screen.getByRole('region', { name: '알림 기기' }).boundingBox();
   expect(boardsBox!.y).toBeLessThan(deviceBox!.y);
   const switches = await screen.getByRole('region', { name: '이 기기' }).getByRole('switch').allInnerTexts();
   expect(switches.map((text) => text.split('\n')[0])).toEqual(['이 기기 알림', '관심 키워드가 없는 공지도 소리 내기', '아이캠퍼스 마감 알림']);
-  const power = await screen.getByRole('switch', { name: /이 기기 알림/ }).boundingBox(), test = await screen.getByRole('button', { name: /^테스트 알림/ }).boundingBox();
-  const lastSwitch = await screen.getByRole('switch', { name: /아이캠퍼스 마감 알림/ }).boundingBox();
-  expect(power!.y).toBeLessThan(test!.y);
-  expect(test!.y).toBeGreaterThanOrEqual(lastSwitch!.y + lastSwitch!.height - 1);   // 이 기기 스위치들 맨 아래(아이캠퍼스 알림 아래)
-  expect(test!.height).toBeGreaterThanOrEqual(44);
-  await expect(screen.getByRole('button', { name: /^테스트 알림/ })).toHaveClass(/ghost-button/);   // 다른 줄의 보조 단추와 같은 모양
+  await expect(screen.getByRole('button', { name: /테스트 알림/ })).toHaveCount(0);
   // 아이캠퍼스를 연결했고 이 기기가 등록돼 있으면 이 기기의 아이캠퍼스 알림을 여기서도 바꾼다.
   const canvas = screen.getByRole('switch', { name: /아이캠퍼스 마감 알림/ });
   await expect(canvas).toHaveAttribute('aria-checked', 'true');
@@ -1602,21 +1596,29 @@ test('notifications page: this device and the device list, like the original set
   const list = screen.getByRole('region', { name: '알림 기기' });
   await expect(list).toContainText('Windows · Whale');
   await expect(list.locator('li', { hasText: 'Windows · Whale' })).toContainText('이 기기');
-  // 줄을 누르기 전에는 이름 바꾸기·지우기가 보이지 않고, 누르면 그 자리에서 펼쳐진다.
-  const whale = list.getByRole('button', { name: 'Windows · Whale 관리하기' });
-  await expect(whale).toHaveAttribute('aria-expanded', 'false');
-  await expect(list.getByRole('button', { name: 'Android · Chrome 지우기' })).toBeHidden();
-  await whale.click();
-  await expect(whale).toHaveAttribute('aria-expanded', 'true');
-  await expect(list.getByRole('button', { name: 'Windows · Whale 이름 바꾸기' })).toBeVisible();
+  // 이름 바꾸기·지우기는 펼치지 않고 줄 오른쪽에 바로 있고, 지금 기기만 옅은 면이다.
+  const mine = list.locator('li', { hasText: 'Windows · Whale' }), other = list.locator('li', { hasText: 'Android · Chrome' });
+  await expect(list.getByRole('button', { name: /관리하기/ })).toHaveCount(0);
+  await expect(mine).toHaveClass(/device-current/);
+  await expect(other).not.toHaveClass(/device-current/);
   await expect(list.getByRole('button', { name: /Windows · Whale 지우기/ })).toHaveCount(0);   // 이 기기는 위에서 끈다
+  const trigger = other.getByRole('button', { name: 'Android · Chrome 지우기' });
+  const [rowBox, triggerBox, nameBox] = [(await other.boundingBox())!, (await trigger.boundingBox())!, (await other.locator('.device-name').boundingBox())!];
+  expect(triggerBox.x).toBeGreaterThan(nameBox.x + nameBox.width - 1);
+  expect(rowBox.x + rowBox.width - (triggerBox.x + triggerBox.width)).toBeLessThanOrEqual(2);
   // 이름 바꾸기: 눌러서 고치고 저장하면 줄이 닫힌다(저장은 앱에 맡기고 여기서는 호출을 확인한다).
   await list.getByRole('button', { name: 'Windows · Whale 이름 바꾸기' }).click();
   await list.getByLabel('Windows · Whale 이름').fill('내 노트북');
   await list.getByRole('button', { name: '저장하기' }).click();
   expect((await calls(page)).filter((c) => c[0] === 'rename')).toEqual([['rename', 'd1', '내 노트북']]);
-  await list.getByRole('button', { name: 'Android · Chrome 관리하기' }).click();
-  await list.getByRole('button', { name: 'Android · Chrome 지우기' }).click();
+  // 지우기는 한 번 묻는다. 확인 단추는 처음 누른 자리에 오지 않는다.
+  await trigger.click();
+  expect((await calls(page)).filter((c) => c[0] === 'remove')).toEqual([]);
+  const confirm = other.getByRole('button', { name: 'Android · Chrome 지우기 확인' });
+  const after = (await confirm.boundingBox())!, at = { x: triggerBox.x + triggerBox.width / 2, y: triggerBox.y + triggerBox.height / 2 };
+  expect(at.x >= after.x && at.x <= after.x + after.width && at.y >= after.y && at.y <= after.y + after.height).toBe(false);
+  await expect(other.getByRole('button', { name: '취소' })).toBeFocused();
+  await confirm.click();
   expect((await calls(page)).filter((c) => c[0] === 'remove')).toEqual([['remove', 'd2']]);
 });
 
@@ -3137,20 +3139,19 @@ test('push sheet: 알림 받기, 다시 확인하기 and 다음에 할게요 are
   await expect(sheet).toHaveCount(0);
 });
 
-test('settings 알림 page: turn on and off with one press each and the test notification button appears when on', async ({ page }, info) => {
+test('settings 알림 page: turn on and off with one press each', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await settingsAt(page, '&section=notifications');
-  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, pushStatus: 'off', enablePush: 'fn:enable', disablePush: 'fn:disable', testNotification: 'fn:test' });
+  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, pushStatus: 'off', enablePush: 'fn:enable', disablePush: 'fn:disable' });
   const screen = page.locator('platform-settings-screen');
   const c = { clicks: 0 };
   const power = screen.getByRole('switch', { name: /이 기기 알림/ });
   await press(page, power, c, mobile);
   expect((await calls(page)).map((x) => x[0])).toEqual(['enable']);
-  await withApp(page, { pushStatus: 'on', disablePush: 'fn:disable', testNotification: 'fn:test' });
-  await press(page, screen.getByRole('button', { name: /^테스트 알림/ }), c, mobile);
+  await withApp(page, { pushStatus: 'on', disablePush: 'fn:disable' });
   await press(page, power, c, mobile);
-  expect((await calls(page)).map((x) => x[0])).toEqual(['test', 'disable']);
-  expect(c.clicks).toBe(3);
+  expect((await calls(page)).map((x) => x[0])).toEqual(['disable']);
+  expect(c.clicks).toBe(2);
   expect(await noOverflow(page)).toBe(true);
 });
 

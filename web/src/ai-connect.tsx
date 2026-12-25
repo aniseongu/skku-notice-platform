@@ -25,9 +25,9 @@ const LABELS = { empty: '연결 안 됨', saved: '연결됨', disabled: '', brok
 const lnk = (href: string, text: string) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
 
 function SharedGuide() {
-  return <Guide numbered label="키는 어디서 받나요?" sub="두 곳 모두 무료로 만들 수 있어요" note="키는 암호화해서 서버에만 보관해요"
+  return <Guide numbered label="키는 어디서 받나요?" note="키는 암호화해서 서버에만 보관해요"
     steps={[<>{lnk(GUIDE.gemini.url, 'Gemini')}, {lnk(GUIDE.groq.url, 'Groq')} 중 한 곳에서 로그인해요</>,
-      '"키 만들기"를 눌러요', '키를 복사해요. 한 번만 보여요', '받은 키를 해당 업체 칸에 붙여 넣고 "연결하기"를 눌러요']} />;
+      '"키 만들기"를 누르고 복사해요. 한 번만 보여요', '업체 칸에 붙여 넣고 "연결하기"를 눌러요']} />;
 }
 
 /** AI 연결 줄들. 다른 설정 쪽과 같은 줄(이름, 설명, 오른쪽 조작) 모양이고, 연결한 개수에 따라 필요한 줄만 보인다. */

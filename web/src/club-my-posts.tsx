@@ -40,6 +40,7 @@ export function MyClubPosts({ app, onOpen }: { app: AppController; onOpen?: (pos
     <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
   </div>;
   if (posts.status !== 'ready') return <p className={SECTION_NOTE} role="status">불러오고 있어요</p>;
-  if (!posts.rows.length) return <p className={SECTION_NOTE}>아직 올린 글이 없어요</p>;
-  return <ul className="rule-list m-0 grid list-none p-0">{posts.rows.map((post) => <Row key={post.ref} app={app} post={post} onOpen={onOpen} />)}</ul>;
+  // 빈 상태는 위의 선과 아래에서 같은 만큼 띄운다.
+  if (!posts.rows.length) return <p className="settings-lead m-0 border-t border-line py-[20px] text-[14px] leading-[20px] text-ink-2">아직 올린 글이 없어요</p>;
+  return <ul className="rule-list m-0 grid list-none border-t border-line p-0">{posts.rows.map((post) => <Row key={post.ref} app={app} post={post} onOpen={onOpen} />)}</ul>;
 }
