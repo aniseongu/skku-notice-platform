@@ -342,3 +342,34 @@ for (const width of [360, 1440]) {
     await expect.poll(states).toEqual(['', '', '']);
   });
 }
+
+for (const width of [360, 412, 1440]) {
+  test(`받을 게시판의 설명은 순서 바꾸기와 같은 줄 왼쪽에 한 줄이고, 모드가 바뀌어도 자리가 그대로다 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, 'view=settings&section=boards', { ...signedIn, subscriptions: ['skku-notice01', 'cse-notice'], subscriptionsLoading: false, subscriptionsError: '' });
+    const screen = page.locator('platform-settings-screen');
+    const lead = screen.locator('.settings-head-lead'), button = screen.locator('.head-action'), list = screen.locator('.order-list');
+    await expect(lead).toHaveText('켠 순서대로 목록에 보여요');
+    await expect(button).toHaveText('순서 바꾸기');
+    const boxes = async () => ({ lead: (await lead.boundingBox())!, button: (await button.boundingBox())!, list: (await list.boundingBox())! });
+    const before = await boxes();
+    expect(before.lead.height).toBeLessThanOrEqual(21);
+    expect(before.lead.x + before.lead.width).toBeLessThanOrEqual(before.button.x);
+    expect(Math.abs((before.lead.y + before.lead.height / 2) - (before.button.y + before.button.height / 2))).toBeLessThanOrEqual(1);
+    await noOverflow(page);
+    await button.click();
+    await expect(lead).toHaveText('끌어서 순서를 바꿔요');
+    await expect(button).toHaveText('완료');
+    const after = await boxes();
+    expect(after.list.y).toBe(before.list.y);
+    expect(after.lead.y).toBe(before.lead.y);
+    expect(after.button.y).toBe(before.button.y);
+    expect(Math.abs((after.button.x + after.button.width) - (before.button.x + before.button.width))).toBeLessThanOrEqual(1);
+    await patch(page, { subscriptions: ['cse-notice'] });
+    await expect(lead).toHaveText('켠 순서대로 목록에 보여요');
+    await expect(button).toHaveCount(0);
+    await patch(page, { subscriptions: [] });
+    await expect(lead).toHaveCount(0);
+    await expect(screen.getByText('아직 받는 게시판이 없어요. 아래에서 골라 주세요')).toBeVisible();
+  });
+}

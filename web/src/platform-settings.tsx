@@ -222,10 +222,11 @@ export const HEAD_ROW = 'settings-head-row mt-[28px] mb-[8px] flex items-center 
 export const HEAD_ROW_TITLE = 'settings-head m-0 text-[14px] leading-[20px] font-semibold text-ink-2';
 
 /** 설정의 한 구역. 쪽에 구역이 하나뿐이면 title을 비우고 label만 준다(쪽 제목과 같은 말을 다시 쓰지 않는다). 제목이 없으면 PC의 윗선도 두지 않는다. */
-function Section({ id, title, label, action, hideTitle, children }: { id: string; title?: string; label?: string; action?: ReactNode; hideTitle?: boolean; children: ReactNode }) {
+function Section({ id, title, label, action, lead, hideTitle, children }: { id: string; title?: string; label?: string; action?: ReactNode; /** 감춘 제목 자리(단추 왼쪽)에 두는 한 줄 설명. */ lead?: string; hideTitle?: boolean; children: ReactNode }) {
   if (!title) return <section aria-label={label} className="mt-[24px]"><div className={BOX}>{children}</div></section>;
-  return <section aria-labelledby={id} className={hideTitle && !action ? 'mt-[16px]' : undefined}>
-    {action ? <div className={`${HEAD_ROW}${hideTitle ? ' justify-end!' : ''}`}><h2 id={id} className={hideTitle ? 'visually-hidden' : HEAD_ROW_TITLE}>{title}</h2>{action}</div> : <h2 id={id} className={hideTitle ? 'visually-hidden' : HEAD}>{title}</h2>}
+  const row = !!action || !!lead;
+  return <section aria-labelledby={id} className={hideTitle && !row ? 'mt-[16px]' : undefined}>
+    {row ? <div className={`${HEAD_ROW}${hideTitle && !lead ? ' justify-end!' : ''}`}><h2 id={id} className={hideTitle ? 'visually-hidden' : HEAD_ROW_TITLE}>{title}</h2>{lead ? <p className="settings-head-lead m-0 min-w-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all]">{lead}</p> : null}{action}</div> : <h2 id={id} className={hideTitle ? 'visually-hidden' : HEAD}>{title}</h2>}
     <div className={`${BOX} min-[720px]:border-t min-[720px]:border-line`}>{children}</div></section>;
 }
 
@@ -726,6 +727,7 @@ function BoardsSection({ model }: { model: SettingsModel }) {
   const order = model.boardOrder;
   const canMove = order.boards.length >= 2;
   return <Section id="s-boards" title="받을 게시판" hideTitle
+    lead={model.userId && order.boards.length ? editing && canMove ? '끌어서 순서를 바꿔요' : '켠 순서대로 목록에 보여요' : undefined}
     action={canMove ? <button type="button" className={`head-action ${SETTINGS_ACTION} -ml-[8px] -my-[13px]`} onClick={() => setEditing(!editing)}>{editing ? '완료' : '순서 바꾸기'}</button> : undefined}>
     {!model.userId ? <LoginNote model={model} what="게시판 구독" /> : <>
       {!order.boards.length ? <p className={SECTION_NOTE}>아직 받는 게시판이 없어요. 아래에서 골라 주세요</p> : null}
