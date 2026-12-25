@@ -86,7 +86,7 @@ test('the detail behind the first-setup or inbox window is not "open" for summar
 test('an OS notification click while the inbox window is open closes it and opens the notice', () => {
   const start = source.indexOf('  private onWorkerMessage = ');
   const text = source.slice(start, source.indexOf('\n  };', start) + 5).replace('private onWorkerMessage =', 'onWorkerMessage =');
-  const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${text.replace('onWorkerMessage = (event: MessageEvent) =>', 'onWorkerMessage(event)')} })`)).runInNewContext({
+  const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${text.replace('onWorkerMessage = (event: MessageEvent) =>', 'onWorkerMessage(event)')}\n${method('  private openPushedNotice(')} })`)).runInNewContext({
     isNoticeId: () => true, focusFromValue: (value) => (value === 'questions' ? 'questions' : null), navigator: { serviceWorker: { controller: 'sw' } }, location: { href: 'https://x/' }, history: { pushState() {} }, noticeLink: () => 'https://x/',
   });
   const app = Object.assign(new Controller(), {

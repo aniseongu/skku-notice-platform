@@ -8,8 +8,11 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url), 'utf8');
 const method = (start) => source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4);
 let answer;
+// 올린 뒤에는 목록 위의 올리기 안내를 다시 보이지 않게 적어 둔다.
+const remembered = [];
 const Controller = new vm.Script(stripTypeScriptTypes(`(class { ${['  async submitClub(', '  finishClubForm(', '  private async showPostedClub(', '  async uploadClubPhotos('].map(method).join('\n')} })`)).runInNewContext({
   authClient: { rpc: () => new Promise((resolve) => { answer = resolve; }) },
+  remember: (key, value) => remembered.push(`${key}=${value}`),
   clubDeadlineIso: () => null, clubErrorMessage: () => 'x', clubTitle: () => '제목',
   loadSavedNoticeDetails: async (_client, ids) => ids.map((id) => ({ id })),
   uploadClubPhotos: async (_client, _id, photos, alive) => { alive(); photos[0].done = true; return { failed: 0 }; },
@@ -50,6 +53,7 @@ test('a post sent to review is not opened', async () => {
   assert.equal(app.opened.length, 0);
   assert.equal(app.refreshed, 0);
   assert.equal(app.clubMine.size, 0);
+  assert.ok(remembered.includes('club-post-hint=1'));
 });
 
 test('a photo attached just before closing drops the cached body', async () => {

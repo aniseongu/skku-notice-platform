@@ -49,14 +49,14 @@ export function restoreUpdateScroll(snapshot: ScrollSnapshot): void {
   restoreScroll(snapshot.positions, snapshot.surface, true);
 }
 
-export function restoreListScroll(top: number): void {
-  restoreScroll({ [innerWidth < 720 ? WINDOW : '.list-pane']: top }, 'list', false);
+export function restoreListScroll(top: number, restored?: () => void): void {
+  restoreScroll({ [innerWidth < 720 ? WINDOW : '.list-pane']: top }, 'list', false, restored);
 }
 
 let cancelRestore: (() => void) | undefined;
 export function cancelScrollRestore(): void { cancelRestore?.(); }
 
-function restoreScroll(positions: Positions, expectedSurface: string | undefined, updating: boolean): void {
+function restoreScroll(positions: Positions, expectedSurface: string | undefined, updating: boolean, restored?: () => void): void {
   const entries = Object.entries(positions);
   if (!entries.length) return;
   cancelScrollRestore();
@@ -96,6 +96,7 @@ function restoreScroll(positions: Positions, expectedSurface: string | undefined
     if (ready || now >= until) {
       if (matches) for (const { top, element } of targets) element?.scrollTo({ top, behavior: 'instant' });
       finish();
+      if (matches) restored?.();
       return;
     }
     frame = requestAnimationFrame(step);

@@ -1,4 +1,6 @@
+import { holdBars } from './scroll-bars';
 import { createRoot, type Root } from 'react-dom/client';
+import { useLayoutEffect, useRef } from 'react';
 import { recruitmentClosed } from './notice-view';
 import { cleanTitle, deadlinePassed, deadlineText, daysLeft, safeUrl, type Notice, type Verdict } from './data';
 import { Reason } from './reason';
@@ -34,10 +36,13 @@ export interface NoticeRowsModel {
   savedView: boolean;
   open: (event: MouseEvent, notice: Notice) => void;
   toggleSelection: (id: string) => void;
+  /** 그려지면 화면에 들이거나(키보드 이동) 초점을 줄(더 보기) 줄. */
+  target?: { id: string; focus: boolean; keyboard?: boolean } | null;
+  reached?: () => void;
 }
 
 // 줄 배치: 휴대폰은 [메타 | D-day] > 제목 > 판정, 720px부터는 [메타 열 120px] [제목과 판정] [D-day 48px].
-export const ROW_LAYOUT = 'grid grid-cols-[minmax(0,1fr)_auto] [grid-template-areas:"meta_dday""title_title""reason_reason"] gap-x-[12px] gap-y-[2px] px-[16px] py-[14px] text-inherit no-underline min-[720px]:grid-cols-[120px_minmax(0,1fr)_48px] min-[720px]:gap-x-[24px] min-[720px]:px-[24px] min-[720px]:py-[12px]';
+export const ROW_LAYOUT = 'grid grid-cols-[minmax(0,1fr)_auto] [grid-template-areas:"meta_dday""title_title""reason_reason"] gap-x-[12px] gap-y-[2px] px-[16px] py-[14px] text-inherit no-underline max-[719px]:scroll-mt-[calc(72px+env(safe-area-inset-top))] max-[719px]:scroll-mb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] min-[720px]:grid-cols-[120px_minmax(0,1fr)_48px] min-[720px]:gap-x-[24px] min-[720px]:px-[24px] min-[720px]:py-[12px]';
 // 선택 모드: 체크박스 자리를 줄 왼쪽에 48px 만들어(체크칸이 제목 글자와 같은 왼쪽 선에 오게) 열 사이 간격을 줄여, 분류·제목 열이 평소와 같은 자리에 있게 한다.
 const ROW_LAYOUT_SELECTING = ROW_LAYOUT.replace('min-[720px]:grid-cols-[120px_minmax(0,1fr)_48px]', 'min-[720px]:grid-cols-[106px_minmax(0,1fr)_48px]').replace('px-[16px]', 'pl-0 pr-[16px]').replace('min-[720px]:gap-x-[24px]', 'min-[720px]:gap-x-[12px]').replace('min-[720px]:px-[24px]', 'min-[720px]:pl-[50px] min-[720px]:pr-[24px]');
 const DESKTOP_AREAS = 'min-[720px]:[grid-template-areas:"meta_title_dday"_"meta_reason_dday"]';
@@ -56,7 +61,19 @@ export function SavedRowStatus({ status, className = '' }: { status?: Opportunit
 }
 
 function NoticeRows({ model }: { model: NoticeRowsModel }) {
-  return <ol className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const target = model.target;
+    const row = target ? list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(target.id)}"]`) : null;
+    if (!target || !row) return;
+    model.reached?.();
+    // 새로 나온 줄은 "더 보기"가 있던 자리에서 이어지므로 화면을 옮기지 않는다.
+    // 손가락·마우스로 눌렀으면 초점만 옮기고 테두리는 보이지 않는다. 키보드로 눌렀으면 막대에 가린 만큼만 바로 옮긴다.
+    if (target.focus) row.focus({ preventScroll: true, focusVisible: !!target.keyboard } as FocusOptions);
+    if (target.keyboard) holdBars();
+    if (!target.focus || target.keyboard) row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  });
+  return <ol ref={list} className="rows m-0 list-none overflow-hidden bg-surface p-0 min-[720px]:rounded-none min-[720px]:bg-transparent">{model.rows.map((row, index) => {
     const n = row.notice;
     const title = cleanTitle(n.title_ko || n.title);
     const tags = [row.category === undefined ? n.category : row.category, n.pinned ? '고정' : '', n.changed_at ? '수정됨' : '', !model.savedView && row.saved ? '저장함' : ''].filter(Boolean).join(', ');

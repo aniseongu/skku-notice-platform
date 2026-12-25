@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const ADMIN_SPEC = /(admin-settings|service-restriction)\.spec\.ts/;
+const ADMIN_SPEC = /(admin-settings|service-restriction|club-entry)\.spec\.ts/;
 const ADMIN_URL = 'http://127.0.0.1:5191';
 
 export default defineConfig({
@@ -11,7 +11,7 @@ export default defineConfig({
   projects: [
     { name: 'mobile', testIgnore: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } },
     { name: 'desktop', testIgnore: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 } } },
-    // 관리자 설정 쪽은 로그인한 계정이 있어야 해서, 가짜 Supabase 주소로 띄운 두 번째 서버(5191)에서 요청을 모두 가로채 시험한다.
+    // 로그인한 계정이 있어야 하는 시험(관리자 설정, 서비스 제한, 동아리 탭 진입)은, 가짜 Supabase 주소로 띄운 두 번째 서버(5191)에서 요청을 모두 가로채 돌린다.
     { name: 'admin-mobile', testMatch: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], baseURL: ADMIN_URL, viewport: { width: 390, height: 844 } } },
     { name: 'admin-desktop', testMatch: ADMIN_SPEC, use: { ...devices['Desktop Chrome'], baseURL: ADMIN_URL, viewport: { width: 1366, height: 768 } } },
   ],

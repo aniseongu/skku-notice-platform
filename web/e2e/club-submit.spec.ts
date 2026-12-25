@@ -50,8 +50,8 @@ async function setup(page: Page) {
   }, { school: SCHOOL, template: post(9300, '') });
   await page.getByRole('button', { name: /^동아리·학회/ }).first().click();
 }
-// 동아리·학회 탭(setup이 열어 둔다)의 "공고 올리기" 한 번.
-const postButton = (page: Page) => page.getByRole('button', { name: '공고 올리기', exact: true }).locator('visible=true');
+// 동아리·학회 탭(setup이 열어 둔다)의 "모집 공고 올리기" 한 번. 목록 위 안내 줄의 [올리기]도 같은 이름이라 앞의 것(제목·도구 줄)을 누른다.
+const postButton = (page: Page) => page.getByRole('button', { name: '모집 공고 올리기', exact: true }).locator('visible=true').first();
 const openForm = (page: Page) => postButton(page).click();
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls);
 
@@ -120,7 +120,7 @@ test('키보드로 올리고, 선택 모드에서는 단추가 없고, 목록이
     app.controller.requestUpdate();
   });
   const empty = page.locator('.empty').filter({ hasText: '지금 모집 중인 동아리·학회가 없어요' });
-  await empty.getByRole('button', { name: '공고 올리기' }).focus();
+  await empty.getByRole('button', { name: '모집 공고 올리기' }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet).toBeVisible();
   await sheet.getByLabel('동아리 이름').focus();
