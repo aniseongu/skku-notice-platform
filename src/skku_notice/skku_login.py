@@ -106,8 +106,10 @@ class Session:
             response = self._follow(url)
             if urlsplit(str(response.url)).hostname != LOGIN_HOST:
                 if response.status_code != 200:
-                    kind = BlockedError if response.status_code in school_rest.REFUSED_STATUS else FetchError
-                    raise kind(f"{urlsplit(url).hostname}: HTTP {response.status_code}")
+                    message = f"{urlsplit(url).hostname}: HTTP {response.status_code}"
+                    if response.status_code in school_rest.REFUSED_STATUS:
+                        raise BlockedError(message, status=response.status_code)
+                    raise FetchError(message)
                 response.encoding = "utf-8"
                 if 'name="userpwd"' in response.text:
                     raise FetchError("로그인 화면이 돌아왔어요")
@@ -175,10 +177,9 @@ class Session:
             except httpx.ConnectTimeout:
                 school_rest.note_connect_timeout(target)
                 raise
-            refused = school_rest.note_status(
-                target, response.status_code, response.headers.get("Retry-After"))
+            school_rest.note_status(target, response.status_code, response.headers.get("Retry-After"))
             # 로그인 화면이 거절하면 그 뒤에 자격 증명을 보내지 않는다.
-            if refused and urlsplit(target).hostname == LOGIN_HOST:
+            if response.status_code in school_rest.REFUSED_STATUS and urlsplit(target).hostname == LOGIN_HOST:
                 response.close()
                 raise BlockedError(f"{LOGIN_HOST}: HTTP {response.status_code}")
             return response

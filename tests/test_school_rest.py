@@ -1,5 +1,6 @@
 """학교 서버의 거절(429·403·연결 시간 초과)을 지키는지. 실제 요청은 없다."""
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from types import SimpleNamespace
@@ -9,6 +10,8 @@ import pytest
 
 from skku_notice import board_probe, fetch, ocr_collection, school_rest, skku_login
 from skku_notice import scheduled_collection as job
+from skku_notice.model import Notice
+from tests.test_scheduled_collection import MemoryStore
 
 URL = "https://cse.skku.edu/notice.do"
 OTHER = "https://sw.skku.edu/notice.do"
@@ -72,6 +75,9 @@ def assert_rests(monkeypatch, clock, seconds, url=URL):
     ("7200", 7200),
     (format_datetime(NOW + timedelta(seconds=300), usegmt=True), 300),
     ("soon", 3600),
+    ("5", 60),
+    ("999999", 6 * 3600),
+    (format_datetime(NOW - timedelta(seconds=300), usegmt=True), 60),
 ])
 def test_429_is_not_retried_and_honors_retry_after(monkeypatch, clock, header, seconds, caplog):
     headers = {"Retry-After": header} if header else {}
@@ -105,22 +111,62 @@ def test_403_rests_only_that_host(monkeypatch, clock):
     assert_rests(monkeypatch, clock, 3600)
 
 
-def test_detail_and_image_respect_the_rest(monkeypatch, clock):
-    requests = []
-
-    def detail(url, **_):
-        requests.append(url)
-        return httpx.Response(403, request=httpx.Request("GET", url))
-
-    monkeypatch.setattr(fetch.httpx, "get", detail)
-    with pytest.raises(fetch.BlockedError) as caught:
+@pytest.mark.parametrize("status,rests", [(403, False), (429, True)])
+def test_detail_rests_the_host_only_on_429(monkeypatch, clock, status, rests):
+    monkeypatch.setattr(fetch.httpx, "get",
+                        lambda url, **_: httpx.Response(status, request=httpx.Request("GET", url)))
+    with pytest.raises(fetch.FetchError) as caught:
         fetch.fetch_detail(URL, "agent", 2)
-    assert caught.value.__cause__.response.status_code == 403
-    with pytest.raises(fetch.RestingError):
-        fetch.fetch_detail(URL, "agent", 2)
+    assert caught.value.__cause__.response.status_code == status
+    assert school_rest.resting(URL) is rests
     failure = []
-    assert fetch.fetch_image("https://cse.skku.edu/a.png", "agent", failure=failure) is None
-    assert failure == ["resting"] and requests == [URL]
+    if rests:
+        assert fetch.fetch_image("https://cse.skku.edu/a.png", "agent", failure=failure) is None
+        assert failure == ["resting"]
+
+
+def test_club_directory_403_does_not_rest_the_host(monkeypatch, clock):
+    install(monkeypatch, [httpx.Response(403)])
+    with pytest.raises(fetch.FetchError):
+        fetch.fetch_list(URL, "agent", 2, board=False)
+    assert not school_rest.resting(URL)
+
+
+def test_shared_board_403_does_not_rest_the_host(monkeypatch, clock):
+    assert school_rest.note_status(URL, 403) is False
+    assert not school_rest.resting(URL)
+
+
+@pytest.mark.parametrize("status,board_rests", [(403, True), (429, True)])
+def test_login_board_list_refusal(monkeypatch, clock, status, board_rests):
+    monkeypatch.setattr(skku_login, "_school_host", lambda _: True)
+    monkeypatch.setenv("SKKU_ID", "id")
+    monkeypatch.setenv("SKKU_PW", "pw")
+    session = skku_login.Session(transport=httpx.MockTransport(lambda _: httpx.Response(status)))
+    monkeypatch.setattr(fetch, "_login_session_for", lambda _: session)
+    with pytest.raises(fetch.BlockedError):
+        fetch.fetch_list(URL, "agent", 2)
+    assert school_rest.resting(URL) is board_rests
+
+
+@pytest.mark.parametrize("host", ["cse.skku.edu", skku_login.LOGIN_HOST])
+def test_login_item_403_does_not_rest_and_never_sends_credentials(monkeypatch, clock, host):
+    seen = []
+
+    def respond(request):
+        seen.append(request.method)
+        if host == skku_login.LOGIN_HOST and request.url.host != host:
+            return httpx.Response(302, headers={"Location": f"https://{host}/login"})
+        return httpx.Response(403)
+
+    monkeypatch.setattr(skku_login, "_school_host", lambda _: True)
+    monkeypatch.setenv("SKKU_ID", "id")
+    monkeypatch.setenv("SKKU_PW", "pw")
+    session = skku_login.Session(transport=httpx.MockTransport(respond))
+    with pytest.raises(fetch.BlockedError):
+        session.get(URL)
+    assert not school_rest.resting(URL) and not school_rest.resting(f"https://{host}/login")
+    assert "POST" not in seen
 
 
 def test_5xx_is_still_retried(monkeypatch, clock):
@@ -189,7 +235,7 @@ def test_unwritable_state_file_only_loses_the_rest_between_runs(monkeypatch, clo
 
 
 def test_shared_board_requests_respect_the_rest(monkeypatch, clock):
-    school_rest.note_status(URL, 403)
+    school_rest.note_status(URL, 429)
     monkeypatch.setattr(board_probe, "_public_addresses", lambda _: ["8.8.8.8"])
     monkeypatch.setattr(board_probe.socket, "create_connection",
                         lambda *_, **__: pytest.fail("요청하면 안 된다"))
@@ -216,7 +262,7 @@ def test_login_board_respects_the_rest(monkeypatch, clock):
 
 
 def test_ocr_leaves_images_of_resting_hosts_for_later(clock):
-    school_rest.note_status(URL, 403)
+    school_rest.note_status(URL, 429)
     filters = []
 
     def respond(request):
@@ -231,50 +277,145 @@ def test_ocr_leaves_images_of_resting_hosts_for_later(clock):
 
 BOARDS = [{"id": name, "name": name, "kind": "skku-cms", "url": f"https://cse.skku.edu/{name}.do"}
           for name in ("one", "two")]
+SETTINGS = {"sources": BOARDS, "user_agent": "a", "timeout_seconds": 2}
 
 
-def test_skipped_board_is_recorded_as_failed_not_successful(monkeypatch, clock):
-    from tests.test_scheduled_collection import MemoryStore
+def listed(*numbers, title="글"):
+    return [Notice("one", n, title, "학사", f"https://cse.skku.edu/v?articleNo={n}", NOW.date(), False)
+            for n in numbers]
 
+
+def test_resting_board_is_neither_success_nor_failure(monkeypatch, clock):
     client = install(monkeypatch, [httpx.Response(429)])
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
-    store, failures = MemoryStore(), {}
-    settings = {"sources": BOARDS, "user_agent": "a", "timeout_seconds": 2}
-    assert job.run_collection(settings, store, NOW, failures=failures) == (0, 2)
-    assert failures == {"one": "BlockedError", "two": "RestingError"}
+    store, failures, rested = MemoryStore(), {}, []
+    assert job.run_collection(SETTINGS, store, NOW, failures=failures, rested=rested) == (0, 1)
+    assert failures == {"one": "BlockedError"} and rested == ["two"]
     assert store.writes == [] and len(client.urls) == 1
 
 
-def test_resting_detail_is_not_a_failure_or_an_edit(monkeypatch, clock):
-    from tests.test_scheduled_collection import MemoryStore, recheck_row
+def test_resting_resting_job_board_outside_the_school_boards(monkeypatch, clock):
+    school_rest.note_status(URL, 429)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    settings = {**SETTINGS, "sources": [{"id": "career", "name": "c", "external": True,
+                                         "kind": "skku-career-intern", "url": URL}]}
+    failures, rested = {}, []
+    assert job.run_external_collection(settings, MemoryStore(), NOW, failures=failures,
+                                       rested=rested) == (0, 0)
+    assert failures == {} and rested == ["career"]
 
+
+def test_one_forbidden_article_does_not_block_other_boards(monkeypatch, clock):
+    seen = []
+
+    def detail(url, **_):
+        seen.append(url)
+        status = 403 if url.endswith("=1") else 200
+        return httpx.Response(status, text="html", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_: url)
+    monkeypatch.setattr(job, "parse_list", lambda _, source_id, *__: [
+        replace(n, source_id=source_id) for n in listed("1" if source_id == "one" else "2")])
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    monkeypatch.setattr(fetch.httpx, "get", detail)
     store = MemoryStore()
-    saved = {**recheck_row(5), "first_seen": NOW.isoformat(), "url": "https://cse.skku.edu/v?articleNo=5"}
-    store.rows[saved["id"]] = dict(saved)
-    school_rest.note_status(URL, 403)
+    assert job.run_collection(SETTINGS, store, NOW) == (2, 0)
+    assert store.rows["two/2"]["body"] == "본문" and len(seen) == 2
+    assert store.rows["one/1"]["fetched_at"] is None   # 거절된 글은 기존처럼 저장하고 다시 시도한다
+
+
+def test_new_notices_of_a_resting_host_wait_without_using_the_budget(monkeypatch, clock):
+    """429 뒤의 새 글은 제목만으로 판정·알림이 가지 않게 본문을 받을 때까지 저장하지 않는다."""
+    seen = []
+
+    def detail(url, **_):
+        seen.append(url)
+        return httpx.Response(429, request=httpx.Request("GET", url))
+
+    other = {"id": "other", "name": "o", "kind": "skku-cms", "url": "https://sw.skku.edu/n.do"}
+    monkeypatch.setattr(job, "DETAIL_BUDGET", 2)
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
-    monkeypatch.setattr(job, "fetch_detail", lambda *_: pytest.fail("쉬는 호스트는 고르지 않는다"))
-    failures = {}
-    sources = [{"id": saved["source_id"]}]
-    assert job.run_recheck(sources, store, {"user_agent": "a", "timeout_seconds": 2}, NOW,
-                           failures=failures) == 0
-    assert store.rows[saved["id"]] == saved and failures == {}
-
-
-def test_detail_resting_mid_run_is_not_counted(monkeypatch, clock):
-    from tests.test_scheduled_collection import MemoryStore
-
-    notices = [SimpleNamespace(article_no=n, title="글", category="학사", pinned=False,
-                               url=f"https://cse.skku.edu/v?articleNo={n}", posted_on=NOW.date())
-               for n in ("1", "2")]
-    monkeypatch.setattr(job.time, "sleep", lambda _: None)
-    monkeypatch.setattr(job, "fetch_list", lambda *_: "list")
-    monkeypatch.setattr(job, "parse_list", lambda *_: notices)
-    monkeypatch.setattr(fetch.httpx, "get",
-                        lambda url, **_: httpx.Response(429, request=httpx.Request("GET", url)))
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_: url)
+    monkeypatch.setattr(job, "parse_list", lambda _, source_id, *__: (
+        listed("1", "2", "3") if source_id == "one"
+        else [replace(listed("9")[0], source_id="other", url="https://sw.skku.edu/v?articleNo=9")]))
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="", attachments=(), images=()))
+    monkeypatch.setattr(fetch.httpx, "get", lambda url, **k: (
+        httpx.Response(200, text="h", request=httpx.Request("GET", url))
+        if "sw.skku" in url else detail(url)))
     store, failures = MemoryStore(), {}
-    settings = {"sources": BOARDS[:1], "user_agent": "a", "timeout_seconds": 2}
-    assert job.run_collection(settings, store, NOW, detail_failures=failures) == (2, 0)
-    assert failures == {"one": 1}
-    assert all("changed_at" not in r or r["changed_at"] is None for r in store.rows.values())
-    assert [r["fetched_at"] for r in store.rows.values()] == [None, None]
+    settings = {**SETTINGS, "sources": [BOARDS[0], other]}
+    assert job.run_collection(settings, store, NOW, detail_failures=failures) == (4, 0)
+    assert failures == {"one": 1} and len(seen) == 1
+    assert list(store.rows) == ["other/9"] and store.rows["other/9"]["body"] == "본문"
+
+
+def test_retitled_notice_of_a_resting_host_keeps_its_body(monkeypatch, clock):
+    school_rest.note_status(URL, 429)
+    store = MemoryStore()
+    old = {"id": "one/1", "source_id": "one", "article_no": "1", "title": "옛 제목", "body": "보관",
+           "fetched_at": NOW.isoformat(), "first_seen": NOW.isoformat(), "category": "학사",
+           "url": "https://cse.skku.edu/v?articleNo=1", "posted_on": NOW.date().isoformat(), "pinned": False}
+    store.rows["one/1"] = dict(old)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda url, *_: url)
+    monkeypatch.setattr(job, "parse_list", lambda *_: listed("1"))
+    monkeypatch.setattr(job, "fetch_detail", lambda *_: pytest.fail("요청하면 안 된다"))
+    assert job.run_collection({**SETTINGS, "sources": BOARDS[:1]}, store, NOW) == (1, 0)
+    row = store.rows["one/1"]
+    assert (row["body"], row["fetched_at"], row["change_kind"]) == ("보관", None, "제목")
+
+
+class ImageStore:
+    def __init__(self):
+        self.attempts = []
+
+    def discover(self, **_):
+        pass
+
+    def candidate(self, _):
+        return {"notice_id": "sce-notice/1", "image_url": "https://sce.skku.edu/a.png",
+                "last_attempt_at": "before", "status": "pending"}
+
+    def current_image(self, *_):
+        return True
+
+    def start_attempt(self, *_):
+        self.attempts.append("start")
+
+    def defer_attempt(self, *args):
+        self.attempts.append(args[-1])
+
+    def mark(self, *_, **__):
+        pytest.fail("실패 시도를 남기면 안 된다")
+
+
+def test_ocr_skips_login_images_while_the_login_host_rests(monkeypatch, clock):
+    school_rest.note_status(f"https://{skku_login.LOGIN_HOST}/", 429)
+    monkeypatch.setattr(ocr_collection, "_auth_hosts", lambda: {"sce.skku.edu"})
+    filters = []
+
+    def respond(request):
+        filters.append(request.url.params.get("and", ""))
+        return httpx.Response(200, json=[])
+
+    store = ocr_collection.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(respond)
+    store.candidate(NOW)
+    assert 'image_url.not.like."https://sce.skku.edu/*"' in filters[0]
+
+
+def test_ocr_restores_the_attempt_when_login_starts_resting(monkeypatch, clock):
+    monkeypatch.setattr(ocr_collection, "_auth_hosts", lambda: {"sce.skku.edu"})
+
+    def refused(*_, failure=None, **__):
+        school_rest.note_status(f"https://{skku_login.LOGIN_HOST}/", 429)
+        failure.append("network")
+
+    monkeypatch.setattr(ocr_collection, "fetch_image", refused)
+    store = ImageStore()
+    assert ocr_collection.run_one(store, "a", NOW) == "deferred"
+    assert store.attempts == ["start", "before"]

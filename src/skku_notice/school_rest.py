@@ -1,4 +1,6 @@
-"""학교 서버가 거절(403·429)하거나 연결이 안 되면 그 호스트를 잠시 쉰다.
+"""학교 서버가 거절(429, 게시판 목록의 403)하거나 연결이 안 되면 그 호스트를 잠시 쉰다.
+
+글·그림·첨부·로그인·게시판 확인(board_probe)의 403은 그 항목만의 문제로 보고 쉬지 않는다.
 
 상태 파일에 {호스트: 쉼이 끝나는 시각}을 남겨 다음 실행과 다른 워커(OCR)가 함께 지킨다.
 파일이 깨졌거나 못 쓰면 수집은 멈추지 않고, 같은 실행 안에서만 쉰다.
@@ -18,7 +20,8 @@ REFUSED_STATUS = {403, 429}
 REFUSED_SECONDS = 60 * 60
 TIMEOUT_SECONDS = 15 * 60
 TIMEOUT_STREAK = 2
-MAX_SECONDS = 7 * 24 * 60 * 60   # 터무니없는 Retry-After로 영영 멈추지 않게 하는 상한
+MIN_SECONDS = 60
+MAX_SECONDS = 6 * 60 * 60   # 터무니없는 Retry-After로 오래 멈추지 않게 하는 상한
 # *.skku.edu가 아닌 학교 게시판 호스트.
 OTHER_SCHOOL_HOSTS = frozenset({
     "skkumed.ac.kr", "www.skkumed.ac.kr", "aibootcamp-skku.co.kr", "www.aibootcamp-skku.co.kr",
@@ -83,25 +86,35 @@ def _rest(host: str, seconds: float) -> None:
 
 def _retry_after(value: str | None) -> float:
     text = (value or "").strip()
-    if text.isascii() and text.isdigit():
-        return min(float(text), MAX_SECONDS)
     try:
-        return min(max(0.0, parsedate_to_datetime(text).timestamp() - time.time()), MAX_SECONDS)
+        seconds = (float(text) if text.isascii() and text.isdigit()
+                   else parsedate_to_datetime(text).timestamp() - time.time())
     except (TypeError, ValueError, OverflowError, OSError):
         return REFUSED_SECONDS
+    return min(max(seconds, MIN_SECONDS), MAX_SECONDS)
 
 
 def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
-    """응답을 받을 때마다 부른다. 거절이라 쉬기 시작했으면 True."""
+    """응답을 받을 때마다 부른다. 429라 쉬기 시작했으면 True."""
     host = _guarded_host(url)
     if host is None:
         return False
     _timeouts.pop(host, None)
-    if status not in REFUSED_STATUS:
+    if status != 429:
         return False
-    seconds = _retry_after(retry_after) if status == 429 else REFUSED_SECONDS
+    seconds = _retry_after(retry_after)
     LOGGER.warning("학교 서버 거절: %s HTTP %s, %d초 쉬어요", host, status, seconds)
     _rest(host, seconds)
+    return True
+
+
+def note_list_forbidden(url: str) -> bool:
+    """게시판 목록이 403이면 부른다. 학교 호스트라 쉬기 시작했으면 True."""
+    host = _guarded_host(url)
+    if host is None:
+        return False
+    LOGGER.warning("학교 서버 거절: %s HTTP 403, %d초 쉬어요", host, REFUSED_SECONDS)
+    _rest(host, REFUSED_SECONDS)
     return True
 
 

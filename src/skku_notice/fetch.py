@@ -53,6 +53,10 @@ BLOCKED_STATUS = {403, 429}
 class BlockedError(FetchError):
     """출처가 요청을 거절했다. 다시 보내지 않고 쉰다(외부 API는 그날, 학교 호스트는 school_rest)."""
 
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
 
 class RestingError(FetchError):
     """쉼 상태라 이번에는 요청하지 않았다."""
@@ -160,14 +164,21 @@ def _login_session_for(url: str):
 LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처리되지 않게 목록만 한 번 더 시도한다.
 
 
-def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False) -> str:
-    """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터)."""
+def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False,
+               board: bool = True) -> str:
+    """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터).
+    board: 등록 게시판의 목록이면 403에도 그 호스트를 쉰다."""
     strict = (strict or (urlsplit(url).hostname or "").lower() == pharm.HOST
               or "skkumed.ac.kr" in url.lower() or startup.related(urlsplit(url))
               or ssu.is_origin(urlsplit(url)))
     session = _login_session_for(url)
     if session is not None:
-        return session.get(url)
+        try:
+            return session.get(url)
+        except BlockedError as exc:
+            if board and exc.status == 403:
+                school_rest.note_list_forbidden(url)
+            raise
     if strict:
         _validate_notice_url(url, list_page=True)
     _check_rest(url)
@@ -179,7 +190,11 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
             except httpx.TransportError as exc:
                 error = exc
             else:
-                if school_rest.note_status(url, response.status_code, response.headers.get("Retry-After")):
+                refused = school_rest.note_status(
+                    url, response.status_code, response.headers.get("Retry-After"))
+                if board and response.status_code == 403:
+                    refused = school_rest.note_list_forbidden(url)
+                if refused:
                     raise BlockedError(f"{url}: HTTP {response.status_code}")
                 if response.status_code == 200:
                     response.encoding = "cp949" if med.is_origin(urlsplit(url)) else "utf-8"

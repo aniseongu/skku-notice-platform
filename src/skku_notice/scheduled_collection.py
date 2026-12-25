@@ -682,7 +682,7 @@ class BoardHealth:
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
-    recheck_failures: dict[str, int] | None = None,
+    recheck_failures: dict[str, int] | None = None, rested: list[str] | None = None,
 ) -> tuple[int, int]:
     sources = collection_targets(settings, subscribed or set())
     if not sources:
@@ -787,6 +787,14 @@ def run_collection(
                     "change_kind": "제목" if title_changed else old.get("change_kind"),
                     "previous_title": old.get("title") if title_changed else old.get("previous_title"),
                 }
+                if needs_detail and school_rest.resting(notice.url):
+                    # 요청할 수 없으니 본문 한도를 쓰기 전에 거른다. 새 글은 제목만으로 판정·알림이
+                    # 가지 않게 본문을 받는 실행에서 저장한다.
+                    if not old or not changed:
+                        continue
+                    if title_changed:
+                        row["fetched_at"] = None
+                    needs_detail = False
                 if needs_detail and (details_left <= 0 or source_details == 0):
                     if source_details is not None and not old:
                         # 한도가 있는 게시판의 새 글은 본문을 받은 실행에서 저장한다.
@@ -833,14 +841,14 @@ def run_collection(
                         detailed.add(notice_id)
                     except RestingError:
                         # 요청하지 않았으니 실패로 세지 않는다. 바뀐 것이 없으면 다시 쓰지도 않는다.
-                        if not changed or (source_details is not None and not old):
+                        if not changed or not old:
                             continue
                         row["fetched_at"] = None
                     except (FetchError, ParseError, ValueError) as exc:
                         health.details_failed.add(notice_id)
                         count_notice_failure(detail_failures, source["id"])
                         detail_failure(notice_id, "본문", exc)
-                        if source_details is not None and not old:
+                        if not old and (source_details is not None or school_rest.resting(notice.url)):
                             continue  # 한도가 있는 게시판의 새 글은 본문을 받을 때까지 저장하지 않는다.
                         # Retry a changed notice on the next run without discarding its old body.
                         row["fetched_at"] = None
@@ -855,6 +863,12 @@ def run_collection(
             health.list_ok = True
             total += len(notices)
             print(f"{source['id']}: 목록 {len(notices)}건, 변경 {len(updates)}건", flush=True)
+        except RestingError:
+            # 요청하지 않았으니 실패도 성공도 아니다. 성공 시각은 그대로 둔다.
+            health.list_ok = False
+            if rested is not None:
+                rested.append(source["id"])
+            print(f"{source['id']}: 쉬는 중이라 요청하지 않아요", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
             health.list_ok = False
             failed += 1
@@ -1076,6 +1090,7 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
 def run_external_collection(
     settings: dict, store: NoticeStore, now: datetime, post=None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
+    rested: list[str] | None = None,
 ) -> tuple[int, int]:
     """Collect approved external internship boards like the original service.
 
@@ -1250,6 +1265,11 @@ def run_external_collection(
             total += len(rows)
             print(f"{source_id}: 외부 목록 {len(rows)}건, 본문 {len(waiting)}건 시도", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
+            if isinstance(exc, RestingError):   # 학교 호스트 쉼(외부 API의 쉼은 위에서 따로 처리한다)
+                if rested is not None:
+                    rested.append(source_id)
+                print(f"{source_id}: 쉬는 중이라 요청하지 않아요", flush=True)
+                continue
             failed += 1
             board_failed(failures, source_id, exc)
             print(f"{source_id}: 외부 수집 실패 ({type(exc).__name__})", flush=True)
@@ -1355,7 +1375,7 @@ def run_club_collection(
     stamp = now.astimezone(KST).isoformat()
     gap = max(1.5, float(settings.get("request_gap_seconds", 1.5)))
     agent, timeout = settings["user_agent"], float(settings["timeout_seconds"])
-    fetch = fetch or (lambda url: fetch_list(url, agent, timeout))
+    fetch = fetch or (lambda url: fetch_list(url, agent, timeout, board=False))
     failed, last_request = 0, None
 
     def pace():
@@ -1380,6 +1400,8 @@ def run_club_collection(
             changed = store.club_sync_directory(page["url"], [c.row() for c in parsed])
             store.set_club_state(key, stamp)
             print(f"{page['id']}: 동아리 {len(parsed)}곳, 바뀐 것 {changed}곳", flush=True)
+        except RestingError:
+            print(f"{page['id']}: 쉬는 중이라 요청하지 않아요", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
             if isinstance(exc, StoreError) and exc.missing_function:
                 print("동아리 모으기를 건너뛰어요(데이터베이스 준비 전)", flush=True)
@@ -1458,6 +1480,7 @@ def main(argv: list[str] | None = None) -> int:
     board_failures: dict[str, str] = {}
     detail_failures: dict[str, int] = {}
     recheck_failures: dict[str, int] = {}
+    rested: list[str] = []
     ops.data.update(
         board_failures=board_failures, detail_failures=detail_failures, recheck_failures=recheck_failures,
     )
@@ -1493,14 +1516,14 @@ def main(argv: list[str] | None = None) -> int:
                 count, failed = 0, 0
             else:
                 count, failed = run_collection(
-                    settings, store, now, subscribed, failures=board_failures,
+                    settings, store, now, subscribed, failures=board_failures, rested=rested,
                     detail_failures=detail_failures, recheck_failures=recheck_failures,
                 )
             # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
             # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
             external_count, external_failed = run_external_collection(
                 settings, store, now,
-                failures=board_failures, detail_failures=detail_failures,
+                failures=board_failures, detail_failures=detail_failures, rested=rested,
             )
             count += external_count
             # 동아리 모집은 부가 기능이다. 실패해도 종료 코드와 학교 수집 결과에는 영향을 주지 않는다.
@@ -1554,7 +1577,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if getattr(store, "restricted", False):
         return RESTRICTED_EXIT
-    print(f"완료: {count}건 확인, 실패 게시판 {failed}개", flush=True)
+    print(f"완료: {count}건 확인, 실패 게시판 {failed}개, 쉬는 게시판 {len(rested)}개", flush=True)
     return int(failed > 0)
 
 

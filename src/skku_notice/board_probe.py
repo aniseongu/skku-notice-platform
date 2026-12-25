@@ -93,10 +93,7 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
                              "Connection: close\r\n\r\n".encode("ascii"))
                 response = http.client.HTTPResponse(conn)
                 response.begin()
-                if response.status in school_rest.REFUSED_STATUS:
-                    school_rest.note_status(url, response.status, response.getheader("Retry-After"))
-                else:
-                    school_rest.note_status(url, response.status)
+                school_rest.note_status(url, response.status, response.getheader("Retry-After"))
                 if response.status != 200:
                     raise BoardProbeError("page unavailable", http_status=response.status)
                 if image and not response.getheader("Content-Type", "").lower().startswith("image/"):

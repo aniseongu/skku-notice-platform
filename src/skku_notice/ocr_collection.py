@@ -16,6 +16,7 @@ from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
     FetchError,
     ImageTooLarge,
+    _auth_hosts,
     _external_source_hosts,
     _source_hosts,
     fetch_detail,
@@ -31,6 +32,7 @@ from skku_notice.ocr import (
 )
 from skku_notice.parse import tollgate_embedded_image
 from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
+from skku_notice.skku_login import LOGIN_HOST
 
 _LETTERS = re.compile(r"[0-9A-Za-z가-힣]")
 
@@ -127,6 +129,14 @@ def skips_as_duplicate(store: "OCRStore", notice: dict) -> bool:
 
     메모리와 키 호출을 아끼려는 것이다. 본문이 비어 있는 글은 그림이 곧 내용이라 건너뛰지 않는다."""
     return has_readable_text(notice.get("body")) and store.is_duplicate_loser(str(notice.get("id") or ""))
+
+
+def resting_image_hosts() -> set[str]:
+    """지금 그림을 요청할 수 없는 호스트. 로그인 서버가 쉬면 로그인 게시판도 함께 쉰다."""
+    hosts = set(school_rest.resting_hosts())
+    if LOGIN_HOST in hosts:
+        hosts |= _auth_hosts()
+    return hosts
 
 
 class OCRStore(NoticeStore):
@@ -282,7 +292,7 @@ class OCRStore(NoticeStore):
 
     def candidate(self, cutoff: datetime) -> dict | None:
         # 쉬는 학교 호스트의 그림은 시도 시각을 남기지 않고 그대로 두었다가 쉼이 끝나면 읽는다.
-        skip = [f'image_url.not.like."https://{host}/*"' for host in school_rest.resting_hosts()]
+        skip = [f'image_url.not.like."https://{host}/*"' for host in sorted(resting_image_hosts())]
         row = self._candidate(cutoff, {"and": f"({','.join(skip)})"} if skip else None)
         # 그림 차례가 linkareer일 때만 쉼 상태를 읽는다. 쉬는 중이면 그 그림은 그대로 두고 다음 것을 고른다.
         if row and row["notice_id"].startswith("linkareer-intern/") and self.linkareer_resting():
@@ -528,6 +538,10 @@ def run_one(
                 store.mark(notice_id, image_url, checkpoint, None, was_ready=was_ready)
                 print(f"OCR fetch retry: image={url_digest[:12]} reason={reason} wait=24h", flush=True)
                 return "failed"
+    if image_data is None and urlsplit(image_url).hostname in resting_image_hosts():
+        # 요청을 못 한 것이지 그림의 실패가 아니다. 시도 기록을 되돌려 쉼이 끝나면 바로 읽는다.
+        store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
+        return "deferred"
     if image_data is None:
         count_fetch(failed=True)
     try:
