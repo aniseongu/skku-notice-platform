@@ -211,8 +211,11 @@ test('logout deletes the cache and the next account never renders the previous o
   await expect(page.getByRole('link', { name: /프로필 설정/ })).toContainText('경영학과');
   await expect.poll(async () => (await readCache(page, accountA))?.profile).toBeDefined();
   expect(JSON.stringify(await readCache(page, accountA))).not.toContain('secret-fixture');
+  // 계정 삭제 실패 문구는 다음 계정으로 넘어가지 않는다.
+  await page.evaluate(() => { (document.querySelector('notice-app') as unknown as { accountError: string }).accountError = '계정을 지우지 못했어요.'; });
   await page.getByRole('button', { name: '이 기기에서 로그아웃' }).click();
   await expect(page.getByRole('button', { name: 'Google로 계속하기' })).toBeVisible();
+  expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { accountError: string }).accountError)).toBe('');
   await expect.poll(() => readCache(page, accountA)).toBeNull();
 
   mock.slowProfile();

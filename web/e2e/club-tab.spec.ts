@@ -141,13 +141,13 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await signedIn(page, [...SCHOOL, 'club-campus']);
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
   await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
-  await expect(page.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeVisible();
-  await expect(page.getByRole('link', { name: /알림 받을 동아리/ })).toBeVisible();
+  await expect(page.getByRole('switch', { name: /교내 모집 글 모두 알림/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /고른 동아리 알림/ })).toBeVisible();
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls)).toEqual([['toggle', 'club-federation', true]]);
   await patchApp(page, { subscriptions: [...SCHOOL, 'club-campus', 'club-federation'] });
   // 구독해도 알림은 꺼진 채이고, 따로 켠다.
-  const notify = page.getByRole('switch', { name: /연합 동아리 모집 알림/ });
+  const notify = page.getByRole('switch', { name: /연합 모집 글 모두 알림/ });
   await expect(notify).not.toBeChecked();
   await notify.click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.at(-1))).toEqual(['notify', 'club-federation', true]);
@@ -322,8 +322,8 @@ test('설정 › 알림: 동아리 모집 알림 스위치가 있고(연합을 �
   await expect(screen.locator('h2.settings-head')).toHaveText(['이 기기', '받을 알림', '내 활동', '알림 기기']);
   const receive = await rowNames(screen, '받을 알림');
   expect(receive).toHaveLength(5);   // 연합을 받고 있어 연합 줄도 있고, 맨 아래는 받을 게시판으로 가는 줄
-  ['성균관대 공지', '인턴 공고', '동아리·학회 모집 알림', '연합 동아리 모집 알림', '받을 게시판'].forEach((label, index) => expect(receive[index]).toContain(label));
-  await expect(screen.getByRole('link', { name: /알림 받을 동아리/ })).toHaveCount(0);
+  ['성균관대 공지', '인턴 공고', '교내 모집 글 모두 알림', '연합 모집 글 모두 알림', '받을 게시판'].forEach((label, index) => expect(receive[index]).toContain(label));
+  await expect(screen.getByRole('link', { name: /고른 동아리 알림/ })).toHaveCount(0);
 });
 
 test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 알림은 알림 쪽과 같은 값', async ({ page }) => {
@@ -337,7 +337,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   await screen.getByRole('link', { name: /^동아리·학회/ }).click();
   await expect(page).toHaveURL(/section=club(&|$)/);
   await expect(screen.locator('h2.settings-head')).toHaveText(['볼 글', '알림', '내가 올린 글']);
-  await expect(screen.getByRole('switch', { name: /연합 동아리 모집 알림/ })).toBeVisible();
+  await expect(screen.getByRole('switch', { name: /연합 모집 글 모두 알림/ })).toBeVisible();
   const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
   await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글이에요/]);
   const calls = (name: string) => page.evaluate((n) => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === n), name);
@@ -354,9 +354,9 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   expect(await calls('withdraw')).toEqual([['withdraw', 'review/2']]);
   await list.first().getByRole('button', { name: /우리 동아리 모집/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'mine').length)).toBe(1);
-  await screen.getByRole('switch', { name: /동아리·학회 모집 알림/ }).click();
+  await screen.getByRole('switch', { name: /교내 모집 글 모두 알림/ }).click();
   expect(await page.evaluate(() => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === 'notify'))).toEqual([['notify', 'club-campus', true]]);
-  const follows = screen.getByRole('link', { name: /알림 받을 동아리/ });
+  const follows = screen.getByRole('link', { name: /고른 동아리 알림/ });
   await expect(follows).toContainText('2곳');
   await follows.click();
   await expect(page).toHaveURL(/section=clubs/);
@@ -368,10 +368,10 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   // 같은 값: 앱 상태를 바꾸면 두 쪽의 스위치가 함께 바뀐다.
   await patchApp(page, { clubNotify: { 'club-campus': true } });
   await screen.getByRole('link', { name: /^알림/ }).first().click();
-  await expect(screen.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeChecked();
+  await expect(screen.getByRole('switch', { name: /교내 모집 글 모두 알림/ })).toBeChecked();
   await page.goBack();
   await screen.getByRole('link', { name: /^동아리·학회/ }).click();
-  await expect(screen.getByRole('switch', { name: /동아리·학회 모집 알림/ })).toBeChecked();
+  await expect(screen.getByRole('switch', { name: /교내 모집 글 모두 알림/ })).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

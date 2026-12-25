@@ -1580,20 +1580,20 @@ test('notifications page: this device and the device list, like the original set
   const boardsBox = await screen.getByRole('region', { name: '받을 게시판' }).boundingBox(), deviceBox = await screen.getByRole('region', { name: '알림 기기' }).boundingBox();
   expect(boardsBox!.y).toBeLessThan(deviceBox!.y);
   const switches = await screen.getByRole('region', { name: '이 기기' }).getByRole('switch').allInnerTexts();
-  expect(switches.map((text) => text.split('\n')[0])).toEqual(['이 기기 알림', '모든 새 공지를 소리와 함께 알리기', '아이캠퍼스 알림']);
+  expect(switches.map((text) => text.split('\n')[0])).toEqual(['이 기기 알림', '키워드 없는 공지도 소리 내기', '아이캠퍼스 과제·퀴즈·강의 마감']);
   const power = await screen.getByRole('switch', { name: /이 기기 알림/ }).boundingBox(), test = await screen.getByRole('button', { name: /^테스트 알림/ }).boundingBox();
-  const lastSwitch = await screen.getByRole('switch', { name: /아이캠퍼스 알림/ }).boundingBox();
+  const lastSwitch = await screen.getByRole('switch', { name: /아이캠퍼스 과제·퀴즈·강의 마감/ }).boundingBox();
   expect(power!.y).toBeLessThan(test!.y);
   expect(test!.y).toBeGreaterThanOrEqual(lastSwitch!.y + lastSwitch!.height - 1);   // 이 기기 스위치들 맨 아래(아이캠퍼스 알림 아래)
   expect(test!.height).toBeGreaterThanOrEqual(44);
   await expect(screen.getByRole('button', { name: /^테스트 알림/ })).toHaveClass(/ghost-button/);   // 다른 줄의 보조 단추와 같은 모양
   // 아이캠퍼스를 연결했고 이 기기가 등록돼 있으면 이 기기의 아이캠퍼스 알림을 여기서도 바꾼다.
-  const canvas = screen.getByRole('switch', { name: /아이캠퍼스 알림/ });
+  const canvas = screen.getByRole('switch', { name: /아이캠퍼스 과제·퀴즈·강의 마감/ });
   await expect(canvas).toHaveAttribute('aria-checked', 'true');
   await canvas.click();
   expect((await calls(page)).filter((c) => c[0] === 'mode')).toEqual([['mode', 'off']]);
-  // 모든 새 공지 소리 알림은 이 기기 구역의 스위치 하나다(기기별).
-  const loud = screen.getByRole('region', { name: '이 기기' }).getByRole('switch', { name: /모든 새 공지/ });
+  // 키워드 없는 공지의 소리 알림은 이 기기 구역의 스위치 하나다(기기별).
+  const loud = screen.getByRole('region', { name: '이 기기' }).getByRole('switch', { name: /키워드 없는 공지/ });
   await expect(loud).toHaveAttribute('aria-checked', 'false');
   await loud.click();
   expect((await calls(page)).filter((c) => c[0] === 'alertAll')).toEqual([['alertAll', true]]);
@@ -1766,7 +1766,7 @@ test('iCampus page: token → switch → summary time, each in its own section, 
   const devices = [{ id: 'd1', endpoint: 'https://fcm.googleapis.com/a', name: 'Windows · Whale', canvasMode: 'off', createdAt: '2026-11-07T10:00:00Z' }];
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, byokOn: true, byokLoading: false, pushStatus: 'on', devices, thisDeviceId: 'd1',
     summaryTime: null, canvasStatus: null, refreshDevices: 'fn:refresh', setCanvasMode: 'fn:mode', registerCanvas: 'fn:registerCanvas', removeCanvas: 'fn:removeCanvas', setSummaryTime: 'fn:time' });
-  const sw = screen.getByRole('switch', { name: /아이캠퍼스 알림/ });
+  const sw = screen.getByRole('switch', { name: /아이캠퍼스 과제·퀴즈·강의 마감/ });
   // 토큰이 없으면 스위치는 이유와 함께 막혀 있다. 토큰 입력칸이 먼저(위에) 있다.
   await expect(sw).toBeDisabled();
   await expect(sw).toContainText('토큰을 연결하면 켤 수 있어요');
@@ -1842,7 +1842,7 @@ test('iCampus page: a device that already has alerts on shows them open, and the
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, pushStatus: 'on', devices, thisDeviceId: 'd1', summaryTime: '21:05',
     canvasStatus: { keyHint: 'ZZZZ', disabled: false, lastError: null, lastOkAt: null }, refreshDevices: 'fn:refresh', setCanvasMode: 'fn:mode', setSummaryTime: 'fn:time' });
   // 아이캠퍼스 알림: 스위치가 켜져 있고(이 기기 모드가 끔이 아님) 키·요약 시간·받을 알림이 펼쳐져 있다.
-  const sw = screen.getByRole('switch', { name: /아이캠퍼스 알림/ });
+  const sw = screen.getByRole('switch', { name: /아이캠퍼스 과제·퀴즈·강의 마감/ });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   const mode = screen.getByRole('radiogroup', { name: '받을 아이캠퍼스 알림' });
   await expect(mode.getByRole('radio')).toHaveText(['하루 요약', '요약과 마감']);

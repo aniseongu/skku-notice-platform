@@ -89,7 +89,7 @@ test('select all says it covers the rows that are not drawn yet', async ({ page 
 test('the keyboard walks past the 30th row into the next ones', async ({ page }) => {
   test.skip(phone(page), '키보드 이동은 PC');
   await open(page);
-  for (let i = 0; i < 31; i++) await page.keyboard.press('j');
+  for (let i = 0; i < 32; i++) await page.keyboard.press('j');
   await expect(rows(page)).toHaveCount(60);
   await expect(rows(page).nth(31)).toHaveAttribute('aria-current', 'true');
   await expect(rows(page).nth(31)).toBeInViewport();
@@ -419,4 +419,52 @@ test('the note stays below more, well apart, and a trip to the terms or a questi
   await page.goBack();
   await expect(rows(page)).toHaveCount(60);
   await expect.poll(() => scrolledTo(page)).toBe(signedIn);
+});
+
+test('with no highlighted row, Enter opens nothing and the first j or k picks the first row', async ({ page }) => {
+  test.skip(phone(page), '키보드 이동은 PC');
+  await open(page);
+  for (const key of ['j', 'k']) {
+    // 목록 조건을 바꾸면 상세 칸이 닫혀 강조된 줄이 없다(새로 연 화면도 같은 상태가 된다).
+    await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.listChanged(); app.requestUpdate(); (document.activeElement as HTMLElement)?.blur(); });
+    await expect(page.locator('a.row[aria-current="true"]')).toHaveCount(0);
+    expect(await openedByEnter(page)).toEqual([]);
+    await page.keyboard.press(key);
+    await onlyRow(page, 0);
+  }
+  expect(await openedByEnter(page)).toEqual([await rows(page).first().getAttribute('href')]);
+});
+
+test('at the very end a toast leaves the note links free', async ({ page }) => {
+  for (const width of widths(page)) {
+    await page.setViewportSize({ width, height: 780 });
+    await open(page);
+    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인하고 있어요. 확인이 끝나면 보여 드려요', null, '', 60000));
+    await page.evaluate(() => { const el = innerWidth < 720 ? document.scrollingElement! : document.querySelector('.list-pane')!; el.scrollTop = el.scrollHeight; });
+    const toast = (await page.locator('.toast').boundingBox())!;
+    for (const link of await note(page).locator('a').all()) {
+      const box = (await link.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(toast.y);
+    }
+    expect(await page.locator('.toast').evaluate((el) => getComputedStyle(el).textWrapStyle)).toBe('balance');
+  }
+});
+
+test('with nothing saved the sifting tools are gone, and other tabs keep them', async ({ page }) => {
+  await open(page);
+  const tools = () => Promise.all([search(page).count(), page.locator('.view-options').count(), page.locator('.chip-add:visible').count(), page.locator('.board-picker:visible').count()]);
+  await tabButton(page, '저장').click();
+  await expect(page.getByText('저장한 공지가 없어요')).toBeVisible();
+  await expect.poll(tools).toEqual([0, 0, 0, 0]);
+  await tabButton(page, '성대 공지').click();
+  await expect(search(page)).toHaveCount(1);
+  await expect(page.locator('.view-options')).toHaveCount(1);
+  // 저장이 있으면 거르기 결과가 0이어도 도구는 남는다.
+  await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.toggleSave(app.notices[0]); });
+  await tabButton(page, '저장').click();
+  await expect(search(page)).toHaveCount(1);
+  await search(page).fill('없는 말');
+  await expect(rows(page)).toHaveCount(0);
+  await expect(search(page)).toHaveCount(1);
+  await expect(page.locator('.view-options')).toHaveCount(1);
 });

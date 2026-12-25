@@ -110,8 +110,8 @@ test('연합 동아리 알림 줄은 연합을 받을 때만 알림 쪽에도 �
     app.requestUpdate();
   });
   const screen = page.locator('platform-settings-screen');
-  const federation = screen.getByRole('switch', { name: '연합 동아리 모집 알림' });
-  await expect(screen.getByRole('switch', { name: '동아리·학회 모집 알림' })).toBeVisible();
+  const federation = screen.getByRole('switch', { name: '연합 모집 글 모두 알림' });
+  await expect(screen.getByRole('switch', { name: '교내 모집 글 모두 알림' })).toBeVisible();
   await expect(federation).toHaveCount(0);
   await patch(page, { subscriptions: ['club-campus', 'club-federation'], clubNotify: { 'club-federation': true } });
   await expect(federation).toBeChecked();
@@ -214,3 +214,23 @@ for (const width of [360, 412, 1440]) {
     });
   }
 }
+
+test('계정 삭제 확인창의 닫기를 연달아 눌러도 설정을 벗어나지 않는다', async ({ page }) => {
+  await open(page, '');
+  await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openSettings(section: string | null): void }).openSettings(null));
+  await patch(page, signedIn);
+  const url = page.url();
+  await page.getByRole('button', { name: '계정 삭제' }).click();
+  const sheet = page.getByRole('dialog', { name: '계정을 삭제할까요?' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: '닫기' }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(sheet).toHaveCount(0);
+  await page.waitForTimeout(500);
+  expect(page.url()).toBe(url);
+  await expect(page.locator('platform-settings-screen')).toBeVisible();
+  // 다시 열어 닫을 수 있다.
+  await page.getByRole('button', { name: '계정 삭제' }).click();
+  await sheet.getByRole('button', { name: '닫기' }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(page.url()).toBe(url);
+});
