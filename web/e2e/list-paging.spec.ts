@@ -24,7 +24,7 @@ const tabButton = (page: Page, name: string) => phone(page) ? page.locator('nav.
 test('30 rows, then more below without moving what was on screen', async ({ page }) => {
   await open(page);
   await expect(rows(page)).toHaveCount(30);
-  await expect(more(page)).toHaveText('더 보기40건 남음');
+  await expect(more(page)).toHaveText('더 보기')   // 남은 수는 적지 않는다;
   await more(page).scrollIntoViewIfNeeded();
   const top = () => rows(page).nth(29).evaluate((row) => row.getBoundingClientRect().top);
   const before = await top();
@@ -272,64 +272,43 @@ async function judge(page: Page, verdict: (i: number) => 'relevant' | 'maybe' | 
   }, verdicts);
 }
 const scope = (page: Page) => page.locator('.intern-scope');
-const rest = (page: Page) => page.locator('.intern-rest');
 
-test('without any AI verdict there is no hidden-count line and every notice shows', async ({ page }) => {
+test('without any AI verdict there is no scope button and every notice shows', async ({ page }) => {
   await open(page, 3, 40, '&tab=intern');
-  await expect(more(page)).toContainText('10건 남음');
   await more(page).click();
   await expect(rows(page)).toHaveCount(40);
   await expect(scope(page)).toHaveCount(0);
-  await expect(rest(page)).toHaveCount(0);
 });
 
-test('the end of the list says how many are hidden and leads to everything from the top', async ({ page }) => {
-  await open(page, 3, 80, '&tab=intern');
-  await judge(page, (i) => i % 2 ? 'not_relevant' : 'relevant');
-  await expect(rest(page)).toHaveCount(0);   // 더 보기가 남아 있으면 끝 줄은 없다
-  await more(page).click();
-  await expect(rows(page)).toHaveCount(40);
-  await expect(rest(page)).toContainText('AI가 안 맞는다고 본 40건을 숨겼어요');
-  const button = rest(page).getByRole('button', { name: '전체 보기' });
-  await button.scrollIntoViewIfNeeded();
-  const box = (await button.boundingBox())!;
-  const untouched = await opened(page);
-  await press(page, box.x + box.width / 2, box.y + box.height / 2);
-  await press(page, box.x + box.width / 2, box.y + box.height / 2);
-  await expect(rows(page)).toHaveCount(30);
-  // 상세를 닫고 처음부터 보이며, 두 번째 누름으로 어떤 공고도 열리지 않는다.
-  expect(untouched.reading).toBe(false);
-  expect(await opened(page)).toEqual({ current: [], reading: false });
-  await expect(rest(page)).toHaveCount(0);
-  await expect(scope(page)).toContainText('40건도 보여요');
-  await expect.poll(() => page.evaluate(() => innerWidth < 720 ? scrollY : document.querySelector('.list-pane')!.scrollTop)).toBe(0);
-});
-
-test('interns start with the ones that fit, one click shows everything, and the choice is remembered', async ({ page }) => {
+test('interns start with the ones that fit, the tool row button shows everything, and the choice is remembered', async ({ page }) => {
   await open(page, 3, 80, '&tab=intern');
   await expect(scope(page)).toHaveCount(0);   // 판정이 없으면 전체
-  await expect(more(page)).toContainText('50건 남음');
   // 40개는 해당 없음, 나머지는 해당·확인 필요·판정 없음.
   await judge(page, (i) => i % 2 ? 'not_relevant' : i % 8 === 0 ? 'maybe' : i % 8 === 2 ? null : 'relevant');
-  await expect(scope(page)).toContainText('AI가 안 맞는다고 본 40건을 숨겼어요');
-  await expect(more(page)).toContainText('10건 남음');
+  await expect(scope(page)).toHaveText('전체 보기');
+  await expect(page.locator('.list-pane')).not.toContainText('안 맞는다고 본');
+  await more(page).click();
+  await expect(rows(page)).toHaveCount(40);
+  await expect(more(page)).toHaveCount(0);
   await search(page).fill('2번');   // 2번은 해당 없음: 검색은 전체에서 찾는다
   await expect(rows(page).filter({ hasText: /채용 2번/ })).toHaveCount(1);
   await search(page).fill('');
-  const button = scope(page).getByRole('button');
-  const box = await button.boundingBox();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-  await button.click();
-  await expect(scope(page)).toContainText('AI가 안 맞는다고 본 40건도 보여요');
-  await expect(more(page)).toContainText('50건 남음');
-  const after = await button.boundingBox();
-  expect([after!.x, after!.y]).toEqual([box!.x, box!.y]);   // 설명 옆 같은 자리
+  // 선택 바로 옆, 아이콘 없는 글자 단추.
+  await expect(page.locator('.view-actions .intern-scope + .read-all')).toHaveCount(1);
+  await expect(scope(page).locator('svg')).toHaveCount(0);
+  const box = (await scope(page).boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  await scope(page).click();
+  await expect(scope(page)).toHaveText('맞는 공고만');
+  await more(page).click();
+  await more(page).click();
+  await expect(rows(page)).toHaveCount(80);
   await page.reload();
   await expect(rows(page).first()).toBeVisible();
   await judge(page, (i) => i % 2 ? 'not_relevant' : 'relevant');
-  await expect(scope(page)).toContainText('40건도 보여요');
-  await scope(page).getByRole('button', { name: '숨기기' }).click();
-  await expect(scope(page)).toContainText('40건을 숨겼어요');
+  await expect(scope(page)).toHaveText('맞는 공고만');
+  await scope(page).click();
+  await expect(scope(page)).toHaveText('전체 보기');
 });
 
 test('when nothing fits, the empty list leads to everything', async ({ page }) => {
@@ -346,15 +325,14 @@ test('the intern tools stay on one line at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await open(page, 3, 80, '&tab=intern');
   await judge(page, (i) => i % 2 ? 'not_relevant' : 'relevant');
-  await expect(scope(page)).toBeVisible();
-  const tops = await page.locator('.view-options button').evaluateAll((buttons) => new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size);
-  expect(tops).toBe(1);
-  expect((await scope(page).boundingBox())!.height).toBe(44);
-  // 세 자리 수도 단추와 한 줄에 다 보인다(말줄임·줄바꿈 없음). 인턴 탭은 '공고 찾기'다.
-  await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.internOtherCount = () => 128; app.requestUpdate(); });
-  await expect(scope(page)).toContainText('128건을 숨겼어요');
-  const fits = () => scope(page).evaluate((el) => { const p = el.querySelector('p')!, b = el.querySelector('button')!; return [p.getBoundingClientRect().height <= 18, p.scrollWidth <= p.clientWidth, b.getBoundingClientRect().right <= innerWidth, el.getBoundingClientRect().height]; });
-  expect(await fits()).toEqual([true, true, true, 44]);
+  // 두 상태 모두 도구 줄 단추가 한 줄에 있고 잘리지 않는다.
+  for (const label of ['전체 보기', '맞는 공고만']) {
+    await expect(scope(page)).toHaveText(label);
+    const tools = await page.locator('.view-options button:visible').evaluateAll((buttons) => buttons.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.top), r.right <= innerWidth, b.scrollWidth <= b.clientWidth, r.height >= 44]; }));
+    expect(new Set(tools.map((t) => t[0])).size).toBe(1);
+    expect(tools.every((t) => t[1] && t[2] && t[3])).toBe(true);
+    await scope(page).click();
+  }
   await expect(page.locator('input[type="search"]:visible')).toHaveAttribute('placeholder', '공고 찾기');
   await expect(page.getByRole('searchbox', { name: '공고 찾기' })).toBeVisible();
   // 칩은 36px로 보이고 눌리는 높이는 44px이다.

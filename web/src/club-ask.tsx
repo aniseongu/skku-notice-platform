@@ -18,7 +18,7 @@ export function ClubAsk({ app, blocked }: { app: AppController; blocked: boolean
   });
   if (!app.clubAskOpen) return null;
   return <OverlaySheet title="동아리 모집 글이 올라오면 알려 드릴까요?" descriptionId={descriptionId} onClose={app.closeClubAsk}>
-    <p id={descriptionId} className="m-0 mt-[4px] text-[15px] leading-[22px] text-ink-2 break-keep text-balance">{app.pushStatus === 'off' ? '이 기기 알림이 켜져서 켜 둔 다른 공지 알림도 함께 와요' : '설정에서 언제든 바꿀 수 있어요'}</p>
+    <p id={descriptionId} className="m-0 mt-[4px] text-[15px] leading-[22px] text-ink-2 break-keep text-balance">{app.pushStatus === 'off' ? '이 기기 알림을 켜요. 켜 둔 다른 공지도 함께 와요' : '설정에서 언제든 바꿀 수 있어요'}</p>
     <div className="mt-[16px] grid grid-cols-2 gap-[8px]">
       <button type="button" className={`${SHEET_GHOST_BUTTON} mt-0!`} onClick={app.closeClubAsk}>괜찮아요</button>
       <button type="button" className={`${SHEET_SOLID_BUTTON} mt-0!`} onClick={() => { void app.acceptClubAlert(); }}>알림 받기</button>

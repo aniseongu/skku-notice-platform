@@ -71,6 +71,8 @@ async function enter(page: Page) {
   await rows(page).first().waitFor();
   await page.waitForFunction(() => { const a = document.querySelector('notice-app') as unknown as { subscriptionsLoading: boolean; pushStatus: string }; return !a.subscriptionsLoading && a.pushStatus !== 'checking'; });
   await page.waitForLoadState('networkidle');
+  // 시험 브라우저는 알림 미지원으로 둔다(알림 패널이 끼지 않게). 창을 보려면 받을 수 있는 기기로 바꾼다.
+  await app(page, `app.pushStatus = 'on';`);
   await tabButton(page).click();
   await expect(rows(page).first()).toContainText('시험동아리');
 }
@@ -113,6 +115,7 @@ test('앱을 켤 때 동아리 탭이 열려 있으면 묻지 않고, 직접 다
   await rows(page).first().waitFor();
   await page.waitForLoadState('networkidle');
   await expect(ask(page)).toHaveCount(0);
+  await app(page, `app.pushStatus = 'on';`);
   await tabButton(page).click();
   await expect(ask(page)).toBeVisible();
 });
@@ -155,20 +158,34 @@ test('다른 패널이 떠 있으면 이번에는 묻지 않고, 패널을 닫�
   await expect(rows(page).first()).toContainText('시험동아리');
   await expect(ask(page)).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('platform:user:account-a:club-ask'))).toBeNull();
-  await app(page, `app.pushStatus = 'unsupported'; app.openTab('all'); await app.updateComplete; app.openTab('club');`);
+  await app(page, `app.pushStatus = 'on'; app.openTab('all'); await app.updateComplete; app.openTab('club');`);
   await expect(ask(page)).toBeVisible();
 });
 
-test('지원하지 않는 기기와 저장 실패를 알린다', async ({ page, context }) => {
-  await open(page, 'account-a');
-  await enter(page);
-  await ask(page).getByRole('button', { name: '알림 받기' }).click();
-  await expect(page.locator('.toast')).toContainText('이 브라우저에서는 알림을 받을 수 없어요');
+test('알림을 받을 수 없는 기기에는 묻지 않고, 저장 실패는 알린다', async ({ page, context }) => {
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await rows(page).first().waitFor();
+  await page.waitForFunction(() => (document.querySelector('notice-app') as unknown as { pushStatus: string }).pushStatus === 'unsupported');
+  await page.waitForLoadState('networkidle');
+  await tabButton(page).click();
+  await expect(rows(page).first()).toContainText('시험동아리');
+  await expect(ask(page)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('platform:user:account-a:club-ask'))).toBeNull();
   const other = await context.newPage();
   await open(other, 'account-b', { saveFails: true });
   await enter(other);
   await ask(other).getByRole('button', { name: '알림 받기' }).click();
   await expect(other.locator('.toast')).toContainText('알림 설정을 저장하지 못했어요');
+});
+
+test('창을 닫은 뒤 앞으로 가기를 눌러도 빈 기록 칸에 머물지 않는다', async ({ page }) => {
+  await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
+  await enter(page);
+  await ask(page).getByRole('button', { name: '괜찮아요' }).click();
+  await expect.poll(() => page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
+  await page.goForward();
+  await expect.poll(() => page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
+  await expect(ask(page)).toHaveCount(0);
 });
 
 test('계정이 바뀌면 물은 기록과 올리기 안내 닫음이 섞이지 않는다', async ({ page: first, context }) => {
@@ -190,7 +207,7 @@ test('계정이 바뀌면 물은 기록과 올리기 안내 닫음이 섞이지 
 
 test('설정의 모집 알림 스위치는 구독이 없어도 보인다', async ({ page }) => {
   const server = await open(page, 'account-a', { subscribed: false }, '/?api=sample/api/v1&view=settings&section=club');
-  const toggle = page.getByRole('switch', { name: /동아리·학회 모집 알림/ });
+  const toggle = page.getByRole('switch', { name: '교내 새 모집 글 모두 알림' });
   await expect(toggle).not.toBeChecked({ timeout: 15000 });
   await expect(toggle).toBeEnabled();
   await toggle.click();
@@ -226,7 +243,7 @@ for (const posts of [0, 1, 8, 9, 40]) {
     }
     if (mobile && posts) {
       // 거르기 줄은 360px에서 한 줄이다.
-      const tops = await page.locator('.view-options button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      const tops = await page.locator('.view-options button:visible').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
       expect(new Set(tops).size).toBe(1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -254,7 +271,7 @@ test('기기 알림이 꺼진 사람에게는 다른 알림도 온다고 말하�
   await page.waitForLoadState('networkidle');
   await app(page, `app.pushStatus = 'off';`);
   await tabButton(page).click();
-  await expect(ask(page)).toContainText('이 기기 알림이 켜져서 켜 둔 다른 공지 알림도 함께 와요');
+  await expect(ask(page)).toContainText('이 기기 알림을 켜요. 켜 둔 다른 공지도 함께 와요');
   const other = await context.newPage();
   await other.addInitScript(() => localStorage.setItem('push-off', '1'));
   await open(other, 'account-b', {}, '/?api=sample/api/v1&tab=all');
@@ -282,7 +299,7 @@ test('설치 배너는 묻기를 미루지 않고, 창이 뜨면 숨는다', asy
   await page.waitForLoadState('networkidle');
   await app(page, `app.install = { prompt() {} };`);
   await expect(page.locator('.install-banner')).toBeVisible();
-  await app(page, `app.openTab('club');`);
+  await app(page, `app.pushStatus = 'on'; app.openTab('club');`);
   await expect(ask(page)).toBeVisible();
   await expect(page.locator('.install-banner')).toHaveCount(0);
 });

@@ -4053,7 +4053,8 @@ export class AppController extends Reactive {
   openClubAsk(): void {
     const subscribed = this.subscriptions.includes(CLUB_CAMPUS);
     // 브라우저에서 막았거나 설정에서 이 기기 알림을 끈 사람에게는 권하지 않는다.
-    const deviceRefused = this.pushStatus === 'denied' || (this.pushStatus === 'off' && remember('push-off') === '1');
+    // 알림을 받을 수 없는 기기(설치 전 iPhone Safari 등)에도 묻지 않는다.
+    const deviceRefused = this.pushStatus === 'denied' || this.pushStatus === 'unsupported' || (this.pushStatus === 'off' && remember('push-off') === '1');
     if (!shouldAskClubAlert({ deviceRefused, asked: remember('club-ask') === '1', online: navigator.onLine, hasBoard: this.sources.some((source) => source.id === CLUB_CAMPUS),
       subscriptionsReady: !!this.authUserId && !this.subscriptionsLoading && !this.subscriptionsError, subscribed, notify: this.clubNotify[CLUB_CAMPUS] })) return;
     remember('club-ask', '1');
@@ -4249,17 +4250,6 @@ export class AppController extends Reactive {
     this.requestUpdate();
   }
 
-
-  /** 목록 끝의 "전체 보기": 조건을 바꾸는 일이라 처음부터 보여 주고, 사라진 단추의 초점은 위 줄 단추로 옮긴다. */
-  showAllFromEnd(event: PressEvent) {
-    this.press = pressOf(event);
-    this.setInternScope('all');
-    void this.updateComplete.then(() => {
-      window.scrollTo({ top: 0 });
-      qsel('.list-pane')?.scrollTo({ top: 0 });
-      qs<HTMLButtonElement>('.intern-scope button')?.focus({ preventScroll: true, focusVisible: !event.detail } as FocusOptions);
-    });
-  }
 
   private resetPage() {
     this.pendingRow = null;
@@ -4580,6 +4570,8 @@ export class AppController extends Reactive {
       return;
     }
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
+    // 창을 닫은 뒤 '앞으로'를 누르면 남은 창의 빈 기록 칸에 닿는다. 바로 되돌아온다.
+    if (history.state?.clubAsk) { this.clubAskBack = true; history.back(); return; }
     const wasReading = !!this.openedId && !this.usesDetailPane;
     this.closeInbox();
     this.openedId = typeof history.state?.notice === 'string' ? history.state.notice : null;

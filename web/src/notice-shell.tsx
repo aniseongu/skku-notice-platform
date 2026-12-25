@@ -240,7 +240,6 @@ export function NoticeShell({ app }: { app: AppController }) {
                   <input type="search" placeholder={`${noticeWord(app)} 찾기`} autoComplete="off" aria-label={searchName(app)} aria-keyshortcuts="/" value={app.query}
                     onChange={(event) => { app.query = event.currentTarget.value; app.selectedReads = []; app.listChanged(); }} />
                   {app.query ? null : <Kbd keys={['/']} className="ml-auto" />}</label>}
-                {canPostClub(app) && !app.selecting ? <button type="button" className={`${TEXT_BUTTON} wide-only max-[719px]:hidden inline-flex items-center gap-[6px] whitespace-nowrap [&_.i]:size-[18px]`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button> : null}
                 {app.detailOpen ? null : <button type="button" className={`${!selected ? 'invisible ' : ''}${HEADER_ICON_BUTTON} wide-only max-[719px]:hidden min-[720px]:flex`} aria-label="상세 칸 열기" title="상세 칸 열기"
                   onClick={() => app.setDetail(true)}><Icon name="panel" /></button>}
                 <button type="button" className={HEADER_ICON_BUTTON} aria-label="공지 다시 가져오기" title="공지 다시 가져오기 (R)" aria-keyshortcuts="r"
@@ -271,7 +270,6 @@ export function NoticeShell({ app }: { app: AppController }) {
             </div>
             <ViewFilters app={app} />
             </>}
-            <InternScope app={app} count={list.length} />
             <ClubPostHint app={app} list={list} />
             <div className="list" aria-live="polite" aria-busy={app.loading}><ListBody app={app} list={list} /></div>
             <ListEnd app={app} list={list} />
@@ -468,27 +466,12 @@ function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[]
   useEffect(() => { if (key) app.loadClubAlways(list); }, [key, app.authUserId]);
   return null;
 }
-// 줄 전체가 눌리고 안쪽 면이 단추로 읽힌다. 새 줄이 이 자리에 들어오므로 브라우저의 스크롤 고정 대상에서 뺀다.
-const MORE_ROWS = 'more-rows group flex min-h-[60px] w-full cursor-pointer justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[8px] focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
-const MORE_FACE = 'flex min-h-[44px] w-full max-w-[360px] items-center justify-center gap-[8px] rounded-md bg-sunken text-[15px] font-semibold text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line';
+// 글자만 둔 단추(사용자 지시): 줄 전체가 눌린다. 새 줄이 이 자리에 들어오므로 브라우저의 스크롤 고정 대상에서 뺀다.
+const MORE_ROWS = 'more-rows flex min-h-[52px] w-full cursor-pointer items-center justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[4px] text-[15px] font-semibold text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
+/** 긴 동아리 목록 끝의 올리기 단추 면. */
+const END_FACE = 'flex min-h-[44px] w-full max-w-[360px] items-center justify-center gap-[8px] rounded-md bg-sunken text-[15px] font-semibold text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line';
 const SCOPE_LINE = 'flex min-h-[44px] items-center gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px]';
 const SCOPE_TEXT = 'min-w-0 text-[13px] leading-[18px] text-ink-2 tabular-nums';
-
-/** 인턴 공고에서 뺀 수와 바꾸는 단추. 단추는 설명 바로 옆에 있고 설명 폭이 같아 바꿔도 자리가 같다. */
-function InternScope({ app, count }: { app: AppController; count: number }) {
-  const others = app.internOtherCount();
-  const matched = app.internScope === 'matched';
-  // 맞는 공고가 0건이면 빈 화면의 단추가 같은 일을 한다.
-  if (!others || (matched && !count)) return null;
-  return <div className={`intern-scope ${SCOPE_LINE}`}>
-    {/* 두 상태의 글 폭을 같게 해 단추가 같은 자리에 있다. 다른 쪽 글은 폭만 차지한다. */}
-    <p className={`${SCOPE_TEXT} grid`}>
-      <span>{`AI가 안 맞는다고 본 ${others}건${matched ? '을 숨겼어요' : '도 보여요'}`}</span>
-      <span className="invisible h-0 overflow-hidden before:content-[attr(data-other)]" data-other={`AI가 안 맞는다고 본 ${others}건${matched ? '도 보여요' : '을 숨겼어요'}`} aria-hidden="true" />
-    </p>
-    <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '숨기기'}</button>
-  </div>;
-}
 
 const noticeWord = (app: AppController) => ['intern', 'coop', 'club'].includes(app.tab()) ? '공고' : '공지';
 const searchName = (app: AppController) => noticeWord(app) === '공고' ? '공고 찾기' : '공지 검색';
@@ -528,7 +511,7 @@ function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
     {/* 목록 위의 안내 줄이 보이는 동안에는 두지 않는다. 닫은 뒤에는 글이 많아 위의 단추가 안 보일 때를 위해 둔다. */}
     {canPostClub(app) && !app.selecting && list.length >= CLUB_POST_END_FROM && !app.clubPostHintShown() ? <div className="club-post-end px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px] [overflow-anchor:none]">
       <button type="button" className="group flex min-h-[44px] w-full items-center justify-center border-0 bg-transparent px-0 py-[4px]" onClick={() => app.openClubForm()}>
-        <span className={MORE_FACE}><Icon name="write" />{CLUB_POST}</span></button>
+        <span className={END_FACE}><Icon name="write" />{CLUB_POST}</span></button>
     </div> : null}
     <SiteNote links={['terms', 'privacy', 'contact']} className="list-end px-[var(--gutter)] pt-[24px] pb-[72px] [overflow-anchor:none]"
       onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} />
@@ -540,7 +523,7 @@ function ClubPostHint({ app, list }: { app: AppController; list: Notice[] }) {
   if (!canPostClub(app) || app.selecting || listPending(app, list) || !list.length || !app.clubPostHintShown()) return null;
   return <div className={`club-post-hint ${SCOPE_LINE}`}>
     <p className={SCOPE_TEXT}>모집 공고를 직접 올릴 수 있어요</p>
-    <button type="button" className={`${GHOST_BUTTON} flex-none`} aria-label={CLUB_POST} onClick={() => app.openClubForm()}>올리기</button>
+    <button type="button" className={`${TEXT_BUTTON} flex-none font-semibold! text-accent!`} aria-label={CLUB_POST} onClick={() => app.openClubForm()}>올리기</button>
     <button type="button" className={`${HEADER_ICON_BUTTON} size-[44px]! ml-auto flex-none`} aria-label="올리기 안내 닫기" onClick={() => app.dismissClubPostHint()}><Icon name="close" /></button>
   </div>;
 }
@@ -612,8 +595,6 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   // 화면에 그리는 순서대로 자른다(날짜 묶음을 먼저 만들어야 더 보기가 위에 줄을 끼워 넣지 않는다).
   const ordered = [...groups.values()].flat();
   const end = app.listEnd(ordered.map((notice) => notice.id));
-  // 더 그릴 것이 없으면 목록 끝에서도 숨긴 수를 말하고 전체로 간다.
-  const hidden = end === ordered.length && app.internScope === 'matched' ? app.internOtherCount() : 0;
   let left = end;
   const drawn: [string, Notice[]][] = [];
   for (const [heading, items] of groups) {
@@ -648,11 +629,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
       reached: () => { app.pendingRow = null; },
     }} />
   </section>)}
-    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={(event) => app.showMoreRows(end, ordered[end].id, event.nativeEvent)}><span className={MORE_FACE}>더 보기<span className="text-ink-2 tabular-nums">{ordered.length - end}건 남음</span></span></button> : null}
-    {hidden ? <div className={`intern-rest ${SCOPE_LINE} border-t border-line py-[8px] [overflow-anchor:none]`}>
-      <p className={SCOPE_TEXT}>AI가 안 맞는다고 본 {hidden}건을 숨겼어요</p>
-      <button type="button" className={`${GHOST_BUTTON} flex-none`} onClick={(event) => app.showAllFromEnd(event.nativeEvent)}>전체 보기</button>
-    </div> : null}
+    {end < ordered.length ? <button type="button" className={MORE_ROWS} onClick={(event) => app.showMoreRows(end, ordered[end].id, event.nativeEvent)}>더 보기</button> : null}
     {/* 토스트가 끝의 단추를 덮지 않는 자리는 아래 사이트 안내(ListEnd)가 만든다.
         마지막 한 줄만 남았던 펼치기는 새 줄이 단추보다 낮아, 스크롤이 당겨지지 않게 그때만 단추 높이를 비운다. */}
     {pagedTab(app.tab()) && ordered.length > PAGE_ROWS && end === ordered.length && ordered.length % PAGE_ROWS === 1 ? <div className="end-room h-[60px] [overflow-anchor:none]" aria-hidden="true" /> : null}
@@ -702,6 +679,11 @@ function ViewFilters({ app }: { app: AppController }) {
   const saved = app.view === 'saved';
   const frozen = saved && app.reordering;
   const club = app.tab() === 'club';
+  // 인턴 공고에서 AI가 안 맞는다고 본 공고가 있을 때만. 맞는 공고가 0건이면 빈 화면의 단추가 같은 일을 한다.
+  const others = app.internOtherCount();
+  const matched = app.internScope === 'matched';
+  const scopeButton = others && (!matched || list.length) ? <button type="button" className={`intern-scope ${OPTION_ACTION}`}
+    onClick={() => app.setInternScope(matched ? 'all' : 'matched')}>{matched ? '전체 보기' : '맞는 공고만'}</button> : null;
   const unreadWide = `읽지 않은 ${noticeWord(app)}만`;
   const toggle = (label: string, narrow: string, wide: string, pressed: boolean, onClick: () => void) => <button type="button" className={`${VIEW_TOGGLE} disabled:text-ink-3`} aria-label={label} aria-pressed={pressed} disabled={frozen} onClick={onClick}>
     <span className={FILTER_CHECK} aria-hidden="true"></span><span aria-hidden="true" className="min-[520px]:hidden">{narrow}</span><span aria-hidden="true" className="max-[519px]:hidden">{wide}</span></button>;
@@ -715,7 +697,12 @@ function ViewFilters({ app }: { app: AppController }) {
       </div>
       <div className={VIEW_ACTIONS}>
         {/* 빈 동아리 목록은 가운데 단추가 같은 일을 해서 여기에는 두지 않는다. */}
-        {canPostClub(app) && !emptyClubList(app, list) ? <ClubPostButton app={app} /> : null}
+        {canPostClub(app) && !emptyClubList(app, list) ? <>
+          <ClubPostButton app={app} />
+          {/* PC는 선택 옆의 도구 줄 단추다(아이콘+글자, 선택과 같은 무게). */}
+          <button type="button" className={`${OPTION_ACTION} wide-only max-[719px]:hidden`} onClick={() => app.openClubForm()}><Icon name="write" />{CLUB_POST}</button>
+        </> : null}
+        {scopeButton}
         {frozen ? <button type="button" className={`${OPTION_ACTION} font-semibold! text-ink!`} onClick={() => { app.reordering = false; }}>완료</button> : select}
         <SortSelect app={app} />
       </div>
@@ -739,7 +726,7 @@ function emptyClubList(app: AppController, list: Notice[]): boolean {
 function ClubPostButton({ app, className = '' }: { app: AppController; className?: string }) {
   // 400px보다 좁으면 거르기 줄이 두 줄이 되어 "모집"을 감춘다(낭독 이름은 같다).
   return <button type="button" aria-label={CLUB_POST} className={`club-post group inline-flex min-h-[44px] flex-none items-center border-0 bg-transparent p-0 min-[720px]:hidden! ${className}`} onClick={() => app.openClubForm()}>
-    <span className="inline-flex h-[36px] items-center gap-[6px] rounded-md bg-sunken px-[10px] text-[14px] font-semibold whitespace-nowrap text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line [&_.i]:size-[18px]"><Icon name="write" /><span className="whitespace-pre max-[399px]:hidden">모집 </span>공고 올리기</span>
+    <span className="inline-flex h-[36px] items-center gap-[6px] rounded-md bg-sunken px-[10px] text-[14px] font-semibold whitespace-nowrap text-ink [@media(hover:hover)]:group-hover:bg-line group-active:bg-line [&_.i]:size-[18px]"><Icon name="write" /><span><span className="max-[399px]:hidden">모집 </span>공고 올리기</span></span>
   </button>;
 }
 /** 로그인한 사람은 누구나 올릴 수 있다. 버튼은 동아리·학회 탭에만 둔다. */
