@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, club_blog, startup
+from skku_notice import aibootcamp, club_blog, school_rest, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.club_media import cleanup_club_media
@@ -480,6 +480,8 @@ class NoticeStore:
                 self._request("POST", "rpc/publish_shared_board", json={
                     "request_id": request["id"], "canonical_url": candidate.url, "initial_notices": initial
                 })
+            except RestingError:
+                continue   # 쉬는 호스트의 요청은 대기 상태로 두고 다음 실행에 본다
             except BoardProbeError:
                 self._request("POST", "rpc/request_shared_board_review", json={"request_id": request["id"]})
 
@@ -829,6 +831,11 @@ def run_collection(
                             }
                         )
                         detailed.add(notice_id)
+                    except RestingError:
+                        # 요청하지 않았으니 실패로 세지 않는다. 바뀐 것이 없으면 다시 쓰지도 않는다.
+                        if not changed or (source_details is not None and not old):
+                            continue
+                        row["fetched_at"] = None
                     except (FetchError, ParseError, ValueError) as exc:
                         health.details_failed.add(notice_id)
                         count_notice_failure(detail_failures, source["id"])
@@ -1000,6 +1007,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
     source_by_id = {source["id"]: source for source in sources}
     if board_health is None:
         board_health = {source_id: BoardHealth() for source_id in school}
+    # 쉬는 호스트의 글은 고르지 않아 다른 게시판이 자리를 쓴다.
+    rows = [row for row in rows if not school_rest.resting(str(row.get("url") or ""))]
     chosen = recheck_candidates(rows, important, now, body_left)
     loader = getattr(store, "notice_bodies", None)
     if loader is not None and chosen:
@@ -1018,6 +1027,8 @@ def run_recheck(sources: list[dict], store: NoticeStore, settings: dict, now: da
             html = (fetch_shared_page(source["url"], row["url"]) if source.get("shared")
                     else fetch_detail(row["url"], agent, timeout))
             detail = parse_detail(html, row["url"])
+        except RestingError:
+            continue   # 이번 실행에서 막 쉬기 시작했다. 확인한 것이 없으니 아무것도 기록하지 않는다.
         except (FetchError, ParseError, ValueError) as exc:
             # 복구 확인 결과는 게시판 상태 판정 증거로 쓰지 않는다.
             if not is_recovery:
@@ -1442,6 +1453,7 @@ def recently_collected(
 def main(argv: list[str] | None = None) -> int:
     url, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", "")
     ops = WorkerRun("crawl")
+    school_rest.reset()
     store = None
     board_failures: dict[str, str] = {}
     detail_failures: dict[str, int] = {}

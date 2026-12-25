@@ -1,0 +1,117 @@
+"""학교 서버가 거절(403·429)하거나 연결이 안 되면 그 호스트를 잠시 쉰다.
+
+상태 파일에 {호스트: 쉼이 끝나는 시각}을 남겨 다음 실행과 다른 워커(OCR)가 함께 지킨다.
+파일이 깨졌거나 못 쓰면 수집은 멈추지 않고, 같은 실행 안에서만 쉰다.
+"""
+import fcntl
+import json
+import logging
+import os
+import time
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+LOGGER = logging.getLogger(__name__)
+STATE_PATH = Path(os.environ.get("SKKU_SCHOOL_REST_STATE", "/var/lib/skku-notice/school-rest.json"))
+REFUSED_STATUS = {403, 429}
+REFUSED_SECONDS = 60 * 60
+TIMEOUT_SECONDS = 15 * 60
+TIMEOUT_STREAK = 2
+MAX_SECONDS = 7 * 24 * 60 * 60   # 터무니없는 Retry-After로 영영 멈추지 않게 하는 상한
+# *.skku.edu가 아닌 학교 게시판 호스트.
+OTHER_SCHOOL_HOSTS = frozenset({
+    "skkumed.ac.kr", "www.skkumed.ac.kr", "aibootcamp-skku.co.kr", "www.aibootcamp-skku.co.kr",
+    "skkustartup.kr", "www.skkustartup.kr",
+})
+# 현장실습지원센터는 지금 방식을 유지한다(사용자 지시).
+EXEMPT_HOSTS = frozenset({"tollgate.skku.edu"})
+
+_run_blocked: set[str] = set()
+_timeouts: dict[str, int] = {}
+
+
+def reset() -> None:
+    """실행을 시작할 때 부른다(상태 파일의 쉼은 남는다)."""
+    _run_blocked.clear()
+    _timeouts.clear()
+
+
+def _guarded_host(url: str) -> str | None:
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return None
+    school = host == "skku.edu" or host.endswith(".skku.edu") or host in OTHER_SCHOOL_HOSTS
+    return host if school and host not in EXEMPT_HOSTS else None
+
+
+def _load() -> dict[str, float]:
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        now = time.time()
+        # 끝난 쉼, 숫자가 아니거나 상한을 넘는 값은 버린다(NaN은 비교가 모두 거짓이다).
+        return {host: until for host, until in data.items()
+                if type(until) in (int, float) and now < until <= now + MAX_SECONDS}
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return {}
+
+
+def resting_hosts() -> list[str]:
+    return sorted(_run_blocked | set(_load()))
+
+
+def resting(url: str) -> bool:
+    host = _guarded_host(url)
+    return host is not None and (host in _run_blocked or host in _load())
+
+
+def _rest(host: str, seconds: float) -> None:
+    _run_blocked.add(host)
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with STATE_PATH.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = _load()
+            state[host] = max(state.get(host, 0), time.time() + seconds)
+            tmp = STATE_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state), encoding="utf-8")
+            tmp.replace(STATE_PATH)
+    except OSError:
+        LOGGER.warning("학교 서버 쉼 상태를 저장하지 못했어요")
+
+
+def _retry_after(value: str | None) -> float:
+    text = (value or "").strip()
+    if text.isascii() and text.isdigit():
+        return min(float(text), MAX_SECONDS)
+    try:
+        return min(max(0.0, parsedate_to_datetime(text).timestamp() - time.time()), MAX_SECONDS)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return REFUSED_SECONDS
+
+
+def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
+    """응답을 받을 때마다 부른다. 거절이라 쉬기 시작했으면 True."""
+    host = _guarded_host(url)
+    if host is None:
+        return False
+    _timeouts.pop(host, None)
+    if status not in REFUSED_STATUS:
+        return False
+    seconds = _retry_after(retry_after) if status == 429 else REFUSED_SECONDS
+    LOGGER.warning("학교 서버 거절: %s HTTP %s, %d초 쉬어요", host, status, seconds)
+    _rest(host, seconds)
+    return True
+
+
+def note_connect_timeout(url: str) -> None:
+    """한 쪽을 받으려던 시도가 연결 시간 초과로 끝날 때 부른다. 연달아면 그 호스트를 쉰다."""
+    host = _guarded_host(url)
+    if host is None:
+        return
+    _timeouts[host] = _timeouts.get(host, 0) + 1
+    if _timeouts[host] >= TIMEOUT_STREAK:
+        LOGGER.warning(
+            "학교 서버 연결 시간 초과 %d번: %s, %d초 쉬어요", _timeouts[host], host, TIMEOUT_SECONDS)
+        _rest(host, TIMEOUT_SECONDS)

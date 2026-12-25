@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, school_rest, startup, tollgate
 from skku_notice.board_probe import BoardProbeError, fetch_shared_image
 from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
@@ -281,10 +281,13 @@ class OCRStore(NoticeStore):
             )
 
     def candidate(self, cutoff: datetime) -> dict | None:
-        row = self._candidate(cutoff)
+        # 쉬는 학교 호스트의 그림은 시도 시각을 남기지 않고 그대로 두었다가 쉼이 끝나면 읽는다.
+        skip = [f'image_url.not.like."https://{host}/*"' for host in school_rest.resting_hosts()]
+        row = self._candidate(cutoff, {"and": f"({','.join(skip)})"} if skip else None)
         # 그림 차례가 linkareer일 때만 쉼 상태를 읽는다. 쉬는 중이면 그 그림은 그대로 두고 다음 것을 고른다.
         if row and row["notice_id"].startswith("linkareer-intern/") and self.linkareer_resting():
-            return self._candidate(cutoff, {"and": "(notice_id.not.like.linkareer-intern/*)"})
+            skip.append("notice_id.not.like.linkareer-intern/*")
+            return self._candidate(cutoff, {"and": f"({','.join(skip)})"})
         return row
 
     def _candidate(self, cutoff: datetime, extra: dict[str, str] | None = None) -> dict | None:
@@ -484,7 +487,7 @@ def run_one(
         count_fetch()
         try:
             image_data = fetch_shared_image(image_url)
-        except BoardProbeError:
+        except (BoardProbeError, FetchError):
             image_data = None
     elif (embedded := tollgate.embedded_hash(urlsplit(image_url))) is not None:
         # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 내용 해시가 같은 그림을 꺼낸다.
@@ -598,6 +601,7 @@ def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5
 
 def main() -> int:
     store = None
+    school_rest.reset()
     try:
         settings = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))
         store = OCRStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))

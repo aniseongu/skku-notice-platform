@@ -19,11 +19,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from skku_notice import school_rest
 from skku_notice.fetch import (
+    BlockedError,
     FetchError,
     ImageData,
     ImageTooLarge,
     UnsafeURL,
+    _check_rest,
     _read_image_response,
     _validate_notice_url,
 )
@@ -103,7 +106,8 @@ class Session:
             response = self._follow(url)
             if urlsplit(str(response.url)).hostname != LOGIN_HOST:
                 if response.status_code != 200:
-                    raise FetchError(f"{urlsplit(url).hostname}: HTTP {response.status_code}")
+                    kind = BlockedError if response.status_code in school_rest.REFUSED_STATUS else FetchError
+                    raise kind(f"{urlsplit(url).hostname}: HTTP {response.status_code}")
                 response.encoding = "utf-8"
                 if 'name="userpwd"' in response.text:
                     raise FetchError("로그인 화면이 돌아왔어요")
@@ -161,10 +165,23 @@ class Session:
 
     def _follow(self, url: str, hops: int = 8, *, stream: bool = False) -> httpx.Response:
         def request(target: str) -> httpx.Response:
-            if stream:
-                req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
-                return self._client.send(req, stream=True)
-            return self._client.get(target)
+            _check_rest(target)
+            try:
+                if stream:
+                    req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
+                    response = self._client.send(req, stream=True)
+                else:
+                    response = self._client.get(target)
+            except httpx.ConnectTimeout:
+                school_rest.note_connect_timeout(target)
+                raise
+            refused = school_rest.note_status(
+                target, response.status_code, response.headers.get("Retry-After"))
+            # 로그인 화면이 거절하면 그 뒤에 자격 증명을 보내지 않는다.
+            if refused and urlsplit(target).hostname == LOGIN_HOST:
+                response.close()
+                raise BlockedError(f"{LOGIN_HOST}: HTTP {response.status_code}")
+            return response
 
         for _ in range(hops):
             try:

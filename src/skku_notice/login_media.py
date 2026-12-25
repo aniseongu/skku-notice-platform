@@ -8,8 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from skku_notice import skku_login
-from skku_notice.fetch import FetchError, ImageData, ImageTooLarge, _sniff_image_type
+from skku_notice import school_rest, skku_login
+from skku_notice.fetch import (
+    FetchError,
+    ImageData,
+    ImageTooLarge,
+    _check_rest,
+    _sniff_image_type,
+)
 
 LOGGER = logging.getLogger(__name__)
 BUCKET = "login-board-media"
@@ -88,7 +94,13 @@ class MediaSession(skku_login.Session):
             if not _allowed(url, self._media_hosts | {skku_login.LOGIN_HOST}):
                 raise FetchError("로그인 미디어 주소 거부")
             request = self._client.build_request("GET", url, headers={"Accept-Encoding": "identity"})
-            response = self._client.send(request, stream=stream)
+            _check_rest(url)
+            try:
+                response = self._client.send(request, stream=stream)
+            except httpx.ConnectTimeout:
+                school_rest.note_connect_timeout(url)
+                raise
+            school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
             if not response.is_redirect or not response.headers.get("location"):
                 if stream:
                     size = response.headers.get("content-length")

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, ssu, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, school_rest, ssu, startup, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -51,11 +51,16 @@ BLOCKED_STATUS = {403, 429}
 
 
 class BlockedError(FetchError):
-    """외부 출처가 요청을 거절했다. 다시 보내지 않고 그날은 쉰다."""
+    """출처가 요청을 거절했다. 다시 보내지 않고 쉰다(외부 API는 그날, 학교 호스트는 school_rest)."""
 
 
 class RestingError(FetchError):
     """쉼 상태라 이번에는 요청하지 않았다."""
+
+
+def _check_rest(url: str) -> None:
+    if school_rest.resting(url):
+        raise RestingError(f"{urlsplit(url).hostname}: 쉬는 중이라 요청하지 않아요")
 
 
 def _source_hosts() -> set[str]:
@@ -165,6 +170,7 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
         return session.get(url)
     if strict:
         _validate_notice_url(url, list_page=True)
+    _check_rest(url)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
     with httpx.Client(headers=headers, timeout=timeout_seconds, follow_redirects=not strict) as client:
         for attempt in range(LIST_ATTEMPTS):
@@ -173,6 +179,8 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
             except httpx.TransportError as exc:
                 error = exc
             else:
+                if school_rest.note_status(url, response.status_code, response.headers.get("Retry-After")):
+                    raise BlockedError(f"{url}: HTTP {response.status_code}")
                 if response.status_code == 200:
                     response.encoding = "cp949" if med.is_origin(urlsplit(url)) else "utf-8"
                     return response.text
@@ -181,6 +189,8 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
                 error = FetchError(f"{url}: HTTP {response.status_code}")
             if attempt < LIST_ATTEMPTS - 1:
                 time.sleep(2**attempt)
+    if isinstance(error, httpx.ConnectTimeout):
+        school_rest.note_connect_timeout(url)
     raise FetchError(f"{url}: failed after {LIST_ATTEMPTS} attempts ({error})") from error
 
 
@@ -190,11 +200,16 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     if session is not None:
         return session.get(url)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
+    _check_rest(url)
+    refused = False
     try:
         response = httpx.get(url, headers=headers, timeout=timeout_seconds, follow_redirects=False)
+        refused = school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise FetchError("detail fetch failed") from exc
+        if isinstance(exc, httpx.ConnectTimeout):
+            school_rest.note_connect_timeout(url)
+        raise (BlockedError if refused else FetchError)("detail fetch failed") from exc
     response.encoding = "cp949" if med.is_origin(urlsplit(url)) else "utf-8"
     return response.text
 
@@ -276,18 +291,24 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         session = _login_session_for(url)
         if session is not None:
             return session.get_bytes(url, raise_too_large=raise_too_large, failure=failure)
+        _check_rest(url)
         with httpx.Client(headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}, timeout=10,
                           follow_redirects=False) as client:
             with client.stream("GET", url) as response:
+                school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
                 return _read_image_response(response, url, raise_too_large=raise_too_large, failure=failure)
     except ImageTooLarge:
         raise
     except httpx.HTTPStatusError as exc:
         return fail(f"http-{exc.response.status_code}")
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as exc:
+        if isinstance(exc, httpx.ConnectTimeout):
+            school_rest.note_connect_timeout(url)
         return fail("timeout")
     except UnsafeURL:
         return fail("unsafe-url")
+    except RestingError:
+        return fail("resting")
     except FetchError:
         return fail("network")
     except httpx.HTTPError:
