@@ -95,11 +95,7 @@ class MediaSession(skku_login.Session):
                 raise FetchError("로그인 미디어 주소 거부")
             request = self._client.build_request("GET", url, headers={"Accept-Encoding": "identity"})
             _check_rest(url)
-            try:
-                response = self._client.send(request, stream=stream)
-            except httpx.ConnectTimeout:
-                school_rest.note_connect_timeout(url)
-                raise
+            response = self._client.send(request, stream=stream)
             school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
             if not response.is_redirect or not response.headers.get("location"):
                 if stream:

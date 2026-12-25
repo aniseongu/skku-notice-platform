@@ -186,6 +186,13 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
             if board and exc.status == 403:
                 school_rest.note_list_forbidden(url)
             raise
+        except FetchError as exc:
+            # 로그인 서버가 아니라 게시판 자체에 연결이 안 된 경우만 센다.
+            cause = exc.__cause__
+            if (board and isinstance(cause, httpx.ConnectTimeout)
+                    and cause.request.url.host == urlsplit(url).hostname):
+                school_rest.note_connect_timeout(url)
+            raise
     if strict:
         _validate_notice_url(url, list_page=True)
     _check_rest(url)
@@ -217,7 +224,7 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
                 error = FetchError(f"{url}: HTTP {response.status_code}")
             if attempt < LIST_ATTEMPTS - 1:
                 time.sleep(2**attempt)
-    if isinstance(error, httpx.ConnectTimeout):
+    if board and isinstance(error, httpx.ConnectTimeout):
         school_rest.note_connect_timeout(url)
     raise FetchError(f"{url}: failed after {attempt + 1} attempts ({error})") from error
 
@@ -236,8 +243,6 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
         refused = school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
         response.raise_for_status()
     except httpx.HTTPError as exc:
-        if isinstance(exc, httpx.ConnectTimeout):
-            school_rest.note_connect_timeout(url)
         raise (BlockedError if refused else FetchError)("detail fetch failed") from exc
     response.encoding = "cp949" if med.is_origin(urlsplit(url)) else "utf-8"
     return response.text
@@ -330,9 +335,7 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         raise
     except httpx.HTTPStatusError as exc:
         return fail(f"http-{exc.response.status_code}")
-    except httpx.TimeoutException as exc:
-        if isinstance(exc, httpx.ConnectTimeout):
-            school_rest.note_connect_timeout(url)
+    except httpx.TimeoutException:
         return fail("timeout")
     except UnsafeURL:
         return fail("unsafe-url")

@@ -168,15 +168,11 @@ class Session:
     def _follow(self, url: str, hops: int = 8, *, stream: bool = False) -> httpx.Response:
         def request(target: str) -> httpx.Response:
             _check_rest(target)
-            try:
-                if stream:
-                    req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
-                    response = self._client.send(req, stream=True)
-                else:
-                    response = self._client.get(target)
-            except httpx.ConnectTimeout:
-                school_rest.note_connect_timeout(target)
-                raise
+            if stream:
+                req = self._client.build_request("GET", target, headers={"Accept-Encoding": "identity"})
+                response = self._client.send(req, stream=True)
+            else:
+                response = self._client.get(target)
             school_rest.note_status(target, response.status_code, response.headers.get("Retry-After"))
             # 로그인 화면이 거절하면 그 뒤에 자격 증명을 보내지 않는다.
             if response.status_code in school_rest.REFUSED_STATUS and urlsplit(target).hostname == LOGIN_HOST:
@@ -197,7 +193,13 @@ class Session:
                 if not _school_host(url):
                     raise FetchError("학교 밖 주소로 넘어가요")
                 if urlsplit(url).hostname == LOGIN_HOST:
-                    return request(url)
+                    try:
+                        return request(url)
+                    except httpx.HTTPError as exc:
+                        if stream:
+                            raise
+                        # 그대로 두면 수집이 잡지 못해 실행 전체가 멈춘다.
+                        raise FetchError("로그인 게시판 요청 실패") from exc
                 continue
             return response
         raise FetchError("리디렉션이 너무 많아요")

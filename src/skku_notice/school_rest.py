@@ -138,7 +138,9 @@ def note_list_forbidden(url: str) -> bool:
 
 
 def note_connect_timeout(url: str) -> None:
-    """한 쪽을 받으려던 시도가 연결 시간 초과로 끝날 때 부른다. 연달아면 그 호스트를 쉰다."""
+    """등록 게시판의 목록 요청이 연결 시간 초과로 끝날 때만 부른다(403과 같은 기준). 연달아면 쉰다.
+
+    본문·그림·첨부 주소는 글쓴이나 사용자가 정할 수 있어 여기에 세지 않는다."""
     host = _guarded_host(url)
     if host is None:
         return

@@ -80,12 +80,7 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
     _check_rest(url)
     address = _public_addresses(host)[0]
     try:
-        try:
-            raw = socket.create_connection((address, 443), timeout=10)
-        except TimeoutError:
-            school_rest.note_connect_timeout(url)
-            raise
-        with raw:
+        with socket.create_connection((address, 443), timeout=10) as raw:
             with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as conn:
                 conn.settimeout(10)
                 conn.sendall(f"GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {AGENT}\r\n"

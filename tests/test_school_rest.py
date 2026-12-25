@@ -531,3 +531,74 @@ def test_outside_sources_run_before_school_boards(monkeypatch, tmp_path):
         monkeypatch.setattr(job, name, lambda *a, _n=name, _r=result, **k: order.append(_n) or _r)
     assert job.main([]) == 0
     assert order == ["run_external_collection", "run_club_collection", "requests", "run_collection"]
+
+
+def down(*_, **__):
+    raise httpx.ConnectTimeout("timed out")
+
+
+def login_session(monkeypatch, respond):
+    monkeypatch.setattr(skku_login, "_school_host", lambda _: True)
+    monkeypatch.setenv("SKKU_ID", "id")
+    monkeypatch.setenv("SKKU_PW", "pw")
+    return skku_login.Session(transport=httpx.MockTransport(respond))
+
+
+def test_only_board_lists_count_connect_timeouts(monkeypatch, clock):
+    """누구나 넣을 수 있는 주소(본문·그림·첨부·게시판 요청)로는 학교 수집을 멈출 수 없다."""
+    hosts = [f"https://{name}.skku.edu" for name in "abc"]
+    session = login_session(monkeypatch, down)   # Client를 바꾸기 전에 만든다
+    timing_out(monkeypatch)
+    monkeypatch.setattr(fetch.httpx, "get", down)
+    monkeypatch.setattr(board_probe, "_public_addresses", lambda _: ["8.8.8.8"])
+    monkeypatch.setattr(board_probe.socket, "create_connection",
+                        lambda *_, **__: (_ for _ in ()).throw(TimeoutError()))
+    media = login_media.MediaSession(session, {f"{n}.skku.edu" for n in "abc"})
+    for host in hosts:
+        with pytest.raises(fetch.FetchError):
+            fetch.fetch_detail(f"{host}/v.do", "agent", 2)
+        with pytest.raises(fetch.FetchError):
+            fetch.fetch_list(f"{host}/club.do", "agent", 2, board=False)
+        with pytest.raises(board_probe.BoardProbeError):
+            board_probe.fetch_shared_page(f"{host}/n.do", f"{host}/n.do")
+        with pytest.raises(fetch.FetchError):
+            session.get(f"{host}/v.do")
+        with pytest.raises(httpx.TimeoutException):
+            session.get_bytes(f"{host}/a.png")
+        with pytest.raises(httpx.ConnectTimeout):
+            media.get_file_bytes(f"{host}/a.pdf", "pdf")
+    assert school_rest.resting_hosts() == []
+
+
+def test_images_do_not_count_connect_timeouts(monkeypatch, clock):
+    class Stream(Client):
+        def stream(self, *_):
+            down()
+
+    monkeypatch.setattr(fetch.httpx, "Client", lambda **_: Stream([]))
+    for name in "abc":
+        assert fetch.fetch_image(f"https://{name}.skku.edu/a.png", "agent") is None
+    assert school_rest.resting_hosts() == []
+
+
+def test_login_board_lists_count_connect_timeouts(monkeypatch, clock):
+    session = login_session(monkeypatch, down)
+    monkeypatch.setattr(fetch, "_login_session_for", lambda _: session)
+    for name in "abc":
+        with pytest.raises(fetch.FetchError):
+            fetch.fetch_list(f"https://{name}.skku.edu/n.do", "agent", 2)
+    assert school_rest.resting("https://z.skku.edu/")
+
+
+def test_login_server_timeout_does_not_count_for_the_board(monkeypatch, clock):
+    def respond(request):
+        if request.url.host == skku_login.LOGIN_HOST:
+            down()
+        return httpx.Response(302, headers={"Location": f"https://{skku_login.LOGIN_HOST}/login"})
+
+    session = login_session(monkeypatch, respond)
+    monkeypatch.setattr(fetch, "_login_session_for", lambda _: session)
+    for name in "abc":
+        with pytest.raises(fetch.FetchError):
+            fetch.fetch_list(f"https://{name}.skku.edu/n.do", "agent", 2)
+    assert school_rest.resting_hosts() == []
