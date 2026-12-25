@@ -1996,7 +1996,8 @@ export class AppController extends Reactive {
   /** 기기 캐시를 읽는 짧은 동안(수십 ms). 화면은 이 동안 목록 대신 불러오는 화면을 둔다. 서버 목록이 먼저 오면 캐시를 기다리지 않는다. */
   cachePending(): boolean { return !!this.authUserId && this.listCachePending && !this.liveFeedReady; }
   /** 이 기기에 저장된 목록을 읽는 동안에는 서버 목록이 먼저 와도 기다린다. 먼저 그리면 AI 확인 중인 공지가 보였다가 사라지며 아래가 밀린다. */
-  listReady(): boolean { return !this.authUserId || this.settingsCapped || (!this.listCachePending && (this.hasKnownSubscriptions() || !this.subscriptionsLoading)); }
+  /** 저장된 목록이 없으면 계정 정보(판정 대기·AI 설정)까지 온 뒤 한 번에 그린다. 목록만 먼저 그리면 탭 숫자와 "AI 확인 전"이 뒤늦게 붙는다. 늦어도 FIRST_LOAD_LIMIT_MS에는 그린다. */
+  listReady(): boolean { return !this.authUserId || this.settingsCapped || (!this.listCachePending && this.userDataReady() && (this.hasKnownSubscriptions() || !this.subscriptionsLoading)); }
   userDataReady(): boolean { return !this.authUserId || this.cacheReady || (this.accountDataLoaded && this.aiStateLoaded); }
   /** 설정 화면은 이 기기 알림 상태, 기기 목록, 프로필까지 받은 뒤 한 번에 그린다. 먼저 그리면 새로고침 때 "확인하고 있어요"→"켜져 있어요",
    * "아직 받는 게시판이 없어요"→목록처럼 문구가 차례로 바뀌며 아래가 밀린다. */
