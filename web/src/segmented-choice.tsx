@@ -1,4 +1,5 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { glide } from './motion';
 import { SEGMENTED_GRID, SEGMENTED_INLINE, SEGMENTED_OPTION } from './cls';
 
 export function SegmentedChoice<T extends string | number>({ label, options, value, onPick, disabled, grid, columns = 4, wideColumns, touchHeight, noWrap, className = '' }: {
@@ -21,6 +22,17 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
 }) {
   const [cursor, setCursor] = useState<number | null>(null);
   const focused = cursor ?? Math.max(0, options.findIndex(([option]) => option === value));
+  const group = useRef<HTMLDivElement>(null);
+  const shown = useRef(value);
+  useLayoutEffect(() => {
+    const before = shown.current;
+    shown.current = value;
+    if (before === value || !group.current) return;
+    const radios = group.current.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    const at = (option: T | null) => radios[options.findIndex(([id]) => id === option)];
+    const from = at(before), to = at(value);
+    if (from && to) glide(group.current, from, to);
+  }, [value]);   // eslint-disable-line react-hooks/exhaustive-deps
   const verticalStep = grid && options.length > columns ? columns : 1;
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
@@ -38,7 +50,7 @@ export function SegmentedChoice<T extends string | number>({ label, options, val
     radios[clamped]?.focus();
   };
   const cols = `${columns === 2 ? 'grid-cols-2' : columns === 3 ? 'grid-cols-3' : columns === 5 ? 'grid-cols-5' : 'grid-cols-4'}${wideColumns === 4 ? ' min-[720px]:grid-cols-4' : ''}`;
-  return <div className={`${grid ? `${SEGMENTED_GRID} ${cols}` : SEGMENTED_INLINE} ${className}`} role="radiogroup" aria-label={label}
+  return <div ref={group} className={`${grid ? `${SEGMENTED_GRID} ${cols}` : SEGMENTED_INLINE} ${className}`} role="radiogroup" aria-label={label}
     onKeyDown={move} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCursor(null); }}>
     {options.map(([option, text, icon, after], index) => <button type="button" role="radio" key={option}
       className={`${SEGMENTED_OPTION}${touchHeight ? ' min-h-[44px]!' : ''}${noWrap ? ' whitespace-nowrap' : ''}`}
