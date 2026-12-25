@@ -1264,9 +1264,9 @@ export class AppController extends Reactive {
   }
 
   private async restoreList(userId: string, epoch: number): Promise<void> {
-    try { await this.applyListCache(userId, epoch); } finally {
-      if (this.isCurrentAccount(userId, epoch) && this.listCachePending) { this.listCachePending = false; this.requestUpdate(); }
-    }
+    const done = () => { if (this.isCurrentAccount(userId, epoch) && this.listCachePending) { this.listCachePending = false; this.requestUpdate(); } };
+    const limit = setTimeout(done, 1000);   // 기기 저장소가 응답하지 않아도 목록은 보여 준다
+    try { await this.applyListCache(userId, epoch); } finally { clearTimeout(limit); done(); }
   }
 
   private async applyListCache(userId: string, epoch: number): Promise<void> {
@@ -2003,7 +2003,8 @@ export class AppController extends Reactive {
   /** 첫 목록을 그려도 되는지. 로그인하지 않았으면 기다릴 계정 정보가 없다. */
   /** 기기 캐시를 읽는 짧은 동안(수십 ms). 화면은 이 동안 목록 대신 불러오는 화면을 둔다. 서버 목록이 먼저 오면 캐시를 기다리지 않는다. */
   cachePending(): boolean { return !!this.authUserId && this.listCachePending && !this.liveFeedReady; }
-  listReady(): boolean { return !this.authUserId || this.hasKnownSubscriptions() || !this.subscriptionsLoading || this.settingsCapped; }
+  /** 이 기기에 저장된 목록을 읽는 동안에는 서버 목록이 먼저 와도 기다린다. 먼저 그리면 AI 확인 중인 공지가 보였다가 사라지며 아래가 밀린다. */
+  listReady(): boolean { return !this.authUserId || this.settingsCapped || (!this.listCachePending && (this.hasKnownSubscriptions() || !this.subscriptionsLoading)); }
   userDataReady(): boolean { return !this.authUserId || this.cacheReady || (this.accountDataLoaded && this.aiStateLoaded); }
   /** 설정 화면은 이 기기 알림 상태, 기기 목록, 프로필까지 받은 뒤 한 번에 그린다. 먼저 그리면 새로고침 때 "확인하고 있어요"→"켜져 있어요",
    * "아직 받는 게시판이 없어요"→목록처럼 문구가 차례로 바뀌며 아래가 밀린다. */

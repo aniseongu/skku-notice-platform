@@ -86,6 +86,17 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   // 다른 공지 탭과 같은 모양이다. 모집 공고/동아리 전환은 없고 "공고 올리기" 글자 단추 하나만 있다.
   await expect(page.getByRole('radio', { name: /^(모집 공고|동아리)$/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '공고 올리기', exact: true }).locator('visible=true')).toHaveCount(1);
+  // 옆의 "선택"과 같은 모양이다: 아이콘+글자, 같은 색·굵기. 360px에서도 한 줄에 들어간다.
+  if (mobile) {
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 360, height: size.height });
+    const look = (name: string) => page.locator('.view-options').getByRole('button', { name, exact: true }).evaluate((el) => { const c = getComputedStyle(el); return { color: c.color, weight: c.fontWeight, icon: el.querySelectorAll('svg').length, top: Math.round(el.getBoundingClientRect().top) }; });
+    expect(await look('공고 올리기')).toEqual(await look('선택'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    if (process.env.CAP) await page.screenshot({ path: `${process.env.CAP}/360.png` });
+    await page.setViewportSize(size);
+  }
+  if (process.env.CAP) await page.screenshot({ path: `${process.env.CAP}/${mobile ? 412 : 1440}.png` });
   await expect(page.getByRole('button', { name: '읽지 않은 공고만' })).toBeVisible();
   await expect(page.getByRole('button', { name: '인턴십 충족만' })).toHaveCount(0);
   // 2. 분류: 휴대폰은 첫 묶음 머리의 고르기, PC는 왼쪽 메뉴. 연합을 켜기 전에도 분류는 같고, 빈 목록에 켜는 길을 보인다.
