@@ -18,7 +18,7 @@ async function run(replies) {
   answers.length = 0;
   const app = Object.assign(new Controller(), {
     authUserId: 'u', subscriptionsEpoch: 1, clubPosts: { status: 'idle', rows: [] }, clubPostsSeq: 0, opened: 0,
-    isCurrentAccount: () => true, openClubForm() { this.opened++; },
+    isCurrentAccount: () => true, openClubForm() { this.opened++; }, requestUpdate() {},
   });
   app.enterClubOnly('u', true);
   void app.loadClubPosts(); // "내가 올린 글"이 다시 읽어 앞 요청을 밀어낸다.

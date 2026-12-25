@@ -22,6 +22,7 @@ import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, 
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
+import { POLICY, policyPhase } from './policy-notice';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -181,7 +182,7 @@ function rememberSelected(id?: string | null): string | null {
 
 export function remember(key: string, value?: string): string | null {
   try {
-    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'club-post-hint'].includes(key) ? localKey(key) : key;
+    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'club-post-hint', 'policy-seen'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -257,7 +258,7 @@ export class AppController extends Reactive {
     exploreSavedStatus: { state: true },
     toast: { state: true }, linkCopied: { state: true }, toastLink: { state: true }, toastLinkLabel: { state: true }, isWide: { state: true }, theme: { state: true },
     detailOpen: { state: true }, openedId: { state: true }, shortcutsOpen: { state: true }, boardMenuOpen: { state: true }, sortMenuOpen: { state: true },
-    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubAskOpen: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
+    saved: { state: true }, read: { state: true }, collapsed: { state: true }, sort: { state: true }, internSort: { state: true }, coopSort: { state: true }, coopKind: { state: true }, clubSort: { state: true }, clubKind: { state: true }, clubNotify: { state: true }, clubAskOpen: { state: true }, policyOpen: { state: true }, clubMeta: { state: true }, clubAlways: { state: true }, clubDir: { state: true }, clubApi: { state: true }, clubMine: { state: true }, clubFormOpen: { state: true }, clubNames: { state: true }, clubOwn: { state: true }, clubFollowCount: { state: true }, clubPosts: { state: true }, savedSort: { state: true },
     authReady: { state: true }, authUserId: { state: true }, authEmail: { state: true }, authError: { state: true }, authBusy: { state: true }, authName: { state: true }, authAvatar: { state: true }, pushStatus: { state: true }, pushError: { state: true }, pushRetry: { state: true },
     aiKeys: { state: true }, aiPrefs: { state: true }, aiBusy: { state: true }, aiError: { state: true },
     byokOn: { state: true }, byokBackfill: { state: true }, byokStatus: { state: true }, byokLoading: { state: true }, byokBusy: { state: true }, profileSaving: { state: true }, byokError: { state: true }, canvasStatus: { state: true }, canvasBusy: { state: true }, canvasError: { state: true },
@@ -788,7 +789,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
+          this.hidePolicy(); this.policyShownFor = null; this.linkedHold = false; this.closeClubAsk(); this.clubNotify = {}; this.clubVisitPending = false; this.clubMineFor = ''; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = null; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -862,6 +863,7 @@ export class AppController extends Reactive {
           }
         }
         this.authEmail = session?.user.email ?? null;
+        this.authCreatedAt = session?.user.created_at ?? null;
         // 구글 로그인 직후에만 접근 토큰이 온다. 캘린더 연결을 누르고 돌아온 경우에만 받아 두고 곧바로 일정을 맞춘다.
         if (this.calendarDenied && userId) { this.calendarDenied = false; this.calendarError = '구글에서 허용하지 않아 연결하지 못했어요. 다시 연결해 허용해 주세요'; }
         const providerToken = (session as { provider_token?: string | null } | null)?.provider_token;
@@ -920,8 +922,11 @@ export class AppController extends Reactive {
     if (message?.type !== 'open-notice' || !isNoticeId(message.noticeId) || !this.authReady
       || !event.source || event.source !== navigator.serviceWorker.controller || !event.ports[0]) return;
     const id = message.noticeId, focus = focusFromValue(message.focus);
-    // 알림 묻기 창이 떠 있으면 그 기록 칸부터 걷고 공지를 연다.
-    if (this.clubAskOpen) { this.afterClubAsk = () => this.openPushedNotice(id, focus); this.closeClubAsk(); }
+    // 알림 묻기 창이나 약관 안내 창이 떠 있으면 그 기록 칸부터 걷고 공지를 연다. 약관 안내는 본 것으로 치지 않고 다음에 다시 띄운다.
+    if (this.clubAskOpen || this.policyOpen) {
+      this.afterSheet = () => this.openPushedNotice(id, focus);
+      this.hidePolicy(); this.policyShownFor = null; this.closeClubAsk();
+    }
     else this.openPushedNotice(id, focus);
     event.ports[0].postMessage(true);
     event.ports[0].close();
@@ -1146,6 +1151,8 @@ export class AppController extends Reactive {
       }
       return;
     }
+    // 링크로 연 공지는 약관 안내 창이 가리지 않는다. 목록으로 돌아가면(탭 고르기, 닫기, 뒤로) 풀린다.
+    this.linkedHold = true;
     if (notice) {
       if (this.restoredReload) this.restoredSharedId = id;
       else this.selectSharedTab(notice);
@@ -1184,6 +1191,7 @@ export class AppController extends Reactive {
   }
 
   closeSharedDetail = () => {
+    this.linkedHold = false;
     if (history.state?.sharedDetail) { history.back(); return; }
     this.sharedDetail = null;
     this.openedId = null;
@@ -2641,6 +2649,7 @@ export class AppController extends Reactive {
       this.requestUpdate();
     });
   }
+  clubFormAwaited = false;
   /** 올리기 화면으로. ask면 올린 글이 없을 때에만 올리기 창을 연다. */
   private enterClubOnly(userId: string, ask: boolean): void {
     writeClubHome(userId, 'only');
@@ -2648,11 +2657,12 @@ export class AppController extends Reactive {
     this.clubOnly = true;
     if (!ask) return;
     const epoch = this.subscriptionsEpoch;
+    this.clubFormAwaited = true;   // 올리기 창이 곧 열릴 수 있는 동안
     void this.loadClubPosts().then(() => {
       // 아직 읽는 중이거나 못 읽었으면 올린 글이 있는지 모른다. 올리기 단추는 화면에 늘 있다.
       const { status, rows } = this.clubPosts;
       if (this.isCurrentAccount(userId, epoch) && this.clubOnly && status !== 'loading' && status !== 'error' && !rows.length) this.openClubForm();
-    });
+    }).finally(() => { this.clubFormAwaited = false; this.requestUpdate(); });
   }
   /** 첫 설정의 "모집 공고만 올릴래요". */
   startClubOnly(): void {
@@ -4093,10 +4103,45 @@ export class AppController extends Reactive {
   /** 사용자가 방금 동아리·학회 탭을 골라 들어왔는지. 화면이 한 번 보고 지운다. */
   clubVisitPending = false;
   /** 창을 닫으며 되돌린 기록 이동. 그 popstate는 화면을 바꾸지 않는다. */
-  private clubAskBack = false;
+  private sheetBack = false;
 
   /** 창을 닫은 기록 이동이 끝난 뒤에 할 일(창 위로 온 알림 누르기). */
-  private afterClubAsk: (() => void) | null = null;
+  private afterSheet: (() => void) | null = null;
+
+  /** 약관·처리방침 변경 안내(policy-notice.ts). 로그인한 계정의 가입 시각이 있어야 띄운다. */
+  policyOpen = false;
+  authCreatedAt: string | null = null;
+  /** 이번 방문에 안내를 띄운 계정. 닫자마자 같은 자리에 다른 창이 올라와 잘못 눌리지 않게 막는다. */
+  private policyShownFor: string | null = null;
+  /** 알림·공유 링크로 연 공지를 보는 중. */
+  linkedHold = false;
+
+  /** 아직 알려야 하는지. */
+  policyDue(): boolean {
+    return !!this.authUserId && policyPhase(this.authCreatedAt, Date.now()) !== null && remember('policy-seen') !== POLICY.version;
+  }
+  /** 다른 자동 창(알림 패널, 설치 배너, AI 키 안내)이 비켜야 하는지. */
+  policyFirst(): boolean { return this.policyDue() || (!!this.authUserId && this.policyShownFor === this.authUserId); }
+
+  openPolicy(): void {
+    if (this.policyOpen || this.sheetBack || !this.policyDue() || readClubIntent(this.authUserId!)) return;
+    this.policyShownFor = this.authUserId;
+    history.pushState({ ...history.state, policy: true }, '');
+    this.policyOpen = true;
+    this.requestUpdate();
+  }
+
+  private hidePolicy(): void {
+    if (this.policyOpen) { this.policyOpen = false; this.requestUpdate(); }
+  }
+
+  /** 단추·바깥·Escape로 닫으면 본 것으로 남긴다. */
+  dismissPolicy = (): void => {
+    if (!this.policyOpen) return;
+    remember('policy-seen', POLICY.version);
+    this.hidePolicy();
+    this.popSheet();
+  };
 
   openClubAsk(): void {
     const subscribed = this.subscriptions.includes(CLUB_CAMPUS);
@@ -4114,8 +4159,12 @@ export class AppController extends Reactive {
   /** 창을 닫고 창이 쌓은 기록 칸을 걷는다. 새로고침으로 창은 사라지고 칸만 남은 때에도 쓴다. */
   closeClubAsk = (): void => {
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); }
-    if (!this.clubAskBack && history.state?.clubAsk) { this.clubAskBack = true; history.back(); }
+    this.popSheet();
   };
+
+  private popSheet(): void {
+    if (!this.sheetBack && (history.state?.clubAsk || history.state?.policy)) { this.sheetBack = true; history.back(); }
+  }
 
   /** [알림 받기]. 브라우저 허용 창은 누른 동작 안에서 떠야 하므로 기기 알림 켜기를 먼저 부른다. */
   async acceptClubAlert(): Promise<void> {
@@ -4416,6 +4465,7 @@ export class AppController extends Reactive {
 
   /** 보기 탭을 직접 고르면 이전 목록 조건을 지우고 해당 보기의 전체를 보여 준다. */
   openTab(tab: Tab) {
+    this.linkedHold = false;
     this.clearDeepLink();
     this.query = ''; this.keyword = null;
     this.board = 'all'; this.coopKind = 'all'; this.clubKind = 'all';
@@ -4610,17 +4660,19 @@ export class AppController extends Reactive {
   leaveSettings = this.backSettings;
 
   onPopState = () => {
-    // 알림 묻기 창의 기록 칸: 뒤로 가기는 창만 닫는다.
-    if (this.clubAskBack) {
-      this.clubAskBack = false;
-      const next = this.afterClubAsk;
-      this.afterClubAsk = null;
+    // 알림 묻기 창·약관 안내 창의 기록 칸: 뒤로 가기는 창만 닫는다.
+    if (this.sheetBack) {
+      this.sheetBack = false;
+      const next = this.afterSheet;
+      this.afterSheet = null;
       next?.();
+      this.requestUpdate();   // 걷는 동안 미룬 안내를 다시 살핀다
       return;
     }
+    if (this.policyOpen) { remember('policy-seen', POLICY.version); this.hidePolicy(); return; }
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
     // 창을 닫은 뒤 '앞으로'를 누르면 남은 창의 빈 기록 칸에 닿는다. 바로 되돌아온다.
-    if (history.state?.clubAsk) { this.clubAskBack = true; history.back(); return; }
+    if (history.state?.clubAsk || history.state?.policy) { this.popSheet(); return; }
     const wasReading = !!this.openedId && !this.usesDetailPane;
     this.closeInbox();
     this.openedId = typeof history.state?.notice === 'string' ? history.state.notice : null;
@@ -4641,6 +4693,7 @@ export class AppController extends Reactive {
       if (this.settingsDepth() === 1 && this.settingsSection) this.replaceWithSettingsHome();
     }
     const shared = typeof history.state?.sharedDetail === 'string' ? history.state.sharedDetail : null;
+    if ((this.sharedDetail && !shared) || (wasReading && !this.openedId)) this.linkedHold = false;
     if (this.sharedDetail && !shared) {
       this.replaceShareTab(this.tab());
       this.detailOpen = false;
@@ -4902,6 +4955,7 @@ export class AppController extends Reactive {
   }
 
   setDetail(open: boolean) {
+    if (!open) this.linkedHold = false;
     this.detailOpen = open;
     if (!open && this.unreadOnly) this.selectedId = null;
     remember('detail', open ? '1' : '0');

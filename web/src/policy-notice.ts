@@ -1,0 +1,35 @@
+/** 약관·처리방침이 바뀔 때 기존 회원에게 한 번 알리는 창의 내용. 다음 개정 때는 POLICY만 고친다. */
+export const POLICY = {
+  /** 계정별로 "봤음"을 남기는 판 번호. */
+  version: '2027-01-05',
+  /** 시행일(KST). */
+  effective: '2027-01-05',
+  /** 이 안내를 배포하는 날(KST). 이날부터 만든 계정은 새 글을 보고 가입했으므로 띄우지 않는다. 배포일이 달라지면 고친다. */
+  released: '2026-12-26',
+  /** 바뀐 점. upcoming은 시행 전, changed는 시행일부터. */
+  changes: [
+    { upcoming: '권리침해를 신고하는 방법과 처리 절차가 생겨요', changed: '권리침해를 신고하는 방법과 처리 절차가 생겼어요' },
+    { upcoming: '만 14세 이상만 가입하고 쓸 수 있어요', changed: '만 14세 이상만 가입하고 쓸 수 있어요' },
+  ],
+} as const;
+
+/** 시행일 뒤 이 날수가 지나면 더 띄우지 않는다. */
+const KEEP_DAYS = 60;
+const DAY = 86_400_000;
+const kstStart = (date: string) => Date.parse(`${date}T00:00:00+09:00`);
+
+export type PolicyPhase = 'upcoming' | 'changed';
+
+/** 이 계정에 지금 알릴 것이 있는지. 가입 시각을 모르면 띄우지 않는다. */
+export function policyPhase(createdAt: string | null | undefined, now: number): PolicyPhase | null {
+  const joined = createdAt ? Date.parse(createdAt) : NaN;
+  if (!(joined < kstStart(POLICY.released))) return null;
+  const effective = kstStart(POLICY.effective);
+  if (now >= effective + (KEEP_DAYS + 1) * DAY) return null;
+  return now < effective ? 'upcoming' : 'changed';
+}
+
+export function policyTitle(phase: PolicyPhase): string {
+  const [, month, day] = POLICY.effective.split('-').map(Number);
+  return `${month}월 ${day}일부터 약관·처리방침이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`;
+}
