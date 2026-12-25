@@ -49,5 +49,5 @@ test('pharmacy college recommends the notice board once across multiple programs
   assert.deepEqual(boardsForPrograms([
     { college: '약학대학', department: '약학과' },
     { college: '약학대학', department: '바이오신약·규제과학과' },
-  ]), ['skku-notice01', 'pharm-notice']);
+  ]), ['skku-notice01', 'pharm-notice', 'bioconv-notice']);
 });
