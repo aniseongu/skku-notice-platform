@@ -7,7 +7,7 @@ export const DEFAULT_BOARD = 'skku-notice01';
 export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'liberalarts-notice', name: '문과대학 공지', url: 'https://skb.skku.edu/liberal/community/under_notice.do' },
   { id: 'sscience-notice', name: '사회과학대학 공지', url: 'https://sscience.skku.edu/sscience/notice.do' },
-  { id: 'sscience-total-notice', name: '사회과학대학 통합공지', url: 'https://sscience.skku.edu/sscience/notice_total.do' },
+  { id: 'sscience-total-notice', name: '사회과학대학 교내 소식', url: 'https://sscience.skku.edu/sscience/notice_total.do' },
   { id: 'ecostat-notice', name: '경제대학 공지', url: 'https://ecostat.skku.edu/ecostat/notice_total.do' },
   { id: 'biz-notice', name: '경영대학 공지', url: 'https://biz.skku.edu/bizskk/notice.do' },
   { id: 'art-notice', name: '예술대학 공지', url: 'https://art.skku.edu/art/notice.do' },
@@ -122,6 +122,11 @@ export const COLLEGE_BOARD: Readonly<Record<string, string>> = {
   '의과대학': 'med-notice',
 };
 
+/** 단과대의 두 번째 게시판. 추천하지 않고 묶음만 맞춘다. */
+export const COLLEGE_SECOND_BOARD: Readonly<Record<string, string>> = {
+  '사회과학대학': 'sscience-total-notice',
+};
+
 export const DEPARTMENT_EXTRA_BOARD: Readonly<Record<string, string>> = {
   '소프트웨어융합대학/데이터사이언스융합전공': 'sco-notice',
   '소프트웨어융합대학/인공지능융합전공': 'sco-notice',
@@ -207,7 +212,7 @@ export function boardsForPrograms(programs: readonly Program[]): string[] {
 /** 게시판이 속한 단과대(단과대 게시판이면 그 단과대, 학과 게시판이면 학과의 단과대). 없으면 null.
  * 첫 설정과 설정의 "게시판 더 보기"가 같은 묶음으로 보이도록 둘 다 이 함수를 쓴다. */
 export function boardCollege(id: string): string | null {
-  for (const [college, board] of Object.entries(COLLEGE_BOARD)) if (board === id) return college;
+  for (const [college, board] of [...Object.entries(COLLEGE_BOARD), ...Object.entries(COLLEGE_SECOND_BOARD)]) if (board === id) return college;
   for (const [key, board] of Object.entries(DEPARTMENT_BOARD)) if (board === id) return key.split('/')[0];
   return null;
 }

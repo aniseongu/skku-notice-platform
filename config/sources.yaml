@@ -108,7 +108,7 @@ sources:
     on_demand: true
 
   - id: sscience-total-notice
-    name: 사회과학대학 통합공지
+    name: 사회과학대학 교내 소식
     kind: skku-cms
     url: https://sscience.skku.edu/sscience/notice_total.do
     on_demand: true
