@@ -27,3 +27,19 @@ test('반도체특성화대학 is a program group, recommended to the same major
   }
   assert.ok(!boardsForPrograms([{ college: '경영대학', department: '경영학과' }]).includes('ssu-notice'));
 });
+
+test('every major in a recommendation exists, and the added majors get their own board', async () => {
+  const { COLLEGES } = await import('../src/skku-programs.ts');
+  const { DEPARTMENT_BOARD, DEPARTMENT_EXTRA_BOARD } = await import('../src/skku-boards.ts');
+  const majors = new Set(COLLEGES.flatMap((college) => [college.name, ...college.departments.map((name) => `${college.name}/${name}`)]));
+  const keys = [...Object.keys(DEPARTMENT_BOARD), ...Object.keys(DEPARTMENT_EXTRA_BOARD), ...OTHER_BOARDS.flatMap((board) => board.recommendFor)];
+  assert.deepEqual(keys.filter((key) => !majors.has(key)), []);
+  for (const college of COLLEGES) for (const department of college.departments) {
+    assert.ok(boardsForPrograms([{ college: college.name, department }]).length >= 2, `${college.name}/${department}`);
+  }
+  const ids = (college, department) => boardsForPrograms([{ college, department }]);
+  assert.ok(ids('사회과학대학', '행정학과').includes('gsg-notice'));
+  assert.ok(ids('사회과학대학', '소비자학과').includes('consumer-notice'));
+  assert.ok(ids('소프트웨어융합대학', '소프트웨어학과').includes('aibootcamp-news'));
+  assert.ok(ids('자연과학대학', '화학과').includes('bioconv-notice'));
+});

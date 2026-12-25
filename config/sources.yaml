@@ -227,6 +227,18 @@ sources:
     url: https://lis.skku.edu/lis/community/under_notice.do
     on_demand: true
 
+  - id: gsg-notice
+    name: 행정학과 공지
+    kind: skku-cms
+    url: https://gsg.skku.edu/gsg/board/notice.do
+    on_demand: true
+
+  - id: consumer-notice
+    name: 소비자학과 공지
+    kind: skku-cms
+    url: https://cf.skku.edu/skkucf/community/notice.do
+    on_demand: true
+
   - id: psd-notice
     name: 정치외교학과 공지
     kind: skku-cms

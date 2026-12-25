@@ -11,10 +11,10 @@ const biz = { college: '경영대학', department: '경영학과' };
 
 test('recommended boards: school-wide first, then department and college boards of every major without repeats', () => {
   assert.deepEqual(boardsForPrograms([]), [DEFAULT_BOARD]);
-  assert.deepEqual(boardsForPrograms([sw]), ['skku-notice01', 'cse-notice', 'sw-notice', 'aiuniv-notice']);
-  assert.deepEqual(boardsForPrograms([sw, biz]), ['skku-notice01', 'cse-notice', 'sw-notice', 'aiuniv-notice', 'bus-notice', 'biz-notice']);
+  assert.deepEqual(boardsForPrograms([sw]), ['skku-notice01', 'cse-notice', 'sw-notice', 'aibootcamp-news', 'aiuniv-notice']);
+  assert.deepEqual(boardsForPrograms([sw, biz]), ['skku-notice01', 'cse-notice', 'sw-notice', 'aibootcamp-news', 'aiuniv-notice', 'bus-notice', 'biz-notice']);
   assert.deepEqual(boardsForPrograms([sw, { college: '소프트웨어융합대학', department: '인공지능학과' }]),
-    ['skku-notice01', 'cse-notice', 'sw-notice', 'aiuniv-notice', 'ai-notice']);
+    ['skku-notice01', 'cse-notice', 'sw-notice', 'aibootcamp-news', 'aiuniv-notice', 'ai-notice']);
   // 학과 게시판이 없는 학과는 단과대학 게시판만, 둘 다 없는 곳은 성균관대 공지만 추천한다.
   assert.deepEqual(boardsForPrograms([{ college: '문과대학', department: '문헌정보학과' }]), ['skku-notice01', 'lis-notice', 'liberalarts-notice']);
   assert.deepEqual(boardsForPrograms([{ college: '의과대학', department: '의학과' }]), ['skku-notice01', 'med-notice']);
@@ -93,7 +93,7 @@ test('changing majors updates recommendations unless the boards were chosen by h
   assert.deepEqual(hand.boards, ['skku-notice01']);   // 경영학과는 이미 추천돼 있던 전공이라 사용자가 끈 것을 다시 켜지 않는다
   const subscribed = initialDraft(EMPTY_PROFILE, ['skku-notice01'], []);
   assert.equal(subscribed.boardsTouched, true);
-  assert.deepEqual(withPrograms(subscribed, [sw]).boards, ['skku-notice01', 'cse-notice', 'sw-notice', 'aiuniv-notice']);
+  assert.deepEqual(withPrograms(subscribed, [sw]).boards, ['skku-notice01', 'cse-notice', 'sw-notice', 'aibootcamp-news', 'aiuniv-notice']);
   const five = ['국어국문학과', '영어영문학과', '사학과', '철학과', '문헌정보학과'].map((department) => ({ college: '문과대학', department }));
   assert.equal(withPrograms(draft, five).programs.length, 4);
 });
