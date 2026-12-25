@@ -383,8 +383,8 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('예전 주소 section=clubs는 그대로 관심 동아리 쪽이다', async ({ page }) => {
+test('예전 주소 section=clubs는 그대로 동아리 고르기 쪽이다', async ({ page }) => {
   const screen = await openClubSettings(page, '&section=clubs');
   await expect(page.locator('.club-directory')).toBeVisible();
-  await expect(screen).toContainText('켠 동아리의 운영진·블로그 글을 알려줘요');
+  await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
 });

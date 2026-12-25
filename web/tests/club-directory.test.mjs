@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clubPlace } from '../src/club-kinds.ts';
-import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink, mergeSameName } from '../src/club-directory-model.ts';
+import { clubLinks, clubOpError, clubSummary, matchClub, promoText, safeClubLink, mergeSameName, groupClubs } from '../src/club-directory-model.ts';
 
 test('공식 채널 링크는 종류별 호스트와 경로 모양만 연다', () => {
   assert.equal(safeClubLink('instagram', 'https://www.instagram.com/skku_club/'), 'https://www.instagram.com/skku_club/');
@@ -28,10 +28,19 @@ test('소개는 운영진 글이 먼저이고 검색은 이름·소속·소개�
   assert.equal(clubSummary({ summary: '학교 소개', op_summary: '운영진 소개' }), '운영진 소개');
   assert.equal(clubSummary({ summary: '학교 소개', op_summary: null }), '학교 소개');
   const row = { id: 1, name: '코딩 동아리', kind: 'central', campus: '자과', org: null, summary: '알고리즘 스터디', links: [], op_summary: null, op_links: [] };
-  assert.ok(matchClub(row, '알고리즘', 'all'));
-  assert.ok(matchClub(row, '', 'central'));
-  assert.ok(!matchClub(row, '', 'academic'));
-  assert.ok(!matchClub(row, '요리', 'all'));
+  assert.ok(matchClub(row, '알고리즘'));
+  assert.ok(matchClub(row, ''));
+  assert.ok(matchClub({ ...row, org: '기계공학부' }, '기계'));
+  assert.ok(!matchClub(row, '요리'));
+});
+
+test('묶음 칸은 중앙(캠퍼스별)·단과대(학과는 그 단과대로)·학회·연합 순이고 빈 묶음은 없다', () => {
+  const row = (id, kind, campus = null, org = null) => ({ id, name: `동아리${id}`, kind, campus, org, summary: '', links: [], op_summary: null, op_links: [] });
+  const groups = groupClubs([row(1, 'academic'), row(2, 'college', null, '철학과'), row(3, 'central', '자과'), row(4, 'central', '인사'),
+    row(5, 'college', null, '기계공학부'), row(6, 'college', null, '철학과'), row(7, 'central'), row(9, 'college', null, '문과대학'), row(10, 'college'), row(11, 'college', null, '모르는 소속')]);
+  assert.deepEqual(groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [
+    ['중앙 · 인사캠', [4]], ['중앙 · 자과캠', [3]], ['중앙동아리', [7]], ['문과대학', [9, 2, 6]], ['공과대학', [5]], ['단과대 동아리', [10]], ['모르는 소속', [11]], ['학회', [1]]]);
+  assert.deepEqual(groupClubs([row(8, 'federation')]).map((g) => g.label), ['외부 연합']);
 });
 
 test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다', () => {
@@ -48,7 +57,7 @@ test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다
 });
 
 test('서버 오류는 고칠 방법이 보이는 문구로 바뀐다', () => {
-  assert.match(clubOpError({ message: 'club_follow_limit' }), /100개/);
+  assert.equal(clubOpError({ message: 'club_follow_limit' }), '알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요');
   assert.match(clubOpError({ message: 'club_already_operator' }), /이미 운영진/);
   assert.match(clubOpError({ message: 'boom' }), /잠시 뒤/);
 });
@@ -69,4 +78,11 @@ test('교내 글은 교내와 분류, 외부 연합 글은 외부 연합만, 저
   assert.deepEqual(clubPlace({ source_id: 'club-federation', category: '연합 동아리' }), { source: '외부 연합', category: null });
   assert.equal(clubPlace(campus, true).source, '교내 동아리');
   assert.equal(clubPlace({ source_id: 'cse-notice', category: '학사' }), null);
+});
+
+test('검색은 띄어쓰기와 대소문자를 무시하고 칸을 넘어 잇지는 않는다', () => {
+  const row = { name: '검도부', org: 'Art 대학', summary: '', op_summary: null };
+  assert.equal(matchClub(row, '검도 부'), true);
+  assert.equal(matchClub(row, ' art대학 '), true);
+  assert.equal(matchClub(row, '부art'), false);
 });

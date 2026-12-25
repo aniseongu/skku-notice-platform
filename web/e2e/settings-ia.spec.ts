@@ -300,3 +300,14 @@ test('알림 받을 동아리 줄은 고른 수를 보이고 0곳이면 아직 �
     await expect(row).toContainText(text);
   }
 });
+
+test('삭제 창이 뜬 채 계정이 사라지면 창의 기록 칸과 스크롤 복원 설정도 걷는다', async ({ page }) => {
+  await open(page, '');
+  await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openSettings(section: string | null): void }).openSettings(null));
+  await patch(page, signedIn);
+  await page.getByRole('button', { name: '계정 삭제' }).click();
+  await expect(page.getByRole('dialog', { name: '계정을 삭제할까요?' })).toBeVisible();
+  await patch(page, { authUserId: null });
+  await expect(page.getByRole('dialog', { name: '계정을 삭제할까요?' })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => [history.state?.deleteSheet ?? null, history.scrollRestoration])).toEqual([null, 'auto']);
+});

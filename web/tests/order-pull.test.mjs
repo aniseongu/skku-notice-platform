@@ -45,6 +45,7 @@ function make({ boardLoad, board = [], saved = [], boardRead = read([]), savedRe
     subscriptionsLoading: false, preferencesLoading: false, preferencesUnavailable: false, profileStatus: 'idle', byokBusy: false, profile: {}, settingsSection: null,
     opportunitiesStatus: 'idle', opportunitiesLoading: false, subscriptions: [], keywords: [], keyword: null,
     questionReplies: true, teamActivity: true, notifyKinds: { a: true },
+    clubDir: { status: 'idle', follows: new Set(), followBusy: new Set() }, clubApi: { loadFollows: async () => [] },
   });
   return { app, run };
 }
@@ -108,6 +109,34 @@ test('the re-fetch never overwrites a switch being written or rolled back', asyn
   await raced.app.setNotifyKind('a', true);
   release(); await pulling;
   assert.equal(JSON.stringify(raced.app.notifyKinds), JSON.stringify({ a: true }));
+});
+
+const clubs = (follows, busy = []) => ({ status: 'ready', follows: new Set(follows), followBusy: new Set(busy) });
+
+test('the re-fetch applies club follows changed on another device', async () => {
+  mem.clear(); const { app } = make();
+  app.clubDir = clubs([1]); app.clubApi = { loadFollows: async () => [1, 2] };
+  await app.pullAccountData();
+  assert.deepEqual([...app.clubDir.follows], [1, 2]);
+});
+
+test('the re-fetch never overwrites a club follow being saved, or applies another account result', async () => {
+  mem.clear();
+  let release; const hold = new Promise((r) => { release = r; });
+  const slow = () => ({ loadFollows: async () => { await hold; return [9]; } });
+  const saving = make(); saving.app.clubDir = clubs([1], [1]); saving.app.clubApi = { loadFollows: async () => { throw new Error('asked while saving'); } };
+  await saving.app.pullAccountData();
+  assert.deepEqual([...saving.app.clubDir.follows], [1]);
+  const raced = make(), switched = make();
+  raced.app.clubDir = clubs([1]); raced.app.clubApi = slow();
+  switched.app.clubDir = clubs([1]); switched.app.clubApi = slow();
+  const both = [raced.app.pullAccountData(), switched.app.pullAccountData()];
+  await new Promise((r) => setTimeout(r, 0));
+  raced.app.clubDir = clubs([1, 2], [2]);      // 조회 중에 이 기기에서 켰다
+  switched.app.authUserId = 'other';           // 조회 중에 계정이 바뀌었다
+  release(); await Promise.all(both);
+  assert.deepEqual([...raced.app.clubDir.follows], [1, 2]);
+  assert.deepEqual([...switched.app.clubDir.follows], [1]);
 });
 
 const tok = (order, token, extra = {}) => read(order, { tokens: true, token, unset: order === null, ...extra });

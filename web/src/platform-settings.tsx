@@ -111,7 +111,7 @@ export interface SettingsModel {
   toggle: (id: string, enabled: boolean) => void;
   /** 동아리·학회 게시판(구독한 사람에게만 있다). 학교 게시판 목록에는 섞지 않고 따로 묶는다. */
   clubBoards?: { campusNotify: boolean; federation: boolean; federationNotify: boolean; hasFederation: boolean; setCampusNotify: (enabled: boolean) => void; setFederationNotify: (enabled: boolean) => void; setFederation: (enabled: boolean) => void; followCount?: number | null; loadFollowCount?: () => void };
-  /** 설정 › 관심 동아리(동아리 찾기)가 쓰는 앱. */
+  /** 설정 › 알림 받을 동아리(동아리 찾기)가 쓰는 앱. */
   clubDirectory?: AppController;
   retry: () => void;
   // 키워드

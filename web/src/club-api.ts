@@ -11,6 +11,8 @@ export interface LastPost { apply_url: string | null; instagram_url: string | nu
 export interface ClubApi {
   loadClubs(): Promise<ClubRow[]>;
   loadFollows(): Promise<number[]>;
+  /** 켠 동아리의 이름. 이름이 같은 동아리를 한 곳으로 세는 데만 쓴다. */
+  loadFollowNames(): Promise<string[]>;
   /** 모집 중인 글(곧 시작·모집 중·마감 임박)을 동아리별로. 작은 두 조회를 세션에 한 번만 한다. */
   loadOpen(noticeIds: readonly string[]): Promise<Map<number, ClubOpen[]>>;
   /** 주어진 글 가운데 상시 모집인 글 번호. */
@@ -38,6 +40,9 @@ export function makeClubApi(get: () => Client): ClubApi {
     },
     async loadFollows() {
       return list(ok(await need(get()).from('user_club_follows').select('club_id').limit(100))).map((row) => Number(row.club_id));
+    },
+    async loadFollowNames() {
+      return list(ok(await need(get()).from('user_club_follows').select('clubs(name)').limit(100))).map((row) => String((row.clubs as { name?: string } | null)?.name ?? '').trim());
     },
     async loadOpen(noticeIds) {
       const client = need(get());

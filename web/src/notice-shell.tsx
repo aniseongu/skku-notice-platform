@@ -25,6 +25,7 @@ import { ClubFormHost } from './club-form-host';
 import { ClubAsk } from './club-ask';
 import { ClubOnlyScreen } from './club-only-screen';
 import { ClubDetailSheet } from './club-directory';
+import { isFollowed } from './club-directory-model';
 import { CLUB_KINDS } from './club-kinds';
 import { Empty } from './empty';
 import { SegmentedChoice } from './segmented-choice';
@@ -413,7 +414,7 @@ function settingsModel(app: AppController, pending: boolean) {
         setCampusNotify: (enabled: boolean) => { void app.setClubNotify('club-campus', enabled); },
         setFederationNotify: (enabled: boolean) => { void app.setClubNotify(CLUB_FEDERATION, enabled); },
         setFederation: (enabled: boolean) => { void app.toggleSubscription(CLUB_FEDERATION, enabled); },
-        followCount: app.clubDir.status === 'ready' ? app.clubDir.follows.size : app.clubFollowCount, loadFollowCount: () => { void app.loadClubFollowCount(); } } : undefined,
+        followCount: app.clubDir.status === 'ready' ? app.clubDir.clubs.filter((row) => isFollowed(row, app.clubDir.follows)).length : app.clubFollowCount, loadFollowCount: () => { void app.loadClubFollowCount(); } } : undefined,
     retry: () => {
       if (app.authUserId) { app.subscriptionsLoading = true; app.subscriptionsError = ''; void app.refreshSubscriptions(app.authUserId, app.subscriptionsEpoch); }
     },
