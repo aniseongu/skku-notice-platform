@@ -57,7 +57,7 @@ test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다
 });
 
 test('서버 오류는 고칠 방법이 보이는 문구로 바뀐다', () => {
-  assert.match(clubOpError({ message: 'club_follow_limit' }), /100개/);
+  assert.equal(clubOpError({ message: 'club_follow_limit' }), '알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요');
   assert.match(clubOpError({ message: 'club_already_operator' }), /이미 운영진/);
   assert.match(clubOpError({ message: 'boom' }), /잠시 뒤/);
 });

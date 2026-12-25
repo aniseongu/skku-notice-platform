@@ -57,6 +57,10 @@ export function matchClub(row: ClubRow, query: string): boolean {
   return !q || [row.name, row.org ?? '', clubSummary(row)].some((text) => squash(text).includes(q));
 }
 
+/** 이름이 같아 합친 줄은 번호가 여럿이다. 하나라도 켜져 있으면 그 줄의 알림은 온다. */
+export const clubIds = (row: Pick<ClubRow, 'id' | 'ids'>): number[] => row.ids ?? [row.id];
+export const isFollowed = (row: Pick<ClubRow, 'id' | 'ids'>, follows: ReadonlySet<number>): boolean => clubIds(row).some((id) => follows.has(id));
+
 export const clubMeta = (row: ClubRow): string => [CLUB_KIND_LABEL[row.kind], row.campus ? `${row.campus}캠퍼스` : null].filter(Boolean).join(' · ');
 
 export interface ClubGroup { id: string; label: string; rows: ClubRow[] }
@@ -121,9 +125,11 @@ export interface ClubDirState {
   clubs: ClubRow[]; follows: ReadonlySet<number>; followBusy: ReadonlySet<number>; open: ReadonlyMap<number, ClubOpen[]>;
   opClubs: ReadonlySet<number>; opReady: boolean; requests: ClubOpRequest[];
   detailId: number | null;
+  /** 공지 목록이 오기 전에 읽어 모집 중 표시를 아직 묻지 못했다. */
+  openPending: boolean;
   /** 동아리 고르기에서 직접 펼치거나 접은 묶음. 없으면 화면의 기본값을 따른다. */
   groups: Readonly<Record<string, boolean>>;
 }
 export const emptyClubDir = (): ClubDirState => ({
-  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, groups: {},
+  status: 'idle', clubs: [], follows: new Set(), followBusy: new Set(), open: new Map(), opClubs: new Set(), opReady: false, requests: [], detailId: null, openPending: false, groups: {},
 });

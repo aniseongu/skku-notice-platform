@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { EMPTY_CLUB_FORM, officialInput, validateClubForm, type ClubForm, type ClubFormErrors } from './club-apply';
 import { CLUB_ERROR, CLUB_LABEL, ClubPostFields } from './club-post-fields';
 import { photoFailureText, useClubPhotos } from './club-story-fields';
-import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, groupClubs, safeClubLink, LINK_LABEL, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
+import { MESSAGE_MAX, clubOpError, STATUS_CLASS, STATUS_LABEL, clubLinks, clubMeta, clubSummary, matchClub, groupClubs, safeClubLink, LINK_LABEL, clubIds, isFollowed, type ClubOpen, type ClubRow, type ClubStatus } from './club-directory-model';
 import type { AppController } from './app-controller';
 import { ERROR_TEXT, FORM_ACTIONS, GHOST_BUTTON, HEADER_ICON_BUTTON, NOTE_TEXT, SEARCH_BOX, SECTION_TITLE, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, STATUS_META, SWITCH, SWITCH_ONLY } from './cls';
 import { Empty } from './empty';
@@ -19,11 +19,12 @@ const MINE = 'mine';
 const GROUP_HEAD = '[@media(hover:hover)]:hover:bg-hover active:bg-hover flex min-h-[56px] w-full cursor-pointer items-center justify-between gap-[12px] border-0 bg-transparent px-0 text-left text-[15px] font-semibold text-ink';
 const GROUP_STICKY = 'sticky top-[calc(var(--wco-h)+65px+env(safe-area-inset-top))] z-[1] bg-bg min-[720px]:top-[var(--head-h)] min-[720px]:bg-surface';
 
-/** 누른 줄과, 누를 때 그 줄이 목록 안에서 있던 높이. */
-type Anchor = { el: HTMLElement; id: number; top: number };
+/** 누른 줄과, 누를 때 그 줄이 목록 안에서 있던 높이(`from`)·화면의 스크롤 위치(`scroll`). */
+type Anchor = { el: HTMLElement; ids: number[]; pane: HTMLElement; from: number; top: number; scroll: number };
 const offsetIn = (el: HTMLElement, root: HTMLElement) => el.getBoundingClientRect().top - root.getBoundingClientRect().top;
 
 /** 누른 줄 위에 줄이 생기거나 사라진 만큼 같은 프레임에 스크롤해, 누른 줄이 화면에서 움직이지 않게 한다.
+ *  누를 때의 위치를 기준으로 절대값을 넣는다. 목록이 줄며 브라우저가 먼저 스크롤을 당긴 만큼을 두 번 빼지 않는다.
  *  화면이 짧아 그만큼 내릴 수 없으면 아래에 모자란 만큼 빈 자리를 둔다. 나가면 사라진다. */
 function useKeepPlace(app: AppController) {
   const root = useRef<HTMLDivElement>(null), spacer = useRef<HTMLDivElement>(null), anchor = useRef<Anchor | null>(null);
@@ -31,12 +32,10 @@ function useKeepPlace(app: AppController) {
     const held = anchor.current, box = root.current;
     if (!held || !box) return;
     if (!held.el.isConnected) { anchor.current = null; return; }
-    const top = offsetIn(held.el, box), delta = top - held.top;
-    if (delta) {
+    const top = offsetIn(held.el, box);
+    if (top !== held.top) {
       held.top = top;
-      const list = box.closest<HTMLElement>('.list-pane');
-      const pane = list && /auto|scroll/.test(getComputedStyle(list).overflowY) ? list : document.scrollingElement as HTMLElement;
-      const goal = pane.scrollTop + delta;
+      const { pane } = held, goal = held.scroll + top - held.from;
       pane.scrollTop = goal;
       // 화면보다 짧은 동안은 빈 자리를 늘려도 바로 스크롤되지 않아 몇 번 더 잰다.
       for (let i = 0; i < 3 && spacer.current && goal - pane.scrollTop >= 1; i++) {
@@ -44,9 +43,16 @@ function useKeepPlace(app: AppController) {
         pane.scrollTop = goal;
       }
     }
-    if (!app.clubDir.followBusy.has(held.id) && app.clubDir.detailId == null) anchor.current = null;
+    if (!held.ids.some((id) => app.clubDir.followBusy.has(id)) && app.clubDir.detailId == null) anchor.current = null;
   });
-  const hold = (el: HTMLElement | null, id: number) => { if (el && root.current) anchor.current = { el, id, top: offsetIn(el, root.current) }; };
+  const hold = (el: HTMLElement | null, ids: number[]) => {
+    const box = root.current;
+    if (!el || !box) return;
+    const list = box.closest<HTMLElement>('.list-pane');
+    const pane = list && /auto|scroll/.test(getComputedStyle(list).overflowY) ? list : document.scrollingElement as HTMLElement;
+    const top = offsetIn(el, box);
+    anchor.current = { el, ids, pane, from: top, top, scroll: pane.scrollTop };
+  };
   return { root, spacer, hold, release: () => { anchor.current = null; } };
 }
 
@@ -63,9 +69,10 @@ export function ClubDirectory({ app }: { app: AppController }) {
   const fresh = [...dir.follows].filter((id) => !dir.followBusy.has(id) && !own.has(id));
   if (dir.status === 'ready' && (kept.owner !== app.authUserId || fresh.length)) setKept({ owner: app.authUserId, ids: new Set([...own, ...fresh]) });
   useEffect(() => { void app.loadClubDirectory(); void app.loadClubOperator(); }, [app.authUserId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void app.loadClubOpenLate(); }, [app.notices, dir.status]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 이름 순: 서버는 켠 순서를 주지 않고, 다시 들어와도 같은 자리에 있다.
-  const mine = dir.clubs.filter((row) => dir.follows.has(row.id) || own.has(row.id)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
-  const count = dir.clubs.filter((row) => dir.follows.has(row.id)).length;
+  const mine = dir.clubs.filter((row) => isFollowed(row, dir.follows) || isFollowed(row, own)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  const count = dir.clubs.filter((row) => isFollowed(row, dir.follows)).length;
   const searching = !!query.trim();
   const rows = searching ? dir.clubs.filter((row) => matchClub(row, query)) : dir.clubs;
   const search = (next: string) => { place.release(); setQuery(next); };
@@ -89,6 +96,7 @@ export function ClubDirectory({ app }: { app: AppController }) {
             <svg className={`size-[20px] flex-none fill-none stroke-current text-ink-3 [stroke-width:1.8] [stroke-linecap:round] [stroke-linejoin:round] transition-transform duration-150 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </button>}
       </h2>
+      {id === MINE && count ? <DevicePush app={app} /> : null}
       {byOrg ? <div id={`club-group-${id}`} className="border-t border-line" hidden={!open}>
         {open ? [...new Set(list.map((row) => row.org ?? ''))].map((org) => <div key={org} className="border-b border-line last:border-b-0">
           {org ? <h3 className="m-0 pt-[12px] text-[13px] leading-[18px] font-semibold text-ink-2">{org}</h3> : null}
@@ -115,16 +123,15 @@ export function ClubDirectory({ app }: { app: AppController }) {
         {groupClubs(rows).map((item) => group(item.id, item.label, item.rows, item.rows.length, false, true))}
       </div>}
     <div ref={place.spacer} aria-hidden="true" />
-    {count ? <DevicePush app={app} /> : null}
   </div>;
 }
 
-/** 켠 동아리가 있는데 이 기기 알림이 꺼져 있으면 이유와 할 일 한 줄. 화면 아래에 붙어 어디서 켜도 보인다. */
+/** 켠 동아리가 있는데 이 기기 알림이 꺼져 있으면 이유와 할 일 한 줄. 켠 곳 묶음 제목 바로 아래에 둔다. */
 function DevicePush({ app }: { app: AppController }) {
   const status = app.pushStatus;
   if (status === 'on' || status === 'checking') return null;
-  return <div className="sticky bottom-0 z-[1] flex min-h-[64px] flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] border-t border-line bg-bg px-[var(--gutter)] pt-[10px] pb-[calc(10px+env(safe-area-inset-bottom))] min-[720px]:-bottom-[32px] min-[720px]:bg-surface min-[720px]:px-[24px]" role="status">
-    <p className="m-0 text-[15px] leading-[22px] break-keep">{status === 'denied' ? '브라우저 설정에서 알림을 허용하면 받을 수 있어요'
+  return <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] border-t border-line py-[8px]" role="status">
+    <p className="m-0 text-[14px] leading-[20px] text-ink-2 break-keep">{status === 'denied' ? '브라우저 설정에서 알림을 허용하면 받을 수 있어요'
       : status === 'unsupported' ? '이 브라우저는 알림을 지원하지 않아요' : '이 기기 알림이 꺼져 있어요'}</p>
     {status === 'off' || status === 'busy' ? <button type="button" className={GHOST_BUTTON} disabled={status === 'busy'} onClick={() => { void app.enablePush(); }}>알림 켜기</button> : null}
     {app.pushError ? <p className={`${ERROR_TEXT} w-full`} role="alert">{app.pushError}</p> : null}
@@ -139,20 +146,20 @@ function Loading() {
 }
 
 /** `grouped`: 분류 묶음 안의 줄은 묶음 제목이 말한 분류·캠퍼스를 다시 적지 않는다. */
-function ClubItem({ app, row, grouped, hideOrg, onPress }: { app: AppController; row: ClubRow; grouped: boolean; hideOrg: boolean; onPress: (el: HTMLElement | null, id: number) => void }) {
+function ClubItem({ app, row, grouped, hideOrg, onPress }: { app: AppController; row: ClubRow; grouped: boolean; hideOrg: boolean; onPress: (el: HTMLElement | null, ids: number[]) => void }) {
   const dir = app.clubDir;
-  const on = dir.follows.has(row.id), busy = dir.followBusy.has(row.id);
+  const on = isFollowed(row, dir.follows), busy = clubIds(row).some((id) => dir.followBusy.has(id));
   const open = bestOpen(dir.open.get(row.id));
-  const detail = [grouped ? null : clubMeta(row), hideOrg ? null : row.org, clubSummary(row)].filter(Boolean).join(' · ');
+  const detail = grouped ? [hideOrg ? null : row.org, clubSummary(row)].filter(Boolean).join(' · ') : clubSummary(row) || row.org || clubMeta(row);
   return <li className="[@media(hover:hover)]:hover:bg-hover flex min-h-[64px] w-full min-w-0 items-center gap-[4px] border-b border-line last:border-b-0">
-    <button type="button" className="active:bg-hover flex min-h-[64px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-[2px] rounded-sm border-0 bg-transparent py-[8px] pr-[8px] pl-0 text-left text-ink" onClick={(event) => { onPress(event.currentTarget.closest('li'), row.id); app.openClubDetail(row.id); }}>
+    <button type="button" className="active:bg-hover flex min-h-[64px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-[2px] rounded-sm border-0 bg-transparent py-[8px] pr-[8px] pl-0 text-left text-ink" onClick={(event) => { onPress(event.currentTarget.closest('li'), clubIds(row)); app.openClubDetail(row.id); }}>
       <span className="flex min-w-0 items-center gap-[8px]">
         <span className="line-clamp-2 min-w-0 text-[15px] font-medium break-keep [overflow-wrap:anywhere]">{row.name}</span>
         {open ? <span className={`${STATUS_META} ${STATUS_CLASS[open.status]}`}>{STATUS_LABEL[open.status]}</span> : null}
       </span>
       {detail ? <span className="truncate text-[13px] leading-[18px] text-ink-2">{detail}</span> : null}
     </button>
-    <button type="button" role="switch" className={`${SWITCH_ONLY} [@media(hover:hover)]:hover:enabled:bg-transparent!`} aria-checked={on} aria-label={`${row.name} 알림 받기`} disabled={busy} onClick={(event) => { onPress(event.currentTarget.closest('li'), row.id); void app.toggleClubFollow(row.id, !on); }}>
+    <button type="button" role="switch" className={`${SWITCH_ONLY} [@media(hover:hover)]:hover:enabled:bg-transparent!`} aria-checked={on} aria-label={`${row.name} 알림 받기`} disabled={busy} onClick={(event) => { onPress(event.currentTarget.closest('li'), clubIds(row)); void app.toggleClubFollow(row.id, !on); }}>
       <span className={SWITCH} aria-hidden="true" />
     </button>
   </li>;
@@ -164,15 +171,15 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
   const row = dir.clubs.find((item) => item.id === dir.detailId);
   if (!row) return null;
   const links = clubLinks(row), summary = clubSummary(row), open = dir.open.get(row.id) ?? [];
-  const on = dir.follows.has(row.id), operatorId = (row.ids ?? [row.id]).find((id) => dir.opClubs.has(id));
-  return <OverlaySheet title={row.name} onClose={() => app.closeClubDetail()}>
+  const on = isFollowed(row, dir.follows), operatorId = clubIds(row).find((id) => dir.opClubs.has(id));
+  return <OverlaySheet title={row.name} centered onClose={() => app.closeClubDetail()}>
     <p className={`${NOTE_TEXT} mt-[4px]`}>{clubMeta(row)}{row.org ? ` · ${row.org}` : ''}</p>
     {summary ? <p className="mt-[12px] mb-0 text-[15px] leading-[23px] break-keep">{summary}</p> : null}
     {links.length ? <div className="mt-[12px] flex flex-wrap gap-[8px]" aria-label="공식 채널">
       {links.map((link) => <a key={link.href} className={GHOST_BUTTON} href={link.href} target="_blank" rel="noopener noreferrer nofollow">{link.label}</a>)}
     </div> : null}
-    <div className="mt-[12px] rounded-md border border-line px-[16px]">
-      <SwitchRow checked={on} disabled={dir.followBusy.has(row.id)} onChange={(next) => { void app.toggleClubFollow(row.id, next); }} label="새 모집 글 알림 받기" />
+    <div className="box mt-[12px] rounded-md border border-line px-[16px]">
+      <SwitchRow checked={on} disabled={clubIds(row).some((id) => dir.followBusy.has(id))} onChange={(next) => { void app.toggleClubFollow(row.id, next); }} label="새 모집 글 알림 받기" />
     </div>
     {open.length ? <section className="mt-[20px]" aria-labelledby="club-open-title">
       <h3 id="club-open-title" className={SECTION_TITLE}>모집 글</h3>

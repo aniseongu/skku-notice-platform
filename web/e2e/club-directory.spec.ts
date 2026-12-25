@@ -54,7 +54,7 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls:
 const toDirectory = async (page: Page) => {
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /^동아리·학회/ }).click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림|알림 받을 동아리/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
   await expect(page.locator('.club-group').first()).toBeVisible();
@@ -112,7 +112,8 @@ test('알림 받는 동아리는 처음부터 펼쳐 있고, 끈 줄은 남아 �
   await toDirectory(page);
   const mine = page.getByRole('list', { name: '알림 받는 동아리' });
   await expect(mine.getByRole('listitem')).toHaveCount(1);
-  await expect(mine).toContainText('중앙동아리 · 자과캠퍼스');
+  await expect(mine).toContainText('알고리즘 스터디');
+  await expect(mine).not.toContainText('중앙동아리');   // 소개가 있으면 분류를 반복하지 않는다
   const sw = mine.getByRole('switch', { name: '코딩 동아리 알림 받기' });
   await sw.click();
   await expect(groupHead(page, '알림 받는 동아리')).toHaveText(/0$/);
@@ -146,7 +147,7 @@ test('관심이 100개를 넘으면 스위치가 되돌아가고 이유를 알�
   await openGroup(page, '학회');
   const sw = page.getByRole('switch', { name: '독서 학회 알림 받기' });
   await sw.click();
-  await expect(page.locator('.toast')).toContainText('100개까지');
+  await expect(page.locator('.toast')).toContainText('알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요');
   await expect(sw).toHaveAttribute('aria-checked', 'false');
 });
 
@@ -376,7 +377,7 @@ test('화면을 나갔다 오면 검색어를 비우고, 상세 창을 닫으면
   await expect(box).toHaveValue('');
   await box.fill('검도');
   await page.goBack();
-  await page.locator('platform-settings-screen').getByRole('link', { name: /^알림 받을 동아리/ }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^(고른 동아리 알림|알림 받을 동아리)/ }).click();
   await expect(box).toHaveValue('');
 });
 
@@ -390,24 +391,125 @@ test('단과대 동아리는 소속을 소제목으로 한 번만 적는다', as
   await expect(directory(page).getByRole('button', { name: /^사색/ })).toContainText('철학과');
 });
 
-test('이 기기 알림이 꺼져 있으면 화면 아래에서 바로 켤 수 있다', async ({ page }) => {
+test('이 기기 알림이 꺼져 있으면 켤 때 알려 주고 위 묶음 제목 아래에서 바로 켠다', async ({ page }) => {
   await seed(page);
   await page.evaluate(() => {
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.enablePush = async () => { app.pushStatus = 'on'; };
     app.pushStatus = 'off';
   });
-  const off = directory(page).getByText('이 기기 알림이 꺼져 있어요');
-  await expect(off).toHaveCount(0);   // 켠 곳이 없으면 말하지 않는다
+  const line = directory(page).getByRole('status').filter({ hasText: '꺼져 있어요' });
+  await expect(line).toHaveCount(0);   // 켠 곳이 없으면 말하지 않는다
   await openGroup(page);
   await toggle(page, CENTRAL, '누리').click();
-  await expect(off).toBeInViewport();
-  // 설정 화면에는 아래 탭 막대가 없어 화면 맨 아래에 붙는다(긴 목록에서).
-  await page.setViewportSize({ width: page.viewportSize()!.width, height: 420 });
-  const bar = directory(page).getByRole('status').filter({ hasText: '꺼져 있어요' });
-  await expect.poll(async () => { const box = (await bar.boundingBox())!; return Math.abs(box.y + box.height - 420); }).toBeLessThan(2);
-  await directory(page).getByRole('button', { name: '알림 켜기' }).click();
-  await expect(off).toHaveCount(0);
+  await expect(page.locator('.toast').filter({ hasText: '이 기기 알림이 꺼져 있어요' })).toBeVisible();
+  await expect(line).toHaveCount(1);
+  // 떠 있는 막대가 아니라 '알림 받는 동아리' 제목과 그 목록 사이에 있다.
+  // 묶음 제목은 스크롤하면 위에 붙어 있으므로 맨 위에서 잰다.
+  await page.evaluate(() => { document.scrollingElement!.scrollTop = 0; document.querySelectorAll('.list-pane').forEach((el) => { el.scrollTop = 0; }); });
+  const [head, at, list] = await Promise.all([groupHead(page, '알림 받는 동아리').boundingBox(), line.boundingBox(), page.getByRole('list', { name: '알림 받는 동아리' }).boundingBox()]);
+  expect(at!.y).toBeGreaterThanOrEqual(head!.y + head!.height - 1);
+  expect(at!.y + at!.height).toBeLessThanOrEqual(list!.y + 1);
+  expect(await line.evaluate((el) => getComputedStyle(el).position)).toBe('static');
+  await line.getByRole('button', { name: '알림 켜기' }).evaluate((el: HTMLElement) => el.click());
+  await expect(line).toHaveCount(0);
+});
+
+test('목록 맨 끝에서 켜기가 실패해도 누른 줄은 0px 움직인다', async ({ page }) => {
+  const clubs = Array.from({ length: 30 }, (_, i) => club(100 + i, `모임 ${String(i).padStart(2, '0')}`, 'central', null, '자과'));
+  await seed(page, clubs);
+  await page.evaluate(() => {
+    const api = (document.querySelector('notice-app') as unknown as { clubApi: Record<string, unknown> }).clubApi;
+    api.follow = () => new Promise((_, reject) => setTimeout(() => reject(new Error('x')), 60));
+  });
+  await openGroup(page);
+  await page.getByRole('list', { name: CENTRAL }).getByRole('listitem').last().evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.mouse.move(200, 300); await page.mouse.wheel(0, 2000); await page.waitForTimeout(400);
+  const target = toggle(page, CENTRAL, '모임 29');
+  expect(await target.evaluate(async (el: HTMLElement) => {
+    const top = el.getBoundingClientRect().top; el.click();
+    await new Promise((r) => setTimeout(r, 500));
+    return Math.abs(el.getBoundingClientRect().top - top);
+  })).toBeLessThan(1);
+});
+
+test('이름이 같아 합친 줄: 한 번호만 해제에 실패하면 켜진 채로 알리고, 설정 줄도 한 곳으로 센다', async ({ page }) => {
+  const twins = [club(1, '검도부', 'central', null, '자과'), club(2, '검도부', 'college', '체육학과')];
+  await setup(page);
+  await page.evaluate((clubs) => {
+    const api = (document.querySelector('notice-app') as unknown as { clubApi: Record<string, unknown> }).clubApi;
+    api.loadClubs = async () => clubs; api.loadFollows = async () => [1, 2]; api.loadFollowNames = async () => ['검도부', '검도부'];
+    api.unfollow = async (_u: string, id: number) => { if (id === 2) throw new Error('x'); };
+  }, twins);
+  await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: /^동아리·학회/ }).click();
+  const row = page.locator('platform-settings-screen').getByRole('link', { name: /고른 동아리 알림|알림 받을 동아리/ });
+  await expect(row).toContainText('1곳');
+  await row.click();
+  const sw = toggle(page, '알림 받는 동아리', '검도부');
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await sw.click();
+  await expect(page.locator('.toast').filter({ hasText: '다시 시도해 주세요' })).toBeVisible();
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await expect(groupHead(page, '알림 받는 동아리')).toHaveText('알림 받는 동아리 1');
+  await page.evaluate(() => { (document.querySelector('notice-app') as unknown as { clubApi: Record<string, unknown> }).clubApi.unfollow = async () => {}; });
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+});
+
+test('상세 창 기록: 닫기를 두 번 불러도 한 칸, 닫자마자 다시 열기, 앞으로 가기, 새로고침', async ({ page }) => {
+  await seed(page);
+  await openGroup(page);
+  const open = () => page.getByRole('list', { name: CENTRAL }).getByRole('button', { name: /^누리/ }).click();
+  const dialog = page.getByRole('dialog', { name: '누리' });
+  const app = (run: string) => page.evaluate(`{ const app = document.querySelector('notice-app'); ${run} }`);
+  await open(); await expect(dialog).toBeVisible();
+  await app('app.closeClubDetail(); app.closeClubDetail();');
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(/section=clubs/);
+  await open();
+  await app('app.closeClubDetail(); app.openClubDetail(12);');
+  await page.waitForTimeout(300);
+  await expect(dialog).toBeVisible();
+  await page.goBack(); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/section=clubs/);
+  await page.goForward(); await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => history.scrollRestoration)).toBe('manual');
+  await page.goBack(); await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.scrollRestoration)).toBe('auto');
+  await open(); await expect(dialog).toBeVisible();
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => [history.state?.clubDetail ?? null, history.scrollRestoration])).toEqual([null, 'auto']);
+});
+
+test('공지가 오기 전에 열어도 모집 중 표시가 뒤따라 채워진다', async ({ page }) => {
+  await setup(page);
+  await page.evaluate(() => {
+    const app = document.querySelector('notice-app') as unknown as { notices: unknown[]; clubApi: Record<string, unknown> };
+    const keep = app.notices;
+    app.clubApi.loadOpen = async (ids: string[]) => new Map(ids.includes('club-campus/9301') ? [[1, [{ noticeId: 'club-campus/9301', status: 'open' }]]] : []);
+    app.notices = [];
+    (window as unknown as { restore: () => void }).restore = () => { app.notices = keep; };
+  });
+  await toDirectory(page);
+  await openGroup(page);
+  await expect(directory(page).getByText('모집 중')).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { restore: () => void }).restore());
+  await expect(directory(page).getByText('모집 중')).toBeVisible();
+});
+
+test('상세 창: 스위치 상자에 겹선이 없고 PC에서는 가운데에 뜬다', async ({ page }, info) => {
+  await seed(page);
+  await openGroup(page);
+  await page.getByRole('list', { name: CENTRAL }).getByRole('button', { name: /^누리/ }).click();
+  const dialog = page.getByRole('dialog', { name: '누리' });
+  await expect(dialog.getByRole('switch')).toHaveCSS('border-top-width', '0px');
+  if (info.project.name === 'desktop') {
+    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const box = (await dialog.boundingBox())!, view = page.viewportSize()!;
+    expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(2);
+  }
 });
 
 test('PC는 줄에 올리면 스위치까지 한 줄로 칠하고, 운영진 신청은 단추 모양이다', async ({ page }, info) => {

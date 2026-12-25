@@ -68,7 +68,8 @@ import { clearClubIntent, readClubHome, readClubIntent, writeClubHome, writeClub
 import { clubErrorMessage, officialInput, deadlineIso as clubDeadlineIso, deadlineDate, myPostFromRow, type MyClubPost, safeInstagramUrl, type ClubForm, safeOriginUrl, safeLinkUrl } from './club-apply';
 import { makeClubApi } from './club-api';
 import { uploadClubPhotos, type ClubPhoto, type PhotoResult } from './club-photo';
-import { clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
+import { sheetEntry } from './sheet-history';
+import { clubIds, clubOpError, emptyClubDir, mergeSameName, promoText, type ClubDirState, type ClubStatus } from './club-directory-model';
 
 const COOP_KIND_ORDER = ['대기업', '중견기업', '중소기업', '스타트업', '기업', '공공기관', '연구기관', '협회/기타', '기타 기관'];
 /** 기관 구분이 비어 있는 현장실습은 '기타 기관'으로 묶는다. */
@@ -148,7 +149,7 @@ export function settingsSectionFromUrl(): string | null {
 export function settingsTitle(): string {
   const params = new URLSearchParams(location.search);
   if (params.get('keys') === '1') return 'AI 연결';
-  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '고른 동아리 알림' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
+  return ({ boards: '받을 게시판', notifications: '알림', canvas: '아이캠퍼스', keywords: '관심 키워드', calendar: '구글 캘린더', profile: '프로필 설정', feedback: '문의하기', inbox: '알림함', explore: '탐험 지도', blocks: '차단 관리', admin: '관리자', club: '동아리·학회', clubs: '알림 받을 동아리' } as Record<string, string>)[params.get('section') ?? ''] ?? '설정';
 }
 
 export interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -786,7 +787,7 @@ export class AppController extends Reactive {
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
           this.pushStatus = userId ? 'checking' : 'off'; this.pushError = ''; this.pushRetry = false;
-          this.clubNotify = {}; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
+          this.clubNotify = {}; this.clubOnly = false; this.clubFormOpen = false; this.clubEditing = null; this.clubPosts = { status: 'idle', rows: [] }; this.clubMeta = new Map(); this.clubAlways = new Set(); this.clubAlwaysAsked = new Set(); this.clubSheet.close(); this.clubDir = emptyClubDir(); this.clubMine = new Set(); this.clubFormOpen = false; this.clubNames = null; this.clubOwn = []; this.clubFollowCount = 0; this.clubPosts = { status: 'idle', rows: [] };
           this.resetGraduations(); this.summaries = new Map(); this.liveInfo = new Set(); this.autoSummaries = new Set(); this.myJudgments = new Map(); this.aiWaiting = null; this.aiWaitingAt = 0; this.myInterests = new Map(); this.graduationStatuses = new Map(); this.devices = []; this.devicesLoaded = false; this.thisDeviceId = null; this.devicesBusy = false; this.devicesError = ''; this.devicesLoadFailed = false; this.summaryTime = null; this.questionReplies = null; this.teamActivity = null; this.notifyKinds = null; this.summarizing = null; this.summaryError = ''; this.summaryErrorId = null; this.byokStatus = null; this.aiKeys = []; this.aiPrefs = DEFAULT_AI_PREFERENCES; this.aiBusy = false; this.aiError = ''; this.byokBackfill = 0; this.stopByokPoll(); this.byokError = ''; this.byokBusy = false; this.canvasStatus = null; this.canvasError = ''; this.canvasBusy = false; this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarBusy = false; this.calendarMessage = ''; this.calendarError = ''; if (!userId) this.forgetGoogleToken(); this.isAdmin = false; this.adminChecked = false; this.profile = EMPTY_PROFILE; this.profileMessage = ''; this.profileError = ''; this.keywordNote = '';
           this.opportunities = new Map(); this.opportunitiesStatus = 'idle'; this.opportunityFilter = 'all'; this.statusMenuOpen = false; this.reordering = false; this.opportunityQueue = new Map();
           this.teamState = { noticeId: null, status: 'loading', posts: [] }; this.teamBusy = false; this.teamBusyCount = 0; this.teamUnavailable = false; ++this.teamSeq;
@@ -899,6 +900,7 @@ export class AppController extends Reactive {
     window.addEventListener('keydown', (event) => this.onKey(event));
     document.addEventListener('pointerdown', this.closeBoardMenuOutside);
     window.addEventListener('popstate', this.onPopState);
+    this.clubSheet.drop();   // 창을 연 채 새로고침하면 창 없는 칸만 남는다.
     window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); this.install = event as InstallPrompt; });
     window.addEventListener('appinstalled', () => { this.install = null; });
   }
@@ -928,6 +930,7 @@ export class AppController extends Reactive {
       void this.loadPreview();
     } else if (this.view === 'settings') {
       this.inboxOpenId = id; this.inboxOpenFocus = focus;
+      this.clubDir = { ...this.clubDir, detailId: null };
       this.closeSettings();
       this.handoffInboxOpen();
     } else {
@@ -2439,6 +2442,14 @@ export class AppController extends Reactive {
           this.subscriptions = sources; this.recordSetting(userId, epoch, 'subscriptions', sources);
           void patchListSubscriptions(userId, sources);
         } },
+        // 동아리 목록은 다시 받지 않고 내 선택만 맞춘다. 고르기를 연 적이 있을 때만 묻는다.
+        { name: 'clubFollows', skip: () => this.clubDir.status !== 'ready' || this.clubDir.followBusy.size > 0, run: async () => {
+          const before = this.clubDir.follows;
+          const follows = await this.clubApi.loadFollows();
+          if (!current() || this.clubDir.follows !== before) return;
+          if (follows.length === before.size && follows.every((id) => before.has(id))) return;
+          this.clubDir = { ...this.clubDir, follows: new Set(follows) };
+        } },
         { name: 'keywords', skip: () => this.preferencesLoading || this.preferencesUnavailable, run: async () => {
           const before = this.keywords;
           const keywords = await loadKeywordsPreference(client, userId);
@@ -3674,10 +3685,22 @@ export class AppController extends Reactive {
     try {
       const ids = this.notices.filter((notice) => this.kindOf(notice) === 'club').map((notice) => notice.id);
       const [clubs, follows, open] = await Promise.all([this.clubApi.loadClubs(), this.clubApi.loadFollows(), this.clubApi.loadOpen(ids).catch(() => new Map())]);
-      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'ready', ...mergeSameName(clubs, follows, open), follows: new Set(follows) };
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'ready', ...mergeSameName(clubs, follows, open), follows: new Set(follows), openPending: !ids.length };
     } catch {
       if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, status: 'error' };
     }
+  }
+  /** 공지 목록보다 동아리 목록을 먼저 읽었으면, 공지가 온 뒤 모집 중 표시만 한 번 묻는다. */
+  async loadClubOpenLate(): Promise<void> {
+    const userId = this.authUserId, epoch = this.subscriptionsEpoch;
+    if (!userId || this.clubDir.status !== 'ready' || !this.clubDir.openPending) return;
+    const ids = this.notices.filter((notice) => this.kindOf(notice) === 'club').map((notice) => notice.id);
+    if (!ids.length) return;
+    this.clubDir = { ...this.clubDir, openPending: false };
+    try {
+      const open = await this.clubApi.loadOpen(ids);
+      if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, open: mergeSameName(this.clubDir.clubs.flatMap((row) => clubIds(row).map((id) => ({ ...row, id }))), [...this.clubDir.follows], open).open };
+    } catch { /* 표시 없이 둔다 */ }
   }
   /** 내가 운영진인 동아리와 내 신청 상태. 한 번만 읽고, 신청한 뒤에만 다시 읽는다. */
   async loadClubOperator(force = false): Promise<void> {
@@ -3691,27 +3714,40 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) this.clubDir = { ...this.clubDir, opReady: false };
     }
   }
+  /** 이름이 같아 합친 줄은 끌 때 켜진 번호를 모두 끈다. 하나라도 실패하면 그 번호가 남아 줄은 켜진 것으로 보인다. */
   async toggleClubFollow(clubId: number, next: boolean): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!userId || this.clubDir.followBusy.has(clubId) || this.clubDir.follows.has(clubId) === next) return;
-    // 같은 이름으로 합친 줄을 끄면 다른 번호의 관심도 함께 끈다.
-    if (!next) for (const other of this.clubDir.clubs.find((row) => row.id === clubId)?.ids ?? []) if (other !== clubId) void this.toggleClubFollow(other, false);
-    const patch = (follow: boolean, busy: boolean) => {
+    if (!userId) return;
+    const row = this.clubDir.clubs.find((item) => clubIds(item).includes(clubId));
+    const ids = row ? clubIds(row) : [clubId];
+    if (ids.some((id) => this.clubDir.followBusy.has(id))) return;
+    const on = ids.filter((id) => this.clubDir.follows.has(id));
+    const targets = next ? (on.length ? [] : [clubId]) : on;
+    if (!targets.length) return;
+    const patch = (changes: readonly [number, boolean][], busy: boolean) => {
       const follows = new Set(this.clubDir.follows), busyIds = new Set(this.clubDir.followBusy);
-      if (follow) follows.add(clubId); else follows.delete(clubId);
-      if (busy) busyIds.add(clubId); else busyIds.delete(clubId);
+      for (const [id, follow] of changes) {
+        if (follow) follows.add(id); else follows.delete(id);
+        if (busy) busyIds.add(id); else busyIds.delete(id);
+      }
       this.clubDir = { ...this.clubDir, follows, followBusy: busyIds };
     };
-    patch(next, true);
-    try {
-      if (next) await this.clubApi.follow(userId, clubId); else await this.clubApi.unfollow(userId, clubId);
-      if (this.isCurrentAccount(userId, epoch)) patch(next, false);
-    } catch (error) {
-      if (!this.isCurrentAccount(userId, epoch)) return;
-      if ((error as { code?: string } | null)?.code === '23505') { patch(true, false); return; }
-      patch(!next, false);
-      this.showToast(clubOpError(error as { message?: string }));
-    }
+    patch(targets.map((id) => [id, next]), true);
+    const failed: unknown[] = [];
+    const results = await Promise.all(targets.map(async (id): Promise<[number, boolean]> => {
+      try {
+        if (next) await this.clubApi.follow(userId, id); else await this.clubApi.unfollow(userId, id);
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === '23505') return [id, true];
+        failed.push(error);
+        return [id, !next];
+      }
+      return [id, next];
+    }));
+    if (!this.isCurrentAccount(userId, epoch)) return;
+    patch(results, false);
+    if (failed.length) this.showToast(clubOpError(failed[0] as { message?: string }));
+    else if (next && (this.pushStatus === 'off' || this.pushStatus === 'denied' || this.pushStatus === 'unsupported')) this.showToast('이 기기 알림이 꺼져 있어요');
   }
   /** 설정 › 알림의 "관심 동아리" 줄에 보일 개수. 동아리 화면을 연 적이 있으면 그 목록을 쓰고 아니면 내 등록 행만 읽는다. */
   clubFollowCount = 0;
@@ -3719,8 +3755,8 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId || this.clubDir.status === 'ready') return;
     try {
-      const follows = await this.clubApi.loadFollows();
-      if (this.isCurrentAccount(userId, epoch)) this.clubFollowCount = follows.length;
+      const names = await this.clubApi.loadFollowNames();
+      if (this.isCurrentAccount(userId, epoch)) this.clubFollowCount = new Set(names).size;
     } catch { /* 못 읽으면 개수 없이 보인다 */ }
   }
 
@@ -3761,19 +3797,14 @@ export class AppController extends Reactive {
   }
 
   // 상세 창은 기록 한 칸을 쌓는다. 뒤로 가기(브라우저·안드로이드)가 화면이 아니라 창만 닫게 한다.
-  private clubDetailScroll: ScrollRestoration | null = null;
+  private clubSheet = sheetEntry<number>('clubDetail');
   openClubDetail(id: number): void {
-    if (!history.state?.clubDetail) {
-      // 돌아올 때 브라우저가 옛 스크롤로 되돌리면 창에서 켠 만큼 보던 줄이 밀린다.
-      this.clubDetailScroll = history.scrollRestoration;
-      history.scrollRestoration = 'manual';
-      history.pushState({ ...history.state, clubDetail: true }, '');
-    }
+    this.clubSheet.open(id);
     this.clubDir = { ...this.clubDir, detailId: id };
   }
   closeClubDetail(): void {
     this.clubDir = { ...this.clubDir, detailId: null };
-    if (history.state?.clubDetail) history.back();
+    this.clubSheet.close();
   }
   /** 동아리 상세(설정 › 관심 동아리)의 모집 글을 누르면 설정을 닫고 동아리·학회 탭의 그 공지를 연다. */
   openClubNotice(noticeId: string): void {
@@ -4513,7 +4544,7 @@ export class AppController extends Reactive {
   closeSettings = () => {
     if (this.closingSettings) return;
     const depth = this.settingsDepth();
-    if (depth > 0) { this.closingSettings = true; history.go(-depth - (history.state?.clubDetail ? 1 : 0)); return; }   // 이동이 끝나면 onPopState가 이어서 알림함의 공지를 연다
+    if (depth > 0) { this.closingSettings = true; history.go(-depth - (this.clubSheet.held() === undefined ? 0 : 1)); return; }   // 이동이 끝나면 onPopState가 이어서 알림함의 공지를 연다
     const last = normalizeTab(remember('tab'));
     this.setView(isTab(last) ? last : 'all');
   };
@@ -4529,10 +4560,9 @@ export class AppController extends Reactive {
     this.sortMenuOpen = false;
     this.statusMenuOpen = false;
     this.showSection(settingsSectionFromUrl());
-    if (!history.state?.clubDetail) {
-      if (this.clubDetailScroll) { history.scrollRestoration = this.clubDetailScroll; this.clubDetailScroll = null; }
-      if (this.clubDir.detailId != null) this.clubDir = { ...this.clubDir, detailId: null };
-    }
+    const detail = this.clubSheet.popped();   // 앞으로 가기로 창의 칸에 돌아오면 창을 다시 연다.
+    const detailId = this.settingsSection === 'clubs' && detail !== undefined ? detail : null;
+    if (this.clubDir.detailId !== detailId) this.clubDir = { ...this.clubDir, detailId };
     if (this.returningToSettingsHome) {
       this.returningToSettingsHome = false;
       // 설정 버튼으로 돌아온 첫 기록이 바로가기 하위 쪽이면 홈으로 바꾼다.
