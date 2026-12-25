@@ -91,7 +91,7 @@ class Session:
     def __init__(self, *, transport: httpx.BaseTransport | None = None, user_agent: str = "skku-notice-platform/0.1",
                  timeout: float = 20.0) -> None:
         self._pending_clear = False
-        self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=timeout,
+        self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=httpx.Timeout(timeout, connect=school_rest.CONNECT_TIMEOUT),
                                     follow_redirects=False, transport=transport)
 
     def close(self) -> None:

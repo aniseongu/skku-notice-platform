@@ -713,6 +713,8 @@ def run_collection(
                 last = _when((store.source(source["id"]) or {}).get("last_success_at"))
                 if last is not None and timedelta(0) <= now - last < EXTERNAL_INTERVAL:
                     continue
+            if school_rest.resting(source["url"]):
+                raise RestingError(source["id"])   # 요청 간격을 기다리지 않고 건너뛴다
             pace()
             if source.get("shared"):
                 html = fetch_shared_page(source["url"], source["url"])
@@ -1501,6 +1503,19 @@ def main(argv: list[str] | None = None) -> int:
             except StoreError:
                 # 열이 아직 없으면(migration 전) 건너뛴다. 수집에는 영향이 없다.
                 print("구독 기반 게시판 표시를 건너뛰었어요", flush=True)
+            # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
+            # 학교 서버 장애로 실행이 길어져도 밀리지 않게 학교 밖 출처와 동아리를 먼저 모은다.
+            # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
+            external_count, external_failed = run_external_collection(
+                settings, store, now,
+                failures=board_failures, detail_failures=detail_failures, rested=rested,
+            )
+            count = external_count
+            # 동아리 모집은 부가 기능이다. 실패해도 종료 코드와 학교 수집 결과에는 영향을 주지 않는다.
+            try:
+                run_club_collection(settings, store, now, failures=board_failures)
+            except Exception as exc:
+                print(f"동아리 모으기 건너뜀 ({type(exc).__name__})", flush=True)
             try:
                 store.process_board_requests()
             except StoreError:
@@ -1513,24 +1528,13 @@ def main(argv: list[str] | None = None) -> int:
             subscribed = store.subscribed_source_ids()
             if recently_collected(settings, store, now, subscribed=subscribed):
                 print("최근에 모든 게시판을 확인해 이번 중복 요청을 건너뛰어요.", flush=True)
-                count, failed = 0, 0
+                school_count, failed = 0, 0
             else:
-                count, failed = run_collection(
+                school_count, failed = run_collection(
                     settings, store, now, subscribed, failures=board_failures, rested=rested,
                     detail_failures=detail_failures, recheck_failures=recheck_failures,
                 )
-            # 외부 인턴 공고는 원본처럼 학교 게시판과 독립적으로 시간당 한 번 확인한다.
-            # 실패해도 학교 수집 결과와 종료 코드에는 영향을 주지 않는다.
-            external_count, external_failed = run_external_collection(
-                settings, store, now,
-                failures=board_failures, detail_failures=detail_failures, rested=rested,
-            )
-            count += external_count
-            # 동아리 모집은 부가 기능이다. 실패해도 종료 코드와 학교 수집 결과에는 영향을 주지 않는다.
-            try:
-                run_club_collection(settings, store, now, failures=board_failures)
-            except Exception as exc:
-                print(f"동아리 모으기 건너뜀 ({type(exc).__name__})", flush=True)
+            count += school_count
             # 버려진 모집 글 사진 지우기(하루 한 번). 함수가 아직 없거나 실패해도 수집 결과에는 영향이 없다.
             try:
                 removed = cleanup_club_media(store, now)

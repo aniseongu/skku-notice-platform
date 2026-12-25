@@ -62,6 +62,13 @@ class RestingError(FetchError):
     """쉼 상태라 이번에는 요청하지 않았다."""
 
 
+def _timeout(url: str, seconds: float) -> float | httpx.Timeout:
+    """학교 호스트는 연결만 짧게 기다린다(연결이 안 되면 오래 기다려도 안 된다)."""
+    if not school_rest.guarded(url):
+        return seconds
+    return httpx.Timeout(seconds, connect=min(school_rest.CONNECT_TIMEOUT, seconds))
+
+
 def _check_rest(url: str) -> None:
     if school_rest.resting(url):
         raise RestingError(f"{urlsplit(url).hostname}: 쉬는 중이라 요청하지 않아요")
@@ -183,12 +190,18 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
         _validate_notice_url(url, list_page=True)
     _check_rest(url)
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
-    with httpx.Client(headers=headers, timeout=timeout_seconds, follow_redirects=not strict) as client:
+    connect_failures = 0
+    with httpx.Client(headers=headers, timeout=_timeout(url, timeout_seconds),
+                      follow_redirects=not strict) as client:
         for attempt in range(LIST_ATTEMPTS):
             try:
                 response = client.get(url)
             except httpx.TransportError as exc:
                 error = exc
+                if isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError)) and school_rest.guarded(url):
+                    connect_failures += 1
+                    if connect_failures == 2:
+                        break   # 학교 서버에 연결 자체가 안 되면 두 번만 해 본다
             else:
                 refused = school_rest.note_status(
                     url, response.status_code, response.headers.get("Retry-After"))
@@ -206,7 +219,7 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
                 time.sleep(2**attempt)
     if isinstance(error, httpx.ConnectTimeout):
         school_rest.note_connect_timeout(url)
-    raise FetchError(f"{url}: failed after {LIST_ATTEMPTS} attempts ({error})") from error
+    raise FetchError(f"{url}: failed after {attempt + 1} attempts ({error})") from error
 
 
 def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
@@ -218,7 +231,8 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     _check_rest(url)
     refused = False
     try:
-        response = httpx.get(url, headers=headers, timeout=timeout_seconds, follow_redirects=False)
+        response = httpx.get(url, headers=headers, timeout=_timeout(url, timeout_seconds),
+                             follow_redirects=False)
         refused = school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
         response.raise_for_status()
     except httpx.HTTPError as exc:

@@ -288,7 +288,8 @@ class Mirror:
 def mirror_collected_media(store, sources: list[dict]) -> None:
     """One optional stage after body collection, also retries previously unmirrored bodies."""
     try:
-        targets = [s for s in sources if s.get("auth") == "skku-login"]
+        targets = [s for s in sources
+                   if s.get("auth") == "skku-login" and not school_rest.resting(s["url"])]
         if not targets or _login_paused():
             return
         ids = [s["id"] for s in targets if re.fullmatch(r"[a-z0-9-]+", s["id"])]

@@ -20,6 +20,10 @@ REFUSED_STATUS = {403, 429}
 REFUSED_SECONDS = 60 * 60
 TIMEOUT_SECONDS = 15 * 60
 TIMEOUT_STREAK = 2
+CONNECT_TIMEOUT = 10
+# 학과마다 호스트가 달라도 같은 대역이라, 서로 다른 쪽이 연달아 연결되지 않으면 *.skku.edu 전체를 쉰다.
+SCHOOL_WIDE = "*.skku.edu"
+SCHOOL_STREAK = 3
 MIN_SECONDS = 60
 MAX_SECONDS = 6 * 60 * 60   # 터무니없는 Retry-After로 오래 멈추지 않게 하는 상한
 # *.skku.edu가 아닌 학교 게시판 호스트.
@@ -32,12 +36,22 @@ EXEMPT_HOSTS = frozenset({"tollgate.skku.edu"})
 
 _run_blocked: set[str] = set()
 _timeouts: dict[str, int] = {}
+_school_timeouts: set[str] = set()
 
 
 def reset() -> None:
     """실행을 시작할 때 부른다(상태 파일의 쉼은 남는다)."""
     _run_blocked.clear()
     _timeouts.clear()
+    _school_timeouts.clear()
+
+
+def _school_wide(host: str) -> bool:
+    return host == "skku.edu" or host.endswith(".skku.edu")
+
+
+def guarded(url: str) -> bool:
+    return _guarded_host(url) is not None
 
 
 def _guarded_host(url: str) -> str | None:
@@ -45,7 +59,7 @@ def _guarded_host(url: str) -> str | None:
         host = (urlsplit(url).hostname or "").lower()
     except ValueError:
         return None
-    school = host == "skku.edu" or host.endswith(".skku.edu") or host in OTHER_SCHOOL_HOSTS
+    school = _school_wide(host) or host in OTHER_SCHOOL_HOSTS
     return host if school and host not in EXEMPT_HOSTS else None
 
 
@@ -66,7 +80,10 @@ def resting_hosts() -> list[str]:
 
 def resting(url: str) -> bool:
     host = _guarded_host(url)
-    return host is not None and (host in _run_blocked or host in _load())
+    if host is None:
+        return False
+    blocked = _run_blocked | set(_load())
+    return host in blocked or _school_wide(host) and SCHOOL_WIDE in blocked
 
 
 def _rest(host: str, seconds: float) -> None:
@@ -100,6 +117,8 @@ def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
     if host is None:
         return False
     _timeouts.pop(host, None)
+    if _school_wide(host):
+        _school_timeouts.clear()
     if status != 429:
         return False
     seconds = _retry_after(retry_after)
@@ -128,3 +147,9 @@ def note_connect_timeout(url: str) -> None:
         LOGGER.warning(
             "학교 서버 연결 시간 초과 %d번: %s, %d초 쉬어요", _timeouts[host], host, TIMEOUT_SECONDS)
         _rest(host, TIMEOUT_SECONDS)
+    if _school_wide(host):
+        _school_timeouts.add(url)
+        if len(_school_timeouts) >= SCHOOL_STREAK:
+            LOGGER.warning("학교 서버 %d곳이 연달아 연결되지 않아 %s 전체를 %d초 쉬어요",
+                           len(_school_timeouts), SCHOOL_WIDE, TIMEOUT_SECONDS)
+            _rest(SCHOOL_WIDE, TIMEOUT_SECONDS)

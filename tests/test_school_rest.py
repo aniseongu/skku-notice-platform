@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from skku_notice import board_probe, fetch, ocr_collection, school_rest, skku_login
+from skku_notice import board_probe, fetch, login_media, ocr_collection, school_rest, skku_login
 from skku_notice import scheduled_collection as job
 from skku_notice.model import Notice
 from tests.test_scheduled_collection import MemoryStore
@@ -176,20 +176,20 @@ def test_5xx_is_still_retried(monkeypatch, clock):
 
 def test_two_connect_timeouts_in_a_row_skip_the_host(monkeypatch, clock):
     timeout = httpx.ConnectTimeout("timed out")
-    client = install(monkeypatch, [timeout] * 8 + [httpx.Response(200, text="ok")])
+    client = install(monkeypatch, [timeout] * 4 + [httpx.Response(200, text="ok")])
     for _ in range(2):
         with pytest.raises(fetch.FetchError):
             get()
     with pytest.raises(fetch.RestingError):
         get()
-    assert len(client.urls) == 8
+    assert len(client.urls) == 4
     assert get(OTHER) == "ok"
     assert_rests(monkeypatch, clock, school_rest.TIMEOUT_SECONDS)
 
 
 def test_a_response_between_timeouts_resets_the_streak(monkeypatch, clock):
     timeout = httpx.ConnectTimeout("timed out")
-    install(monkeypatch, [timeout] * 4 + [httpx.Response(200, text="ok")] + [timeout] * 4
+    install(monkeypatch, [timeout] * 2 + [httpx.Response(200, text="ok")] + [timeout] * 2
             + [httpx.Response(200, text="ok")])
     with pytest.raises(fetch.FetchError):
         get()
@@ -354,7 +354,6 @@ def test_new_notices_of_a_resting_host_wait_without_using_the_budget(monkeypatch
 
 
 def test_retitled_notice_of_a_resting_host_keeps_its_body(monkeypatch, clock):
-    school_rest.note_status(URL, 429)
     store = MemoryStore()
     old = {"id": "one/1", "source_id": "one", "article_no": "1", "title": "옛 제목", "body": "보관",
            "fetched_at": NOW.isoformat(), "first_seen": NOW.isoformat(), "category": "학사",
@@ -362,7 +361,8 @@ def test_retitled_notice_of_a_resting_host_keeps_its_body(monkeypatch, clock):
     store.rows["one/1"] = dict(old)
     monkeypatch.setattr(job.time, "sleep", lambda _: None)
     monkeypatch.setattr(job, "fetch_list", lambda url, *_: url)
-    monkeypatch.setattr(job, "parse_list", lambda *_: listed("1"))
+    # 목록을 받은 뒤에 쉬기 시작한다.
+    monkeypatch.setattr(job, "parse_list", lambda *_: school_rest.note_status(URL, 429) and listed("1"))
     monkeypatch.setattr(job, "fetch_detail", lambda *_: pytest.fail("요청하면 안 된다"))
     assert job.run_collection({**SETTINGS, "sources": BOARDS[:1]}, store, NOW) == (1, 0)
     row = store.rows["one/1"]
@@ -419,3 +419,115 @@ def test_ocr_restores_the_attempt_when_login_starts_resting(monkeypatch, clock):
     store = ImageStore()
     assert ocr_collection.run_one(store, "a", NOW) == "deferred"
     assert store.attempts == ["start", "before"]
+
+
+def timing_out(monkeypatch):
+    """모든 연결이 시간 초과인 상황. 요청한 주소와 제한 시간을 남긴다."""
+    seen, limits = [], []
+
+    class Down(Client):
+        def get(self, url):
+            seen.append(url)
+            raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(fetch.httpx, "Client", lambda **kw: limits.append(kw["timeout"]) or Down([]))
+    return seen, limits
+
+
+def test_school_connect_is_tried_twice_with_a_short_connect_timeout(monkeypatch, clock):
+    seen, limits = timing_out(monkeypatch)
+    with pytest.raises(fetch.FetchError):
+        fetch.fetch_list(URL, "agent", 20)
+    assert len(seen) == 2
+    assert (limits[0].connect, limits[0].read) == (10, 20)
+
+
+def test_three_school_hosts_timing_out_rest_the_whole_school(monkeypatch, clock):
+    seen, _ = timing_out(monkeypatch)
+    for name in ("a", "b", "c"):
+        with pytest.raises(fetch.FetchError):
+            get(f"https://{name}.skku.edu/n.do")
+    school_rest.reset()   # 다른 실행·OCR도 상태 파일로 안다
+    with pytest.raises(fetch.RestingError):
+        get("https://d.skku.edu/n.do")
+    assert len(seen) == 6
+    assert not school_rest.resting("https://tollgate.skku.edu/list")
+    assert not school_rest.resting("https://aibootcamp-skku.co.kr/news")
+    assert not school_rest.resting("https://api.linkareer.com/graphql")
+    clock[0] += school_rest.TIMEOUT_SECONDS + 1
+    assert not school_rest.resting("https://d.skku.edu/n.do")
+
+
+def test_an_answer_or_the_same_page_does_not_add_up_to_a_school_outage(clock):
+    for url in ("https://a.skku.edu/", "https://b.skku.edu/"):
+        school_rest.note_connect_timeout(url)
+    school_rest.note_status("https://e.skku.edu/", 200)
+    for url in ("https://c.skku.edu/", "https://d.skku.edu/", "https://d.skku.edu/"):
+        school_rest.note_connect_timeout(url)
+    assert not school_rest.resting("https://f.skku.edu/")
+    school_rest.note_connect_timeout("https://g.skku.edu/")
+    assert school_rest.resting("https://f.skku.edu/")
+
+
+def rest_school():
+    for name in ("a", "b", "c"):
+        school_rest.note_connect_timeout(f"https://{name}.skku.edu/")
+
+
+def test_resting_school_boards_are_skipped_without_waiting(monkeypatch, clock):
+    rest_school()
+    monkeypatch.setattr(job.time, "sleep", lambda _: pytest.fail("기다리지 않는다"))
+    monkeypatch.setattr(job, "fetch_list", lambda *_: pytest.fail("요청하지 않는다"))
+    rested = []
+    assert job.run_collection(SETTINGS, MemoryStore(), NOW, rested=rested) == (0, 0)
+    assert rested == ["one", "two"]
+
+
+def test_media_mirror_skips_a_resting_school(monkeypatch, clock):
+    rest_school()
+    monkeypatch.setattr(skku_login, "shared_session", lambda: pytest.fail("세션을 만들지 않는다"))
+    login_media.mirror_collected_media(SimpleNamespace(), [{"id": "sce", "auth": "skku-login", "url": URL}])
+
+
+def test_ocr_leaves_school_images_but_not_tollgate(clock):
+    rest_school()
+    filters = []
+
+    def respond(request):
+        filters.append(request.url.params.get("and", ""))
+        return httpx.Response(200, json=[])
+
+    store = ocr_collection.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(respond)
+    store.candidate(NOW)
+    assert ('or(image_url.not.like."https://*.skku.edu/*",image_url.like."https://tollgate.skku.edu/*")'
+            in filters[0])
+    assert ocr_collection.image_resting("https://z.skku.edu/a.png")
+    assert not ocr_collection.image_resting("https://tollgate.skku.edu/a.png")
+
+
+def test_outside_sources_run_before_school_boards(monkeypatch, tmp_path):
+    order = []
+
+    class Store(MemoryStore):
+        restricted = False
+
+        def __init__(self, *_):
+            super().__init__()
+
+        def __getattr__(self, name):
+            return lambda *a, **k: order.append("requests") if name == "process_board_requests" else []
+
+        def purge_expired(self):
+            return {"notices": 0}
+
+    monkeypatch.setattr(job, "NoticeStore", Store)
+    monkeypatch.setattr(job, "record_ops", lambda *_: None)
+    monkeypatch.setattr(job, "register_catalog", lambda *_: None)
+    monkeypatch.setattr(job, "recently_collected", lambda *_, **__: False)
+    monkeypatch.setattr(job, "cleanup_club_media", lambda *_: 0)
+    for name, result in (("run_external_collection", (0, 0)), ("run_club_collection", 0),
+                         ("run_collection", (0, 0))):
+        monkeypatch.setattr(job, name, lambda *a, _n=name, _r=result, **k: order.append(_n) or _r)
+    assert job.main([]) == 0
+    assert order == ["run_external_collection", "run_club_collection", "requests", "run_collection"]

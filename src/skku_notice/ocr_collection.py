@@ -131,12 +131,25 @@ def skips_as_duplicate(store: "OCRStore", notice: dict) -> bool:
     return has_readable_text(notice.get("body")) and store.is_duplicate_loser(str(notice.get("id") or ""))
 
 
-def resting_image_hosts() -> set[str]:
-    """지금 그림을 요청할 수 없는 호스트. 로그인 서버가 쉬면 로그인 게시판도 함께 쉰다."""
+def image_resting(url: str) -> bool:
+    """지금 요청할 수 없는 그림인지. 로그인 서버가 쉬면 로그인 게시판 그림도 함께 쉰다."""
+    if school_rest.resting(url):
+        return True
+    return urlsplit(url).hostname in _auth_hosts() and school_rest.resting(f"https://{LOGIN_HOST}/")
+
+
+def resting_image_filters() -> list[str]:
+    """쉬는 호스트의 그림을 후보 조회에서 빼는 PostgREST 조건."""
     hosts = set(school_rest.resting_hosts())
-    if LOGIN_HOST in hosts:
+    if school_rest.resting(f"https://{LOGIN_HOST}/"):
         hosts |= _auth_hosts()
-    return hosts
+    filters = [f'image_url.not.like."https://{host}/*"' for host in sorted(hosts)
+               if host != school_rest.SCHOOL_WIDE]
+    if school_rest.SCHOOL_WIDE in hosts:
+        # 현장실습지원센터는 쉼 대상이 아니라 남긴다.
+        exempt = ",".join(f'image_url.like."https://{host}/*"' for host in sorted(school_rest.EXEMPT_HOSTS))
+        filters.append(f'or(image_url.not.like."https://{school_rest.SCHOOL_WIDE}/*",{exempt})')
+    return filters
 
 
 class OCRStore(NoticeStore):
@@ -292,7 +305,7 @@ class OCRStore(NoticeStore):
 
     def candidate(self, cutoff: datetime) -> dict | None:
         # 쉬는 학교 호스트의 그림은 시도 시각을 남기지 않고 그대로 두었다가 쉼이 끝나면 읽는다.
-        skip = [f'image_url.not.like."https://{host}/*"' for host in sorted(resting_image_hosts())]
+        skip = resting_image_filters()
         row = self._candidate(cutoff, {"and": f"({','.join(skip)})"} if skip else None)
         # 그림 차례가 linkareer일 때만 쉼 상태를 읽는다. 쉬는 중이면 그 그림은 그대로 두고 다음 것을 고른다.
         if row and row["notice_id"].startswith("linkareer-intern/") and self.linkareer_resting():
@@ -538,7 +551,7 @@ def run_one(
                 store.mark(notice_id, image_url, checkpoint, None, was_ready=was_ready)
                 print(f"OCR fetch retry: image={url_digest[:12]} reason={reason} wait=24h", flush=True)
                 return "failed"
-    if image_data is None and urlsplit(image_url).hostname in resting_image_hosts():
+    if image_data is None and image_resting(image_url):
         # 요청을 못 한 것이지 그림의 실패가 아니다. 시도 기록을 되돌려 쉼이 끝나면 바로 읽는다.
         store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
         return "deferred"
