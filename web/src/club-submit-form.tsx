@@ -101,7 +101,7 @@ export function ClubSubmitSheet({ backRef, names, own, editing = null, onSubmit,
       </div>
     </>}
   </>;
-  return <><OverlaySheet title={editing ? '모집 글 고치기' : '모집 공고 올리기'} full onClose={requestClose}>
+  return <><OverlaySheet title={editing ? '모집 공고 고치기' : '모집 공고 올리기'} full onClose={requestClose}>
     <div className="px-[var(--gutter)] pt-[12px] min-[720px]:px-[24px]">
     <p className={`${NOTE_TEXT} mt-[4px]`}>{official ? '다른 학생에게도 보여요' : editing?.state === 'open' || editing?.state === 'edit_review' ? '확인할 때까지는 지금 글이 보여요' : '관리자가 확인한 뒤에 다른 학생에게도 보여요'}</p>
     <form lang="ko" className="mt-[16px] grid grid-cols-[minmax(0,1fr)] gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>

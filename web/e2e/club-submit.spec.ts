@@ -307,7 +307,7 @@ test('내 글 고치기: 저장된 값이 채워지고 바꾼 값이 간다. 공
     app.openClubForm({ ref: 'club-campus/9201', noticeId: 'club-campus/9201', title: '내 모집', state: 'open', reason: null, official: false, clubName: '시험동아리',
       category: 'central', deadline: `${deadline}T14:59:00+00:00`, alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '앞 글', editTitle: '내 모집' });
   }, DEADLINE);
-  const sheet = page.getByRole('dialog', { name: '모집 글 고치기' });
+  const sheet = page.getByRole('dialog', { name: '모집 공고 고치기' });
   await expect(sheet.getByText('확인할 때까지는 지금 글이 보여요')).toBeVisible();
   await expect(sheet.getByLabel('동아리 이름')).toHaveCount(0);
   await expect(sheet.getByRole('textbox', { name: /^제목/ })).toHaveValue('내 모집');

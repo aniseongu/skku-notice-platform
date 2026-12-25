@@ -1231,7 +1231,7 @@ function ClubSettings({ model }: { model: SettingsModel }) {
       </Section>
       {app ? <Section id="s-club-posts" title="내가 올린 글">
         {/* 목록이 늦게 와도 단추 자리가 밀리지 않게 목록 위에 둔다. */}
-        {model.postClub ? <Setting name="새 모집 글" inline><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.postClub}>올리기</button></Setting> : null}
+        {model.postClub ? <Setting name="모집 공고" inline><button type="button" className={GHOST_BUTTON} aria-label="모집 공고 올리기" onClick={model.postClub}>올리기</button></Setting> : null}
         <MyClubPosts app={app} />
       </Section> : null}
     </>}
