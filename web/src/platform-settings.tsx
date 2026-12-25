@@ -665,8 +665,8 @@ const NOTIFY_KIND_ROWS: { kind: NotifyKind; label: string }[] = [
 function ClubNotifyRows({ model }: { model: SettingsModel }) {
   const clubs = model.clubBoards!;
   return <>
-    <SwitchRow label="교내 새 모집 글 모두 알림" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
-    {clubs.federation ? <SwitchRow label="연합 새 모집 글 모두 알림" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
+    <SwitchRow label="동아리·학회 알림" checked={clubs.campusNotify} disabled={model.loading} onChange={clubs.setCampusNotify} />
+    {clubs.federation ? <SwitchRow label="연합 동아리 알림" checked={clubs.federationNotify} disabled={model.loading} onChange={clubs.setFederationNotify} /> : null}
   </>;
 }
 

@@ -26,7 +26,7 @@ const enabled = () => matchMedia('(max-width: 719px)').matches && !matchMedia('(
   && !isIos(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
 const atBottom = () => {
   const max = document.documentElement.scrollHeight - innerHeight;
-  return max > 4 && scrollY >= max - 1;
+  return max > 4 && scrollY >= max - 3;   // 화면 배율에 따라 끝에서도 1~2px 모자랄 수 있다.
 };
 /** 창·첫 설정·읽기 화면·선택 중(바닥 단추)에는 뒤 목록을 움직이지 않는다. */
 const blocked = () => !!document.querySelector('dialog[open], [aria-modal="true"], [role="dialog"], .onb, main.list-pane .reading, main.list-pane .select-options');

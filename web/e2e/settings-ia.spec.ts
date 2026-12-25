@@ -98,8 +98,8 @@ test('연합 동아리 알림 줄은 연합을 받을 때만 알림 쪽에도 �
     app.requestUpdate();
   });
   const screen = page.locator('platform-settings-screen');
-  const federation = screen.getByRole('switch', { name: '연합 새 모집 글 모두 알림' });
-  await expect(screen.getByRole('switch', { name: '교내 새 모집 글 모두 알림' })).toBeVisible();
+  const federation = screen.getByRole('switch', { name: '연합 동아리 알림' });
+  await expect(screen.getByRole('switch', { name: '동아리·학회 알림' })).toBeVisible();
   await expect(federation).toHaveCount(0);
   await patch(page, { subscriptions: ['club-campus', 'club-federation'], clubNotify: { 'club-federation': true } });
   await expect(federation).toBeChecked();

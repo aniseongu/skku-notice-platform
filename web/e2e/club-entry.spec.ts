@@ -200,7 +200,7 @@ test('계정이 바뀌면 물은 기록이 섞이지 않는다', async ({ page: 
 
 test('설정의 모집 알림 스위치는 구독이 없어도 보인다', async ({ page }) => {
   const server = await open(page, 'account-a', { subscribed: false }, '/?api=sample/api/v1&view=settings&section=club');
-  const toggle = page.getByRole('switch', { name: '교내 새 모집 글 모두 알림' });
+  const toggle = page.getByRole('switch', { name: '동아리·학회 알림' });
   await expect(toggle).not.toBeChecked({ timeout: 15000 });
   await expect(toggle).toBeEnabled();
   await toggle.click();
