@@ -1676,6 +1676,14 @@ test('notifications page: 받을 알림 switches are one tap each and there is n
   expect((await school.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(school).toHaveAttribute('aria-checked', 'true');
   await expect(section).toContainText('저장한 공지의 마감 알림은 그대로 와요');
+  // 인턴 공고 알림은 AI가 고른 것만 간다. 키가 없으면 켜 두어도 오지 않으니 그렇게 말하고, 아직 모르거나 키가 있으면 원래 설명이다.
+  const intern = section.getByRole('switch', { name: /인턴 공고/ });
+  await withApp(page, { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] });
+  await expect(intern).toContainText('AI 키를 연결하면 관련 있는 인턴 공고를 골라 알려요');
+  await withApp(page, { byokLoading: true });
+  await expect(intern).toContainText('AI가 관련 있다고 본 인턴 공고만 알려요');
+  await withApp(page, { byokLoading: false, aiKeys: [{ provider: 'groq', keyHint: '1234', model: null, disabled: false, usedToday: 0 }] });
+  await expect(intern).toContainText('AI가 관련 있다고 본 인턴 공고만 알려요');
   await school.click();
   expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'school', false]]);
   await withApp(page, { notifyKinds: { school: false, coop: true, intern: true } });

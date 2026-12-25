@@ -21,7 +21,7 @@ GINKGO_YELLOW = "#f2c14e"
 
 # 24 격자, 선 1.75, 둥근 끝. 한 세트만 쓴다(웨일 DESIGN 5절).
 ICONS = {
-    # 아래 lucide 아이콘(ISC, https://github.com/lucide-icons/lucide/blob/main/icons/): share, check, select-list(list-checks), mail, mail-open. 화면 스프라이트에만 쓴다(NOTIFY 아님).
+    # 아래 lucide 아이콘(ISC, https://github.com/lucide-icons/lucide/blob/main/icons/): share, check, select-list(list-checks), mail, mail-open, write(square-pen). 화면 스프라이트에만 쓴다(NOTIFY 아님).
     "share": '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
     "check": '<path d="M20 6 9 17l-5-5"/>',
     # 은행잎(성균관대 상징): 아래 꼭짓점에서 퍼지는 부채꼴, 위 가장자리 가운데가 갈라진다.
@@ -47,6 +47,7 @@ ICONS = {
     # 저장한 상태: 같은 모양을 채운다.
     "bookmark-on": '<path fill="currentColor" d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>',
     "mail": '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    "write": '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
     "mail-open": '<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/>',
 }
 
