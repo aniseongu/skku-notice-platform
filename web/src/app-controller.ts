@@ -1,4 +1,5 @@
 import { preloadSavedReorder } from './lazy-screens';
+import { pushSheetDismissed } from './push-sheet-rule.ts';
 import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
@@ -42,7 +43,7 @@ import { loadGraduation, loadGraduationStatuses, badgeOf, gradParts, requestGrad
 import { EMPTY_PROFILE, loadProfile, saveProfile as storeProfile, type UserProfile } from './profile';
 import { initialDraft, missingRequired, savedDoubleAnswer, type Draft, type Step } from './onboarding-flow';
 import { note as pushNote, pushReport } from './push-diagnostics';
-import { createEnableChain, deviceEndpoint, disableDevicePush, inspectDevicePush, releaseDevicePush } from './platform-browser-push';
+import { createEnableChain, deviceEndpoint, disableDevicePush, inspectDevicePush, releaseDevicePush, removeThisDevicePush, registeredEndpoint } from './platform-browser-push';
 import { localKey, setLocalOwner, clearLocalFor } from './local-scope.ts';
 import { isRememberedOnboarded, rememberOnboarded } from './onboarded-flag.ts';
 import type { Session, Subscription } from '@supabase/supabase-js';
@@ -3094,7 +3095,9 @@ export class AppController extends Reactive {
 
   async removeDevice(id: string): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId || id === this.thisDeviceId || this.devicesBusy) return;   // 이 기기는 "알림 끄기"로 해제한다
+    if (!authClient || !userId || this.devicesBusy) return;
+    const endpoint = this.devices.find((device) => device.id === id)?.endpoint;
+    if (id === this.thisDeviceId || (endpoint && endpoint === registeredEndpoint(userId, localStorage))) return this.removeThisDevice(userId, epoch, id);
     this.devicesBusy = true; this.devicesError = '';
     try {
       await deleteDevice(authClient, userId, id);
@@ -3104,6 +3107,30 @@ export class AppController extends Reactive {
       }
     } catch {
       if (epoch === this.subscriptionsEpoch) this.devicesError = '기기를 지우지 못했어요. 잠시 뒤 다시 눌러 주세요';
+    } finally {
+      if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
+    }
+  }
+
+  /** 지금 쓰는 기기를 지우면 알림도 꺼진다. 다시 켜면 새로 등록한다. */
+  private async removeThisDevice(userId: string, epoch: number, id: string): Promise<void> {
+    const before = this.pushStatus;
+    if (!authClient || before === 'busy' || before === 'checking') return;
+    const isCurrent = () => this.isCurrentAccount(userId, epoch);
+    this.devicesBusy = true; this.devicesError = ''; this.pushError = ''; this.pushStatus = 'busy';
+    try {
+      const registration = this.pushRegistration ?? await navigator.serviceWorker?.getRegistration() ?? null;
+      if (!isCurrent()) return;
+      await removeThisDevicePush(authClient, userId, id, registration, localStorage, isCurrent);
+      if (!isCurrent()) return;
+      this.pushChain = null; this.pushRetry = false;
+      remember('push-off', '1'); remember('push-sheet', pushSheetDismissed(remember('push-sheet'), Date.now()));   // 지우자마자 다시 권하지 않는다
+      this.devices = this.devices.filter((device) => device.id !== id);
+      this.thisDeviceId = null;
+      this.setCheckedPush(userId, epoch, before === 'on' ? 'off' : before);
+      this.recordDevices(userId, epoch);
+    } catch {
+      if (isCurrent()) { this.pushStatus = before; this.devicesError = '기기를 지우지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }

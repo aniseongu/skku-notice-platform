@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createEnableChain, disableDevicePush, enableDevicePush, inspectDevicePush, releaseDevicePush } from '../src/platform-browser-push.ts';
+import { createEnableChain, disableDevicePush, enableDevicePush, inspectDevicePush, releaseDevicePush, removeThisDevicePush } from '../src/platform-browser-push.ts';
 
 const publicKey = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url');
 function fixture({ owner = null, saveError = null, deleteError = null, endpoint = null, readError = false } = {}) {
@@ -391,4 +391,22 @@ test('a missing device row or a failed lookup clears the inbox endpoint', async 
   const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null, error: new Error('offline') }) };
   await assert.rejects(inspectDevicePush({ from: () => query }, 'a', f.registration, f.storage, heal), /offline/);
   assert.equal(record.owner.endpoint, null);
+});
+
+test('removing this device keeps everything when the server delete fails', async () => {
+  const f = fixture({ owner: 'a', endpoint: 'x', deleteError: new Error('offline') });
+  f.setCurrent(f.makeSubscription('x'));
+  await assert.rejects(removeThisDevicePush(f.client, 'a', 'device', f.registration, f.storage), /offline/);
+  assert.equal(f.getUnsubscribed(), 0);
+  assert.equal(f.values.get('platform:push-owner'), 'a');
+});
+
+test('a removed device is not silently re-registered on the next check', async () => {
+  const f = fixture();
+  await enableDevicePush(f.client, 'a', f.registration, f.storage, publicKey, async () => 'granted');
+  await removeThisDevicePush(f.client, 'a', 'device', f.registration, f.storage);
+  f.records.length = 0;
+  assert.equal(f.getCurrent(), null);
+  assert.equal(await inspectDevicePush(f.client, 'a', f.registration, f.storage, heal), false);
+  assert.equal(f.records.length, 0);
 });

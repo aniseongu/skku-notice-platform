@@ -524,7 +524,7 @@ function SummaryTime({ info }: { info: NonNullable<SettingsModel['devicesInfo']>
 /** 지금 기기의 옅은 면. 휴대폰은 카드 좌우 끝까지 채우고 첫 줄·끝 줄은 카드 모서리를 따른다. 글자 자리는 다른 줄과 같다. */
 const DEVICE_CURRENT = 'device-current bg-sunken max-[719px]:-mx-[var(--gutter)] max-[719px]:px-[var(--gutter)] max-[719px]:first:rounded-t-lg max-[719px]:last:rounded-b-lg min-[720px]:-mx-[8px] min-[720px]:rounded-md min-[720px]:px-[8px]';
 
-/** 알림 기기 한 줄: 이름과 등록일, 오른쪽에 이름 바꾸기·지우기. 지금 기기는 옅은 면으로 가린다(지우기는 위의 스위치가 맡는다). */
+/** 알림 기기 한 줄: 이름과 등록일, 오른쪽에 이름 바꾸기·지우기. 지금 기기는 옅은 면으로 가리고, 지우면 이 기기의 알림도 꺼진다. */
 function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable<SettingsModel['devicesInfo']> }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'remove'>('view');
   const [draft, setDraft] = useState(device.name ?? '');
@@ -539,7 +539,7 @@ function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable
       </span>
       {mode === 'view' ? <span className="flex flex-none items-center gap-[8px]">
         <button type="button" className={`${DEVICE_ACTION} self-center!`} disabled={info.busy} aria-label={`${name} 이름 바꾸기`} onClick={() => { setDraft(device.name ?? ''); setMode('edit'); }}>이름 바꾸기</button>
-        {mine ? null : <button type="button" className={`${DEVICE_ACTION} self-center! text-danger!`} disabled={info.busy} aria-label={`${name} 지우기`} onClick={() => setMode('remove')}>지우기</button>}
+        <button type="button" className={`${DEVICE_ACTION} self-center! text-danger!`} disabled={info.busy} aria-label={`${name} 지우기`} onClick={() => setMode('remove')}>지우기</button>
       </span> : null}
     </div>
     {mode === 'edit' ? <div className="inline-row flex flex-wrap justify-end gap-[8px] pb-[12px]">
@@ -550,7 +550,7 @@ function DeviceRow({ device, info }: { device: SettingsDevice; info: NonNullable
     </div> : null}
     {/* 확인은 한 줄 아래에 두고 지우기를 왼쪽에 놓는다. 처음 누른 자리를 다시 눌러도 지워지지 않는다. */}
     {mode === 'remove' ? <div className="flex flex-wrap items-center justify-end gap-[8px] pb-[12px]" role="group" aria-label={`${name} 지우기`}>
-      <p className="m-0 mr-auto text-[14px] leading-[20px] text-ink">이 기기를 지울까요?</p>
+      <p className="m-0 mr-auto text-[14px] leading-[20px] text-ink">{mine ? '이 기기를 지우면 이 기기의 알림이 꺼져요' : '이 기기를 지울까요?'}</p>
       <button type="button" className={`${DEVICE_ACTION} self-center! text-danger!`} disabled={info.busy} aria-label={`${name} 지우기 확인`} onClick={(event) => { if (event.detail > 1) return; setMode('view'); info.remove(device.id); }}>지우기</button>
       <button type="button" className={`${DEVICE_ACTION} self-center!`} autoFocus onClick={() => setMode('view')}>취소</button>
     </div> : null}

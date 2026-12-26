@@ -9,7 +9,7 @@ const KEY = 'push-sheet';
 
 /** 이 기기의 알림이 꺼져 있으면 화면 아래에서 올라와 켜기를 권한다(사전 안내 후 브라우저 허용 창, 규칙은 push-sheet-rule.ts). */
 export function pushSheetShown(app: AppController, closed: boolean): boolean {
-  return !closed && !app.toast && (app.pushStatus === 'off' || app.pushStatus === 'denied' || app.pushStatus === 'busy') && pushSheetDue(remember(KEY), Date.now());
+  return !closed && !app.toast && remember('push-off') !== '1' && (app.pushStatus === 'off' || app.pushStatus === 'denied' || app.pushStatus === 'busy') && pushSheetDue(remember(KEY), Date.now());
 }
 
 /** 알림 켜기를 미룬 기록을 남긴다(3일·7일·30일 뒤에 다시 묻는다). 첫 설정에서 미뤄도 같은 기록을 써서 바로 또 묻지 않는다. */

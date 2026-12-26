@@ -1593,7 +1593,7 @@ test('notifications page: this device and the device list, like the original set
   await loud.click();
   expect((await calls(page)).filter((c) => c[0] === 'alertAll')).toEqual([['alertAll', true]]);
   await expect(screen.getByRole('region', { name: '알림 기준' })).toHaveCount(0);
-  // 알림 기기 목록: 이 기기에는 지우기가 없고 다른 기기는 지울 수 있다.
+  // 알림 기기 목록: 이 기기도 다른 기기도 같은 자리에서 지울 수 있다.
   const list = screen.getByRole('region', { name: '알림 기기' });
   await expect(list).toContainText('Windows · Whale');
   await expect(list.locator('li', { hasText: 'Windows · Whale' })).toContainText('이 기기');
@@ -1602,7 +1602,9 @@ test('notifications page: this device and the device list, like the original set
   await expect(list.getByRole('button', { name: /관리하기/ })).toHaveCount(0);
   await expect(mine).toHaveClass(/device-current/);
   await expect(other).not.toHaveClass(/device-current/);
-  await expect(list.getByRole('button', { name: /Windows · Whale 지우기/ })).toHaveCount(0);   // 이 기기는 위에서 끈다
+  await mine.getByRole('button', { name: /Windows · Whale 지우기$/ }).click();
+  await expect(mine).toContainText('이 기기를 지우면 이 기기의 알림이 꺼져요');
+  await mine.getByRole('button', { name: '취소' }).click();
   const trigger = other.getByRole('button', { name: 'Android · Chrome 지우기' });
   const [rowBox, triggerBox, nameBox] = [(await other.boundingBox())!, (await trigger.boundingBox())!, (await other.locator('.device-name').boundingBox())!];
   expect(triggerBox.x).toBeGreaterThan(nameBox.x + nameBox.width - 1);

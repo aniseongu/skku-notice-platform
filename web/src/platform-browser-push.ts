@@ -1,4 +1,4 @@
-import { missingAlertColumn, suggestDeviceName } from './devices.ts';
+import { deleteDevice, missingAlertColumn, suggestDeviceName } from './devices.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { connectionChain } from './connection-chain.ts';
 import { activation, note } from './push-diagnostics.ts';
@@ -263,6 +263,29 @@ export async function disableDevicePush(client: SupabaseClient, userId: string, 
   const { error } = await client.from('user_push_subscriptions').delete()
     .eq('user_id', userId).eq('endpoint', subscription.endpoint);
   return !error;
+}
+
+/** 이 계정이 이 브라우저에서 마지막으로 등록한 주소(브라우저가 구독을 잃어도 이 기기 줄을 알아보게). */
+export function registeredEndpoint(userId: string, storage: Storage): string | null {
+  try { return storage.getItem(OWNER_KEY) === userId ? storage.getItem(ENDPOINT_KEY) : null; } catch { return null; }
+}
+
+/**
+ * 기기 목록에서 이 기기를 지운다. 서버 행을 먼저 지워 실패하면 아무것도 바뀌지 않게 한다.
+ * 소유자 표시를 구독 해제보다 먼저 지워 그사이의 확인이 조용히 다시 등록하지 않게 한다.
+ * 브라우저 해제가 실패해도 서버 행이 없어 알림은 오지 않고, 다음 확인이나 켜기에서 남은 구독을 정리한다.
+ */
+export async function removeThisDevicePush(client: SupabaseClient, userId: string, deviceId: string,
+  registration: ServiceWorkerRegistration | null, storage: Storage, isCurrent = alwaysCurrent): Promise<void> {
+  await deleteDevice(client, userId, deviceId);
+  if (!isCurrent()) return;
+  forget(storage);
+  await setInboxOwner(userId, null, { isCurrent });
+  if (!isCurrent() || !registration) return;
+  try {
+    const subscription = await readSubscription(registration);
+    if (subscription && isCurrent()) await withTimeout(subscription.unsubscribe(), CHECK_MS, '');
+  } catch { /* 위 설명대로 남겨 둔다 */ }
 }
 
 // 계정이 바뀌거나 세션이 사라졌을 때 쓴다. 서버 행은 세션 없이 지울 수 없으므로 이 브라우저의 구독만 끊는다.
