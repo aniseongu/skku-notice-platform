@@ -342,7 +342,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
     { ...mine, ref: 'review/3', noticeId: null, title: '돌아온 글', state: 'rejected', reason: 'ad' },
   ] };
   const screen = await openClubSettings(page, '', { clubPosts: posts, openMyClubPost: 'fn:mine', setClubNotify: 'fn:notify' });
-  await screen.getByRole('link', { name: '알림과 내 글' }).click();
+  await screen.getByRole('link', { name: '동아리·학회 알림과 내 글' }).click();
   await expect(page).toHaveURL(/section=club(&|$)/);
   await expect(screen.locator('h2.settings-head')).toHaveText(['볼 글', '알림', '내가 올린 글']);
   await expect(screen.getByRole('switch', { name: /연합 동아리 알림/ })).toBeVisible();
@@ -378,7 +378,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   await screen.getByRole('link', { name: /^알림/ }).first().click();
   await expect(screen.getByRole('switch', { name: /동아리·학회 알림/ })).toBeChecked();
   await page.goBack();
-  await screen.getByRole('link', { name: '알림과 내 글' }).click();
+  await screen.getByRole('link', { name: '동아리·학회 알림과 내 글' }).click();
   await expect(screen.getByRole('switch', { name: /동아리·학회 알림/ })).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -360,7 +360,7 @@ function Overview({ model }: { model: SettingsModel }) {
         <span className="setting-name min-w-0 text-[15px] leading-[22px] font-medium">모집 공고 올리기</span>
         <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
       </button> : null}
-      <SettingsLink model={model} label="알림과 내 글" section="club" />
+      <SettingsLink model={model} label="동아리·학회 알림과 내 글" section="club" />
     </Section>
     <Section id="s-connect" title="연결">
       <SettingsLink model={model} label="AI 연결" help={aiConnectState(model)} section="keys" />

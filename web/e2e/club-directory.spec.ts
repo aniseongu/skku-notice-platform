@@ -53,7 +53,7 @@ const calls = (page: Page) => page.evaluate(() => (window as unknown as { calls:
 // 설정 › 동아리·학회 › 알림 받을 동아리. 주입한 상태가 남도록 화면을 새로 열지 않고 눌러서 간다.
 const toDirectory = async (page: Page) => {
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: '알림과 내 글' }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: '동아리·학회 알림과 내 글' }).click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ }).click();
   await expect(page).toHaveURL(/section=clubs/);
   await expect(page.getByRole('heading', { name: '알림 받을 동아리' }).locator('visible=true').first()).toBeVisible();
@@ -451,7 +451,7 @@ test('이름이 같아 합친 줄: 한 번호만 해제에 실패하면 켜진 �
     api.unfollow = async (_u: string, id: number) => { if (id === 2) throw new Error('x'); };
   }, twins);
   await page.getByRole('button', { name: '설정', exact: true }).locator('visible=true').click();
-  await page.locator('platform-settings-screen').getByRole('link', { name: '알림과 내 글' }).click();
+  await page.locator('platform-settings-screen').getByRole('link', { name: '동아리·학회 알림과 내 글' }).click();
   const row = page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ });
   await expect(row).toContainText('1곳');
   await row.click();

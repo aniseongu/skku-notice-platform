@@ -977,7 +977,7 @@ test('settings home puts the daily settings first and groups AI, iCampus and Goo
   expect(await mine.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['받을 게시판', '알림', '관심 키워드', '차단 관리']);
   const club = screen.getByRole('region', { name: '동아리·학회' });
   await expect(club.getByRole('button', { name: '모집 공고 올리기' })).toBeVisible();
-  await expect(club.getByRole('link', { name: '알림과 내 글' })).toBeVisible();
+  await expect(club.getByRole('link', { name: '동아리·학회 알림과 내 글' })).toBeVisible();
   expect(await conn.getByRole('link').allInnerTexts().then((list) => list.map((text) => text.split('\n')[0]))).toEqual(['AI 연결', '아이캠퍼스', '구글 캘린더']);
   await expect(conn.getByRole('link', { name: /AI 연결/ })).toContainText('Gemini 연결됨');   // 눌러 들어가지 않고도 상태를 읽는다
   await expect(screen.getByRole('region', { name: '기타' })).toHaveCount(0);

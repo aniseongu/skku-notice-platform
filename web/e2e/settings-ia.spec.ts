@@ -45,9 +45,9 @@ for (const width of [360, 412, 1440]) {
     expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     // 앱 안에서 이어지는 줄이라 옆의 다른 줄과 같은 화살표이고 오른쪽 선이 같다.
     const right = async (row: Locator) => { const box = (await row.locator('.settings-chevron').boundingBox())!; return box.x + box.width; };
-    expect(Math.abs(await right(home) - await right(screen.getByRole('link', { name: '알림과 내 글' })))).toBeLessThan(0.5);
+    expect(Math.abs(await right(home) - await right(screen.getByRole('link', { name: '동아리·학회 알림과 내 글' })))).toBeLessThan(0.5);
     await openAndClose(page, home);
-    await screen.getByRole('link', { name: '알림과 내 글' }).click();
+    await screen.getByRole('link', { name: '동아리·학회 알림과 내 글' }).click();
     const inside = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('button', { name: '모집 공고 올리기' });
     expect((await inside.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await openAndClose(page, inside);
