@@ -405,6 +405,8 @@ for (const manual of [false, true]) {
           if (!box.control) continue;
           expect(Math.abs(box.control.right - box.row.right)).toBeLessThanOrEqual(2);
           expect(Math.abs(box.control.y + box.control.height / 2 - (box.text.y + box.text.height / 2))).toBeLessThanOrEqual(2);
+          // 칸이 아니라 글자 자체가 가운데여야 한다(설명 없는 줄에서 글자가 위에 붙던 문제).
+          if (!box.lines) expect(Math.abs(box.control.y + box.control.height / 2 - (box.name.y + box.name.height / 2))).toBeLessThanOrEqual(2);
           for (const button of box.buttons) {
             if (width < 720) { expect(button.height).toBeGreaterThanOrEqual(44); expect(button.width).toBeGreaterThanOrEqual(44); }
           }
