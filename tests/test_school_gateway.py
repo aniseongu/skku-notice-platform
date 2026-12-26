@@ -841,3 +841,16 @@ def test_no_second_try_for_a_resting_host(configured, monkeypatch):
     seen = []
     calls, result, _ = two_boards(monkeypatch, {"one": [True]})
     assert calls == ["one", "two"] and result == (0, 1)
+
+
+def test_cold_refused_connection_is_not_hammered(public, monkeypatch):
+    clock, attempts = stubborn(monkeypatch)
+
+    def refused(self):
+        attempts.append(self.timeout)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(app._Connection, "connect", refused)
+    with pytest.raises(app.Refused):
+        app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.COLD_TOTAL)
+    assert len(attempts) <= 21   # 60초에 3초 간격

@@ -151,6 +151,7 @@ def _connect(host: str, address: str, deadline: float) -> http.client.HTTPSConne
         left = until - time.monotonic()
         if left <= 0:
             break
+        started = time.monotonic()
         connection = _Connection(host, address, min(COLD_TIMEOUT if cold else CONNECT_TIMEOUT, left))
         try:
             connection.connect()
@@ -164,7 +165,10 @@ def _connect(host: str, address: str, deadline: float) -> http.client.HTTPSConne
             attempt += 1
             if not cold and attempt == CONNECT_ATTEMPTS:
                 break
-            time.sleep(random.uniform(*(COLD_PAUSE if cold else CONNECT_PAUSE)))
+            pause = random.uniform(*(COLD_PAUSE if cold else CONNECT_PAUSE))
+            if cold:   # 거절이 바로 오면 연달아 두드리게 되므로 시도 시작 간격을 3초 이상으로 둔다
+                pause = max(pause, COLD_TIMEOUT - (time.monotonic() - started))
+            time.sleep(min(pause, max(0, until - time.monotonic())))
     if cold:
         _cold_failed[address] = time.monotonic()
     raise Refused("connect")
