@@ -373,3 +373,46 @@ for (const width of [360, 412, 1440]) {
     await expect(screen.getByText('아직 받는 게시판이 없어요. 아래에서 골라 주세요')).toBeVisible();
   });
 }
+
+const IPAD = 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+for (const manual of [false, true]) {
+  test.describe(`화면 묶음 정렬 (${manual ? '설치 안내' : '설치 단추'})`, () => {
+    if (manual) test.use({ userAgent: IPAD });
+    for (const width of [360, 412, 1024, 1440]) {
+      test(`이름은 왼쪽 선, 조작은 오른쪽 선에 맞고 세로 가운데다 (${width}px)`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, 'view=settings');
+        if (!manual) await page.evaluate(() => {
+          const app = document.querySelector('notice-app') as unknown as { install: unknown; requestUpdate(): void };
+          app.install = { prompt: () => Promise.resolve() };
+          app.requestUpdate();
+        });
+        const screen = page.locator('platform-settings-screen');
+        const rows = screen.getByRole('region', { name: '화면', exact: true }).locator('.setting');
+        await expect(rows.locator('.setting-name')).toHaveText(['화면 모드', '앱 설치', '단축키']);
+        const boxes = await rows.evaluateAll((els) => els.map((el) => {
+          const rect = (node: Element | null) => node?.getBoundingClientRect().toJSON() as DOMRect | undefined;
+          const help = el.querySelector('.setting-help');
+          return { row: rect(el)!, text: rect(el.querySelector('.setting-text'))!, name: rect(el.querySelector('.setting-name'))!,
+            control: rect(el.querySelector('.setting-control > *')), lines: help ? help.getBoundingClientRect().height / 20 : 0,
+            buttons: Array.from(el.querySelectorAll('button'), (button) => button.getBoundingClientRect().toJSON() as DOMRect),
+            pad: [getComputedStyle(el).paddingTop, getComputedStyle(el).paddingBottom] };
+        }));
+        await screen.getByRole('region', { name: '화면', exact: true }).screenshot({ path: info.outputPath(`view-${width}.png`) });
+        for (const box of boxes) {
+          expect(Math.abs(box.name.x - boxes[0].name.x)).toBeLessThanOrEqual(2);
+          expect(box.pad).toEqual(['16px', '16px']);
+          if (!box.control) continue;
+          expect(Math.abs(box.control.right - box.row.right)).toBeLessThanOrEqual(2);
+          expect(Math.abs(box.control.y + box.control.height / 2 - (box.text.y + box.text.height / 2))).toBeLessThanOrEqual(2);
+          for (const button of box.buttons) {
+            if (width < 720) { expect(button.height).toBeGreaterThanOrEqual(44); expect(button.width).toBeGreaterThanOrEqual(44); }
+          }
+        }
+        expect(boxes[0].lines).toBe(1);
+        expect(new Set(boxes[0].buttons.map((button) => button.y)).size).toBe(1);
+        await noOverflow(page);
+      });
+    }
+  });
+}

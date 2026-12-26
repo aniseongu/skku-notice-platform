@@ -229,9 +229,12 @@ function Section({ id, title, label, action, lead, hideTitle, children }: { id: 
     <div className={`${BOX} min-[720px]:border-t min-[720px]:border-line`}>{children}</div></section>;
 }
 
-/** inline: 휴대폰에서만 이름(·짧은 값)은 왼쪽, 단추는 오른쪽 한 줄. PC 배치는 그대로다. */
-export function Setting({ name, help, children, className = '', inline = false }: { name: string; help?: ReactNode; children?: ReactNode; className?: string; inline?: boolean }) {
-  return <div className={`${SETTING_ROW_CLASS} ${inline ? 'setting-inline max-[719px]:flex-row! max-[719px]:items-center max-[719px]:justify-between max-[719px]:gap-[12px]' : ''} ${className}`}>
+// 모든 폭에서 이름은 왼쪽, 조작은 오른쪽 끝, 세로 가운데를 맞춘 한 줄. 1280px 두 칸 배치(위 맞춤)를 쓰지 않는다.
+const SIDE_ROW = 'setting-side flex-row! items-center! justify-between gap-[12px]! min-[1280px]:flex! [&>.setting-text]:pt-0! [&>.setting-control]:w-auto [&>.setting-control]:flex-none';
+
+/** inline: 휴대폰에서만 이름(·짧은 값)은 왼쪽, 단추는 오른쪽 한 줄. PC 배치는 그대로다. side: 모든 폭에서 그 한 줄. */
+export function Setting({ name, help, children, className = '', inline = false, side = false }: { name: string; help?: ReactNode; children?: ReactNode; className?: string; inline?: boolean; side?: boolean }) {
+  return <div className={`${SETTING_ROW_CLASS} ${inline ? 'setting-inline max-[719px]:flex-row! max-[719px]:items-center max-[719px]:justify-between max-[719px]:gap-[12px]' : ''} ${side ? SIDE_ROW : ''} ${className}`}>
     <div className="setting-text w-full min-w-0"><p className="setting-name text-[15px] leading-[22px] font-medium">{name}</p>{help ? <div className="setting-help mt-[2px] grid gap-[2px] text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">{help}</div> : null}</div>
     {children ? <div className={`${inline ? 'max-[719px]:w-auto! max-[719px]:flex-none max-[719px]:[&>*]:self-end! ' : ''}setting-control flex w-full min-w-0 flex-col items-stretch gap-[8px] [&>:first-child]:mt-0 [&>.ghost-button]:self-start [&>.solid-button]:self-start min-[1280px]:[&>.ghost-button]:self-end min-[1280px]:[&>.solid-button]:self-end min-[1280px]:[&_.segmented]:self-end min-[1280px]:[&>.time-control]:self-end min-[1280px]:[&>.inline-row]:justify-end min-[1280px]:[&>.field-note]:text-right min-[1280px]:[&>.setting-state]:text-right min-[1280px]:[&>.connection-summary]:justify-end disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60`}>{children}</div> : null}
   </div>;
@@ -364,16 +367,17 @@ function Overview({ model }: { model: SettingsModel }) {
       <SettingsLink model={model} label="구글 캘린더" help={calendarState(model)} section="calendar" />
     </Section>
     <Section id="s-view" title="화면">
-      <Setting name="화면 모드">
-        <SegmentedChoice label="화면 모드" options={THEMES} value={model.theme} onPick={model.setTheme} />
+      <Setting name="화면 모드" help="자동은 기기를 따라요" side>
+        {/* 360px에서 설명이 한 줄에 남게 휴대폰은 칸의 안쪽 여백만 줄인다(칸은 44px 이상). */}
+        <SegmentedChoice label="화면 모드" className="max-[719px]:[&_button]:min-w-[44px] max-[719px]:[&_button]:px-[8px]!" noWrap options={THEMES} value={model.theme} onPick={model.setTheme} />
       </Setting>
-      {/* 컴퓨터(넓은 화면)는 주소창에 브라우저가 설치 단추를 이미 보여 주고, 설치 없이도 알림이 와서 설정에는 두지 않는다. 휴대폰에서만 보인다. */}
-      {model.canInstall ? <Setting name="앱 설치" inline className="min-[720px]:hidden">
+      {/* 설치 창 신호가 있으면 단추, 없으면 브라우저 메뉴 안내. 설치한 앱으로 열면 두 줄 모두 없다. */}
+      {model.canInstall ? <Setting name="앱 설치" side>
         <button type="button" className={GHOST_BUTTON} aria-label="앱으로 설치하기" onClick={model.install}>설치하기</button>
       </Setting> : null}
-      {/* 로그인 뒤에도 설치는 팝업이나 배너로 다시 묻지 않고, 설정의 "화면"에서 원할 때 찾게 한다. 설치한 앱으로 열면 두 줄 모두 보이지 않는다. */}
-      {model.manualInstall && !model.canInstall ? <Setting name="앱 설치" help={`${MANUAL_INSTALL_HINT[model.manualInstall].lead}${MANUAL_INSTALL_HINT[model.manualInstall].action}${MANUAL_INSTALL_HINT[model.manualInstall].tail}`} className="min-[720px]:hidden" /> : null}
-      <Setting name="단축키" className="kbd-only">
+      {/* 로그인 뒤에도 설치는 팝업이나 배너로 다시 묻지 않고, 설정의 "화면"에서 원할 때 찾게 한다. */}
+      {model.manualInstall && !model.canInstall ? <Setting name="앱 설치" help={`${MANUAL_INSTALL_HINT[model.manualInstall].lead}${MANUAL_INSTALL_HINT[model.manualInstall].action}${MANUAL_INSTALL_HINT[model.manualInstall].tail}`} side /> : null}
+      <Setting name="단축키" className="kbd-only" side>
         <button type="button" className={GHOST_BUTTON} aria-keyshortcuts="?" onClick={model.showShortcuts}>단축키 보기</button>
       </Setting>
     </Section>
