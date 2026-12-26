@@ -358,6 +358,7 @@ function Overview({ model }: { model: SettingsModel }) {
     <Section id="s-club" title="동아리·학회">
       {model.postClub ? <button type="button" className={`club-post-row ${HOME_ROW} w-full cursor-pointer border-0 bg-transparent px-0 text-left`} onClick={model.postClub}>
         <span className="setting-name min-w-0 text-[15px] leading-[22px] font-medium">모집 공고 올리기</span>
+        <span className={`settings-chevron ${CHEVRON_RIGHT}`} aria-hidden="true" />
       </button> : null}
       <SettingsLink model={model} label="알림과 내 글" section="club" />
     </Section>

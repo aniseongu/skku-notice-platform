@@ -43,6 +43,9 @@ for (const width of [360, 412, 1440]) {
     const screen = page.locator('platform-settings-screen');
     const home = screen.getByRole('region', { name: '동아리·학회' }).getByRole('button', { name: '모집 공고 올리기' });
     expect((await home.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    // 앱 안에서 이어지는 줄이라 옆의 다른 줄과 같은 화살표이고 오른쪽 선이 같다.
+    const right = async (row: Locator) => { const box = (await row.locator('.settings-chevron').boundingBox())!; return box.x + box.width; };
+    expect(Math.abs(await right(home) - await right(screen.getByRole('link', { name: '알림과 내 글' })))).toBeLessThan(0.5);
     await openAndClose(page, home);
     await screen.getByRole('link', { name: '알림과 내 글' }).click();
     const inside = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('button', { name: '모집 공고 올리기' });
@@ -52,6 +55,7 @@ for (const width of [360, 412, 1440]) {
   });
 }
 
+// 왼쪽 메뉴 대신 동아리·학회 탭의 도구 줄에서 한 번에 연다(클릭 수는 club-submit.spec의 첫 시험).
 test('PC와 좁은 PC의 왼쪽 메뉴에는 설정만 있고 올리기는 없다', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
   await open(page, '');
