@@ -275,6 +275,7 @@ def invoke(url, method="GET", headers=None, body=None):
 def public(monkeypatch):
     monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("115.145.129.1", 443))])
     monkeypatch.setattr(app.time, "sleep", lambda _: None)
+    monkeypatch.setattr(app, "_pool", {})
 
 
 @pytest.mark.parametrize("url", [
@@ -295,7 +296,7 @@ def test_lambda_rejects_other_posts_and_private_addresses(public, monkeypatch):
     assert invoke(URL) == {"error": "private"}
 
 
-def test_lambda_connects_three_times_and_logs_no_query(public, monkeypatch, capsys):
+def test_lambda_connects_four_times_and_logs_no_query(public, monkeypatch, capsys):
     attempts = []
 
     def refuse(*_, **kwargs):
@@ -304,7 +305,7 @@ def test_lambda_connects_three_times_and_logs_no_query(public, monkeypatch, caps
 
     monkeypatch.setattr(app.socket, "create_connection", refuse)
     assert invoke("https://cse.skku.edu/x?token=abc") == {"error": "connect"}
-    assert attempts == [6, 6, 6]
+    assert attempts == [6, 6, 6, 6]
     out = capsys.readouterr().out
     assert "host=cse.skku.edu" in out and "token" not in out
 
@@ -325,7 +326,7 @@ def serve(monkeypatch, raw: bytes):
     ours, theirs = socket.socketpair()
     theirs.sendall(raw)
     theirs.shutdown(socket.SHUT_WR)
-    monkeypatch.setattr(app, "_connect", lambda host, address: connection)
+    monkeypatch.setattr(app, "_connect", lambda *_: connection)
     connection = app.http.client.HTTPConnection("cse.skku.edu")
     connection.sock = ours
     return theirs
@@ -662,3 +663,94 @@ def test_rotation_moves_for_any_board_count(configured, size):
     sources = list(range(size))
     now = datetime(2026, 12, 26, 12, tzinfo=UTC)
     assert job.rotated(sources, now) != job.rotated(sources, now.replace(minute=30))
+
+
+# --- Lambda 연결 재사용 ---
+
+OK = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+
+class School:
+    """새 연결마다 소켓 한 쌍을 만들고 준비해 둔 답을 넣는다."""
+
+    def __init__(self, monkeypatch, *first, names=("*.skku.edu", "skku.edu")):
+        self.peers, self.replies = [], list(first)
+        monkeypatch.setattr(app, "_connect", self.connect)
+        monkeypatch.setattr(app, "_names", lambda _: names)
+
+    def connect(self, host, *_):
+        ours, theirs = socket.socketpair()
+        theirs.sendall(self.replies.pop(0))
+        self.peers.append(theirs)
+        connection = app.http.client.HTTPConnection(host)
+        connection.sock = ours
+        return connection
+
+    def sent(self, index):
+        return self.peers[index].recv(65536)
+
+
+def test_reuses_one_connection_across_hosts_without_leaking_headers(public, monkeypatch):
+    school = School(monkeypatch, OK)
+    assert invoke(URL, headers={"Cookie": "a=secret"})["status"] == 200
+    assert b"Cookie: a=secret" in school.sent(0)
+    school.peers[0].sendall(b"HTTP/1.1 302 Found\r\nLocation: https://evil.com/\r\nContent-Length: 0\r\n\r\n")
+    assert invoke("https://sw.skku.edu/b")["status"] == 302
+    sent = school.sent(0)
+    assert len(school.peers) == 1 and b"Host: sw.skku.edu\r\n" in sent
+    assert b"secret" not in sent and sent.count(b"GET ") == 1
+
+
+def test_certificate_must_cover_the_host(public, monkeypatch):
+    assert app._covers(("*.skku.edu",), "cse.skku.edu")
+    assert not app._covers(("*.skku.edu",), "a.cse.skku.edu") and not app._covers(("*.skku.edu",), "skku.edu")
+    school = School(monkeypatch, OK, OK, names=("cse.skku.edu",))
+    invoke(URL)
+    invoke("https://sw.skku.edu/b")
+    assert len(school.peers) == 2
+
+
+def test_address_is_checked_and_matched_on_every_request(public, monkeypatch):
+    school = School(monkeypatch, OK, OK)
+    invoke(URL)
+    monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("10.0.0.1", 443))])
+    assert invoke(URL) == {"error": "private"}
+    monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("115.145.129.2", 443))])
+    assert invoke(URL)["status"] == 200 and len(school.peers) == 2
+
+
+@pytest.mark.parametrize("first", [
+    b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\n\r\n",
+    b"not http\r\n\r\n",
+])
+def test_unfinished_or_closing_connections_are_not_kept(public, monkeypatch, first):
+    School(monkeypatch, first)
+    invoke(URL)
+    assert app._pool == {}
+
+
+@pytest.mark.parametrize("second", [None, b"HTTP/1.1 421 Misdirected\r\nContent-Length: 0\r\n\r\n"])
+def test_dead_or_misdirected_reused_connection_retries_once_on_a_new_one(public, monkeypatch, second):
+    school = School(monkeypatch, OK, OK)
+    invoke(URL)
+    if second:
+        school.peers[0].sendall(second)
+    else:
+        school.peers[0].close()
+    assert invoke("https://sw.skku.edu/b")["status"] == 200 and len(school.peers) == 2
+
+
+def test_post_uses_a_new_connection_and_is_never_sent_twice(public, monkeypatch):
+    school = School(monkeypatch, OK, b"broken\r\n\r\n")
+    invoke(URL)
+    result = invoke("https://login.skku.edu/loginAction", "POST", body=b"pw")
+    assert result == {"error": "read"} and len(school.peers) == 2
+    assert school.sent(1).count(b"POST ") == 1 and b"POST " not in school.sent(0)
+
+
+def test_no_school_wide_rest_while_gateway_is_usable(monkeypatch, configured):
+    with school_gateway.board_list():
+        for name in ("a", "b", "c", "d"):
+            school_rest.note_connect_timeout(f"https://{name}.skku.edu/")
+    assert school_rest.SCHOOL_WIDE not in school_rest.resting_hosts()
