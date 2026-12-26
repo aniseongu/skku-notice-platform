@@ -1,5 +1,4 @@
 import { preloadSavedReorder } from './lazy-screens';
-import { pushSheetDismissed } from './push-sheet-rule.ts';
 import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
 import { mergeLatestNotices } from './notice-delta';
@@ -182,7 +181,8 @@ function rememberSelected(id?: string | null): string | null {
 
 export function remember(key: string, value?: string): string | null {
   try {
-    const storageKey = ['keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen'].includes(key) ? localKey(key) : key;
+    // push-off는 계정별이다. 예전 기기 공통 값은 누가 껐는지 알 수 없어 현재 계정으로 옮기지 않고 버린다.
+    const storageKey = ['push-off', 'keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -3124,7 +3124,7 @@ export class AppController extends Reactive {
       await removeThisDevicePush(authClient, userId, id, registration, localStorage, isCurrent);
       if (!isCurrent()) return;
       this.pushChain = null; this.pushRetry = false;
-      remember('push-off', '1'); remember('push-sheet', pushSheetDismissed(remember('push-sheet'), Date.now()));   // 지우자마자 다시 권하지 않는다
+      remember('push-off', '1');   // 지우자마자 다시 권하지 않는다
       this.devices = this.devices.filter((device) => device.id !== id);
       this.thisDeviceId = null;
       this.setCheckedPush(userId, epoch, before === 'on' ? 'off' : before);

@@ -11,6 +11,7 @@ const alwaysCurrent = () => true;
 // 일부 브라우저(삼성 인터넷 등)는 getSubscription·ready가 끝나지 않을 때가 있다. 확인 중에 멈춰 있지 않게 끊는다.
 const CHECK_MS = 10_000;
 const SUBSCRIBE_MS = 30_000;
+const NO_ANSWER = 'unsubscribe-timeout';
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -122,7 +123,9 @@ async function dropForeign(subscription: PushSubscription | null, userId: string
   const previousOwner = owner(storage);
   if (previousOwner === userId) return subscription;
   const previousEndpoint = storage.getItem(ENDPOINT_KEY);
-  const unsubscribed = await subscription.unsubscribe();
+  // 해제가 답하지 않는 브라우저에서 켜기가 멈추지 않게 끊고 새 구독 단계로 넘어간다.
+  const unsubscribed = await withTimeout(subscription.unsubscribe(), CHECK_MS, NO_ANSWER)
+    .catch((error: unknown) => { if (error instanceof Error && error.message === NO_ANSWER) return true; throw error; });
   if (!isCurrent()) return null;
   if (!unsubscribed) throw new Error('이 기기의 이전 알림을 끄지 못했어요.');
   if (owner(storage) === previousOwner && storage.getItem(ENDPOINT_KEY) === previousEndpoint) forget(storage);

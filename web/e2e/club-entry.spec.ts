@@ -259,7 +259,7 @@ test('기기 알림이 꺼진 사람에게는 다른 알림도 온다고 말하�
   await tabButton(page).click();
   await expect(ask(page)).toContainText('이 기기 알림을 켜요. 켜 둔 다른 공지도 함께 와요');
   const other = await context.newPage();
-  await other.addInitScript(() => localStorage.setItem('push-off', '1'));
+  await other.addInitScript(() => localStorage.setItem('platform:user:account-b:push-off', '1'));
   await open(other, 'account-b', {}, '/?api=sample/api/v1&tab=all');
   await rows(other).first().waitFor();
   await other.waitForLoadState('networkidle');

@@ -78,7 +78,7 @@ test('지금 쓰는 기기도 지울 수 있고, 지우면 알림이 꺼지며 �
   await remove();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(row).toHaveCount(0);
-  expect(await page.evaluate(() => [localStorage.getItem('push-off'), localStorage.getItem('platform:push-owner')])).toEqual(['1', null]);
+  expect(await page.evaluate(() => [Object.entries(localStorage).find(([key]) => /^platform:user:.+:push-off$/.test(key))?.[1], localStorage.getItem('platform:push-owner')])).toEqual(['1', null]);
   await page.reload();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('region', { name: '알림 켜기' })).toHaveCount(0);

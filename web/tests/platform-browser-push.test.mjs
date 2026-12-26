@@ -410,3 +410,18 @@ test('a removed device is not silently re-registered on the next check', async (
   assert.equal(await inspectDevicePush(f.client, 'a', f.registration, f.storage, heal), false);
   assert.equal(f.records.length, 0);
 });
+
+test('turning on goes on to a new subscription when the foreign unsubscribe never answers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture({ owner: 'a' });
+  const stuck = f.makeSubscription('old');
+  stuck.unsubscribe = () => new Promise(() => {});
+  f.setCurrent(stuck);
+  let done = false;
+  const enabling = enableDevicePush(f.client, 'b', f.registration, f.storage, publicKey, async () => 'granted').then(() => { done = true; });
+  for (let i = 0; i < 20 && !done; i++) { await new Promise((resolve) => setImmediate(resolve)); t.mock.timers.tick(10_000); }
+  assert.equal(done, true);
+  await enabling;
+  assert.equal(f.records[0].user_id, 'b');
+  assert.notEqual(f.records[0].endpoint, 'old');
+});
