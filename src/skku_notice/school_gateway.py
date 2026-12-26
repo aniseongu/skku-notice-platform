@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import time
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -52,6 +53,60 @@ _limit_warned = False
 
 class TooLarge(httpx.ReadError):
     """창구의 응답 상한을 넘는다."""
+
+
+# 풀린 뒤 크기 상한(작게 압축한 큰 본문으로 1GB 서버의 메모리를 채우지 못하게).
+MAX_DECODED = 16 * 1024 * 1024
+CRAWLED_DOMAINS = ("skku.edu", "skkumed.ac.kr", "aibootcamp-skku.co.kr", "skkustartup.kr",
+                   "linkareer.com", "jasoseol.com")
+
+
+def bounded(response: httpx.Response) -> httpx.Response:
+    """압축된 응답을 조금씩 풀며 상한에서 끊는다. gzip·deflate 밖의 방식은 받지 않는다."""
+    encoding = response.headers.get("content-encoding", "").strip().lower()
+    if encoding in ("", "identity"):
+        return response
+    data, raw_size, decoder = bytearray(), 0, None
+    try:
+        if encoding not in ("gzip", "x-gzip", "deflate"):
+            raise TooLarge("unsupported content encoding")
+        for chunk in response.stream:
+            raw_size += len(chunk)
+            if raw_size > MAX_DECODED:
+                raise TooLarge("compressed body limit")
+            if decoder is None and chunk:
+                # deflate는 zlib 머리가 있는 것과 없는 것이 있다.
+                wbits = (zlib.MAX_WBITS | 32 if encoding != "deflate" or chunk[0] & 0x0F == 8
+                         else -zlib.MAX_WBITS)
+                decoder = zlib.decompressobj(wbits)
+            if decoder is not None:
+                data.extend(decoder.decompress(chunk, MAX_DECODED - len(data) + 1))
+                if len(data) > MAX_DECODED:
+                    raise TooLarge("decoded body limit")
+    except zlib.error as exc:
+        raise TooLarge("broken compressed body") from exc
+    finally:
+        response.stream.close()
+    headers = [(k, v) for k, v in response.headers.multi_items()
+               if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
+    return httpx.Response(response.status_code, headers=headers, stream=httpx.ByteStream(bytes(data)),
+                          extensions=response.extensions)
+
+
+_send = httpx.HTTPTransport.handle_request
+
+
+def _bounded_send(transport: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+    host = request.url.host
+    if not any(host == domain or host.endswith("." + domain) for domain in CRAWLED_DOMAINS):
+        return _send(transport, request)   # Supabase 등은 그대로
+    if request.headers.get("accept-encoding") != "identity":
+        request.headers["accept-encoding"] = "gzip, deflate"
+    return bounded(_send(transport, request))
+
+
+# httpx.get, Client, 로그인 세션이 모두 거치는 한 곳이라 여기에 건다.
+httpx.HTTPTransport.handle_request = _bounded_send
 
 
 def reset() -> None:
@@ -219,7 +274,8 @@ def call(method: str, url: str, headers: dict[str, str],
         message["body"] = base64.b64encode(content or b"").decode("ascii")
     body = json.dumps(message).encode()
     region = urlsplit(gateway).netloc.split(".")[2]
-    base = {"content-type": "application/json", "x-amz-content-sha256": hashlib.sha256(body).hexdigest()}
+    base = {"content-type": "application/json", "accept-encoding": "identity",
+            "x-amz-content-sha256": hashlib.sha256(body).hexdigest()}
     if token:
         base["x-amz-security-token"] = token
     started = time.monotonic()
@@ -247,7 +303,7 @@ def call(method: str, url: str, headers: dict[str, str],
         _spent += time.monotonic() - started
     if result is not None:
         _failures = 0
-        return result
+        return bounded(result)   # 위의 except 밖에서: 상한 초과는 TooLarge로 올린다
     if reason == "too-large":
         _failures = 0
         raise TooLarge("gateway response limit")

@@ -1,9 +1,11 @@
 """학교 창구: 직접 연결이 안 될 때만 쓰는지, Lambda가 거절할 것을 거절하는지. 실제 요청은 없다."""
 import base64
+import gzip
 import importlib.util
 import json
 import socket
 import ssl
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -418,3 +420,59 @@ def test_stopper_stops_on_alarm_or_budget_and_mails_once(stop):
     aws = stop(Aws(), {"Records": [{"EventSource": "aws:sns"}]})
     stop(aws, {"Records": [{"EventSource": "aws:sns"}]})
     assert aws.concurrency == 0 and len(aws.mail) == 1
+
+
+# --- 압축 폭탄 ---
+
+def packed(encoding):
+    data = b"0" * 1_000_000
+    if encoding == "gzip":
+        return gzip.compress(data)
+    if encoding == "deflate":
+        return zlib.compress(data)
+    raw = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return raw.compress(data) + raw.flush()
+
+
+@pytest.mark.parametrize("encoding,kind", [("gzip", "gzip"), ("deflate", "deflate"), ("deflate", "raw")])
+def test_direct_school_responses_are_bounded_after_decoding(monkeypatch, encoding, kind):
+    body, asked = packed(kind), []
+
+    def send(_, request):
+        asked.append(request.headers["accept-encoding"])
+        return httpx.Response(200, headers={"Content-Encoding": encoding}, stream=httpx.ByteStream(body))
+
+    monkeypatch.setattr(school_gateway, "_send", send)
+    assert len(httpx.get("https://cse.skku.edu/a").content) == 1_000_000
+    monkeypatch.setattr(school_gateway, "MAX_DECODED", 100_000)
+    assert len(body) < 100_000
+    with pytest.raises(school_gateway.TooLarge):
+        httpx.get("https://cse.skku.edu/a")
+    with pytest.raises(fetch.FetchError):
+        fetch.fetch_detail("https://cse.skku.edu/a", "agent", 2)
+    with pytest.raises(fetch.FetchError):
+        get()
+    assert asked[0] == "gzip, deflate"
+
+
+def test_unknown_encoding_is_refused_and_supabase_is_untouched(monkeypatch):
+    def send(_, request):
+        return httpx.Response(200, headers={"Content-Encoding": "br"}, stream=httpx.ByteStream(b"x"))
+
+    monkeypatch.setattr(school_gateway, "_send", send)
+    with pytest.raises(school_gateway.TooLarge):
+        httpx.get("https://cse.skku.edu/a")
+    with httpx.Client() as client, client.stream("GET", "https://x.supabase.co/a") as response:
+        assert response.headers["content-encoding"] == "br"
+
+
+def test_gateway_reply_is_bounded_after_decoding(monkeypatch, configured):
+    Net(monkeypatch, reply={"status": 200, "body": packed("gzip"), "headers": [["Content-Encoding", "gzip"]]})
+    monkeypatch.setattr(school_gateway, "MAX_DECODED", 100_000)
+    with pytest.raises(school_gateway.TooLarge):
+        school_gateway.call("GET", URL, {})
+    monkeypatch.setattr(board_probe, "_public_addresses", lambda _: ["1.1.1.1"])
+    for host in ("cse.skku.edu", "sw.skku.edu"):
+        school_gateway.note_direct_failure(f"https://{host}/")
+    with pytest.raises(board_probe.BoardProbeError, match="too large"):
+        board_probe._get("cse.skku.edu", "/notice.do")
