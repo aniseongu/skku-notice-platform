@@ -182,7 +182,7 @@ sources:
   - id: french-notice
     name: 프랑스어문학과 공지
     kind: skku-cms
-    url: https://skb.skku.edu/french/community/notice.do
+    url: https://skb.skku.edu/french/notice.do
     on_demand: true
 
   - id: chinese-notice

@@ -19,7 +19,7 @@ export const BOARD_CATALOG: readonly BoardRef[] = [
   { id: 'scos-notice', name: '유학대학 공지', url: 'https://scos.skku.edu/scos/community/under_notice.do' },
   { id: 'korean-notice', name: '국어국문학과 공지', url: 'https://skb.skku.edu/korean/community/under_notice.do' },
   { id: 'english-notice', name: '영어영문학과 공지', url: 'https://skb.skku.edu/english/notice.do' },
-  { id: 'french-notice', name: '프랑스어문학과 공지', url: 'https://skb.skku.edu/french/community/notice.do' },
+  { id: 'french-notice', name: '프랑스어문학과 공지', url: 'https://skb.skku.edu/french/notice.do' },
   { id: 'chinese-notice', name: '중어중문학과 공지', url: 'https://skb.skku.edu/chinese/undergraduate_notice.do' },
   { id: 'german-notice', name: '독어독문학과 공지', url: 'https://skb.skku.edu/german/04_Community/notice.do' },
   { id: 'russian-notice', name: '러시아어문학과 공지', url: 'https://russian.skku.edu/russian/deptnews.do' },
