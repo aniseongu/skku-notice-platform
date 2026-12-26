@@ -19,6 +19,8 @@ import os
 import re
 import time
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -45,10 +47,17 @@ FORWARD_HEADERS = ("user-agent", "accept", "accept-language", "range", "if-match
                    "if-modified-since", "if-unmodified-since", "if-range",
                    "cookie", "content-type", "referer", "origin")
 
-_down: set[str] = set()
+# 등록된 게시판의 목록 요청 중인지. 글쓴이·사용자가 주소를 정할 수 있는 그 밖의 요청은
+# 전역 상태(직접 연결 포기, 창구 고장 끄기)를 움직이지 못하고 하루 상한·시간의 절반만 쓴다.
+_listing = ContextVar("school_gateway_listing", default=False)
+_down: set[str] = set()         # 목록 요청이 직접 연결에 실패한 호스트
+_other_down: set[str] = set()   # 그 밖의 요청이 실패한 호스트(그 호스트만 건너뛴다)
+_direct_ok = False    # 이번 실행에서 직접 연결이 한 번이라도 됐는지
 _failures = 0
 _spent = 0.0
+_other_spent = 0.0
 _pending = 0          # 파일에 아직 더하지 않은 수
+_pending_other = 0    # 그중 목록이 아닌 요청
 _pending_day = ""
 # 요청마다 쓰지 않고 이만큼 모아 쓴다(프로세스가 죽으면 이보다 적게 덜 세어진다).
 FLUSH_EVERY = 20
@@ -65,14 +74,19 @@ CRAWLED_DOMAINS = ("skku.edu", "skkumed.ac.kr", "aibootcamp-skku.co.kr", "skkust
                    "linkareer.com", "jasoseol.com")
 
 
+COMPRESSIONS = frozenset({"gzip", "x-gzip", "deflate", "br", "zstd", "compress"})
+
+
 def bounded(response: httpx.Response) -> httpx.Response:
     """압축된 응답을 조금씩 풀며 상한에서 끊는다. gzip·deflate 밖의 방식은 받지 않는다."""
-    encoding = response.headers.get("content-encoding", "").strip().lower()
-    if encoding in ("", "identity"):
-        return response
+    tokens = response.headers.get("content-encoding", "").lower().split(",")
+    used = [token.strip() for token in tokens if token.strip() in COMPRESSIONS]
+    if not used:
+        return response   # identity, UTF-8, none 같은 값은 전처럼 그대로
+    encoding = used[0]
     data, raw_size, decoder = bytearray(), 0, None
     try:
-        if encoding not in ("gzip", "x-gzip", "deflate"):
+        if len(used) > 1 or encoding not in ("gzip", "x-gzip", "deflate"):
             raise TooLarge("unsupported content encoding")
         for chunk in response.stream:
             raw_size += len(chunk)
@@ -115,11 +129,22 @@ def _bounded_send(transport: httpx.HTTPTransport, request: httpx.Request) -> htt
 httpx.HTTPTransport.handle_request = _bounded_send
 
 
+@contextmanager
+def board_list(on: bool = True):
+    token = _listing.set(on)
+    try:
+        yield
+    finally:
+        _listing.reset(token)
+
+
 def reset() -> None:
-    global _failures, _spent, _limit_warned
+    global _failures, _spent, _other_spent, _limit_warned, _direct_ok
+    _direct_ok = False
     flush()
     _down.clear()
-    _failures, _spent, _limit_warned = 0, 0.0, False
+    _other_down.clear()
+    _failures, _spent, _other_spent, _limit_warned = 0, 0.0, 0.0, False
 
 
 def _settings() -> tuple[str, str, str, str | None] | None:
@@ -142,22 +167,26 @@ def daily_limit() -> int:
         return DAILY_LIMIT
 
 
-def _saved(day: str) -> int:
+def _saved(day: str) -> tuple[int, int]:
+    """파일의 (전체, 목록이 아닌 것)."""
     try:
         data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        return int(data["count"]) if data["day"] == day else 0
-    except (OSError, ValueError, KeyError, TypeError):
-        return 0
+        return (int(data["count"]), int(data.get("other", 0))) if data["day"] == day else (0, 0)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return 0, 0
 
 
-def _used(today: str) -> int:
+def _used(today: str) -> tuple[int, int]:
     """오늘(UTC) 보낸 수."""
-    return _saved(today) + (_pending if _pending_day == today else 0)
+    count, other = _saved(today)
+    if _pending_day == today:
+        count, other = count + _pending, other + _pending_other
+    return count, other
 
 
 def flush() -> None:
     """모아 둔 수를 파일에 더한다. 못 쓰면 메모리에 남겨 이 실행의 상한 계산에 쓴다."""
-    global _pending
+    global _pending, _pending_other
     if not _pending:
         return
     try:
@@ -165,10 +194,11 @@ def flush() -> None:
         with STATE_PATH.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             tmp = STATE_PATH.with_suffix(".tmp")
-            count = _saved(_pending_day) + _pending
-            tmp.write_text(json.dumps({"day": _pending_day, "count": count}), encoding="utf-8")
+            count, other = _saved(_pending_day)
+            tmp.write_text(json.dumps({"day": _pending_day, "count": count + _pending,
+                                       "other": other + _pending_other}), encoding="utf-8")
             tmp.replace(STATE_PATH)
-        _pending = 0
+        _pending = _pending_other = 0
     except OSError:
         LOGGER.warning("학교 창구 사용량을 저장하지 못했어요")
 
@@ -178,25 +208,27 @@ atexit.register(flush)
 
 def _under_limit() -> bool:
     global _limit_warned
-    if _used(datetime.now(UTC).date().isoformat()) < daily_limit():
+    count, other = _used(datetime.now(UTC).date().isoformat())
+    if count < daily_limit() and (_listing.get() or other < daily_limit() // 2):
         return True
     if not _limit_warned:
         _limit_warned = True
-        LOGGER.warning("학교 창구 하루 상한 %d건에 닿아 오늘(UTC)은 창구를 쓰지 않아요", daily_limit())
+        LOGGER.warning("학교 창구 하루 상한(%d건, 목록 밖은 절반)에 닿았어요", daily_limit())
     return False
 
 
 def _take() -> bool:
     """보내기 전에 한 건을 센다. 상한이면 False."""
-    global _pending, _pending_day
+    global _pending, _pending_other, _pending_day
     today = datetime.now(UTC).date().isoformat()
     if not _under_limit():
         flush()
         return False
     if _pending_day != today:
         flush()
-        _pending, _pending_day = 0, today
+        _pending, _pending_other, _pending_day = 0, 0, today
     _pending += 1
+    _pending_other += 0 if _listing.get() else 1
     if _pending >= FLUSH_EVERY:
         flush()
     return True
@@ -204,7 +236,7 @@ def _take() -> bool:
 
 def enabled() -> bool:
     return (_settings() is not None and _failures < MAX_FAILURES and _spent < TIME_BUDGET
-            and _under_limit())
+            and (_listing.get() or _other_spent < TIME_BUDGET / 2) and _under_limit())
 
 
 def eligible(url: str) -> bool:
@@ -243,7 +275,8 @@ def direct_dead() -> bool:
 
 def stranded() -> bool:
     """직접 연결이 안 되는데 창구도 꺼졌다(시간·상한·고장). 학교 요청은 기다리지 않고 건너뛴다."""
-    return _settings() is not None and len(_down) >= DIRECT_DEAD_HOSTS and not enabled()
+    return (_settings() is not None and not _direct_ok and len(_down) >= DIRECT_DEAD_HOSTS
+            and not enabled())
 
 
 def configured() -> bool:
@@ -251,15 +284,18 @@ def configured() -> bool:
 
 
 def skip_direct(url: str) -> bool:
-    return direct_dead() or (urlsplit(url).hostname or "") in _down
+    return direct_dead() or (urlsplit(url).hostname or "") in _down | _other_down
 
 
 def note_direct_failure(url: str) -> None:
-    _down.add(urlsplit(url).hostname or "")
+    (_down if _listing.get() else _other_down).add(urlsplit(url).hostname or "")
 
 
-def note_direct_success() -> None:
-    if len(_down) < DIRECT_DEAD_HOSTS:
+def note_direct_success(url: str = "") -> None:
+    global _direct_ok
+    _direct_ok = True
+    _other_down.discard(urlsplit(url).hostname or "")
+    if _listing.get() and len(_down) < DIRECT_DEAD_HOSTS:
         _down.clear()
 
 
@@ -296,7 +332,7 @@ def call(method: str, url: str, headers: dict[str, str],
     """창구로 한 번만 보낸다(다시 보내지 않는다).
 
     학교까지 갔으면 학교의 응답, 아니면 None(부른 쪽은 직접 연결 실패로 처리한다)."""
-    global _failures, _spent
+    global _failures, _spent, _other_spent
     settings = _settings()
     if settings is None or not _allowed(method, url) or not _take():
         return None
@@ -334,14 +370,20 @@ def call(method: str, url: str, headers: dict[str, str],
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         pass
     finally:
-        _spent += time.monotonic() - started
+        elapsed = time.monotonic() - started
+        _spent += elapsed
+        if not _listing.get():
+            _other_spent += elapsed
     if result is not None:
         _failures = 0
         return bounded(result)   # 위의 except 밖에서: 상한 초과는 TooLarge로 올린다
     if reason == "too-large":
         _failures = 0
         raise TooLarge("gateway response limit")
-    _failures = 0 if reason in SCHOOL_ERRORS else _failures + 1
+    if reason in SCHOOL_ERRORS:
+        _failures = 0
+    elif _listing.get():
+        _failures += 1
     # 주소·쿼리·서명은 남기지 않는다.
     LOGGER.warning("학교 창구 실패: %s (%s)", urlsplit(url).hostname, reason)
     return None
@@ -367,7 +409,7 @@ class Transport(httpx.BaseTransport):
                 note_direct_failure(url)
                 error = exc
             else:
-                note_direct_success()
+                note_direct_success(url)
                 return response
         content = request.read() if request.method == "POST" else None
         response = call(request.method, url, headers, content)

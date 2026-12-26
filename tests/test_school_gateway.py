@@ -492,8 +492,9 @@ def test_non_ascii_response_headers_do_not_break_the_gateway(monkeypatch, config
 
 def test_stranded_school_fails_fast_when_gateway_is_off(monkeypatch, configured):
     net = Net(monkeypatch)
-    for url in (URL, OTHER):
-        school_gateway.note_direct_failure(url)
+    with school_gateway.board_list():
+        for url in (URL, OTHER):
+            school_gateway.note_direct_failure(url)
     monkeypatch.setenv("SCHOOL_GATEWAY_DAILY_LIMIT", "0")
     with pytest.raises(fetch.RestingError):
         get("https://math.skku.edu/notice.do")
@@ -571,3 +572,93 @@ def test_peak_memory_is_bounded(monkeypatch, configured, body, encoding):
         tracemalloc.stop()
     print(f"peak={peak / 1024 / 1024:.1f}MiB")
     assert peak < 32 * 1024 * 1024
+
+
+# --- 신뢰할 수 없는 요청은 전역 차단 장치를 움직이지 못한다 ---
+
+def test_untrusted_direct_failures_stay_on_their_host(monkeypatch, configured):
+    Net(monkeypatch)
+    for url in (URL, OTHER, "https://evil.skku.edu/x"):
+        school_gateway.note_direct_failure(url)
+    assert school_gateway.skip_direct(URL) and not school_gateway.skip_direct("https://math.skku.edu/a")
+    monkeypatch.setenv("SCHOOL_GATEWAY_DAILY_LIMIT", "0")
+    assert not school_gateway.stranded() and not school_rest.resting("https://math.skku.edu/a")
+
+
+def test_untrusted_gateway_failures_do_not_disable_it(monkeypatch, configured):
+    Net(monkeypatch, reply={"error": "boom"})
+    for _ in range(school_gateway.MAX_FAILURES + 2):
+        assert school_gateway.call("GET", URL, {}) is None
+    assert school_gateway.enabled()
+    with school_gateway.board_list():
+        for _ in range(school_gateway.MAX_FAILURES):
+            school_gateway.call("GET", URL, {})
+    assert not school_gateway.enabled()
+
+
+def test_untrusted_requests_only_get_half_of_the_daily_limit(monkeypatch, configured):
+    net = Net(monkeypatch)
+    monkeypatch.setenv("SCHOOL_GATEWAY_DAILY_LIMIT", "10")
+    for _ in range(20):
+        school_gateway.call("GET", URL, {})
+    assert len(net.calls) == 5
+    with school_gateway.board_list():
+        for _ in range(20):
+            school_gateway.call("GET", URL, {})
+    assert len(net.calls) == 10
+
+
+def test_untrusted_requests_only_get_half_of_the_time_budget(monkeypatch, configured):
+    Net(monkeypatch)
+    clock = iter(range(0, 100_000, 100))
+    monkeypatch.setattr(school_gateway.time, "monotonic", lambda: next(clock))
+    for _ in range(10):
+        school_gateway.call("GET", URL, {})
+    assert not school_gateway.enabled()
+    with school_gateway.board_list():
+        assert school_gateway.enabled()
+
+
+def test_gateway_429_and_dead_links_do_not_block_other_hosts(monkeypatch, configured):
+    net = Net(monkeypatch)
+    monkeypatch.setattr(school_gateway, "_post", lambda *_: httpx.Response(429))
+    for i in range(1, 4):
+        with pytest.raises(fetch.FetchError):
+            fetch.fetch_detail(f"https://nx{i}.skku.edu/a", "agent", 2)
+
+    def send(_, request):
+        net.direct.append(str(request.url))
+        return httpx.Response(200, content=b"ok")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    assert get("https://cse.skku.edu/notice.do")
+
+
+def test_not_stranded_after_any_direct_success(monkeypatch, configured):
+    Net(monkeypatch)
+    monkeypatch.setenv("SCHOOL_GATEWAY_DAILY_LIMIT", "0")
+    school_gateway.note_direct_success(URL)
+    with school_gateway.board_list():
+        for url in (URL, OTHER):
+            school_gateway.note_direct_failure(url)
+    assert not school_gateway.stranded()
+
+
+@pytest.mark.parametrize("encoding", ["UTF-8", "none", "identity"])
+def test_unknown_content_encoding_passes(encoding):
+    response = httpx.Response(200, headers={"Content-Encoding": encoding}, stream=httpx.ByteStream(b"x"))
+    assert school_gateway.bounded(response).read() == b"x"
+
+
+@pytest.mark.parametrize("encoding", ["br", "zstd", "compress", "gzip, gzip", "br, UTF-8"])
+def test_unbounded_compressions_are_refused(encoding):
+    response = httpx.Response(200, headers={"Content-Encoding": encoding}, stream=httpx.ByteStream(b"x"))
+    with pytest.raises(school_gateway.TooLarge):
+        school_gateway.bounded(response)
+
+
+@pytest.mark.parametrize("size", [17, 34, 81])
+def test_rotation_moves_for_any_board_count(configured, size):
+    sources = list(range(size))
+    now = datetime(2026, 12, 26, 12, tzinfo=UTC)
+    assert job.rotated(sources, now) != job.rotated(sources, now.replace(minute=30))

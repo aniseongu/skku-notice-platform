@@ -174,7 +174,12 @@ LIST_ATTEMPTS = 4  # 학교 서버의 일시 지연으로 수집이 실패 처�
 def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool = False,
                board: bool = True) -> str:
     """strict: 허용 목록 주소만 검사하고 리디렉션을 따르지 않는다(그누보드, 현장실습지원센터).
-    board: 등록 게시판의 목록이면 403에도 그 호스트를 쉰다."""
+    board: 등록 게시판의 목록이면 403에도 그 호스트를 쉰다. 창구의 전역 상태도 이 요청만 움직인다."""
+    with school_gateway.board_list(board):
+        return _fetch_list(url, user_agent, timeout_seconds, strict=strict, board=board)
+
+
+def _fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bool, board: bool) -> str:
     strict = (strict or (urlsplit(url).hostname or "").lower() == pharm.HOST
               or "skkumed.ac.kr" in url.lower() or startup.related(urlsplit(url))
               or ssu.is_origin(urlsplit(url)))

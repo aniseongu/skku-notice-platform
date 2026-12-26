@@ -89,7 +89,7 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
                 raise
             school_gateway.note_direct_failure(url)
             return _via_gateway(url, limit=limit, image=image)
-        school_gateway.note_direct_success()
+        school_gateway.note_direct_success(url)
         with raw:
             with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as conn:
                 conn.settimeout(10)
