@@ -12,7 +12,7 @@
 ![version](https://img.shields.io/badge/version-0.1.0-16543c)
 ![PWA](https://img.shields.io/badge/PWA-installable-16543c)
 [![Cloudflare Pages](https://img.shields.io/badge/Cloudflare%20Pages-F38020?logo=cloudflarepages&logoColor=white)](https://skku-notice-platform.pages.dev/)
-![AWS Lambda](https://img.shields.io/badge/AWS%20Lambda-Seoul-FF9900)
+![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-FF9900)
 
 [![성공 웹사이트 열기](https://img.shields.io/badge/Open%20Website-16543c?style=for-the-badge&logo=cloudflarepages&logoColor=white)](https://skku-notice-platform.pages.dev/)
 
@@ -20,7 +20,7 @@
 
 </div>
 
-Google 계정으로 로그인한 사람마다 구독한 게시판, 관심 키워드, 저장과 읽음 상태를 따로 가집니다. 공지를 가져오고 이미지 속 글자를 읽는 일은 Oracle Cloud 서버가 맡고(서버에서 학교에 직접 연결이 안 될 때만 서울의 AWS Lambda 창구를 거칩니다), 웹은 Cloudflare Pages에서 서비스합니다. 혼자 쓰던 [개인용 성공](https://github.com/aniseongu/skku-notice-alert)을 여러 사람이 쓰도록 새로 만든 프로젝트입니다.
+Google 계정으로 로그인한 사람마다 구독한 게시판, 관심 키워드, 저장과 읽음 상태를 따로 가집니다. 공지를 가져오고 이미지 속 글자를 읽는 일은 Oracle Cloud 서버가 맡고(서버에서 학교에 직접 연결이 안 될 때만 AWS Lambda를 거칩니다), 웹은 Cloudflare Pages에서 서비스합니다. 혼자 쓰던 [개인용 성공](https://github.com/aniseongu/skku-notice-alert)을 여러 사람이 쓰도록 새로 만든 프로젝트입니다.
 
 ## 사용 화면
 
@@ -67,11 +67,11 @@ AI 판정과 인턴십 요건 안내는 참고용이며, 최종 인정 여부는
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/system-architecture-dark.svg">
-  <img src="assets/readme/system-architecture-light.svg" alt="성공 시스템 아키텍처: 학교 게시판, 외부 인턴 공고, 동아리 목록과 블로그를 Oracle Cloud 서버의 워커가 수집하고 OCR과 AI 판정, 푸시를 처리하며 Supabase에 저장합니다. 서버에서 학교에 직접 연결이 안 될 때만 서울 AWS Lambda 창구를 거쳐 학교 주소를 읽습니다. 동아리·학회 모집 글은 웹에서 올리고 관리자 확인 뒤 공개합니다. 아이캠퍼스와 구글 캘린더 워커도 같은 서버에서 돌고, 현장실습은 운영자가 직접 올립니다. 웹앱은 Cloudflare Pages에서 Supabase로 로그인과 내 데이터를 읽고, Edge Function이 키 확인과 요약을 위해 AI 업체를 부릅니다. 웹 푸시는 브라우저 푸시 서비스를 거쳐 기기에 전달됩니다.">
+  <img src="assets/readme/system-architecture-light.svg" alt="성공 시스템 아키텍처: 학교 게시판, 외부 인턴 공고, 동아리 목록과 블로그를 Oracle Cloud 서버의 워커가 수집하고 OCR과 AI 판정, 푸시를 처리하며 Supabase에 저장합니다. 서버에서 학교에 직접 연결이 안 될 때만 AWS Lambda를 거쳐 학교 주소를 읽습니다. 동아리·학회 모집 글은 웹에서 올리고 관리자 확인 뒤 공개합니다. 아이캠퍼스와 구글 캘린더 워커도 같은 서버에서 돌고, 현장실습은 운영자가 직접 올립니다. 웹앱은 Cloudflare Pages에서 Supabase로 로그인과 내 데이터를 읽고, Edge Function이 키 확인과 요약을 위해 AI 업체를 부릅니다. 웹 푸시는 브라우저 푸시 서비스를 거쳐 기기에 전달됩니다.">
 </picture>
 
 - **이어지는 작업:** 수집이 끝나면 OCR과 AI 판정이, 판정이 끝나면 푸시가 바로 이어서 돕니다(systemd `OnSuccess`). 각 작업의 타이머는 밀린 일을 처리하는 보충용입니다.
-- **서울 창구(예비 경로):** 서버에서 학교로 직접 연결이 안 될 때만 서울 리전의 AWS Lambda가 `*.skku.edu` 요청을 대신 보냅니다. 서버와 함수에 호출 상한을 두고, 무료 한도의 절반에 닿거나 호출이 급증하면 함수를 자동으로 멈춥니다.
+- **AWS Lambda(예비 경로):** 서버에서 학교로 직접 연결이 안 될 때만 AWS Lambda가 `*.skku.edu` 요청을 대신 보냅니다. 서버와 함수에 호출 상한을 두고, 무료 한도의 절반에 닿거나 호출이 급증하면 함수를 자동으로 멈춥니다.
 - **웹은 Supabase에 바로 연결:** 웹은 Supabase Auth로 로그인하고 행 수준 보안(RLS)이 걸린 표를 직접 읽고 씁니다. NestJS API는 서버 안에서만 실행되며 공개 주소가 없습니다.
 - **키와 토큰 보호:** AI 키, 아이캠퍼스 토큰, Google 갱신 토큰은 Edge Function이 받아 사용자 ID에 묶어 암호화해 저장합니다(AI 키와 아이캠퍼스 토큰은 먼저 실제로 쓸 수 있는지 확인). 서버에서는 이 값을 쓰는 판정·아이캠퍼스·캘린더 워커만 복호화 열쇠를 받고, 수집·푸시 워커는 받지 않습니다. 내 키는 내 계정의 공지에만 씁니다.
 - **서버를 따로 둔 이유:** 포스터 OCR은 실행 시간과 메모리를 많이 써서 서버리스 함수에서 돌리기 어렵습니다. GitHub Actions는 수집에 쓰지 않고 CI에만 씁니다.
@@ -101,7 +101,7 @@ AI 판정과 인턴십 요건 안내는 참고용이며, 최종 인정 여부는
 | 웹 | TypeScript, React 19, Vite, Tailwind CSS v4, vite-plugin-pwa(Workbox), supabase-js, dnd-kit, DOMPurify, Pretendard |
 | 워커 | Python 3.12, httpx, selectolax, nh3, RapidOCR·ONNX Runtime, Google Gen AI SDK(Gemini), Groq API, pywebpush |
 | DB·인증 | Supabase(PostgreSQL, Auth, RLS), Edge Function(Deno) |
-| 서버 | Oracle Cloud VM, systemd 타이머, NestJS 내부 API, AWS Lambda·SAM(서울, 예비 수집 경로) |
+| 서버 | Oracle Cloud VM, systemd 타이머, NestJS 내부 API, AWS Lambda·SAM(예비 수집 경로) |
 | 배포·검증 | Cloudflare Pages(main 푸시 시 자동 배포), GitHub Actions CI, Playwright, PGlite, pytest, ruff |
 
 ## 로컬 실행
@@ -136,7 +136,7 @@ uv run ruff check .
 | `supabase/` | DB 마이그레이션과 Edge Function(`byok`) |
 | `apps/api/` | NestJS 내부 API |
 | `infra/oracle/` | OCI 서비스와 타이머 설정 |
-| `infra/aws/` | 서울 창구와 무료 한도 자동 정지(SAM 템플릿) |
+| `infra/aws/` | 예비 수집용 AWS Lambda와 무료 한도 자동 정지(SAM 템플릿) |
 | `config/`, `scripts/` | 게시판 목록과 생성·점검 스크립트 |
 
 웹 글꼴은 직접 제공하는 Pretendard 공통 서브셋이며 [SIL Open Font License](web/public/fonts/LICENSE-pretendard.txt)를 따릅니다.

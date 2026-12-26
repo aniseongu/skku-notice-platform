@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 1434" width="1140" height="1434" role="img" aria-labelledby="t d" font-family="Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">
-<title id="t">성공 시스템 아키텍처</title><desc id="d">학교 게시판 86곳, 외부 인턴 공고 2곳, 동아리 목록과 블로그를 Oracle Cloud 서버의 타이머 워커가 수집, OCR, AI 판정, 푸시 순서로 처리해 Supabase에 저장합니다. 서버에서 학교에 직접 연결이 안 될 때만 서울의 AWS Lambda 창구를 거칩니다. 아이캠퍼스와 구글 캘린더 워커도 같은 서버에서 돕니다. 현장실습은 운영자가 직접 Supabase에 올립니다. 동아리·학회 모집 글은 웹앱에서 올리고 관리자가 확인한 뒤 공개합니다. 웹앱은 Cloudflare Pages에서 Supabase로 로그인과 내 데이터를 읽고, Edge Function이 키 확인과 요약을 위해 AI 업체를 부릅니다. 웹 푸시는 브라우저 푸시 서비스를 거쳐 기기에 전달됩니다.</desc>
+<title id="t">성공 시스템 아키텍처</title><desc id="d">학교 게시판 86곳, 외부 인턴 공고 2곳, 동아리 목록과 블로그를 Oracle Cloud 서버의 타이머 워커가 수집, OCR, AI 판정, 푸시 순서로 처리해 Supabase에 저장합니다. 서버에서 학교에 직접 연결이 안 될 때만 AWS Lambda를 거칩니다. 아이캠퍼스와 구글 캘린더 워커도 같은 서버에서 돕니다. 현장실습은 운영자가 직접 Supabase에 올립니다. 동아리·학회 모집 글은 웹앱에서 올리고 관리자가 확인한 뒤 공개합니다. 웹앱은 Cloudflare Pages에서 Supabase로 로그인과 내 데이터를 읽고, Edge Function이 키 확인과 요약을 위해 AI 업체를 부릅니다. 웹 푸시는 브라우저 푸시 서비스를 거쳐 기기에 전달됩니다.</desc>
 <defs><marker id="m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#16543c"/></marker>
 <style>
 .bg{fill:#f3f7f5;stroke:#dfe3e1;stroke-width:1.5}.fr{fill:none;stroke:#a4aaa7;stroke-width:1.8}
@@ -81,8 +81,8 @@
 <text class="m" x="38" y="319">학과 게시판은 구독할 때만</text>
 <rect class="win" x="20" y="360" width="230" height="170" rx="12"/>
 <path fill="none" stroke="#FF9900" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M42 378 L48 378 L64 408 L70 408 M54 390 L42 408"/>
-<text class="t" x="82" y="400">서울 창구</text>
-<text class="s" x="38" y="434">AWS Lambda (서울)</text>
+<text class="t" x="82" y="400">AWS Lambda</text>
+<text class="s" x="38" y="434">예비 수집 경로</text>
 <text class="s" x="38" y="458">직접 연결이 안 될 때만</text>
 <text class="s" x="38" y="482">학교 주소를 대신 읽기</text>
 <text class="m" x="38" y="510">무료 한도 전에 자동 정지</text>
