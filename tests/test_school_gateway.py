@@ -854,3 +854,20 @@ def test_cold_refused_connection_is_not_hammered(public, monkeypatch):
     with pytest.raises(app.Refused):
         app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.COLD_TOTAL)
     assert len(attempts) <= 21   # 60초에 3초 간격
+
+
+def test_repeated_503_from_board_lists_rests_the_whole_school():
+    school_rest.reset()
+    assert not school_rest.note_list_unavailable("https://a.skku.edu/notice.do")
+    assert not school_rest.note_list_unavailable("https://a.skku.edu/notice.do")   # 같은 목록은 한 번
+    assert not school_rest.note_list_unavailable("https://b.skku.edu/notice.do")
+    assert school_rest.note_list_unavailable("https://c.skku.edu/notice.do")
+    assert school_rest.SCHOOL_WIDE in school_rest.resting_hosts()
+
+
+def test_a_successful_answer_resets_the_503_streak():
+    school_rest.reset()
+    school_rest.note_list_unavailable("https://a.skku.edu/notice.do")
+    school_rest.note_list_unavailable("https://b.skku.edu/notice.do")
+    school_rest.note_status("https://c.skku.edu/notice.do", 200)
+    assert not school_rest.note_list_unavailable("https://d.skku.edu/notice.do")
