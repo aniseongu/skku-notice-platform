@@ -39,7 +39,7 @@ export function useDrawerOpen(): boolean {
 }
 export const MenuIcon = () => <svg className="i size-[22px] flex-none fill-none stroke-current [stroke-width:1.75] [stroke-linecap:round]" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
 
-export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = false, drawer = false, children }: {
+export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = false, drawer = false, children, footer }: {
   tabs: typeof TABS;
   active: (typeof TABS)[number]['id'] | null;
   counts?: Record<string, number | null>;
@@ -47,16 +47,22 @@ export function NoticeSidebar({ tabs, active, counts = {}, onPick, shortcuts = f
   shortcuts?: boolean;
   drawer?: boolean;
   children?: ReactNode;
+  /** 첫 화면에는 안 보이고 사이드바를 내려야 나오는 자리. */
+  footer?: ReactNode;
 }) {
   const open = useDrawerOpen();
   const drawerClass = drawer ? ` max-[1079px]:fixed max-[1079px]:inset-y-0 max-[1079px]:left-0 max-[1079px]:z-[6] max-[1079px]:w-[280px] max-[1079px]:transition-[translate,visibility] max-[1079px]:duration-200 motion-reduce:transition-none! ${open ? 'max-[1079px]:shadow-[var(--shadow-pop)]' : 'max-[1079px]:invisible max-[1079px]:-translate-x-full'}` : '';
-  return <aside onClick={drawer ? (event) => { if ((event.target as Element).closest('button')) setDrawer(false); } : undefined} className={"sidebar hidden border-r border-line bg-mica px-[12px] pt-0 pb-[12px] min-[720px]:flex min-[720px]:min-h-0 min-[720px]:flex-col min-[720px]:overflow-y-auto" + drawerClass} aria-label="탐색">
+  return <aside onClick={drawer ? (event) => { if ((event.target as Element).closest('button')) setDrawer(false); } : undefined} className={"sidebar hidden border-r border-line bg-mica px-[12px] pt-0 min-[720px]:flex min-[720px]:min-h-0 min-[720px]:flex-col min-[720px]:overflow-y-auto" + drawerClass} aria-label="탐색">
+    {/* 항목이 적어도 창 높이를 다 채워 footer가 첫 화면 밖에서 시작한다. */}
+    <div className="side-body flex min-h-full flex-none flex-col pb-[12px]">
     <div className="pane-head brand min-[720px]:-mx-[12px] min-[720px]:mt-0 min-[720px]:mb-[12px] min-[720px]:flex min-[720px]:h-[var(--head-h)] min-[720px]:flex-none min-[720px]:items-center min-[720px]:gap-[8px] min-[720px]:border-b min-[720px]:border-line min-[720px]:px-[24px] min-[720px]:text-[17px] min-[720px]:font-bold min-[720px]:tracking-[-0.02em] min-[720px]:[&_.brand-mark]:text-accent min-[720px]:[&_.brand-mark]:size-[32px]"><BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" /></div>
     <nav className="side-group flex flex-col gap-[1px]" aria-label="보기">
       {tabs.map((tab) => <SideItem key={tab.id} label={tab.label} count={counts[tab.id] ?? null} active={active === tab.id}
         onClick={() => onPick(tab.id)} shortcut={shortcuts ? ({ all: '1', intern: '2', coop: '3', saved: '4', club: '5' } as const)[tab.id] : undefined} icon={tab.icon} />)}
     </nav>
     {children}
+    </div>
+    {footer}
   </aside>;
 }
 

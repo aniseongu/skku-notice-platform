@@ -1422,7 +1422,7 @@ test('google calendar page asks to sign in first when signed out', async ({ page
   await expect(screen.getByRole('button', { name: '구글 캘린더에 연결하기' })).toHaveCount(0);
 });
 
-test('side menu scrollbar: absent when everything fits, thin when it overflows', async ({ page }, testInfo) => {
+test('side menu scrollbar: thin and transparent at rest, even in a tall window', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile', '왼쪽 메뉴는 넓은 화면에만 있다');
   await page.setViewportSize({ width: 1280, height: 1400 });
   await page.goto('/?api=sample/api/v1');
@@ -1430,14 +1430,13 @@ test('side menu scrollbar: absent when everything fits, thin when it overflows',
   const sidebar = page.locator('.sidebar');
   const measure = () => sidebar.evaluate((el) => {
     const style = getComputedStyle(el);
-    return { overflowY: style.overflowY, thin: style.scrollbarWidth, bar: getComputedStyle(el, '::-webkit-scrollbar').width, gutter: el.offsetWidth - el.clientWidth - parseFloat(style.borderRightWidth), overflowing: el.scrollHeight > el.clientHeight };
+    return { overflowY: style.overflowY, thin: style.scrollbarWidth, bar: getComputedStyle(el, '::-webkit-scrollbar').width, overflowing: el.scrollHeight > el.clientHeight };
   });
   const tall = await measure();
   expect(tall.overflowY).toBe('auto');
   expect(['thin', 'auto']).toContain(tall.thin);                // 크로미움은 ::-webkit-scrollbar, 파이어폭스는 thin
   if (tall.thin === 'auto') expect(tall.bar).toBe('8px');
-  expect(tall.overflowing).toBe(false);
-  expect(tall.gutter).toBeLessThanOrEqual(0.5);                 // 넘치지 않으면 막대 자리도 없다(스크롤바 자리를 미리 비우지 않고 화면을 최대한 쓴다. 헤드리스는 막대를 그리지 않아 이 값은 참고용이다)
+  expect(tall.overflowing).toBe(true);                          // 사이트 안내는 첫 화면 아래에 있어 창이 아무리 커도 내릴 수 있다
   await page.setViewportSize({ width: 1280, height: 360 });
   const short = await measure();
   expect(short.overflowing).toBe(true);

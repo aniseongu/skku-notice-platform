@@ -200,7 +200,10 @@ export function NoticeShell({ app }: { app: AppController }) {
     <div className="wco-bar" aria-hidden="true"><Brand />{APP_NAME}</div>
     <div className={`app ${DESKTOP_GRID} ${oneColumn ? '' : THREE_COLUMNS} ${shared && usesDetailPane ? SHARED_COLUMNS : drawerMode ? DRAWER_GRID : ''} ${classes}`} inert={onboarding}>
       {drawerMode && drawerOpen ? <button type="button" className="fixed inset-0 z-[5] hidden border-0 bg-black/30 min-[720px]:max-[1079px]:block" aria-label="메뉴 닫기" onClick={() => setDrawer(false)} /> : null}
-      <NoticeSidebar tabs={app.shownTabs()} counts={counts} active={sidebarTab} onPick={(tab) => app.openTab(tab)} shortcuts drawer={drawerMode}>
+      <NoticeSidebar tabs={app.shownTabs()} counts={counts} active={sidebarTab} onPick={(tab) => app.openTab(tab)} shortcuts drawer={drawerMode}
+        // PC의 사이트 안내는 목록이 아니라 여기 한 번. 처음에는 가려져 있고 사이드바를 내리면 보인다.
+        footer={beside ? <SiteNote links={['terms', 'privacy', 'contact']} className="list-end -mx-[6px] flex-none py-[12px] [&>div]:flex-nowrap [&>div]:gap-x-0 [&>div>*]:px-[3px] [&>div>*]:whitespace-nowrap"
+          onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} /> : null}>
         {/* 키워드·게시판 묶음은 계정 정보(키워드, 구독)가 온 뒤 한 번에 그린다. 먼저 그리면 늦게 온 항목만큼 길어지며 아래가 밀린다. */}
         {/* 저장이 0건이면 키워드·게시판으로 거를 것도 없다(위 도구 줄과 같은 조건). 위의 탭과 아래 고정 단추는 자리가 그대로다. */}
         {ready && !nothingToSift ? <>
@@ -221,9 +224,6 @@ export function NoticeShell({ app }: { app: AppController }) {
         <div className="side-foot mt-auto flex flex-col gap-[1px] pt-[12px]">
           <SideItem label="설정" count={null} active={settings && settingsSection !== 'explore' && settingsSection !== 'inbox'} onClick={app.openSettingsHome} />
         </div>
-        {/* PC의 사이트 안내는 목록이 아니라 여기 한 번. 창이 낮으면 사이드바째 스크롤한다. */}
-        {beside ? <SiteNote links={['terms', 'privacy', 'contact']} className="list-end -mx-[6px] flex-none pt-[12px] [&>div]:flex-nowrap [&>div]:gap-x-0 [&>div>*]:px-[3px] [&>div>*]:whitespace-nowrap"
-          onContact={app.authUserId ? () => app.openFeedbackFromList() : undefined} /> : null}
       </NoticeSidebar>
 
       <main className={`list-pane min-[720px]:relative min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] min-[720px]:[notice-app:has(.update-bar)_&]:pb-[160px] ${app.selecting ? 'max-[719px]:pb-[calc(88px+env(safe-area-inset-bottom))]' : 'max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.update-bar):not(:has(.push-sheet,.install-banner))_&]:pb-[calc(var(--tabbar-h)+160px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.install-banner)_&]:pb-[calc(380px+env(safe-area-inset-bottom))] max-[719px]:[notice-app:has(.push-sheet)_&]:pb-[calc(300px+env(safe-area-inset-bottom))]'} ${noDetail ? '' : shared ? 'min-[720px]:border-r min-[720px]:border-line' : 'min-[1080px]:border-r min-[1080px]:border-line'}`}>
