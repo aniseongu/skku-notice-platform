@@ -415,11 +415,17 @@ test('turning on goes on to a new subscription when the foreign unsubscribe neve
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const f = fixture({ owner: 'a' });
   const stuck = f.makeSubscription('old');
-  stuck.unsubscribe = () => new Promise(() => {});
+  let waiting = false;
+  stuck.unsubscribe = () => { waiting = true; return new Promise(() => {}); };
   f.setCurrent(stuck);
   let done = false;
   const enabling = enableDevicePush(f.client, 'b', f.registration, f.storage, publicKey, async () => 'granted').then(() => { done = true; });
-  for (let i = 0; i < 20 && !done; i++) { await new Promise((resolve) => setImmediate(resolve)); t.mock.timers.tick(10_000); }
+  // 횟수로 끊으면 느린 CI에서 끝나기 전에 검사한다. 해제를 부른 뒤에만 시간을 넘기고, 실제 시간 5초까지 기다린다.
+  const deadline = Date.now() + 5_000;
+  while (!done && Date.now() < deadline) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (waiting) { waiting = false; t.mock.timers.tick(10_000); }
+  }
   assert.equal(done, true);
   await enabling;
   assert.equal(f.records[0].user_id, 'b');
