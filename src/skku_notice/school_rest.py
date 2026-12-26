@@ -14,6 +14,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from skku_notice import school_gateway
+
 LOGGER = logging.getLogger(__name__)
 STATE_PATH = Path(os.environ.get("SKKU_SCHOOL_REST_STATE", "/var/lib/skku-notice/school-rest.json"))
 REFUSED_STATUS = {403, 429}
@@ -44,6 +46,7 @@ def reset() -> None:
     _run_blocked.clear()
     _timeouts.clear()
     _school_timeouts.clear()
+    school_gateway.reset()
 
 
 def _school_wide(host: str) -> bool:

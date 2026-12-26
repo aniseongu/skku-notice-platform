@@ -1,0 +1,200 @@
+"""학교(*.skku.edu) GET/HEAD와 로그인 고정 POST만 대신 보내는 서울 Lambda 창구. 표준 라이브러리만 쓴다.
+
+Function URL(AWS_IAM)이 서명을 확인한 요청만 여기까지 온다.
+요청은 JSON {"method","url","headers","body"(POST만, base64)},
+답은 늘 HTTP 200 JSON이다: {"status","headers","body"(base64)} 또는 {"error": 종류}.
+로그에는 호스트, 상태, 크기, 시간만 남긴다
+(경로·쿼리·쿠키·본문·아이디·비밀번호 없음).
+"""
+
+import base64
+import http.client
+import ipaddress
+import json
+import random
+import re
+import socket
+import ssl
+import time
+from urllib.parse import urlsplit
+
+# base64(4/3)와 JSON 껍데기를 더해도 Function URL 응답 상한(6MB) 안에 든다.
+MAX_BODY = 4 * 1024 * 1024
+MAX_POST_BODY = 8 * 1024
+# skku_login.py가 POST하는 곳만: 로그인 처리와 로그인 게시판(auth: skku-login)의 SSO proc.do.
+LOGIN_HOST = "login.skku.edu"
+LOGIN_PATH = "/loginAction"
+BOARD_HOSTS = frozenset({"sce.skku.edu", "semi.skku.edu"})
+BOARD_POST_PATH = r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_]*[Pp]roc\.do"
+# 학교 서버는 연결이 간헐적으로 안 된다(서울 실측: 81곳 중 1회차 23곳 시간 초과, 2회차 0곳).
+# urllib3 Retry(connect=2, backoff_jitter)처럼 연결 단계만 지터를 두고 총 3번 시도한다.
+CONNECT_TIMEOUT = 6
+CONNECT_ATTEMPTS = 3
+CONNECT_PAUSE = (0.2, 0.7)
+READ_DEADLINE = 18
+REQUEST_HEADERS = frozenset({
+    "user-agent", "accept", "accept-language", "range",
+    "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range",
+    "cookie", "content-type", "referer", "origin",   # 로그인 세션. 대상은 어차피 *.skku.edu뿐이다
+})
+RESPONSE_HEADERS = frozenset({
+    "content-type", "content-encoding", "content-length", "content-range", "content-disposition",
+    "accept-ranges", "location", "retry-after", "etag", "last-modified",
+    "set-cookie",
+})
+
+
+class Refused(Exception):
+    """이유 종류 한 단어만 담는다."""
+
+
+def _target(url: object) -> tuple[str, str]:
+    if not isinstance(url, str) or len(url) > 2048 or not re.fullmatch(r"[\x21-\x7e]+", url) or "\\" in url:
+        raise Refused("url")
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise Refused("url") from exc
+    host = parsed.hostname or ""
+    if (parsed.scheme != "https" or port not in (None, 443) or "@" in parsed.netloc
+            or not re.fullmatch(r"(?:[a-z0-9-]+\.)*skku\.edu", host)):
+        raise Refused("url")
+    path = parsed.path or "/"
+    return host, f"{path}?{parsed.query}" if parsed.query else path
+
+
+def _post_allowed(host: str, target: str) -> bool:
+    path = target.partition("?")[0]
+    if host == LOGIN_HOST:
+        return target == LOGIN_PATH
+    return host in BOARD_HOSTS and re.fullmatch(BOARD_POST_PATH, path) is not None
+
+
+def _address(host: str) -> str:
+    try:
+        addresses = sorted({entry[4][0] for entry in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)},
+                           key=lambda a: (":" in a, a))   # Lambda는 기본으로 IPv4만 나간다
+    except OSError as exc:
+        raise Refused("connect") from exc
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise Refused("private")
+    if not addresses:
+        raise Refused("connect")
+    return addresses[0]
+
+
+class _Connection(http.client.HTTPSConnection):
+    """검사한 IP로만 붙고 인증서는 원래 이름으로 확인한다."""
+
+    def __init__(self, host: str, address: str):
+        super().__init__(host, 443, timeout=CONNECT_TIMEOUT, context=ssl.create_default_context())
+        self._address = address
+
+    def connect(self):
+        raw = socket.create_connection((self._address, 443), timeout=CONNECT_TIMEOUT)
+        try:
+            self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+        except BaseException:
+            raw.close()
+            raise
+
+
+def _connect(host: str, address: str) -> http.client.HTTPSConnection:
+    for attempt in range(CONNECT_ATTEMPTS):
+        connection = _Connection(host, address)
+        try:
+            connection.connect()
+            return connection
+        except ssl.SSLCertVerificationError as exc:
+            raise Refused("tls") from exc
+        except OSError as exc:
+            connection.close()
+            if attempt == CONNECT_ATTEMPTS - 1:
+                raise Refused("connect") from exc
+            time.sleep(random.uniform(*CONNECT_PAUSE))
+
+
+def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) -> dict:
+    """리디렉션은 따라가지 않고 3xx를 그대로 돌려준다.
+
+    다시 시도하는 것은 아무것도 보내기 전의 연결 단계뿐이다. 요청(비밀번호 POST 포함)은 한 번만 보낸다."""
+    if method not in ("GET", "HEAD", "POST"):
+        raise Refused("method")
+    host, target = _target(url)
+    if method == "POST":
+        if not _post_allowed(host, target):
+            raise Refused("post-url")
+        if payload is None or len(payload) > MAX_POST_BODY:
+            raise Refused("post-body")
+    else:
+        payload = None
+    sent = {"Accept-Encoding": "identity", "Connection": "close"}
+    for name, value in headers.items():
+        if (isinstance(name, str) and name.lower() in REQUEST_HEADERS
+                and isinstance(value, str) and re.fullmatch(r"[\x20-\x7e]{0,8192}", value)):
+            sent[name] = value
+    connection = _connect(host, _address(host))
+    try:
+        deadline = time.monotonic() + READ_DEADLINE
+        sock = connection.sock
+        sock.settimeout(READ_DEADLINE)
+        connection.request(method, target, body=payload, headers=sent)
+        response = connection.getresponse()
+        length = response.getheader("Content-Length", "")
+        if method != "HEAD" and length.isdigit() and int(length) > MAX_BODY:
+            raise Refused("too-large")
+        body = bytearray()
+        while method != "HEAD":
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise Refused("timeout")
+            if sock.fileno() >= 0:
+                sock.settimeout(left)
+            chunk = response.read1(64 * 1024)
+            if not chunk:
+                break
+            body.extend(chunk)
+            if len(body) > MAX_BODY:
+                raise Refused("too-large")
+        if method != "HEAD" and length.isdigit() and len(body) < int(length):
+            raise Refused("truncated")
+        return {
+            "status": response.status,
+            # 같은 이름의 Set-Cookie 여러 개를 받은 순서대로 그대로 돌려준다.
+            "headers": [[k, v] for k, v in response.getheaders() if k.lower() in RESPONSE_HEADERS],
+            "body": base64.b64encode(bytes(body)).decode("ascii"),
+        }
+    except TimeoutError as exc:
+        raise Refused("timeout") from exc
+    except (OSError, http.client.HTTPException) as exc:
+        raise Refused("read") from exc
+    finally:
+        connection.close()
+
+
+def handler(event, context):
+    started = time.monotonic()
+    host, size = "-", 0
+    try:
+        raw = event.get("body") or ""
+        if event.get("isBase64Encoded"):
+            raw = base64.b64decode(raw)
+        request = json.loads(raw)
+        headers = request.get("headers") or {}
+        host, _ = _target(request.get("url"))
+        payload = request.get("body")
+        if payload is not None:
+            payload = base64.b64decode(payload)
+        result = fetch(request.get("method"), request["url"], headers, payload)
+        status, size = result["status"], len(result["body"]) * 3 // 4
+    except Refused as exc:
+        result = {"error": str(exc)}
+        status = str(exc)
+    except Exception as exc:   # 예외 문구에는 주소가 섞일 수 있어 종류만 남긴다
+        result = {"error": "internal"}
+        status = type(exc).__name__
+    print(f"gateway host={host} status={status} bytes={size} ms={int((time.monotonic() - started) * 1000)}")
+    return {"statusCode": 200, "headers": {"content-type": "application/json"}, "body": json.dumps(result)}

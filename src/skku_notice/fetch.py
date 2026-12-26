@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, school_rest, ssu, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, school_gateway, school_rest, ssu, startup, tollgate
 
 RETRY_STATUS = {429, 500, 502, 503, 504}
 # 세로로 긴 채용 공고 그림(WEBP 1803x16383, 약 9MB)이 실제로 있어 상한을 12MiB로 둔다.
@@ -199,7 +199,7 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
     headers = {"User-Agent": user_agent, "Accept-Language": "ko"}
     connect_failures = 0
     with httpx.Client(headers=headers, timeout=_timeout(url, timeout_seconds),
-                      follow_redirects=not strict) as client:
+                      follow_redirects=not strict, **school_gateway.client_options(url)) as client:
         for attempt in range(LIST_ATTEMPTS):
             try:
                 response = client.get(url)
@@ -207,8 +207,9 @@ def fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: boo
                 error = exc
                 if isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError)) and school_rest.guarded(url):
                     connect_failures += 1
-                    if connect_failures == 2:
-                        break   # 학교 서버에 연결 자체가 안 되면 두 번만 해 본다
+                    # 학교 서버에 연결 자체가 안 되면 두 번만 해 본다(창구는 안에서 세 번 해 본다).
+                    if connect_failures == (1 if school_gateway.usable(url) else 2):
+                        break
             else:
                 refused = school_rest.note_status(
                     url, response.status_code, response.headers.get("Retry-After"))
@@ -238,8 +239,14 @@ def fetch_detail(url: str, user_agent: str, timeout_seconds: float) -> str:
     _check_rest(url)
     refused = False
     try:
-        response = httpx.get(url, headers=headers, timeout=_timeout(url, timeout_seconds),
-                             follow_redirects=False)
+        options = school_gateway.client_options(url)
+        if options:
+            with httpx.Client(**options) as client:
+                response = client.get(url, headers=headers, timeout=_timeout(url, timeout_seconds),
+                                      follow_redirects=False)
+        else:
+            response = httpx.get(url, headers=headers, timeout=_timeout(url, timeout_seconds),
+                                 follow_redirects=False)
         refused = school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
         response.raise_for_status()
     except httpx.HTTPError as exc:
@@ -327,7 +334,7 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
             return session.get_bytes(url, raise_too_large=raise_too_large, failure=failure)
         _check_rest(url)
         with httpx.Client(headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}, timeout=10,
-                          follow_redirects=False) as client:
+                          follow_redirects=False, **school_gateway.client_options(url)) as client:
             with client.stream("GET", url) as response:
                 school_rest.note_status(url, response.status_code, response.headers.get("Retry-After"))
                 return _read_image_response(response, url, raise_too_large=raise_too_large, failure=failure)
@@ -337,6 +344,8 @@ def fetch_image(url: str, user_agent: str, *, allow_external: bool = False,
         return fail(f"http-{exc.response.status_code}")
     except httpx.TimeoutException:
         return fail("timeout")
+    except school_gateway.TooLarge:
+        return fail("gateway-too-large")
     except UnsafeURL:
         return fail("unsafe-url")
     except RestingError:

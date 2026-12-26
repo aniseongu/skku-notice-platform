@@ -1,0 +1,299 @@
+"""학교에 직접 연결이 안 될 때만 서울 Lambda 창구(infra/aws/school-gateway)를 거친다.
+
+SCHOOL_GATEWAY_URL과 AWS 자격 증명이 없으면 아무것도 하지 않는다(요청 경로가 전과 같다).
+https·443·*.skku.edu의 GET/HEAD와 학교 로그인의 고정 POST(post_allowed)만 보낸다.
+본문·쿠키는 로그에 남기지 않는다.
+botocore 대신 hmac으로 서명한다: 수집·OCR venv에 boto3 계열이 없고, 1GB 서버의 두 venv에
+큰 의존성을 더할 만큼 서명이 복잡하지 않다(POST 한 가지, 쿼리 없음).
+하루 호출 상한(SCHOOL_GATEWAY_DAILY_LIMIT)을 상태 파일에 세어 수집·OCR이 함께 지킨다.
+"""
+
+import base64
+import fcntl
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+LOGGER = logging.getLogger(__name__)
+LOGIN_HOST = "login.skku.edu"
+BOARD_HOSTS = frozenset({"sce.skku.edu", "semi.skku.edu"})   # Lambda의 허용 목록과 같게
+BOARD_POST_PATH = r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_]*[Pp]roc\.do"
+STATE_PATH = Path(os.environ.get("SKKU_GATEWAY_STATE", "/var/lib/skku-notice/school-gateway-usage.json"))
+# 정상 추정(하루 약 4,000)의 3배. 30일을 채워도 36만 건, 평균 4초면 36만 GB-초로 무료 한도 안이다.
+DAILY_LIMIT = 12000
+# 한 실행에서 서로 다른 호스트 두 곳에 직접 연결이 안 되면 그 뒤로는 바로 창구로 간다.
+DIRECT_DEAD_HOSTS = 2
+# 창구 자체가 연달아 고장이거나 누적 시간이 넘으면 이번 실행에서는 끈다(30분 주기·20분 제한).
+MAX_FAILURES = 3
+TIME_BUDGET = 600.0
+# 창구의 최악(연결 6초 3번 + 읽기 18초, 함수 제한 45초)보다 길게 기다린다.
+CALL_TIMEOUT = httpx.Timeout(50.0, connect=5.0)
+# 창구는 멀쩡하고 학교 쪽이 안 된 것. 창구 고장으로 세지 않는다(school_rest가 학교를 쉰다).
+SCHOOL_ERRORS = frozenset({"connect", "timeout", "read", "truncated", "tls", "private", "url", "method"})
+FORWARD_HEADERS = ("user-agent", "accept", "accept-language", "range", "if-match", "if-none-match",
+                   "if-modified-since", "if-unmodified-since", "if-range",
+                   "cookie", "content-type", "referer", "origin")
+
+_down: set[str] = set()
+_failures = 0
+_spent = 0.0
+_memory: tuple[str, int] = ("", 0)
+_limit_warned = False
+
+
+class TooLarge(httpx.ReadError):
+    """창구의 응답 상한을 넘는다."""
+
+
+def reset() -> None:
+    global _failures, _spent, _memory, _limit_warned
+    _down.clear()
+    _failures, _spent, _memory, _limit_warned = 0, 0.0, ("", 0), False
+
+
+def _settings() -> tuple[str, str, str, str | None] | None:
+    url = os.environ.get("SCHOOL_GATEWAY_URL", "").strip()
+    key = os.environ.get("AWS_ACCESS_KEY_ID", "").strip()
+    secret = os.environ.get("AWS_SECRET_ACCESS_KEY", "").strip()
+    if not (url and key and secret):
+        return None
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not re.fullmatch(
+            r"[a-z0-9]+\.lambda-url\.[a-z0-9-]+\.on\.aws", parsed.netloc):
+        return None
+    return f"https://{parsed.netloc}/", key, secret, os.environ.get("AWS_SESSION_TOKEN") or None
+
+
+def daily_limit() -> int:
+    try:
+        return int(os.environ.get("SCHOOL_GATEWAY_DAILY_LIMIT") or DAILY_LIMIT)
+    except ValueError:
+        return DAILY_LIMIT
+
+
+def _used(today: str) -> int:
+    """오늘(UTC) 보낸 수. 파일을 못 읽으면 이 실행에서 센 수만 쓴다."""
+    count = _memory[1] if _memory[0] == today else 0
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if data["day"] == today:
+            count = max(count, int(data["count"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return count
+
+
+def _under_limit() -> bool:
+    global _limit_warned
+    if _used(datetime.now(UTC).date().isoformat()) < daily_limit():
+        return True
+    if not _limit_warned:
+        _limit_warned = True
+        LOGGER.warning("학교 창구 하루 상한 %d건에 닿아 오늘(UTC)은 창구를 쓰지 않아요", daily_limit())
+    return False
+
+
+def _take() -> bool:
+    """보내기 전에 한 건을 센다. 상한이면 False."""
+    global _memory
+    today = datetime.now(UTC).date().isoformat()
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with STATE_PATH.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not _under_limit():
+                return False
+            _memory = (today, _used(today) + 1)
+            tmp = STATE_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"day": today, "count": _memory[1]}), encoding="utf-8")
+            tmp.replace(STATE_PATH)
+    except OSError:
+        if not _under_limit():
+            return False
+        _memory = (today, _used(today) + 1)
+        LOGGER.warning("학교 창구 사용량을 저장하지 못했어요")
+    return True
+
+
+def enabled() -> bool:
+    return (_settings() is not None and _failures < MAX_FAILURES and _spent < TIME_BUDGET
+            and _under_limit())
+
+
+def eligible(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        return (parsed.scheme == "https" and parsed.port in (None, 443) and parsed.username is None
+                and parsed.password is None
+                and (host == "skku.edu" or host.endswith(".skku.edu")))
+    except ValueError:
+        return False
+
+
+def post_allowed(url: str) -> bool:
+    """skku_login이 POST하는 곳만."""
+    if not eligible(url):
+        return False
+    parsed = urlsplit(url)
+    if parsed.hostname == LOGIN_HOST:
+        return parsed.path == "/loginAction" and not parsed.query
+    return parsed.hostname in BOARD_HOSTS and re.fullmatch(BOARD_POST_PATH, parsed.path) is not None
+
+
+def _allowed(method: str, url: str) -> bool:
+    return usable(url) and (method in ("GET", "HEAD") or method == "POST" and post_allowed(url))
+
+
+def usable(url: str) -> bool:
+    return enabled() and eligible(url)
+
+
+def direct_dead() -> bool:
+    """이번 실행에서 학교에 직접 연결이 안 된다고 본 상태(창구를 쓸 수 있을 때만 True)."""
+    return enabled() and len(_down) >= DIRECT_DEAD_HOSTS
+
+
+def skip_direct(url: str) -> bool:
+    return direct_dead() or (urlsplit(url).hostname or "") in _down
+
+
+def note_direct_failure(url: str) -> None:
+    _down.add(urlsplit(url).hostname or "")
+
+
+def note_direct_success() -> None:
+    if len(_down) < DIRECT_DEAD_HOSTS:
+        _down.clear()
+
+
+def sign(method: str, url: str, headers: dict[str, str], body: bytes, *, key: str, secret: str,
+         region: str, service: str, now: datetime) -> dict[str, str]:
+    """AWS SigV4. 쿼리 없는 요청만. 돌려주는 값은 보낼 헤더 전부(host 제외)."""
+    parsed = urlsplit(url)
+    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    sent = {**headers, "x-amz-date": stamp}
+    signed = {name.lower(): value.strip() for name, value in {**sent, "host": parsed.netloc}.items()}
+    names = ";".join(sorted(signed))
+    canonical = "\n".join([
+        method, parsed.path or "/", "",
+        "".join(f"{name}:{signed[name]}\n" for name in sorted(signed)), names,
+        hashlib.sha256(body).hexdigest(),
+    ])
+    scope = f"{stamp[:8]}/{region}/{service}/aws4_request"
+    text = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    signing = f"AWS4{secret}".encode()
+    for part in (stamp[:8], region, service, "aws4_request"):
+        signing = hmac.new(signing, part.encode(), hashlib.sha256).digest()
+    signature = hmac.new(signing, text.encode(), hashlib.sha256).hexdigest()
+    sent["authorization"] = (f"AWS4-HMAC-SHA256 Credential={key}/{scope}, "
+                             f"SignedHeaders={names}, Signature={signature}")
+    return sent
+
+
+def _post(url: str, headers: dict[str, str], body: bytes) -> httpx.Response:
+    return httpx.post(url, headers=headers, content=body, timeout=CALL_TIMEOUT, follow_redirects=False)
+
+
+def call(method: str, url: str, headers: dict[str, str],
+         content: bytes | None = None) -> httpx.Response | None:
+    """창구로 한 번만 보낸다(다시 보내지 않는다).
+
+    학교까지 갔으면 학교의 응답, 아니면 None(부른 쪽은 직접 연결 실패로 처리한다)."""
+    global _failures, _spent
+    settings = _settings()
+    if settings is None or not _allowed(method, url) or not _take():
+        return None
+    gateway, key, secret, token = settings
+    message = {"method": method, "url": url, "headers": headers}
+    if method == "POST":
+        message["body"] = base64.b64encode(content or b"").decode("ascii")
+    body = json.dumps(message).encode()
+    region = urlsplit(gateway).netloc.split(".")[2]
+    base = {"content-type": "application/json", "x-amz-content-sha256": hashlib.sha256(body).hexdigest()}
+    if token:
+        base["x-amz-security-token"] = token
+    started = time.monotonic()
+    reason = "transport"
+    result = None
+    try:
+        reply = _post(gateway, sign("POST", gateway, base, body, key=key, secret=secret, region=region,
+                                    service="lambda", now=datetime.now(UTC)), body)
+        reason = f"http-{reply.status_code}"
+        if reply.status_code == 200:
+            reason = "bad-reply"
+            data = reply.json()
+            if "error" in data:
+                reason = str(data["error"])[:20]
+            else:
+                status = int(data["status"])
+                raw = base64.b64decode(data["body"], validate=True)
+                pairs = [(str(k), str(v)) for k, v in data["headers"]]
+                if method == "HEAD":
+                    raw = b""
+                result = httpx.Response(status, headers=pairs, stream=httpx.ByteStream(raw))
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    finally:
+        _spent += time.monotonic() - started
+    if result is not None:
+        _failures = 0
+        return result
+    if reason == "too-large":
+        _failures = 0
+        raise TooLarge("gateway response limit")
+    _failures = 0 if reason in SCHOOL_ERRORS else _failures + 1
+    # 주소·쿼리·서명은 남기지 않는다.
+    LOGGER.warning("학교 창구 실패: %s (%s)", urlsplit(url).hostname, reason)
+    return None
+
+
+class Transport(httpx.BaseTransport):
+    """직접 연결을 먼저 하고, 연결이 안 되면 창구로 보낸다. 창구도 실패하면 직접 연결의 오류를 낸다."""
+
+    def __init__(self, direct: httpx.BaseTransport | None = None):
+        self._direct = direct or httpx.HTTPTransport()
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if not _allowed(request.method, url):
+            return self._direct.handle_request(request)
+        headers = {name: request.headers[name] for name in FORWARD_HEADERS if name in request.headers}
+        if skip_direct(url):
+            error: Exception = httpx.ConnectTimeout("direct connection skipped", request=request)
+        else:
+            try:
+                response = self._direct.handle_request(request)
+            except (httpx.ConnectTimeout, httpx.ConnectError) as exc:
+                note_direct_failure(url)
+                error = exc
+            else:
+                note_direct_success()
+                return response
+        content = request.read() if request.method == "POST" else None
+        response = call(request.method, url, headers, content)
+        if response is None:
+            raise error
+        return response
+
+    def close(self) -> None:
+        self._direct.close()
+
+
+def session_transport() -> Transport | None:
+    """여러 주소를 다니는 로그인 세션용. 설정이 없으면 None(전과 같다)."""
+    return Transport() if _settings() else None
+
+
+def client_options(url: str) -> dict:
+    """httpx.Client에 더할 인자. 창구를 안 쓰면 빈 값이라 전과 같다."""
+    return {"transport": Transport()} if usable(url) else {}

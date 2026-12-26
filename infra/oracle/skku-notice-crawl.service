@@ -11,8 +11,12 @@ User=skku
 WorkingDirectory=/opt/skku-notice-platform
 Environment=PYTHONPATH=/opt/skku-notice-platform/src
 EnvironmentFile=/etc/skku-notice/worker.env
+# 학교에 직접 연결이 안 될 때만 쓰는 서울 창구(없으면 무시, infra/aws/school-gateway/README.md)
+EnvironmentFile=-/etc/skku-notice/school-gateway.env
 RuntimeDirectory=skku-notice
 RuntimeDirectoryMode=0755
+# 학교 쉼·창구 하루 사용량 상태 파일
+StateDirectory=skku-notice
 ExecStart=/usr/bin/flock -n /run/skku-notice/crawl.lock /opt/skku-notice-platform/.venv/bin/python -m skku_notice.scheduled_collection
 TimeoutStartSec=1200
 NoNewPrivileges=true

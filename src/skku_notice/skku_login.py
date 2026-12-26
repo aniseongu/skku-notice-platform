@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from skku_notice import school_rest
+from skku_notice import school_gateway, school_rest
 from skku_notice.fetch import (
     BlockedError,
     FetchError,
@@ -92,7 +92,8 @@ class Session:
                  timeout: float = 20.0) -> None:
         self._pending_clear = False
         self._client = httpx.Client(headers={"User-Agent": user_agent, "Accept-Language": "ko"}, timeout=httpx.Timeout(timeout, connect=school_rest.CONNECT_TIMEOUT),
-                                    follow_redirects=False, transport=transport)
+                                    follow_redirects=False,
+                                    transport=transport or school_gateway.session_transport())
 
     def close(self) -> None:
         self._client.close()

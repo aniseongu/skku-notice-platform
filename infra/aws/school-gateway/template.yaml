@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: 학교(*.skku.edu) 창구와 무료 한도 자동 정지. 서울 리전, Function URL(AWS_IAM).
+
+Parameters:
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: 정지·경보 메일을 받을 주소(저장소에는 적지 않는다). 비우면 메일 없음.
+  MaxMonthlyCalls:
+    Type: Number
+    Default: 500000       # 무료 100만 건의 50%
+  MaxMonthlyGbSeconds:
+    Type: Number
+    Default: 200000       # 무료 40만 GB-초의 50%
+  DailyCallAlarm:
+    Type: Number
+    Default: 12000        # 서버의 하루 상한과 같게
+  HourlyCallAlarm:
+    Type: Number
+    Default: 2000
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  GatewayLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}
+      RetentionInDays: 7
+
+  GatewayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.handler
+      Runtime: python3.13
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 45   # 연결 6초 3번 + 지터 + 읽기 18초 + DNS
+      LoggingConfig:
+        LogGroup: !Ref GatewayLogs
+      FunctionUrlConfig:
+        AuthType: AWS_IAM
+
+  # 경보·예산 알림이 들어오는 곳: 정지 함수와 메일이 받는다.
+  TripTopic:
+    Type: AWS::SNS::Topic
+
+  TripTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref TripTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: [budgets.amazonaws.com, cloudwatch.amazonaws.com]
+            Action: sns:Publish
+            Resource: !Ref TripTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  # 정지 함수가 결과를 알리는 곳(TripTopic에 보내면 자기 자신을 다시 부른다).
+  NoticeTopic:
+    Type: AWS::SNS::Topic
+
+  TripEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref TripTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  NoticeEmail:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref NoticeTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  StopperLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-stopper
+      RetentionInDays: 7
+
+  StopperFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: stopper/
+      Handler: index.lambda_handler
+      Runtime: python3.13
+      Architectures: [arm64]
+      MemorySize: 128
+      Timeout: 30
+      LoggingConfig:
+        LogGroup: !Ref StopperLogs
+      Environment:
+        Variables:
+          GATEWAY_FUNCTION: !Ref GatewayFunction
+          NOTICE_TOPIC: !Ref NoticeTopic
+          MEMORY_GB: "0.25"
+          MAX_CALLS: !Ref MaxMonthlyCalls
+          MAX_GB_SECONDS: !Ref MaxMonthlyGbSeconds
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action: [lambda:PutFunctionConcurrency, lambda:GetFunctionConcurrency]
+              Resource: !GetAtt GatewayFunction.Arn
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref NoticeTopic
+            - Effect: Allow
+              Action: cloudwatch:GetMetricStatistics
+              Resource: "*"
+      Events:
+        Hourly:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 hour)
+        Tripped:
+          Type: SNS
+          Properties:
+            Topic: !Ref TripTopic
+
+  DailyCallsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 학교 창구 24시간 호출 수 초과(창구를 멈춘다)
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{Name: FunctionName, Value: !Ref GatewayFunction}]
+      Statistic: Sum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: !Ref DailyCallAlarm
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TripTopic]
+
+  HourlySpikeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: 학교 창구 한 시간 호출 급증(창구를 멈춘다)
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{Name: FunctionName, Value: !Ref GatewayFunction}]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: !Ref HourlyCallAlarm
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref TripTopic]
+
+  CallerUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: invoke-school-gateway-url-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunctionUrl
+                Resource: !GetAtt GatewayFunction.Arn
+                Condition:
+                  StringEquals:
+                    lambda:FunctionUrlAuthType: AWS_IAM
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt GatewayFunction.Arn
+                Condition:
+                  Bool:
+                    lambda:InvokedViaFunctionUrl: "true"
+
+Outputs:
+  GatewayUrl:
+    Value: !GetAtt GatewayFunctionUrl.FunctionUrl
+  CallerUserName:
+    Value: !Ref CallerUser
+  TripTopicArn:
+    Value: !Ref TripTopic
+  GatewayFunctionName:
+    Value: !Ref GatewayFunction
