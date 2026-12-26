@@ -8,6 +8,7 @@ botocore 대신 hmac으로 서명한다: 수집·OCR venv에 boto3 계열이 없
 하루 호출 상한(SCHOOL_GATEWAY_DAILY_LIMIT)을 상태 파일에 세어 수집·OCR이 함께 지킨다.
 """
 
+import atexit
 import base64
 import fcntl
 import hashlib
@@ -47,7 +48,10 @@ FORWARD_HEADERS = ("user-agent", "accept", "accept-language", "range", "if-match
 _down: set[str] = set()
 _failures = 0
 _spent = 0.0
-_memory: tuple[str, int] = ("", 0)
+_pending = 0          # 파일에 아직 더하지 않은 수
+_pending_day = ""
+# 요청마다 쓰지 않고 이만큼 모아 쓴다(프로세스가 죽으면 이보다 적게 덜 세어진다).
+FLUSH_EVERY = 20
 _limit_warned = False
 
 
@@ -56,7 +60,7 @@ class TooLarge(httpx.ReadError):
 
 
 # 풀린 뒤 크기 상한(작게 압축한 큰 본문으로 1GB 서버의 메모리를 채우지 못하게).
-MAX_DECODED = 16 * 1024 * 1024
+MAX_DECODED = 12 * 1024 * 1024
 CRAWLED_DOMAINS = ("skku.edu", "skkumed.ac.kr", "aibootcamp-skku.co.kr", "skkustartup.kr",
                    "linkareer.com", "jasoseol.com")
 
@@ -87,9 +91,11 @@ def bounded(response: httpx.Response) -> httpx.Response:
         raise TooLarge("broken compressed body") from exc
     finally:
         response.stream.close()
-    headers = [(k, v) for k, v in response.headers.multi_items()
-               if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")]
-    return httpx.Response(response.status_code, headers=headers, stream=httpx.ByteStream(bytes(data)),
+    headers = [(k, v) for k, v in response.headers.raw
+               if k.lower() not in (b"content-encoding", b"content-length", b"transfer-encoding")]
+    content = bytes(data)
+    data.clear()
+    return httpx.Response(response.status_code, headers=headers, stream=httpx.ByteStream(content),
                           extensions=response.extensions)
 
 
@@ -110,9 +116,10 @@ httpx.HTTPTransport.handle_request = _bounded_send
 
 
 def reset() -> None:
-    global _failures, _spent, _memory, _limit_warned
+    global _failures, _spent, _limit_warned
+    flush()
     _down.clear()
-    _failures, _spent, _memory, _limit_warned = 0, 0.0, ("", 0), False
+    _failures, _spent, _limit_warned = 0, 0.0, False
 
 
 def _settings() -> tuple[str, str, str, str | None] | None:
@@ -135,16 +142,38 @@ def daily_limit() -> int:
         return DAILY_LIMIT
 
 
-def _used(today: str) -> int:
-    """오늘(UTC) 보낸 수. 파일을 못 읽으면 이 실행에서 센 수만 쓴다."""
-    count = _memory[1] if _memory[0] == today else 0
+def _saved(day: str) -> int:
     try:
         data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        if data["day"] == today:
-            count = max(count, int(data["count"]))
+        return int(data["count"]) if data["day"] == day else 0
     except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return count
+        return 0
+
+
+def _used(today: str) -> int:
+    """오늘(UTC) 보낸 수."""
+    return _saved(today) + (_pending if _pending_day == today else 0)
+
+
+def flush() -> None:
+    """모아 둔 수를 파일에 더한다. 못 쓰면 메모리에 남겨 이 실행의 상한 계산에 쓴다."""
+    global _pending
+    if not _pending:
+        return
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with STATE_PATH.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            tmp = STATE_PATH.with_suffix(".tmp")
+            count = _saved(_pending_day) + _pending
+            tmp.write_text(json.dumps({"day": _pending_day, "count": count}), encoding="utf-8")
+            tmp.replace(STATE_PATH)
+        _pending = 0
+    except OSError:
+        LOGGER.warning("학교 창구 사용량을 저장하지 못했어요")
+
+
+atexit.register(flush)
 
 
 def _under_limit() -> bool:
@@ -159,23 +188,17 @@ def _under_limit() -> bool:
 
 def _take() -> bool:
     """보내기 전에 한 건을 센다. 상한이면 False."""
-    global _memory
+    global _pending, _pending_day
     today = datetime.now(UTC).date().isoformat()
-    try:
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with STATE_PATH.with_suffix(".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if not _under_limit():
-                return False
-            _memory = (today, _used(today) + 1)
-            tmp = STATE_PATH.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"day": today, "count": _memory[1]}), encoding="utf-8")
-            tmp.replace(STATE_PATH)
-    except OSError:
-        if not _under_limit():
-            return False
-        _memory = (today, _used(today) + 1)
-        LOGGER.warning("학교 창구 사용량을 저장하지 못했어요")
+    if not _under_limit():
+        flush()
+        return False
+    if _pending_day != today:
+        flush()
+        _pending, _pending_day = 0, today
+    _pending += 1
+    if _pending >= FLUSH_EVERY:
+        flush()
     return True
 
 
@@ -216,6 +239,15 @@ def usable(url: str) -> bool:
 def direct_dead() -> bool:
     """이번 실행에서 학교에 직접 연결이 안 된다고 본 상태(창구를 쓸 수 있을 때만 True)."""
     return enabled() and len(_down) >= DIRECT_DEAD_HOSTS
+
+
+def stranded() -> bool:
+    """직접 연결이 안 되는데 창구도 꺼졌다(시간·상한·고장). 학교 요청은 기다리지 않고 건너뛴다."""
+    return _settings() is not None and len(_down) >= DIRECT_DEAD_HOSTS and not enabled()
+
+
+def configured() -> bool:
+    return _settings() is not None
 
 
 def skip_direct(url: str) -> bool:
@@ -292,8 +324,10 @@ def call(method: str, url: str, headers: dict[str, str],
                 reason = str(data["error"])[:20]
             else:
                 status = int(data["status"])
-                raw = base64.b64decode(data["body"], validate=True)
-                pairs = [(str(k), str(v)) for k, v in data["headers"]]
+                raw = base64.b64decode(data.pop("body"), validate=True)
+                del reply   # JSON 원문과 base64 문자열을 더 들고 있지 않는다
+                # Lambda(http.client)는 헤더를 latin-1로 읽는다. 바이트로 되돌려 넘긴다.
+                pairs = [(str(k).encode("latin-1"), str(v).encode("latin-1")) for k, v in data["headers"]]
                 if method == "HEAD":
                     raw = b""
                 result = httpx.Response(status, headers=pairs, stream=httpx.ByteStream(raw))

@@ -5,6 +5,7 @@ import importlib.util
 import json
 import socket
 import ssl
+import tracemalloc
 import zlib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from skku_notice import board_probe, fetch, school_gateway, school_rest, skku_login
+from skku_notice import board_probe, fetch, ocr_collection, school_gateway, school_rest, skku_login
+from skku_notice import scheduled_collection as job
 
 URL = "https://cse.skku.edu/notice.do?mode=list"
 OTHER = "https://sw.skku.edu/notice.do"
@@ -27,6 +29,7 @@ spec.loader.exec_module(app)
 @pytest.fixture(autouse=True)
 def clean(monkeypatch, tmp_path):
     monkeypatch.setattr(school_gateway, "STATE_PATH", tmp_path / "gateway.json")
+    monkeypatch.setattr(school_gateway, "_pending", 0)
     for name in ("SCHOOL_GATEWAY_URL", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     school_rest.reset()
@@ -476,3 +479,95 @@ def test_gateway_reply_is_bounded_after_decoding(monkeypatch, configured):
         school_gateway.note_direct_failure(f"https://{host}/")
     with pytest.raises(board_probe.BoardProbeError, match="too large"):
         board_probe._get("cse.skku.edu", "/notice.do")
+
+
+# --- 반대 검토 ---
+
+def test_non_ascii_response_headers_do_not_break_the_gateway(monkeypatch, configured):
+    name = 'attachment; filename="한글.hwp"'.encode().decode("latin-1")   # Lambda가 latin-1로 읽은 값
+    Net(monkeypatch, reply={"status": 200, "body": b"x", "headers": [["Content-Disposition", name]]})
+    response = school_gateway.call("GET", URL, {})
+    assert response.headers.raw[0][1] == name.encode("latin-1") and school_gateway.enabled()
+
+
+def test_stranded_school_fails_fast_when_gateway_is_off(monkeypatch, configured):
+    net = Net(monkeypatch)
+    for url in (URL, OTHER):
+        school_gateway.note_direct_failure(url)
+    monkeypatch.setenv("SCHOOL_GATEWAY_DAILY_LIMIT", "0")
+    with pytest.raises(fetch.RestingError):
+        get("https://math.skku.edu/notice.do")
+    with pytest.raises(fetch.FetchError):
+        fetch.fetch_detail("https://math.skku.edu/v.do", "agent", 2)
+    assert net.direct == [] and net.calls == []
+    assert school_rest.SCHOOL_WIDE in school_rest.resting_hosts()
+    assert not school_rest.resting("https://linkareer.com/")
+
+
+def test_start_order_rotates_only_when_gateway_is_configured(monkeypatch):
+    sources = list(range(40))
+    now = datetime(2026, 12, 26, 12, tzinfo=UTC)
+    assert job.rotated(sources, now) == sources
+    monkeypatch.setenv("SCHOOL_GATEWAY_URL", GATEWAY)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "a")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "b")
+    later = now.replace(minute=30)
+    assert sorted(job.rotated(sources, now)) == sources
+    assert job.rotated(sources, now) != job.rotated(sources, later)
+
+
+def test_too_large_for_gateway_waits_without_failure(monkeypatch):
+    writes = []
+
+    class Store:
+        def __getattr__(self, name):
+            return lambda *a, **k: writes.append(name)
+
+        def candidate(self, *_, **__):
+            return {"notice_id": "cse-notice/1", "image_url": "https://cse.skku.edu/a.png",
+                    "status": "pending", "last_attempt_at": None}
+
+        def current_image(self, *_):
+            return True
+
+    def too_large(*_, failure, **__):
+        failure.append("gateway-too-large")
+
+    monkeypatch.setattr(ocr_collection, "fetch_image", too_large)
+    monkeypatch.setattr(ocr_collection, "allowed_image_url", lambda *_, **__: True)
+    monkeypatch.setattr(ocr_collection, "image_resting", lambda _: False)
+    stats = {"fetch_attempted": 0, "fetch_failed": 0}
+    result = ocr_collection.run_one(Store(), "agent", datetime(2026, 12, 26, tzinfo=UTC), discover=False,
+                                    fetch_stats=stats)
+    assert result == "postponed" and stats == {"fetch_attempted": 0, "fetch_failed": 0}
+    assert not {"mark", "skip_permanently", "defer_attempt"} & set(writes)
+
+
+def test_usage_file_is_written_in_batches(monkeypatch, configured):
+    Net(monkeypatch)
+    for _ in range(school_gateway.FLUSH_EVERY - 1):
+        school_gateway.call("GET", URL, {})
+    assert not school_gateway.STATE_PATH.exists()
+    school_gateway.call("GET", URL, {})
+    assert json.loads(school_gateway.STATE_PATH.read_text())["count"] == school_gateway.FLUSH_EVERY
+
+
+@pytest.mark.parametrize("body,encoding", [(b"x" * 4 * 1024 * 1024, ""), (b"0" * 64 * 1024 * 1024, "gzip")])
+def test_peak_memory_is_bounded(monkeypatch, configured, body, encoding):
+    raw = gzip.compress(body) if encoding else body
+    envelope = json.dumps({"status": 200, "headers": [["Content-Encoding", encoding]] if encoding else [],
+                           "body": base64.b64encode(raw).decode()}).encode()
+    del body, raw
+    monkeypatch.setattr(school_gateway, "_post", lambda *_: httpx.Response(200, content=bytes(envelope)))
+    tracemalloc.start()
+    try:
+        if encoding:
+            with pytest.raises(school_gateway.TooLarge):
+                school_gateway.call("GET", URL, {})
+        else:
+            assert len(school_gateway.call("GET", URL, {}).read()) == 4 * 1024 * 1024
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    print(f"peak={peak / 1024 / 1024:.1f}MiB")
+    assert peak < 32 * 1024 * 1024
