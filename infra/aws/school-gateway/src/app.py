@@ -36,6 +36,14 @@ READ_DEADLINE = 18
 TOTAL_DEADLINE = 43
 REUSE_TIMEOUT = 6   # 남겨 둔 연결이 조용히 끊겼으면 여기서 포기하고 새로 연결한다
 POOL_SIZE = 4
+# 새 실행 환경에서는 학교까지의 첫 연결이 1분 가까이 안 되기도 한다(2026-12-26 실측 약 56초, 그 뒤 즉시).
+COLD_TIMEOUT = 3
+COLD_PAUSE = (0.1, 0.3)
+COLD_BUDGET = 60
+COLD_TOTAL = 82          # 첫 연결 60초 + 읽기 18초 + 여유. 함수 제한 90초보다 짧게
+COLD_COOLDOWN = 300      # 60초를 다 쓰고도 안 된 IP는 이만큼 짧게만 시도한다
+_reached: set[str] = set()                # 이 실행 환경에서 연결에 성공한 IP
+_cold_failed: dict[str, float] = {}
 REQUEST_HEADERS = frozenset({
     "user-agent", "accept", "accept-language", "range",
     "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range",
@@ -130,22 +138,36 @@ def _keep(address: str, connection: http.client.HTTPConnection) -> None:
     _pool[address] = connection
 
 
+def _cold(address: str) -> bool:
+    failed = _cold_failed.get(address)
+    return address not in _reached and (failed is None or time.monotonic() - failed >= COLD_COOLDOWN)
+
+
 def _connect(host: str, address: str, deadline: float) -> http.client.HTTPSConnection:
-    for attempt in range(CONNECT_ATTEMPTS):
-        left = deadline - time.monotonic()
+    cold = _cold(address)
+    until = min(deadline, time.monotonic() + COLD_BUDGET) if cold else deadline
+    attempt = 0
+    while True:
+        left = until - time.monotonic()
         if left <= 0:
-            raise Refused("connect")
-        connection = _Connection(host, address, min(CONNECT_TIMEOUT, left))
+            break
+        connection = _Connection(host, address, min(COLD_TIMEOUT if cold else CONNECT_TIMEOUT, left))
         try:
             connection.connect()
+            _reached.add(address)
+            _cold_failed.pop(address, None)
             return connection
         except ssl.SSLCertVerificationError as exc:
             raise Refused("tls") from exc
-        except OSError as exc:
+        except OSError:
             connection.close()
-            if attempt == CONNECT_ATTEMPTS - 1:
-                raise Refused("connect") from exc
-            time.sleep(random.uniform(*CONNECT_PAUSE))
+            attempt += 1
+            if not cold and attempt == CONNECT_ATTEMPTS:
+                break
+            time.sleep(random.uniform(*(COLD_PAUSE if cold else CONNECT_PAUSE)))
+    if cold:
+        _cold_failed[address] = time.monotonic()
+    raise Refused("connect")
 
 
 def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) -> dict:
@@ -168,8 +190,8 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
         if (isinstance(name, str) and name.lower() in REQUEST_HEADERS
                 and isinstance(value, str) and re.fullmatch(r"[\x20-\x7e]{0,8192}", value)):
             sent[name] = value
-    total = time.monotonic() + TOTAL_DEADLINE
     address = _address(host)   # 재사용할 때도 요청마다 풀어 공인 IP인지 본다
+    total = time.monotonic() + (COLD_TOTAL if _cold(address) else TOTAL_DEADLINE)
     if method != "POST":
         connection = _pool.pop(address, None)
         if connection is not None:
