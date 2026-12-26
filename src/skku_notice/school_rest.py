@@ -39,6 +39,7 @@ EXEMPT_HOSTS = frozenset({"tollgate.skku.edu"})
 _run_blocked: set[str] = set()
 _timeouts: dict[str, int] = {}
 _school_timeouts: set[str] = set()
+_unavailable: set[str] = set()
 
 
 def reset() -> None:
@@ -46,6 +47,7 @@ def reset() -> None:
     _run_blocked.clear()
     _timeouts.clear()
     _school_timeouts.clear()
+    _unavailable.clear()
     school_gateway.reset()
 
 
@@ -125,6 +127,8 @@ def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
     _timeouts.pop(host, None)
     if _school_wide(host):
         _school_timeouts.clear()
+        if status < 500:
+            _unavailable.clear()
     if status != 429:
         return False
     seconds = _retry_after(retry_after)
@@ -140,6 +144,21 @@ def note_list_forbidden(url: str) -> bool:
         return False
     LOGGER.warning("학교 서버 거절: %s HTTP 403, %d초 쉬어요", host, REFUSED_SECONDS)
     _rest(host, REFUSED_SECONDS)
+    return True
+
+
+def note_list_unavailable(url: str) -> bool:
+    """게시판 목록이 503이면 부른다. 서로 다른 목록이 연달아 503이면 학교가 거절하는 것이라
+    *.skku.edu 전체를 쉰다(2026-12-26 창구 요청 127건이 모두 503). 쉬기 시작했으면 True."""
+    host = _guarded_host(url)
+    if host is None or not _school_wide(host):
+        return False
+    _unavailable.add(url)
+    if len(_unavailable) < SCHOOL_STREAK:
+        return False
+    LOGGER.warning("학교 서버 거절: 게시판 %d곳이 HTTP 503, %s 전체를 %d초 쉬어요",
+                   len(_unavailable), SCHOOL_WIDE, REFUSED_SECONDS)
+    _rest(SCHOOL_WIDE, REFUSED_SECONDS)
     return True
 
 

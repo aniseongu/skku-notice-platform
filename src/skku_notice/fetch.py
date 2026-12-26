@@ -190,6 +190,8 @@ def _fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bo
         except BlockedError as exc:
             if board and exc.status == 403:
                 school_rest.note_list_forbidden(url)
+            elif board and exc.status == 503:
+                school_rest.note_list_unavailable(url)
             raise
         except FetchError as exc:
             # 로그인 서버가 아니라 게시판 자체에 연결이 안 된 경우만 센다.
@@ -220,6 +222,8 @@ def _fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bo
                     url, response.status_code, response.headers.get("Retry-After"))
                 if board and response.status_code == 403:
                     refused = school_rest.note_list_forbidden(url)
+                elif board and response.status_code == 503:
+                    refused = school_rest.note_list_unavailable(url)
                 if refused:
                     raise BlockedError(f"{url}: HTTP {response.status_code}")
                 if response.status_code == 200:
