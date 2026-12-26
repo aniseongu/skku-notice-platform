@@ -16,7 +16,7 @@ from urllib.robotparser import RobotFileParser
 
 from selectolax.lexbor import LexborHTMLParser
 
-from skku_notice import school_rest
+from skku_notice import school_gateway, school_rest
 from skku_notice.fetch import _check_rest
 from skku_notice.model import Notice
 from skku_notice.parse import ParseError, parse_detail, parse_list
@@ -79,8 +79,18 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
     url = f"https://{host}{target}"
     _check_rest(url)
     address = _public_addresses(host)[0]
+    if school_gateway.usable(url) and school_gateway.skip_direct(url):
+        return _via_gateway(url, limit=limit, image=image)
     try:
-        with socket.create_connection((address, 443), timeout=10) as raw:
+        try:
+            raw = socket.create_connection((address, 443), timeout=10)
+        except OSError:
+            if not school_gateway.usable(url):
+                raise
+            school_gateway.note_direct_failure(url)
+            return _via_gateway(url, limit=limit, image=image)
+        school_gateway.note_direct_success(url)
+        with raw:
             with ssl.create_default_context().wrap_socket(raw, server_hostname=host) as conn:
                 conn.settimeout(10)
                 conn.sendall(f"GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {AGENT}\r\n"
@@ -88,17 +98,34 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
                              "Connection: close\r\n\r\n".encode("ascii"))
                 response = http.client.HTTPResponse(conn)
                 response.begin()
-                school_rest.note_status(url, response.status, response.getheader("Retry-After"))
-                if response.status != 200:
-                    raise BoardProbeError("page unavailable", http_status=response.status)
-                if image and not response.getheader("Content-Type", "").lower().startswith("image/"):
-                    raise BoardProbeError("not an image")
-                body = response.read(limit + 1)
-                if len(body) > limit:
-                    raise BoardProbeError("page too large")
-                return body
+                return _checked_body(url, response.status, response.getheader, response.read,
+                                     limit=limit, image=image)
     except (OSError, ssl.SSLError, http.client.HTTPException, UnicodeError) as exc:
         raise BoardProbeError("page unavailable") from exc
+
+
+def _checked_body(url: str, status: int, header, read, *, limit: int, image: bool) -> bytes:
+    school_rest.note_status(url, status, header("Retry-After"))
+    if status != 200:
+        raise BoardProbeError("page unavailable", http_status=status)
+    if image and not (header("Content-Type") or "").lower().startswith("image/"):
+        raise BoardProbeError("not an image")
+    body = read(limit + 1)
+    if len(body) > limit:
+        raise BoardProbeError("page too large")
+    return body
+
+
+def _via_gateway(url: str, *, limit: int, image: bool) -> bytes:
+    try:
+        response = school_gateway.call("GET", url, {"user-agent": AGENT, "accept": "text/html,text/plain"})
+    except school_gateway.TooLarge as exc:
+        raise BoardProbeError("page too large") from exc
+    if response is None:
+        raise BoardProbeError("page unavailable")
+    data = response.read()
+    return _checked_body(url, response.status_code, response.headers.get, lambda size: data[:size],
+                         limit=limit, image=image)
 
 
 def _get(host: str, target: str, *, limit: int = MAX_BODY) -> str:

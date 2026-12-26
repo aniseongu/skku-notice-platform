@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from skku_notice import aibootcamp, med, pharm, school_rest, startup, tollgate
+from skku_notice import aibootcamp, med, pharm, school_gateway, school_rest, startup, tollgate
 from skku_notice.board_probe import BoardProbeError, fetch_shared_image
 from skku_notice.fetch import (
     EXTERNAL_IMAGE_HOSTS,
@@ -476,6 +476,12 @@ def run_one(
         if fetch_stats is not None:
             fetch_stats["fetch_failed" if failed else "fetch_attempted"] += 1
 
+    def postpone() -> str:
+        # 창구로는 못 받는 크기다. 실패로 적지 않고(이번 시도 시각만 남음) 직접 연결이 되면 읽는다.
+        if fetch_stats is not None:
+            fetch_stats["fetch_attempted"] -= 1
+        return "postponed"
+
     try:
         if discover:
             store.discover(deadline=deadline)
@@ -510,7 +516,9 @@ def run_one(
         count_fetch()
         try:
             image_data = fetch_shared_image(image_url)
-        except (BoardProbeError, FetchError):
+        except (BoardProbeError, FetchError) as exc:
+            if isinstance(exc.__cause__, school_gateway.TooLarge):
+                return postpone()
             image_data = None
     elif (embedded := tollgate.embedded_hash(urlsplit(image_url))) is not None:
         # 본문에 data: 주소로 붙은 그림: 원문 쪽을 다시 읽어 내용 해시가 같은 그림을 꺼낸다.
@@ -533,6 +541,8 @@ def run_one(
         image_data = image.data if image else None
         if image is None:
             reason = reasons[0] if reasons else "error"
+            if reason == "gateway-too-large":
+                return postpone()
             if reason in PERMANENT_FETCH_FAILURES:
                 store.skip_permanently(notice_id, image_url, was_ready=was_ready)
                 log_permanent(url_digest, f"fetch {reason}")
@@ -620,7 +630,7 @@ def run_batch(store: OCRStore, user_agent: str, now: datetime, *, limit: int = 5
                          first_in_run=index == 0, fetch_stats=counts)
         if result == "idle":
             break
-        counts[result] += 1
+        counts[result] = counts.get(result, 0) + 1
         if result == "deferred":
             break
     return counts

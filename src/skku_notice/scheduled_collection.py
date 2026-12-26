@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 import yaml
 
-from skku_notice import aibootcamp, club_blog, school_rest, startup
+from skku_notice import aibootcamp, club_blog, school_gateway, school_rest, startup
 from skku_notice import clubs as club_directory
 from skku_notice.board_probe import BoardProbeError, fetch_shared_page, probe_board
 from skku_notice.club_media import cleanup_club_media
@@ -679,6 +679,15 @@ class BoardHealth:
         )
 
 
+def rotated(sources: list, now: datetime) -> list:
+    """창구를 쓰는 서버는 실행마다 시작 게시판을 돌려, 시간이 모자라도 같은 게시판이 계속 밀리지 않게 한다."""
+    if not sources or not school_gateway.configured():
+        return sources
+    step = 17 if len(sources) % 17 else 1   # 게시판 수가 17의 배수면 17칸씩은 제자리다
+    start = int(now.timestamp() // 1800) * step % len(sources)
+    return sources[start:] + sources[:start]
+
+
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
@@ -703,7 +712,7 @@ def run_collection(
             time.sleep(max(0, gap - (time.monotonic() - last_request)))
         last_request = time.monotonic()
 
-    for source in sources:
+    for source in rotated(sources, now):
         if getattr(store, "restricted", False):
             break   # 402 뒤에는 학교 사이트도 더 읽지 않고 멈춘다
         health = board_health[source["id"]]
@@ -713,7 +722,9 @@ def run_collection(
                 last = _when((store.source(source["id"]) or {}).get("last_success_at"))
                 if last is not None and timedelta(0) <= now - last < EXTERNAL_INTERVAL:
                     continue
-            if school_rest.resting(source["url"]):
+            with school_gateway.board_list():
+                resting = school_rest.resting(source["url"])
+            if resting:
                 raise RestingError(source["id"])   # 요청 간격을 기다리지 않고 건너뛴다
             pace()
             if source.get("shared"):
