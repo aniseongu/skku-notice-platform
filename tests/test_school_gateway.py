@@ -275,6 +275,9 @@ def invoke(url, method="GET", headers=None, body=None):
 def public(monkeypatch):
     monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("115.145.129.1", 443))])
     monkeypatch.setattr(app.time, "sleep", lambda _: None)
+    monkeypatch.setattr(app, "_pool", {})
+    monkeypatch.setattr(app, "_reached", set())
+    monkeypatch.setattr(app, "_cold_failed", {})
 
 
 @pytest.mark.parametrize("url", [
@@ -295,16 +298,17 @@ def test_lambda_rejects_other_posts_and_private_addresses(public, monkeypatch):
     assert invoke(URL) == {"error": "private"}
 
 
-def test_lambda_connects_three_times_and_logs_no_query(public, monkeypatch, capsys):
+def test_lambda_connects_four_times_and_logs_no_query(public, monkeypatch, capsys):
     attempts = []
 
     def refuse(*_, **kwargs):
         attempts.append(kwargs["timeout"])
         raise TimeoutError
 
+    app._reached.add("115.145.129.1")   # 붙어 본 적 있는 실행 환경
     monkeypatch.setattr(app.socket, "create_connection", refuse)
     assert invoke("https://cse.skku.edu/x?token=abc") == {"error": "connect"}
-    assert attempts == [6, 6, 6]
+    assert attempts == [6, 6, 6, 6]
     out = capsys.readouterr().out
     assert "host=cse.skku.edu" in out and "token" not in out
 
@@ -325,7 +329,7 @@ def serve(monkeypatch, raw: bytes):
     ours, theirs = socket.socketpair()
     theirs.sendall(raw)
     theirs.shutdown(socket.SHUT_WR)
-    monkeypatch.setattr(app, "_connect", lambda host, address: connection)
+    monkeypatch.setattr(app, "_connect", lambda *_: connection)
     connection = app.http.client.HTTPConnection("cse.skku.edu")
     connection.sock = ours
     return theirs
@@ -662,3 +666,191 @@ def test_rotation_moves_for_any_board_count(configured, size):
     sources = list(range(size))
     now = datetime(2026, 12, 26, 12, tzinfo=UTC)
     assert job.rotated(sources, now) != job.rotated(sources, now.replace(minute=30))
+
+
+# --- Lambda 연결 재사용 ---
+
+OK = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+
+class School:
+    """새 연결마다 소켓 한 쌍을 만들고 준비해 둔 답을 넣는다."""
+
+    def __init__(self, monkeypatch, *first, names=("*.skku.edu", "skku.edu")):
+        self.peers, self.replies = [], list(first)
+        monkeypatch.setattr(app, "_connect", self.connect)
+        monkeypatch.setattr(app, "_names", lambda _: names)
+
+    def connect(self, host, *_):
+        ours, theirs = socket.socketpair()
+        theirs.sendall(self.replies.pop(0))
+        self.peers.append(theirs)
+        connection = app.http.client.HTTPConnection(host)
+        connection.sock = ours
+        return connection
+
+    def sent(self, index):
+        return self.peers[index].recv(65536)
+
+
+def test_reuses_one_connection_across_hosts_without_leaking_headers(public, monkeypatch):
+    school = School(monkeypatch, OK)
+    assert invoke(URL, headers={"Cookie": "a=secret"})["status"] == 200
+    assert b"Cookie: a=secret" in school.sent(0)
+    school.peers[0].sendall(b"HTTP/1.1 302 Found\r\nLocation: https://evil.com/\r\nContent-Length: 0\r\n\r\n")
+    assert invoke("https://sw.skku.edu/b")["status"] == 302
+    sent = school.sent(0)
+    assert len(school.peers) == 1 and b"Host: sw.skku.edu\r\n" in sent
+    assert b"secret" not in sent and sent.count(b"GET ") == 1
+
+
+def test_certificate_must_cover_the_host(public, monkeypatch):
+    assert app._covers(("*.skku.edu",), "cse.skku.edu")
+    assert not app._covers(("*.skku.edu",), "a.cse.skku.edu") and not app._covers(("*.skku.edu",), "skku.edu")
+    school = School(monkeypatch, OK, OK, names=("cse.skku.edu",))
+    invoke(URL)
+    invoke("https://sw.skku.edu/b")
+    assert len(school.peers) == 2
+
+
+def test_address_is_checked_and_matched_on_every_request(public, monkeypatch):
+    school = School(monkeypatch, OK, OK)
+    invoke(URL)
+    monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("10.0.0.1", 443))])
+    assert invoke(URL) == {"error": "private"}
+    monkeypatch.setattr(app.socket, "getaddrinfo", lambda *_, **__: [(2, 1, 6, "", ("115.145.129.2", 443))])
+    assert invoke(URL)["status"] == 200 and len(school.peers) == 2
+
+
+@pytest.mark.parametrize("first", [
+    b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok",
+    b"HTTP/1.1 200 OK\r\nContent-Length: 9000000\r\n\r\n",
+    b"not http\r\n\r\n",
+])
+def test_unfinished_or_closing_connections_are_not_kept(public, monkeypatch, first):
+    School(monkeypatch, first)
+    invoke(URL)
+    assert app._pool == {}
+
+
+@pytest.mark.parametrize("second", [None, b"HTTP/1.1 421 Misdirected\r\nContent-Length: 0\r\n\r\n"])
+def test_dead_or_misdirected_reused_connection_retries_once_on_a_new_one(public, monkeypatch, second):
+    school = School(monkeypatch, OK, OK)
+    invoke(URL)
+    if second:
+        school.peers[0].sendall(second)
+    else:
+        school.peers[0].close()
+    assert invoke("https://sw.skku.edu/b")["status"] == 200 and len(school.peers) == 2
+
+
+def test_post_uses_a_new_connection_and_is_never_sent_twice(public, monkeypatch):
+    school = School(monkeypatch, OK, b"broken\r\n\r\n")
+    invoke(URL)
+    result = invoke("https://login.skku.edu/loginAction", "POST", body=b"pw")
+    assert result == {"error": "read"} and len(school.peers) == 2
+    assert school.sent(1).count(b"POST ") == 1 and b"POST " not in school.sent(0)
+
+
+def test_no_school_wide_rest_while_gateway_is_usable(monkeypatch, configured):
+    with school_gateway.board_list():
+        for name in ("a", "b", "c", "d"):
+            school_rest.note_connect_timeout(f"https://{name}.skku.edu/")
+    assert school_rest.SCHOOL_WIDE not in school_rest.resting_hosts()
+
+
+def stubborn(monkeypatch, opens_after=None):
+    """연결이 시간 초과되는 학교. opens_after초(가짜 시계)부터는 붙는다."""
+    clock, attempts = [1000.0], []
+    monkeypatch.setattr(app.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(app.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+
+    def connect(self):
+        attempts.append(self.timeout)
+        if opens_after is not None and clock[0] >= 1000.0 + opens_after:
+            return
+        clock[0] += self.timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(app._Connection, "connect", connect)
+    return clock, attempts
+
+
+def test_cold_lambda_keeps_connecting_until_the_school_answers(public, monkeypatch):
+    clock, attempts = stubborn(monkeypatch, opens_after=56)
+    app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.COLD_TOTAL)
+    assert max(attempts) == 3 and len(attempts) > 15 and clock[0] - 1000 < 61
+    assert app._reached == {"115.145.129.1"}
+
+
+def test_cold_budget_is_spent_once_and_warm_keeps_four_times_six(public, monkeypatch):
+    clock, attempts = stubborn(monkeypatch)
+    with pytest.raises(app.Refused):
+        app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.COLD_TOTAL)
+    assert clock[0] - 1000 <= 60.5 and max(attempts) == 3
+    attempts.clear()
+    with pytest.raises(app.Refused):   # 방금 다 썼다: 짧게
+        app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.TOTAL_DEADLINE)
+    assert attempts == [6, 6, 6, 6]
+    clock[0] += app.COLD_COOLDOWN
+    assert app._cold("115.145.129.1")   # 몇 분 뒤에는 다시 길게
+    app._reached.add("115.145.129.1")
+    assert not app._cold("115.145.129.1")
+
+
+def two_boards(monkeypatch, outcomes):
+    from datetime import UTC, datetime
+
+    from skku_notice import scheduled_collection as job
+    from tests.test_scheduled_collection import MemoryStore
+
+    calls = []
+
+    def listing(url, *_, **__):
+        name = url.rsplit("/", 1)[1]
+        calls.append(name)
+        if outcomes.get(name) and outcomes[name].pop(0):
+            raise fetch.FetchError("x") from httpx.ConnectTimeout("blocked")
+        return "<html></html>"
+
+    monkeypatch.setattr(job, "fetch_list", listing)
+    monkeypatch.setattr(job, "parse_list", lambda *_: [])
+    monkeypatch.setattr(job, "rotated", lambda sources, _: sources)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    boards = [{"id": n, "name": n, "kind": "skku-cms", "url": f"https://{n}.skku.edu/{n}"}
+              for n in ("one", "two")]
+    failures = {}
+    result = job.run_collection({"sources": boards, "user_agent": "a", "timeout_seconds": 2}, MemoryStore(),
+                                datetime(2026, 11, 7, 12, tzinfo=UTC), failures=failures)
+    return calls, result, failures
+
+
+@pytest.mark.parametrize("fails, failed", [([True], 0), ([True, True], 1)])
+def test_unreachable_board_is_tried_once_more_at_the_end(configured, monkeypatch, fails, failed):
+    calls, result, failures = two_boards(monkeypatch, {"one": fails})
+    assert calls == ["one", "two", "one"] and result == (0, failed) and len(failures) == failed
+
+
+def test_no_second_try_without_gateway_or_for_a_resting_host(monkeypatch):
+    calls, result, failures = two_boards(monkeypatch, {"one": [True]})
+    assert calls == ["one", "two"] and result == (0, 1) and failures == {"one": "FetchError"}
+
+
+def test_no_second_try_for_a_resting_host(configured, monkeypatch):
+    monkeypatch.setattr(school_rest, "resting", lambda url: "one" in url and bool(seen.append(1) or seen[1:]))
+    seen = []
+    calls, result, _ = two_boards(monkeypatch, {"one": [True]})
+    assert calls == ["one", "two"] and result == (0, 1)
+
+
+def test_cold_refused_connection_is_not_hammered(public, monkeypatch):
+    clock, attempts = stubborn(monkeypatch)
+
+    def refused(self):
+        attempts.append(self.timeout)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(app._Connection, "connect", refused)
+    with pytest.raises(app.Refused):
+        app._connect("cse.skku.edu", "115.145.129.1", clock[0] + app.COLD_TOTAL)
+    assert len(attempts) <= 21   # 60초에 3초 간격

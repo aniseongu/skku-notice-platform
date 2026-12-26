@@ -39,8 +39,8 @@ DIRECT_DEAD_HOSTS = 2
 # 창구 자체가 연달아 고장이거나 누적 시간이 넘으면 이번 실행에서는 끈다(30분 주기·20분 제한).
 MAX_FAILURES = 3
 TIME_BUDGET = 600.0
-# 창구의 최악(연결 6초 3번 + 읽기 18초, 함수 제한 45초)보다 길게 기다린다.
-CALL_TIMEOUT = httpx.Timeout(50.0, connect=5.0)
+# 창구의 최악(새 실행 환경의 첫 연결 60초 + 읽기 18초, 함수 제한 90초)보다 길게 기다린다.
+CALL_TIMEOUT = httpx.Timeout(100.0, connect=5.0)
 # 창구는 멀쩡하고 학교 쪽이 안 된 것. 창구 고장으로 세지 않는다(school_rest가 학교를 쉰다).
 SCHOOL_ERRORS = frozenset({"connect", "timeout", "read", "truncated", "tls", "private", "url", "method"})
 FORWARD_HEADERS = ("user-agent", "accept", "accept-language", "range", "if-match", "if-none-match",

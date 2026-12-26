@@ -155,7 +155,8 @@ def note_connect_timeout(url: str) -> None:
         LOGGER.warning(
             "학교 서버 연결 시간 초과 %d번: %s, %d초 쉬어요", _timeouts[host], host, TIMEOUT_SECONDS)
         _rest(host, TIMEOUT_SECONDS)
-    if _school_wide(host):
+    # 창구를 쓸 수 있으면 다른 학과까지 쉬게 하지 않는다(연결이 간헐적으로 안 될 뿐이다).
+    if _school_wide(host) and not school_gateway.usable(url):
         _school_timeouts.add(url)
         if len(_school_timeouts) >= SCHOOL_STREAK:
             LOGGER.warning("학교 서버 %d곳이 연달아 연결되지 않아 %s 전체를 %d초 쉬어요",

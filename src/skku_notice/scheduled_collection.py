@@ -688,6 +688,12 @@ def rotated(sources: list, now: datetime) -> list:
     return sources[start:] + sources[:start]
 
 
+def _unreachable(error: Exception) -> bool:
+    if isinstance(error, BoardProbeError):
+        return str(error) == "page unavailable"
+    return isinstance(error.__cause__, (httpx.ConnectTimeout, httpx.ConnectError))
+
+
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
@@ -712,10 +718,24 @@ def run_collection(
             time.sleep(max(0, gap - (time.monotonic() - last_request)))
         last_request = time.monotonic()
 
-    for source in rotated(sources, now):
+    def record(source, exc):
+        nonlocal failed
+        board_health[source["id"]].list_ok = False
+        failed += 1
+        board_failed(failures, source["id"], exc)
+        print(f"{source['id']}: 수집 실패 ({type(exc).__name__})", flush=True)
+
+    queue = [(source, None) for source in rotated(sources, now)]
+    for source, first_error in queue:   # 연결이 안 된 게시판은 끝에 다시 붙는다
         if getattr(store, "restricted", False):
             break   # 402 뒤에는 학교 사이트도 더 읽지 않고 멈춘다
         health = board_health[source["id"]]
+        if first_error is not None:
+            with school_gateway.board_list():
+                again = school_gateway.usable(source["url"]) and not school_rest.resting(source["url"])
+            if not again:
+                record(source, first_error)
+                continue
         try:
             source_details = body_left.get(source["id"])
             if source_details is not None:
@@ -883,10 +903,13 @@ def run_collection(
                 rested.append(source["id"])
             print(f"{source['id']}: 쉬는 중이라 요청하지 않아요", flush=True)
         except (FetchError, ParseError, StoreError, KeyError, TypeError, ValueError) as exc:
-            health.list_ok = False
-            failed += 1
-            board_failed(failures, source["id"], exc)
-            print(f"{source['id']}: 수집 실패 ({type(exc).__name__})", flush=True)
+            # 창구를 쓸 수 있으면 연결 실패는 이번 실행 끝에 한 번 더 본다.
+            if first_error is None and not health.list_ok and _unreachable(exc):
+                with school_gateway.board_list():
+                    if school_gateway.usable(source["url"]):
+                        queue.append((source, exc))
+                        continue
+            record(source, exc)
     try:
         rechecked = run_recheck(
             sources, store, settings, now, body_left, board_health=board_health, failures=recheck_failures,

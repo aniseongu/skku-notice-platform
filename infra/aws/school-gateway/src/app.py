@@ -29,9 +29,21 @@ BOARD_POST_PATH = r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_]*[Pp]roc\.do"
 # 학교 서버는 연결이 간헐적으로 안 된다(서울 실측: 81곳 중 1회차 23곳 시간 초과, 2회차 0곳).
 # urllib3 Retry(connect=2, backoff_jitter)처럼 연결 단계만 지터를 두고 총 3번 시도한다.
 CONNECT_TIMEOUT = 6
-CONNECT_ATTEMPTS = 3
+CONNECT_ATTEMPTS = 4
 CONNECT_PAUSE = (0.2, 0.7)
 READ_DEADLINE = 18
+# 연결 4번(24초+지터)과 재시도를 합쳐 한 호출이 이 안에 끝난다(함수 45초, 서버 대기 50초).
+TOTAL_DEADLINE = 43
+REUSE_TIMEOUT = 6   # 남겨 둔 연결이 조용히 끊겼으면 여기서 포기하고 새로 연결한다
+POOL_SIZE = 4
+# 새 실행 환경에서는 학교까지의 첫 연결이 1분 가까이 안 되기도 한다(2026-12-26 실측 약 56초, 그 뒤 즉시).
+COLD_TIMEOUT = 3
+COLD_PAUSE = (0.1, 0.3)
+COLD_BUDGET = 60
+COLD_TOTAL = 82          # 첫 연결 60초 + 읽기 18초 + 여유. 함수 제한 90초보다 짧게
+COLD_COOLDOWN = 300      # 60초를 다 쓰고도 안 된 IP는 이만큼 짧게만 시도한다
+_reached: set[str] = set()                # 이 실행 환경에서 연결에 성공한 IP
+_cold_failed: dict[str, float] = {}
 REQUEST_HEADERS = frozenset({
     "user-agent", "accept", "accept-language", "range",
     "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range",
@@ -89,12 +101,12 @@ def _address(host: str) -> str:
 class _Connection(http.client.HTTPSConnection):
     """검사한 IP로만 붙고 인증서는 원래 이름으로 확인한다."""
 
-    def __init__(self, host: str, address: str):
-        super().__init__(host, 443, timeout=CONNECT_TIMEOUT, context=ssl.create_default_context())
+    def __init__(self, host: str, address: str, timeout: float):
+        super().__init__(host, 443, timeout=timeout, context=ssl.create_default_context())
         self._address = address
 
     def connect(self):
-        raw = socket.create_connection((self._address, 443), timeout=CONNECT_TIMEOUT)
+        raw = socket.create_connection((self._address, 443), timeout=self.timeout)
         try:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
         except BaseException:
@@ -102,19 +114,64 @@ class _Connection(http.client.HTTPSConnection):
             raise
 
 
-def _connect(host: str, address: str) -> http.client.HTTPSConnection:
-    for attempt in range(CONNECT_ATTEMPTS):
-        connection = _Connection(host, address)
+# IP별 keep-alive 연결 하나. 이 실행 환경이 살아 있는 동안 다음 호출이 다시 쓴다.
+_pool: dict[str, http.client.HTTPConnection] = {}
+
+
+def _names(sock) -> tuple[str, ...]:
+    """검증을 마친 상대 인증서의 DNS 이름."""
+    cert = getattr(sock, "getpeercert", dict)() or {}
+    return tuple(value for kind, value in cert.get("subjectAltName", ()) if kind == "DNS")
+
+
+def _covers(names: tuple[str, ...], host: str) -> bool:
+    parent = host.partition(".")[2]
+    return any(name.lower() == host or name.lower() == f"*.{parent}" for name in names)
+
+
+def _keep(address: str, connection: http.client.HTTPConnection) -> None:
+    old = _pool.pop(address, None)
+    if old is None and len(_pool) >= POOL_SIZE:
+        old = _pool.pop(next(iter(_pool)))
+    if old is not None and old is not connection:
+        old.close()
+    _pool[address] = connection
+
+
+def _cold(address: str) -> bool:
+    failed = _cold_failed.get(address)
+    return address not in _reached and (failed is None or time.monotonic() - failed >= COLD_COOLDOWN)
+
+
+def _connect(host: str, address: str, deadline: float) -> http.client.HTTPSConnection:
+    cold = _cold(address)
+    until = min(deadline, time.monotonic() + COLD_BUDGET) if cold else deadline
+    attempt = 0
+    while True:
+        left = until - time.monotonic()
+        if left <= 0:
+            break
+        started = time.monotonic()
+        connection = _Connection(host, address, min(COLD_TIMEOUT if cold else CONNECT_TIMEOUT, left))
         try:
             connection.connect()
+            _reached.add(address)
+            _cold_failed.pop(address, None)
             return connection
         except ssl.SSLCertVerificationError as exc:
             raise Refused("tls") from exc
-        except OSError as exc:
+        except OSError:
             connection.close()
-            if attempt == CONNECT_ATTEMPTS - 1:
-                raise Refused("connect") from exc
-            time.sleep(random.uniform(*CONNECT_PAUSE))
+            attempt += 1
+            if not cold and attempt == CONNECT_ATTEMPTS:
+                break
+            pause = random.uniform(*(COLD_PAUSE if cold else CONNECT_PAUSE))
+            if cold:   # 거절이 바로 오면 연달아 두드리게 되므로 시도 시작 간격을 3초 이상으로 둔다
+                pause = max(pause, COLD_TIMEOUT - (time.monotonic() - started))
+            time.sleep(min(pause, max(0, until - time.monotonic())))
+    if cold:
+        _cold_failed[address] = time.monotonic()
+    raise Refused("connect")
 
 
 def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) -> dict:
@@ -131,23 +188,46 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
             raise Refused("post-body")
     else:
         payload = None
-    sent = {"Accept-Encoding": "identity", "Connection": "close"}
+    # 재사용한 연결은 처음 연 이름을 기억하므로 Host는 늘 이번 대상으로 적는다.
+    sent = {"Host": host, "Accept-Encoding": "identity"}
     for name, value in headers.items():
         if (isinstance(name, str) and name.lower() in REQUEST_HEADERS
                 and isinstance(value, str) and re.fullmatch(r"[\x20-\x7e]{0,8192}", value)):
             sent[name] = value
-    connection = _connect(host, _address(host))
+    address = _address(host)   # 재사용할 때도 요청마다 풀어 공인 IP인지 본다
+    total = time.monotonic() + (COLD_TOTAL if _cold(address) else TOTAL_DEADLINE)
+    if method != "POST":
+        connection = _pool.pop(address, None)
+        if connection is not None:
+            if connection.sock is not None and _covers(_names(connection.sock), host):
+                result = _send(connection, address, method, target, None, sent, total, reused=True)
+                if result is not None:
+                    return result
+            else:
+                _keep(address, connection)
+    connection = _connect(host, address, total)
+    return _send(connection, address, method, target, payload, sent, total, reused=False)
+
+
+def _send(connection, address: str, method: str, target: str, payload: bytes | None, sent: dict,
+          total: float, *, reused: bool) -> dict | None:
+    """한 연결로 한 번 보낸다. 재사용한 연결이 죽었거나 421이면 None(GET/HEAD를 새 연결로 다시)."""
+    keep = answered = False
     try:
-        deadline = time.monotonic() + READ_DEADLINE
+        deadline = min(total, time.monotonic() + READ_DEADLINE)
         sock = connection.sock
-        sock.settimeout(READ_DEADLINE)
+        first = REUSE_TIMEOUT if reused else READ_DEADLINE   # 응답 머리를 기다리는 시간
+        sock.settimeout(max(0.1, min(first, deadline - time.monotonic())))
         connection.request(method, target, body=payload, headers=sent)
         response = connection.getresponse()
+        answered = True
+        if reused and response.status == 421:
+            return None
         length = response.getheader("Content-Length", "")
         if method != "HEAD" and length.isdigit() and int(length) > MAX_BODY:
             raise Refused("too-large")
         body = bytearray()
-        while method != "HEAD":
+        while True:
             left = deadline - time.monotonic()
             if left <= 0:
                 raise Refused("timeout")
@@ -159,20 +239,27 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
             body.extend(chunk)
             if len(body) > MAX_BODY:
                 raise Refused("too-large")
-        if method != "HEAD" and length.isdigit() and len(body) < int(length):
+        if method == "HEAD":
+            response.close()
+        elif length.isdigit() and len(body) < int(length):
             raise Refused("truncated")
+        # 끝까지 읽었고 서버가 닫겠다고 하지 않은 GET/HEAD 연결만 남긴다.
+        keep = method != "POST" and not response.will_close and response.isclosed()
         return {
             "status": response.status,
             # 같은 이름의 Set-Cookie 여러 개를 받은 순서대로 그대로 돌려준다.
             "headers": [[k, v] for k, v in response.getheaders() if k.lower() in RESPONSE_HEADERS],
             "body": base64.b64encode(bytes(body)).decode("ascii"),
         }
-    except TimeoutError as exc:
-        raise Refused("timeout") from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise Refused("read") from exc
+        if reused and not answered:
+            return None
+        raise Refused("timeout" if isinstance(exc, TimeoutError) else "read") from exc
     finally:
-        connection.close()
+        if keep:
+            _keep(address, connection)
+        else:
+            connection.close()
 
 
 def handler(event, context):
