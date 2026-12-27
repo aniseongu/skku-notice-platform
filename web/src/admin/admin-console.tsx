@@ -22,7 +22,7 @@ import { monthDay } from '../feedback';
 import { contactHref } from '../team';
 import { deadlineDate, deadlineIso, REJECT_REASONS, safeInstagramUrl } from '../club-apply';
 import { CLUB_KIND_LABEL, REJECT_MAX, clubOpError, type ClubKind } from '../club-directory-model';
-import { type Traffic, changeText, clubOriginText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, dbRatio, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
+import { type Traffic, changeText, clubOriginText, trafficSummary, ERROR_HOURS, ERROR_KIND_LABEL, LIMITS, WORKERS, openBoards, allClear, attention, keyErrorTile, loadGaps, workerEvidence, workerHistory, dbReading, duration, failureText, kindText, openFeedback, recorded, serverReadings, stripTarget, stripText, workerState, type ClientError, type Item, type More, type Ops, type Overview, type SectionKey, type Tone, type UnitStatus, type WorkerInfo } from './admin-status';
 
 /* 본 앱 설정 화면과 같은 모양(구역 제목 14px, 휴대폰은 면 카드, PC는 줄 나눔)을 관리자 화면에도 쓴다. */
 /* 본 앱 설정 화면과 같은 부품(구역 제목·줄 묶음·한 줄)을 관리자 화면에도 쓴다. platform-settings가 내보낸 것을 그대로 가져온다. */
@@ -253,6 +253,8 @@ const scrollToSection = (id: SectionKey) => {
   el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
 };
 
+const gapSubject = (gaps: string[]) => gaps.join('·') + (/[태의]$/.test(gaps.at(-1) ?? '') ? '를' : '을');
+
 /** 탭 바로 아래 한 줄: 정상이면 "모두 정상이에요", 이상이면 "확인 필요 N건 · 항목별 건수"(아이콘·글자색). 누르면 첫 문제 구역으로 부드럽게 스크롤하고 그 구역 제목에 포커스를 둔다(화면 전환 없음, 신고·문의뿐이면 그 탭). */
 function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Item[]; gaps: string[]; ready: boolean; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
   const worst = items.some((item) => item.tone === 'bad') ? 'bad' : 'warn';
@@ -260,7 +262,7 @@ function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Ite
   const refresh = <button type="button" className={`${TEXT_BUTTON} flex-none`} disabled={busy} aria-busy={busy} onClick={onRefresh} aria-label="화면 전체 새로고침">전체 새로고침</button>;
   if (!ready) return <div className={`${shell} pr-[var(--gutter)]`} role="status" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[45%]`} /></div>;
   if (!items.length && gaps.length) return <div className={shell}>
-    <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gaps.join('·')}을 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
+    <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gapSubject(gaps)} 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
   </div>;
   if (allClear(items, gaps)) return <div className={shell}>
     <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span aria-hidden="true" className="inline-flex flex-none text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
@@ -318,7 +320,9 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const go = (item: Item) => { if (item.section === 'reports') onOpen('reports'); else if (item.section === 'requests') onOpen('requests'); else scrollToSection(item.section); };
   // (admin_ops_more 함수 자체가 아직 없는 경우는 이 기능을 쓰지 않는 상태라 못 받은 것으로 세지 않는다.)
   // 받지 못한 묶음이 하나라도 있으면 "모두 정상"이라고 하지 않는다. 게시판·저장 공간(more)이 올 때까지도 띠는 자리만 둔다.
-  const gaps = loadGaps({ overview: overview.isError && !o, status: ops.isError && !s, more: more.isError && !m && !/could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '') });
+  const moreMissing = more.isError && !m && /could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '');
+  const gaps = loadGaps({ overview: overview.isError, status: ops.isError, more: more.isError && !moreMissing, errors: errors.isError && !errorsMissing });
+  const cachedFailures = [overview, ops, more, errors].flatMap((q) => q.isError && q.data?.data && q.dataUpdatedAt ? [q.dataUpdatedAt] : []);
   // 기기에 남은 값으로 시작했으면 오류 기록(기기에 저장하지 않고 맨 뒤에 받는다)을 기다리지 않고 먼저 그린다. 오류 구역은 자리만 잡고 받는 대로 채운다.
   const startedCached = useRef(!!o && !!s);
   const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending) && (startedCached.current || !!errorRows || errors.isError || !errors.isPending);
@@ -393,12 +397,11 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const problemOrder: SectionKey[] = ['errors', 'workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
   const numberOrder: SectionKey[] = ['server', 'queue', 'db'];
   const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
-  const foldText = `${foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
+  const foldText = `${gaps.length ? '기존 기록' : foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
   return <>
     <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
-    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gaps.join('·')}을 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
-    {(ops.isError && s && ops.dataUpdatedAt) || (more.isError && m && more.dataUpdatedAt)
-      ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...[ops.isError && s ? ops.dataUpdatedAt : null, more.isError && m ? more.dataUpdatedAt : null].filter((v): v is number => !!v))).toISOString())} 받은 값을 보여 줘요.</p> : null}
+    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gapSubject(gaps)} 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
+    {cachedFailures.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...cachedFailures)).toISOString())} 받은 값을 보여 줘요.</p> : null}
     {/* 구역 순서가 데이터에 따라 정해지므로 다 받기 전에는 자리표시만 둔다(받은 뒤 구역이 서로 자리를 바꾸며 화면이 움직이지 않게). 아래 그래프는 갱신 흐름에 필요해 숨긴 채로 먼저 붙는다. */}
     {!ready ? <div aria-busy="true" aria-label="불러오는 중"><Loading rows={3} /></div> : null}
     <div hidden={!ready}>
@@ -489,15 +492,15 @@ function ServerSection({ server, flag }: { server: Ops['server'] | undefined; fl
 /** DB 크기(무료 500MB 대비), 마지막 정리 결과, AI 업체별 오늘 호출·한도 걸림. */
 const AI_NAME: Record<string, string> = { gemini: 'Gemini', groq: 'Groq' };
 function StorageSection({ more, flag }: { more: More; flag: boolean }) {
-  const ratio = dbRatio(more);
+  const db = dbReading(more);
   const bytesUsed = more.database?.bytes;
   const purge = more.purge;
   const providers = Object.entries(more.ai?.providers ?? {});
   return <Section id="db" flag={flag} title="저장 공간·AI 한도">
     <div className={`${TILE_GRID} ${TILE_TALL}`}>
-      <Tile label="DB 크기" value={ratio != null ? `${Math.round(ratio * 100)}%` : '–'}
-        sub={bytesUsed != null && more.database?.limit_bytes ? `${bytes(bytesUsed)} / ${bytes(more.database.limit_bytes)}` : '아직 재지 않았어요'}
-        tone={ratio != null && ratio >= LIMITS.db ? 'warn' : undefined} />
+      <Tile label="DB 크기" value={db.percent}
+        sub={[bytesUsed != null && more.database?.limit_bytes ? `${bytes(bytesUsed)} / ${bytes(more.database.limit_bytes)}` : null, db.measured, db.warning].filter(Boolean).join(' · ') || '아직 재지 않았어요'}
+        tone={db.full || db.warning ? 'warn' : undefined} />
       <Tile label="마지막 정리" value={!purge ? '–' : purge.ok === false ? '실패' : `${purge.deleted ?? 0}건`}
         sub={!purge ? '아직 기록이 없어요' : purge.ok === false ? failureText({ kind: purge.kind, sqlstate: purge.sqlstate }) : purge.at ? recorded(purge.at) : undefined}
         tone={purge?.ok === false ? 'warn' : undefined} />
@@ -630,17 +633,13 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
 
 
 function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitStatus; info?: WorkerInfo; state: { text: string; tone: Tone } }) {
-  const history = [
-    info?.last_success_at ? `${ago(info.last_success_at)} 마지막 성공` : info ? '성공 기록 없음' : null,
-    info?.last_failure ? `${info.last_failure.at ? `${ago(info.last_failure.at)} ` : ''}실패: ${failureText(info.last_failure)}` : null,
-    info?.overdue ? '정해진 시간에 실행되지 않았어요' : null,
-  ].filter(Boolean).join(' · ');
+  const history = workerHistory(info);
   if (!unit || !unit.active) {
     const bad = info && (state.tone === 'bad' || state.tone === 'warn');
     return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={ROW_META}>{history}</p> : null}</div>
       <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었어요` : '상태를 못 읽었어요'}</p></div>;
   }
-    const meta = [
+  const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
     unit.memory_bytes ? `메모리 ${bytes(unit.memory_bytes)}` : null,

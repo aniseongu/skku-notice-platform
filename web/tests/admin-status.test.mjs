@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attention, clubOriginText, failureText, keyErrorTile, stripTarget, stripText, workerState } from '../src/admin/admin-status.ts';
+import { dbReading, workerHistory, attention, clubOriginText, failureText, keyErrorTile, stripTarget, stripText, workerState } from '../src/admin/admin-status.ts';
 
 const okOps = (extra = {}) => ({
   server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000, available: 400, swap_total: 1000, swap_free: 900 }, disk_bytes: { total: 100, free: 50 }, units: {} }, ...extra },
@@ -32,7 +32,7 @@ test('thresholds: memory over 80%, swap over 50%, disk free 10% or less, DB 80% 
   const s = healthy();
   s.server.snapshot.memory_kb = { total: 1000, available: 150, swap_total: 1000, swap_free: 400 };
   s.server.snapshot.disk_bytes = { total: 100, free: 10 };
-  const labels = attention(undefined, s, { database: { bytes: 400, limit_bytes: 500 } }).map((i) => i.label);
+  const labels = attention(undefined, s, { database: { bytes: 400, limit_bytes: 500, measured_at: new Date().toISOString() } }).map((i) => i.label);
   assert.deepEqual(labels, ['메모리 85%', '스왑 60%', '디스크 남음 10%', 'DB 용량 80%']);
   const calm = healthy();
   calm.server.snapshot.memory_kb = { total: 1000, available: 200, swap_total: 1000, swap_free: 500 };
@@ -152,4 +152,28 @@ test('신고 검토가 필요한 동아리 글은 신고 탭으로 가는 문제
   const s = { ...healthy(), club_reports: { pending: 2, items: [] } };
   const items = attention(undefined, s, {});
   assert.deepEqual(items.map((i) => [i.section, i.label]), [['reports', '동아리 신고 2']]);
+});
+
+test('stale capacity and missing measurements cannot count as healthy', () => {
+  const now = Date.parse('2026-12-27T10:00:00Z');
+  const storage = (bytes, age) => ({ database: { bytes, limit_bytes: 1000, measured_at: new Date(now - age).toISOString() } });
+  const warnings = (more) => attention(undefined, undefined, more, now).filter((i) => i.section === 'db').map((i) => i.label);
+  assert.deepEqual(warnings(storage(799, 0)), []);
+  assert.equal(dbReading(storage(799, 0), now).percent, '79.9%');
+  assert.deepEqual(warnings(storage(800, 0)), ['DB 용량 80%']);
+  assert.deepEqual(warnings(storage(790, 2 * 3600_000 + 1)), ['DB 측정 지연']);
+  assert.deepEqual(warnings({ database: { bytes: 42, limit_bytes: 100 } }), ['DB 측정 시각 없음']);
+  assert.deepEqual(warnings({ database: { measured_at: 'invalid' } }), ['DB 측정값 없음']);
+  assert.deepEqual(warnings(undefined), []);
+});
+
+test('worker history distinguishes service exit from data retrieval and marks old failures', () => {
+  const now = Date.parse('2026-12-27T10:00:00Z');
+  const ok = new Date(now - 3600_000).toISOString();
+  const failure = (minutes) => ({ at: new Date(now - minutes * 60_000).toISOString(), stage: 'systemd', kind: 'ExitCode' });
+  const recent = workerHistory({ last_success_at: ok, last_failure: failure(5) }, now);
+  assert.match(recent, /마지막 정상 종료/);
+  assert.match(recent, /5분 전 실패/);
+  assert.doesNotMatch(recent, /마지막 성공|이전 실패/);
+  assert.match(workerHistory({ last_success_at: ok, last_failure: failure(120) }, now), /이전 실패/);
 });

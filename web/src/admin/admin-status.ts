@@ -104,9 +104,21 @@ export function workerEvidence(info: WorkerInfo | undefined): { text: string; to
   return null;
 }
 
+// 워커 이력은 서비스 실행 결과다. 조회 대상이 없어도 정상 종료할 수 있다.
+export function workerHistory(info?: WorkerInfo, now = Date.now()): string {
+  if (!info) return '';
+  const failure = info.last_failure;
+  const previous = failure?.at && info.last_success_at && Date.parse(failure.at) <= Date.parse(info.last_success_at);
+  return [
+    info.last_success_at ? `${ago(info.last_success_at, now)} 마지막 정상 종료` : '정상 종료 기록 없음',
+    failure ? `${failure.at ? ago(failure.at, now) + ' ' : ''}${previous ? '이전 실패' : '실패'} · ${failureText(failure)}` : null,
+    info.overdue ? '정해진 시간에 실행되지 않았어요' : null,
+  ].filter(Boolean).join(' · ');
+}
+
 /** 못 받은 데이터 묶음의 이름. 하나라도 있으면 "정상"이라고 말하지 않는다(받은 것만 정상인 것이다). */
-export function loadGaps(failed: { overview?: boolean; status?: boolean; more?: boolean }): string[] {
-  return [failed.status ? '서버·워커 상태' : null, failed.more ? '게시판·저장 공간' : null, failed.overview ? '신고·문의' : null].filter((v): v is string => !!v);
+export function loadGaps(failed: { overview?: boolean; status?: boolean; more?: boolean; errors?: boolean }): string[] {
+  return [failed.status ? '서버·워커 상태' : null, failed.more ? '게시판·저장 공간' : null, failed.overview ? '신고·문의' : null, failed.errors ? '오류 기록' : null].filter((v): v is string => !!v);
 }
 /** 띠가 "모두 정상"을 말해도 되는지: 확인할 항목이 없고 못 받은 데이터도 없을 때만. */
 export const allClear = (items: readonly unknown[], gaps: readonly string[]) => items.length === 0 && gaps.length === 0;
@@ -126,6 +138,20 @@ export const dbRatio = (more: More | undefined) => {
   const used = more?.database?.bytes; const limit = more?.database?.limit_bytes;
   return used != null && limit ? used / limit : null;
 };
+// 수집이 끝날 때 한 시간 간격으로 측정한다. 다음 수집까지 여유를 둔다.
+export function dbReading(more: More | undefined, now = Date.now()) {
+  const ratio = dbRatio(more);
+  const measured = more?.database?.measured_at;
+  const time = measured ? Date.parse(measured) : NaN;
+  const warning = !more?.database ? null : ratio == null ? 'DB 측정값 없음'
+    : !Number.isFinite(time) ? 'DB 측정 시각 없음'
+    : now - time > 2 * 3600_000 ? 'DB 측정 지연' : null;
+  // 한도 아래의 값을 반올림해 80%로 보이지 않게 한다.
+  const percent = ratio == null ? '–' : `${Math.floor(ratio * 1000) / 10}%`;
+  return { percent, full: ratio != null && ratio >= LIMITS.db, warning,
+    measured: measured && Number.isFinite(time) ? `${ago(measured, now)} 측정` : null };
+}
+
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 /** 이상한 것만 모은다. 구역 배지와 타일 테두리는 같은 기준(LIMITS)을 따로 쓰므로 둘이 어긋나지 않는다. */
@@ -165,8 +191,9 @@ export function attention(o: Overview | undefined, s: Ops | undefined, more: Mor
   }
   const unrecovered = openBoards(more);
   if (unrecovered.length) items.push({ section: 'boards', label: `게시판 실패 ${unrecovered.length}`, tone: 'warn' });
-  const ratio = dbRatio(more);
-  if (ratio != null && ratio >= LIMITS.db) items.push({ section: 'db', label: `DB 용량 ${percent(ratio)}`, tone: 'warn' });
+  const db = dbReading(more, now);
+  if (db.full) items.push({ section: 'db', label: `DB 용량 ${db.percent}`, tone: 'warn' });
+  if (db.warning) items.push({ section: 'db', label: db.warning, tone: 'warn' });
   if (more?.purge?.ok === false) items.push({ section: 'db', label: '데이터 정리 실패', tone: 'warn' });
   if (s?.club_reports?.pending) items.push({ section: 'reports', label: `동아리 신고 ${s.club_reports.pending}`, tone: 'warn' });
   if (o) {

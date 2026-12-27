@@ -1680,3 +1680,29 @@ test('admin comments: nothing written yet is said in words and there is no pager
   await expect(section).toContainText('아직 댓글이 없어요');
   await expect(section.getByRole('navigation')).toHaveCount(0);
 });
+
+
+for (const name of ['admin_ops_status', 'admin_ops_more']) {
+  test(`admin console: cached refresh failure for ${name} clears the healthy strip until recovery`, async ({ page }) => {
+    await open(page, 'admin-refresh-' + name, true);
+    let broken = false;
+    await page.route('**/rpc/' + name + '*', (route) => {
+      if (broken) return route.fulfill({ status: 500, json: { code: 'XX000', message: 'unavailable' } });
+      if (name === 'admin_ops_more') return route.fulfill({ json: { database: { bytes: 250, limit_bytes: 500, measured_at: ago(60_000) } } });
+      return route.fallback();
+    });
+    await row(page).click();
+    const refresh = page.getByRole('button', { name: '화면 전체 새로고침' });
+    const healthy = page.getByText('모두 정상이에요');
+    await expect(healthy).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    broken = true;
+    await refresh.click();
+    await expect(page.getByText(/새로 받지 못해서/)).toBeVisible({ timeout: 15000 });
+    await expect(healthy).toHaveCount(0);
+    await expect(page.getByText(/불러오지 못해서 확인하지 못했어요/)).toBeVisible();
+    broken = false;
+    await refresh.click();
+    await expect(healthy).toBeVisible();
+  });
+}
