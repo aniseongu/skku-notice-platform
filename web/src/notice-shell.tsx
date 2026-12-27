@@ -129,7 +129,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const listShownFor = useRef<string | null>(null);
   const shellDrawn = useRef(false);
   // 알림·공유 링크로 연 공지(deepId)는 전체 목록을 기다리지 않고 바로 보여 준다.
-  const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && (!app.listReady() || (app.loading && !app.generatedAt));
+  const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && app.firstListPending();
   if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
   const onboardingLoaded = useScreenLoaded('onboarding', onboarding);
@@ -496,12 +496,14 @@ function UpdatedTime({ app, count }: { app: AppController; count?: number }) {
   if ((app.loading && !app.generatedAt) || !app.listReady()) return <p className={`${UPDATED} text-ink-3`} role="status">공지를 불러오고 있어요</p>;
   if (!app.generatedAt) return <p className={`${UPDATED} text-ink-3`}>받은 시각을 알 수 없어요</p>;
   const stale = Date.now() - Date.parse(app.generatedAt) > STALE_MS;
+  if (app.hasNewNotices()) return <button type="button" className={`${UPDATED} relative cursor-pointer border-0 bg-transparent p-0 font-semibold text-accent before:absolute before:inset-x-0 before:-inset-y-[10px]`} onClick={() => app.showNewNotices()}>새 {noticeWord(app)} 보기</button>;
+  if (app.checkingCachedFeed()) return <p className={`${UPDATED} text-ink-3`} role="status">새 공지 확인 중</p>;
   const time = new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(new Date(app.generatedAt));
   const total = count === undefined || !app.userDataReady() ? '' : `${count}건, `;
   // "확인 필요"(판정)와 겹치지 않게 수집 지연은 다른 말로 쓴다.
-  return <p className={`${UPDATED} ${stale ? 'stale text-ink-2' : 'text-ink-3'}`}>{stale ? `${time} 이후 새 공지를 못 가져왔어요` : `${total}${time} 기준`}</p>;
+  return <p className={`${UPDATED} ${stale ? 'stale text-ink-2' : 'text-ink-3'}`}>{stale ? `수집 지연 · ${time}` : `${total}${time} 기준`}</p>;
 }
 
 /** 처음 불러오는 동안은 목록 자리를 비워 둔다. 기다린다는 말은 위의 기준 시각 줄 한 곳에만 있다(공지를 불러오고 있어요). */

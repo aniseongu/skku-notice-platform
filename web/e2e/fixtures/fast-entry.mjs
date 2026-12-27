@@ -88,21 +88,18 @@ export async function fastEntryFixture(page, options = {}) {
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
     let result = [];
     switch (endpoint) {
-      case 'platform_sources': result = sources.map((source) => ({ ...source, url, last_success_at: new Date().toISOString() })); break;
+      case 'notice_feed_signature': result = settings.signature ? [settings.signature] : []; break;
+      case 'platform_sources': result = sources.map((source) => ({ ...source, url, last_success_at: settings.sourceTime ?? new Date().toISOString() })); break;
       case 'platform_notices': {
         if (requestUrl.searchParams.get('id')?.startsWith('in.')) {
           result = [plainNotice(sharedId, shared, sharedTitle)];
           break;
         }
         if (!id) {
-          // 최신 일부만 먼저 읽는 요청(limit=120, offset 없음)은 전체 조회를 붙잡는 feedGate를 기다리지 않는다.
-          if (requestUrl.searchParams.get('limit') === '120' && !requestUrl.searchParams.has('offset')) {
-            if (settings.deltaGate) await settings.deltaGate(owner);
-            result = [...(settings.deltaNotices ?? []), first, extra];
-            break;
-          }
+          const notices = [first, extra, ...(settings.additionalNotices ?? [])];
+          if (settings.feedDelay) await new Promise((resolve) => setTimeout(resolve, settings.feedDelay));
           if (settings.feedGate) await settings.feedGate;
-          result = [first, extra, ...(settings.additionalNotices ?? [])];
+          result = notices;
           break;
         }
         break;

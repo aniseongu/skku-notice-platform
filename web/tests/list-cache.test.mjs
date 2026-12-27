@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { saveListCache, loadListCache, clearListCache } from '../src/list-cache.ts';
+import { loadFeedMemo, saveFeedMemo, saveListCache, loadListCache, clearListCache } from '../src/list-cache.ts';
 
 function fakeStore() {
   const data = new Map();
@@ -28,4 +28,19 @@ test('ignores other schema versions and storage failures', async () => {
   const broken = { get: async () => { throw Error(); }, set: async () => { throw Error(); }, del: async () => { throw Error(); } };
   assert.equal(await loadListCache('a', broken), null);
   await saveListCache('a', fixture(), broken); await clearListCache('a', broken);
+});
+
+test('feed cache keeps all rows for signature checks, isolates accounts and rejects incomplete copies', async () => {
+  const store = fakeStore();
+  const memo = { signature: '1002|today', at: Date.now(), notices: fixture().notices };
+  await saveFeedMemo('a', memo, store);
+  assert.equal(await loadFeedMemo('b', store), null);
+  const cached = await loadFeedMemo('a', store);
+  assert.equal(cached.notices.length, 1002);
+  assert.equal(JSON.stringify(cached).includes('secret'), false);
+  cached.notices.pop();
+  assert.equal(await loadFeedMemo('a', store), null);
+  await saveFeedMemo('a', memo, store);
+  await clearListCache('a', store);
+  assert.equal(await loadFeedMemo('a', store), null);
 });

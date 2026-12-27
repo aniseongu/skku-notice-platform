@@ -1,14 +1,13 @@
 import { preloadSavedReorder } from './lazy-screens';
 import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
-import { mergeLatestNotices } from './notice-delta';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
 import { isRestricted, isRetryableAuthError, restriction, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
   type IconName, type Judgement, type MatchedFile, type Notice, type NoticeBody, type NoticesFile, type Source,
-  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, fetchLatestNotices, feedMemoUsable, forgetFeedMemo, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
+  boardName, cleanTitle, deadlineGroup, deadlinePassed, fetchBody, fetchJson, isExpired, keywordMatches, PAUSED_SOURCES, noticeKind, postedGroup, safeUrl, todayKst,
 } from './data';
 import { type SavedNotice, type SavedSort, SAVED_ORDER_LIMIT, loadSaved, orderSaved, parseSavedOrder, savedOrderToStore, storeSaved, toggleSaved } from './saved-notices';
 import { initialReadState, isNoticeRead, loadReadState, mergeReadStates, parseReadState, readIds, setReadState, storeReadState } from './read-notices';
@@ -58,10 +57,10 @@ import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScr
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { retryFeed } from './load-recovery';
 import { clearAdminCache } from './admin/admin-cache-clear';
-import { clearListCache, loadListCache, patchListSubscriptions, saveListCache } from './list-cache';
+import { loadFeedMemo, saveFeedMemo, clearListCache, loadListCache, patchListSubscriptions, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
 import { clearBodyCache, loadBodyCache, mergeBodySnapshot, saveBodyCache } from './body-cache';
-import { loadPublicBody, loadSavedNoticeDetails } from './platform-data';
+import { type FeedMemo, type FeedRead, loadPublicBody, loadSavedNoticeDetails } from './platform-data';
 import { loadPrefetchedNotice } from './notice-prefetch';
 import { changeInbox, clearInbox, focusOfItem, listenInboxChanged, loadInbox, noticeIdOfItem, pruneStoredInbox, releaseInbox, safeInboxUrl, setInboxOwner, unreadCount, type InboxChange, type InboxItem } from './inbox';
 import { reportHandled } from './error-report';
@@ -305,6 +304,8 @@ export class AppController extends Reactive {
   /** 계정을 알게 된 뒤 기기 캐시를 읽어 보기 전까지 true. 이 동안 목록을 그리면 "불러오고 있어요" 한 줄이 곧바로 최종 모양(줄바꿈 포함)으로 바뀌며 아래가 밀린다. */
   private listCachePending = false;
   private liveFeedReady = false;
+  private feedMemo: FeedMemo | null = null;
+  private deferredIds = new Set<string>();
   private liveAccountReady = false;
   private savedTouched = new Set<string>();
   private liveListFields = new Set<'deadlines' | 'judgments' | 'interests' | 'translations' | 'graduation' | 'aiWaiting'>();
@@ -779,6 +780,8 @@ export class AppController extends Reactive {
             void clearSettingsCache(previousUserId);
             void clearAdminCache(previousUserId);
           }
+          this.feedMemo = null;
+          this.deferredIds.clear();
           this.storedSettings = null;
           this.liveSettings.clear();
           this.cacheReady = false; this.listCachePending = !!userId; this.liveFeedReady = false; this.liveAccountReady = false;
@@ -902,10 +905,10 @@ export class AppController extends Reactive {
     }
     wide.addEventListener('change', () => { this.isWide = wide.matches; });
     shareWide.addEventListener('change', () => { this.shareWide = shareWide.matches; });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.refresh(); void this.refreshInbox(); void this.pullReads(); void this.pullAccountData(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void this.refresh(false, false, true); void this.refreshInbox(); void this.pullReads(); void this.pullAccountData(); } });
     listenInboxChanged(() => { void this.refreshInbox(); });   // 다른 탭에서 읽음·삭제한 것
     try { navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage); } catch { /* 서비스 워커가 없으면 창이 다시 보일 때만 읽는다 */ }
-    window.setInterval(() => { if (document.visibilityState === 'visible') this.refresh(); }, REFRESH_MS);
+    window.setInterval(() => { if (document.visibilityState === 'visible') void this.refresh(false, false, true); }, REFRESH_MS);
     window.addEventListener('keydown', (event) => this.onKey(event));
     document.addEventListener('pointerdown', this.closeBoardMenuOutside);
     window.addEventListener('popstate', this.onPopState);
@@ -984,22 +987,27 @@ export class AppController extends Reactive {
   /** 로그인 전에는 앱 어느 데이터도 받지 않는다. 로그인 화면만 보인다. */
   get gated() { return !!authClient && this.authReady && !this.authUserId; }
 
-  async refresh(initial = false, manual = false) {
+  async refresh(initial = false, manual = false, background = false) {
+    if (background && this.loading) return;
     if (this.authReady === false || this.gated) return;
     // Supabase 요청 제한(402) 중에는 자동 새로고침을 조용히 건너뛰고 화면·기기 캐시의 목록을 그대로 둔다. 직접 새로고침만 한 번 시험한다.
     if (manual) restriction.probe(); else if (!initial && isRestricted()) return;
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
-    if (manual || initial) forgetFeedMemo();
     const current = () => seq === this.feedSeq && epoch === this.subscriptionsEpoch && userId === this.authUserId;
-    let fullDone = false;
+    const memo: FeedRead = { value: manual ? null : this.feedMemo };
+    if (userId && !manual && !memo.value) memo.restore = withTimeout(loadFeedMemo(userId), 200).catch(() => null);
     this.loading = true;
-    // 공지 목록 기억이 쓸 만하면(서명이 같으면 전체 조회가 없으므로) 최신 120행 조회를 따로 하지 않는다. 서명이 달라 전체를 받게 되면 그 결과가 곧 정답이다.
-    if (userId && !feedMemoUsable()) void this.showLatestFirst(userId, epoch, seq, () => fullDone);
     try {
-      const notices = await retryFeed(() => fetchJson<NoticesFile>('notices.json'), current);
-      fullDone = true;
+      const notices = await retryFeed(() => fetchJson<NoticesFile>('notices.json', false, undefined, memo), current);
       if (!current()) return;
+      this.feedMemo = memo.value;
+      if (userId && memo.downloaded && memo.value) void saveFeedMemo(userId, memo.value);
+      // 느린 접속에서 이미 캐시를 보여 줬거나 자동 갱신이면, 새 글이 읽던 줄을 밀지 않게 한다.
+      const preserve = (background || (initial && this.listWaitOver && !this.liveFeedReady)) && this.notices.length
+        && this.view !== 'settings' && this.tab() !== 'saved' && !this.deepId;
+      const previous = preserve ? new Set(this.notices.filter(n => !this.deferredIds.has(n.id) && !this.isWaiting(n)).map(n => n.id)) : null;
+      this.deferredIds.clear();
       // 뒤늦게 채운 본문도 새 수집 결과와 함께 다시 받는다.
       if (this.generatedAt !== notices!.generated_at) {
         if (this.liveFeedReady && this.deepNotice) {
@@ -1014,6 +1022,7 @@ export class AppController extends Reactive {
       const bySource = new Map(notices!.sources.map((source) => [source.id, source]));
       this.notices = notices!.notices.filter((notice) => !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)));
       this.sources = notices!.sources;
+      if (previous) for (const n of this.notices) if (!previous.has(n.id)) this.deferredIds.add(n.id);
       if (userId) void this.refreshSaveCounts(userId, epoch);
       this.liveFeedReady = true;
       if (userId) this.saveCurrentListCache(userId, epoch);
@@ -1049,7 +1058,6 @@ export class AppController extends Reactive {
         }
       } else void this.syncStates();
     } catch (error) {
-      fullDone = true;
       if (!current()) return;
       console.error(error);
       reportHandled('refresh', error);
@@ -1069,21 +1077,6 @@ export class AppController extends Reactive {
   }
 
   private feedSeq = 0;
-
-  /** 전체 공지 조회(1000행씩 여러 쪽)가 끝나기 전에, 최신 공지 일부를 먼저 받아 캐시 목록에 합쳐 보여 준다.
-   * 전체 결과가 오면 refresh가 그것으로 교체한다. 목록에 쓸 출처를 아직 모르거나(캐시 없음) 내 AI 상태를 받기 전에는
-   * AI 확인 전인 새 공지가 먼저 보일 수 있으므로 둘이 준비될 때까지(최대 3초) 기다리고, 끝내 없으면 합치지 않는다. 새 새로고침이 시작됐거나 계정이 바뀌면 버린다. */
-  private async showLatestFirst(userId: string, epoch: number, seq: number, fullDone: () => boolean): Promise<void> {
-    let latest: Notice[] | null;
-    try { latest = await fetchLatestNotices(); } catch { return; }
-    if (!latest?.length) return;
-    for (let waited = 0; !(this.aiStateLoaded && this.sources.length) && !fullDone() && waited < 3000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
-    if (fullDone() || seq !== this.feedSeq || !this.isCurrentAccount(userId, epoch) || !this.aiStateLoaded || !this.sources.length) return;
-    const bySource = new Map(this.sources.map((source) => [source.id, source]));
-    const merged = mergeLatestNotices(this.notices, latest, (notice) =>
-      !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)) && (!!this.clubMine?.has(notice.id) || !this.judgePending(notice)));
-    this.notices = merged;
-  }
 
   /** 비로그인 미리보기: get_public_notice 한 건만 읽는다. */
   async loadPreview() {
@@ -2019,9 +2012,12 @@ export class AppController extends Reactive {
   /** 내 졸업요건 판정 요약(공지 번호별). 목록 표지와 "인턴십 충족만"에 쓴다. */
   graduationStatuses = new Map<string, GraduationStatuses>();
   graduationOnly = remember('view-grad') === '1';
-  /** 목록에 졸업요건 표지를 보여 줄 수 있는 사용자인지: 로그인했고 아직 채우지 않은 요건이 있다. */
-  /** 첫 목록을 그려도 되는지. 로그인하지 않았으면 기다릴 계정 정보가 없다. */
-  /** 기기 캐시를 읽는 짧은 동안(수십 ms). 화면은 이 동안 목록 대신 불러오는 화면을 둔다. 서버 목록이 먼저 오면 캐시를 기다리지 않는다. */
+  /** 기기 목록이 있어도 먼저 서버의 수집 시각과 판정 대기를 확인한다. 느리면 저장한 목록을 열어 둔다. */
+  firstListPending(): boolean {
+    if (this.loading && !this.liveFeedReady && (!this.generatedAt || !this.listWaitOver)) return true;
+    return !this.listReady() || (!this.listWaitOver && (!this.accountDataLoaded || !this.aiStateLoaded));
+  }
+  checkingCachedFeed(): boolean { return this.loading && !this.liveFeedReady && !!this.generatedAt; }
   cachePending(): boolean { return !!this.authUserId && this.listCachePending && !this.liveFeedReady; }
   /** 이 기기에 저장된 목록을 읽는 동안에는 서버 목록이 먼저 와도 기다린다. 먼저 그리면 AI 확인 중인 공지가 보였다가 사라지며 아래가 밀린다. */
   /** 저장된 목록이 없으면 계정 정보(판정 대기·AI 설정)까지 온 뒤 한 번에 그린다. 목록만 먼저 그리면 탭 숫자와 "AI 확인 전"이 뒤늦게 붙는다.
@@ -4418,7 +4414,8 @@ export class AppController extends Reactive {
   tabCount(tab: Tab): number {
     const current = tab === this.tab();
     if (tab === 'saved') return this.savedConditions(this.filtered(this.savedNotices(), !current), !current).length;
-    return this.byTab(this.filtered(this.decorated(this.notices), !current), tab, !current).length;
+    if (current) return this.visible().length;
+    return this.byTab(this.filtered(this.decorated(this.notices), true), tab, true).length;
   }
 
   /** 다른 탭과 같은 거르기(읽지 않은 공지만, 인턴십 충족만)를 저장 목록에도 건다. 읽고 있는 글은 남긴다. */
@@ -4489,8 +4486,19 @@ export class AppController extends Reactive {
     return this.listed(this.filtered(this.listSource()));
   }
 
+  hasNewNotices(): boolean {
+    if (!this.deferredIds.size || this.tab() === 'saved') return false;
+    return this.listed(this.filtered(this.decorated(this.notices))).some(n => this.deferredIds.has(n.id));
+  }
+  showNewNotices(): void {
+    this.deferredIds.clear();
+    this.resetPage();
+    this.requestUpdate();
+  }
+
   private listSource(): Notice[] {
-    return this.decorated(this.tab() === 'saved' ? this.savedNotices() : this.notices);
+    if (this.tab() === 'saved') return this.decorated(this.savedNotices());
+    return this.decorated(this.deferredIds.size ? this.notices.filter(n => !this.deferredIds.has(n.id)) : this.notices);
   }
 
   /** 게시판·키워드·검색으로 거른 공지에 지금 탭의 나머지 조건을 건다. 목록과 관심 키워드 숫자가 같이 쓴다. */
@@ -4516,6 +4524,7 @@ export class AppController extends Reactive {
   }
 
   setView(view: View) {
+    this.deferredIds.clear();
     this.closeInbox();
     const entering = view === 'settings' && this.view !== 'settings';
     this.selecting = false; this.selectedReads = [];
@@ -4841,6 +4850,7 @@ export class AppController extends Reactive {
   /** 목록 조건(보기, 게시판, 키워드, 필터, 정렬)이 바뀌면 상세 칸은 닫힌 채로 새 목록을 보여 준다.
    *  첫 공지가 저절로 열려 읽은 글로 오해되지 않게 하며, 사용자가 정해 둔 열림 설정(remember)은 건드리지 않고 이번만 닫는다. */
   listChanged() {
+    this.deferredIds.clear();
     this.resetPage();
     this.sharedDetail = null;
     this.selectedId = null;

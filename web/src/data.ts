@@ -1,11 +1,6 @@
 // 공통 공지 형식과 화면에서 쓰는 날짜와 분류 계산.
 import { authClient } from './auth';
-import { feedMemoFresh, loadLatestNotices, loadPublicBody, loadPublicFeed, type FeedMemo } from './platform-data';
-const feedMemo: { value: FeedMemo | null } = { value: null };
-/** 직접 새로고침이나 계정 바뀜 때: 다음 공지 조회는 기억을 쓰지 않고 새로 받는다. */
-export function forgetFeedMemo(): void { feedMemo.value = null; }
-/** 공지 목록 기억을 쓸 수 있는 동안(15분)이면 true. 이때는 최신 120행을 먼저 받는 조회도 건너뛴다(어차피 기억이 맞으면 전체 조회가 없다). */
-export const feedMemoUsable = (): boolean => feedMemoFresh(feedMemo);
+import { loadPublicBody, loadPublicFeed, type FeedRead } from './platform-data';
 
 // external: 외부 인턴 공고(링커리어, 자소설닷컴, D-026). 성대 공지 탭에는 넣지 않는다.
 // club: 동아리·학회 모집 게시판(모집 글). 성대 공지가 아닌 동아리·학회 탭에만 보인다.
@@ -129,7 +124,7 @@ export function safeUrl(url: string): string {
 
 export { noticeKind, isExpired, PAUSED_SOURCES, type NoticeKind } from './notice-scope';
 
-export async function fetchJson<T>(name: string, optional = false, signal?: AbortSignal): Promise<T | null> {
+export async function fetchJson<T>(name: string, optional = false, signal?: AbortSignal, feedMemo?: FeedRead): Promise<T | null> {
   // 로그인 설정이 있으면 공지는 로그인한 사용자의 DB에서만 읽는다. 공개 스냅샷으로 대신하지 않는다.
   if (authClient && !(import.meta.env.DEV && requested)) {
     const match = /^notices\/([\w-]+)\/(\d+)\.json$/.exec(name);
@@ -143,12 +138,6 @@ export async function fetchJson<T>(name: string, optional = false, signal?: Abor
   if (optional && response.status === 404) return null;
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   return (await response.json()) as T;
-}
-
-/** 로그인한 DB 경로일 때만 최신 공지 일부를 먼저 읽는다(개발용 api 주소나 공개 스냅샷에서는 null). */
-export async function fetchLatestNotices(): Promise<Notice[] | null> {
-  if (!authClient || (import.meta.env.DEV && requested)) return null;
-  return loadLatestNotices(authClient);
 }
 
 export const VERDICT_LABEL: Record<Verdict, string> = { relevant: '해당', maybe: '확인 필요', not_relevant: '해당 없음' };

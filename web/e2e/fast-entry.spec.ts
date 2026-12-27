@@ -129,6 +129,36 @@ test('Saved can recover an out-of-feed notice in a fresh browser context', async
   await expect(page.locator('notice-rows-screen .row').filter({ hasText: sharedTitle })).toBeVisible();
 });
 
+for (const delayed of [false, true]) {
+  test(`old cached list waits for the live collection time, live delay=${delayed}`, async ({ page }) => {
+    const feed = hold();
+    const old = new Date(Date.now() - 4 * 3600_000).toISOString();
+    await fastEntryFixture(page, { feedGate: feed.gate, sourceTime: delayed ? old : new Date().toISOString() });
+    await page.goto('/favicon.svg');
+    await page.evaluate(async (generatedAt) => {
+      const { saveListCache } = await import('/src/list-cache.ts');
+      const sources = [{ id: 'skku-notice01', name: '성대 공지', url: 'https://www.skku.edu/' }];
+      const notices = [{ id: 'skku-notice01/100', source_id: 'skku-notice01', article_no: '100', title: '목록 첫 번째 공지',
+        url: 'https://www.skku.edu/', posted_on: generatedAt.slice(0, 10), first_seen: null, pinned: false, category: null, deadline: null }];
+      await saveListCache('A', { generatedAt, sources, notices, subscriptions: ['skku-notice01'], keywords: [], boardOrder: [],
+        deadlines: new Map(), judgments: new Map(), interests: new Map(), translations: new Map(), graduation: new Map() });
+    }, old);
+    try {
+      await page.goto('/');
+      const row = page.locator('notice-rows-screen .row').filter({ hasText: '목록 첫 번째 공지' });
+      const line = page.locator('.updated:not(.waiting)').first();
+      await page.waitForFunction(() => document.querySelector('notice-app')?.controller?.cacheReady);
+      await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+      await expect(row).toHaveCount(0);
+      await expect(line).toHaveCount(0);
+      feed.release();
+      await expect(line).toContainText(delayed ? '수집 지연' : '기준');
+      await expect(row).toBeVisible();
+      expect((await line.boundingBox())!.height).toBeLessThanOrEqual(18);
+    } finally { feed.release(); }
+  });
+}
+
 test('a late list snapshot fills pending fields without replacing the live feed or subscriptions', async ({ page }) => {
   const snapshot = hold();
   const deadlines = hold();

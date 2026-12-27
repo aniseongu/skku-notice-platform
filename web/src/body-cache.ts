@@ -25,7 +25,12 @@ const defaultStore: BodyCacheStore = {
         const mutation = change(indexRequest.result, bodyRequest?.result);
         for (const key of mutation.remove ?? []) store.delete(key);
         for (const [key, value] of mutation.put ?? []) store.put(value, key);
-      } catch { store.transaction.abort(); }
+      } catch {
+        // 화면을 떠나는 동안 이미 끝난 트랜잭션은 다시 중단할 수 없다.
+        try { store.transaction.abort(); } catch (error) {
+          if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error;
+        }
+      }
     };
     indexRequest.onsuccess = ready;
     if (bodyRequest) bodyRequest.onsuccess = ready;

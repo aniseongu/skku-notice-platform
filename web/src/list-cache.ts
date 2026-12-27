@@ -1,4 +1,5 @@
 import { get, set, del, update } from 'idb-keyval';
+import type { FeedMemo } from './platform-data.ts';
 import type { Notice, Source } from './data.ts';
 import type { MyJudgment } from './my-notices.ts';
 import type { MyNoticeInfo, MyTranslationTitle } from './byok.ts';
@@ -18,6 +19,23 @@ const key = (userId: string) => `list-cache:v1:${userId}`;
 const noticeFields = ['id', 'source_id', 'article_no', 'title', 'category', 'url', 'posted_on', 'pinned', 'deadline', 'expires_at', 'first_seen', 'dup_key', 'dup_text_key', 'title_ko', 'deadline_kind', 'changed_at', 'change_kind', 'previous_title'] as const;
 function pick<T>(value: T, fields: readonly string[]): T {
   return Object.fromEntries(fields.filter((field) => Object.prototype.hasOwnProperty.call(value, field)).map((field) => [field, (value as Record<string, unknown>)[field]])) as T;
+}
+// 개인 설정을 담는 1,000건 미리보기와 달리, 서명 대조에는 누락 없는 공지 목록이 필요하다.
+const feedKey = (userId: string) => `notice-feed:v1:${userId}`;
+export async function saveFeedMemo(userId: string, memo: FeedMemo, store: Store = defaultStore): Promise<void> {
+  try {
+    await store.set(feedKey(userId), { signature: memo.signature, at: memo.at, notices: memo.notices.map(n => pick(n, noticeFields)) });
+  } catch { /* 저장 공간이 부족하면 다음 접속 때 다시 읽는다. */ }
+}
+export async function loadFeedMemo(userId: string, store: Store = defaultStore): Promise<FeedMemo | null> {
+  try {
+    const memo = await store.get(feedKey(userId)) as FeedMemo | undefined;
+    if (!memo || !Number.isFinite(memo.at) || typeof memo.signature !== 'string' || !Array.isArray(memo.notices)
+      || memo.notices.length !== Number(memo.signature.split('|')[0])
+      || !memo.notices.every(n => typeof n?.id === 'string' && typeof n.source_id === 'string' && typeof n.title === 'string' && typeof n.url === 'string')
+      || new Set(memo.notices.map(n => n.id)).size !== memo.notices.length) return null;
+    return memo;
+  } catch { return null; }
 }
 export async function saveListCache(userId: string, data: ListCache, store: Store = defaultStore): Promise<void> {
   try {
@@ -47,7 +65,7 @@ export async function loadListCache(userId: string, store: Store = defaultStore)
   } catch { return null; }
 }
 export async function clearListCache(userId: string, store: Store = defaultStore): Promise<void> {
-  try { await store.del(key(userId)); } catch { /* IndexedDB is optional. */ }
+  try { await Promise.all([store.del(key(userId)), store.del(feedKey(userId))]); } catch { /* IndexedDB is optional. */ }
 }
 
 /** A settings change can finish before the full feed arrives. Preserve the rest of its snapshot. */
