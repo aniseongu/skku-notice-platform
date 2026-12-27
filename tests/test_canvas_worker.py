@@ -41,6 +41,9 @@ class Store:
         self.updates.append((user_id, fields))
         return True
 
+    def has_problem_alert(self, user_id, updated_at):
+        return any(owner == user_id for owner, _ in self.alerts)
+
 
 def item(hours=2.0):
     return CanvasItem("k1", "과제 1", "소프트웨어공학", "과제", NOW + timedelta(hours=hours), "https://canvas.skku.edu/x")
@@ -272,3 +275,55 @@ def test_disabling_is_conditional_on_the_token_that_was_read(monkeypatch):
     patch = requests[1]
     assert patch.url.params["updated_at"] == f"eq.{stamp}" and patch.url.params["user_id"] == "eq.u1"
     assert patch.url.params["select"] == "user_id" and "ciphertext" not in str(patch.url)
+
+
+class Flaky(Store):
+    """알림 저장이나 끄기가 한 번 실패하는 저장소. 끄면 다음 조회에서 빠진다."""
+
+    def __init__(self, rows, fail):
+        super().__init__(rows)
+        self.fail, self.disabled = fail, False
+
+    def _once(self, step):
+        if self.fail == step:
+            self.fail = None
+            raise worker.StoreError(step)
+
+    def disable(self, user_id, updated_at, fields):
+        if "disabled_at" in fields:
+            self._once("disable")
+            self.disabled = True
+        return super().disable(user_id, updated_at, fields)
+
+    def add_alerts(self, user_id, alerts):
+        self._once("insert")
+        super().add_alerts(user_id, alerts)
+        self._once("insert-answer-lost")
+
+
+@pytest.mark.parametrize("fail", ["insert", "insert-answer-lost", "disable"])
+def test_a_rejected_token_is_announced_exactly_once_despite_a_store_failure(fail):
+    data = {**row(), "updated_at": "2026-12-27T01:00:00+00:00"}
+    store = Flaky([data], fail)
+    rejected = reader(error=CanvasError("토큰 거절"))
+    with pytest.raises(worker.StoreError):
+        worker.process_user(store, MASTER, data, NOW, rejected)
+    assert not store.disabled                      # 다음 실행이 다시 본다
+    assert worker.process_user(store, MASTER, data, NOW + timedelta(hours=2), rejected) == "rejected"
+    assert store.disabled and len(store.alerts) == 1
+
+
+def test_an_earlier_problem_alert_is_searched_since_the_token_was_registered():
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json=[{"id": 1}])
+
+    store = worker.CanvasStore("https://example.supabase.co", "sb_secret_test")
+    store.client = httpx.Client(transport=httpx.MockTransport(handle), base_url=store.client.base_url)
+    stamp = "2026-12-27T01:00:00+00:00"
+    assert store.has_problem_alert("u1", stamp) is True
+    params = requests[0].url.params
+    assert requests[0].url.path.endswith("/user_canvas_alerts") and params["user_id"] == "eq.u1"
+    assert params["kind"] == "eq.problem" and params["created_at"] == f"gte.{stamp}"

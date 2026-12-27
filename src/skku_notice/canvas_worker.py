@@ -111,6 +111,13 @@ class CanvasStore(NoticeStore):
         )
         return bool(response.json())
 
+    def has_problem_alert(self, user_id: str, updated_at: str | None) -> bool:
+        """이 토큰을 등록한 뒤에 넣은 연결 끊김 알림이 있는지."""
+        return bool(self._request("GET", "user_canvas_alerts", params={
+            "select": "id", "user_id": f"eq.{user_id}", "kind": "eq.problem",
+            "created_at": f"gte.{updated_at}", "limit": "1",
+        }).json())
+
     def add_alerts(self, user_id: str, alerts: list) -> None:
         if alerts:
             rows = [
@@ -147,12 +154,17 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
         if str(exc) == REJECTED_REASON:
             state = replace(state, problem=state.problem or {"code": "token-rejected", "notifiedProblem": False})
             alert = problem_alert(state)
+            # 알림을 먼저 넣고 끈다. 끄고 나서 저장에 실패하면 그 사용자는 다시 조회되지 않아 알림을 못 받는다.
+            # 다시 돌 때 두 번 넣지 않게 이 토큰의 알림이 이미 있는지 본다. error_at 쓰기는 읽은 토큰이 그대로인지
+            # 확인하는 것이다(그 직후 새로 등록하면 옛 토큰의 알림이 한 번 갈 수 있다. 토큰은 건드리지 않는다).
+            if (alert and store.disable(user_id, row.get("updated_at"), {"error_at": stamp})
+                    and not store.has_problem_alert(user_id, row.get("updated_at"))):
+                store.add_alerts(user_id, [alert])
             state = replace(state, problem={"code": "token-rejected", "notifiedProblem": True})
             fields = {"disabled_at": stamp, "error_at": stamp, "last_error": REJECTED,
                       "last_reason": REJECTED_REASON, "last_run_at": stamp, "state": state_to_row(state)}
-            # 그 사이 새 토큰이 등록됐으면 끄지도 알리지도 않는다. 다음 실행이 새 토큰으로 읽는다.
-            if store.disable(user_id, row.get("updated_at"), fields):
-                store.add_alerts(user_id, [alert] if alert else [])
+            # 그 사이 새 토큰이 등록됐으면 아무것도 바꾸지 않는다. 다음 실행이 새 토큰으로 읽는다.
+            store.disable(user_id, row.get("updated_at"), fields)
             return "rejected"
         reason = safe_reason(f"아이캠퍼스 조회 실패: {exc}\n{log.getvalue()}", token)
         store.update(user_id, {"last_reason": reason, "last_run_at": stamp, "state": state_to_row(state)})
