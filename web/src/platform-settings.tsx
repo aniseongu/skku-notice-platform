@@ -24,7 +24,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Avatar, BackToGroups, GroupGrid, SwitchRow } from './ui';
 import { SegmentedChoice } from './segmented-choice';
 import { FEEDBACK_KINDS, FEEDBACK_LIMIT, feedbackProblem, monthDay, type FeedbackKind, type FeedbackResult, type MyFeedback } from './feedback';
-import { DEVICE_ACTION, BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SKELETON_BAR, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
+import { DEVICE_ACTION, BADGE, CHEVRON_RIGHT, CHOICE, DANGER_BUTTON, GHOST_BUTTON, INLINE_LINK_BUTTON, SECTION_NOTE, SETTINGS_ACTION, SETTINGS_INPUT, SOLID_BUTTON, SWITCH, SWITCH_ONLY, TEXT_BUTTON } from './cls';
 import { aiKeysLead, connectedAiKeys } from './ai-keys';
 import { BoardRequest, BOARD_TRAILING_ROW } from './board-request';
 import { InboxPage, type InboxModel } from './inbox-view';
@@ -1239,7 +1239,13 @@ function ClubSettings({ model }: { model: SettingsModel }) {
   </div>;
 }
 
-const adminFrame = <div className="settings px-[var(--gutter)] pt-[16px] min-[720px]:px-[24px]" aria-busy="true" aria-label="불러오는 중"><span className={`${SKELETON_BAR} w-[60%]`} /></div>;
+// 코드·권한 확인과 운영 조회가 이어져도 메뉴가 들어설 자리 아래 같은 위치에 표시한다.
+export function AdminPending() {
+  return <div className="min-h-[204px]" aria-busy="true">
+    <p role="status" className="absolute inset-x-0 top-[128px] m-0 text-center text-[15px] leading-[22px] text-ink-2">불러오고 있어요</p>
+  </div>;
+}
+const adminFrame = <div className="settings relative"><AdminPending /></div>;
 
 export function PlatformSettings({ model }: { model: SettingsModel }) {
   switch (model.section) {

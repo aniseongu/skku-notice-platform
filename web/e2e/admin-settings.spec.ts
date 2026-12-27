@@ -350,7 +350,34 @@ test('admin console: tabs have icons, section titles are plain text like the set
   await expect(page.getByText(/에브리타임/)).toHaveCount(0);
 });
 
-test('admin console: last data of the same account shows before the network answers, and another account never sees it', async ({ page }) => {
+test('admin entry waits for search terms and errors without moving visible sections', async ({ page }) => {
+  await open(page, 'admin-stable', true, '/?api=sample/api/v1&view=settings', 0, { traffic: 'data', more: 'data' });
+  for (const delayed of ['admin_traffic', 'admin_list_client_errors']) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const url = '**/rpc/' + delayed + '*';
+    await page.route(url, async route => { await gate; await route.fallback(); }, { times: 1 });
+    const requested = page.waitForRequest(url);
+    if (delayed === 'admin_traffic') await row(page).click();
+    else await page.reload();
+    await requested;
+    const server = page.locator('#admin-sec-server');
+    const waiting = page.getByText('불러오고 있어요', { exact: true });
+    try {
+      await expect(server).not.toBeVisible({ timeout: 750 });
+      await expect(waiting).toBeVisible();
+      await expect(page.getByRole('button', { name: '화면 전체 새로고침' })).toHaveCount(0);
+    } finally { release(); }
+    await expect(server).toBeVisible();
+    const top = (await server.boundingBox())!.y;
+    await expect(page.getByText('많이 들어온 검색어 (28일)')).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await page.waitForTimeout(600);
+    expect((await server.boundingBox())!.y).toBe(top);
+  }
+});
+
+test('admin console: cached numbers wait for live checks, and another account never sees them', async ({ page }) => {
   await open(page, 'admin-cache-a', true);
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
@@ -373,18 +400,20 @@ test('admin console: last data of the same account shows before the network answ
   expect(stored.text).not.toContain('김성대');
   expect(stored.text).not.toContain('a@example.com');                       // 캐시는 0.5초 모아 기기에 쓴다
   await page.unroute('https://mock-admin.supabase.co/**');
-  await mock(page, true, 4000);                          // 이제 서버는 4초 늦게 답한다
+  await mock(page, true, 500);
+  // 캐시가 있어도 오류와 검색어를 받기 전에는 이전 배치를 잠깐 보여 주지 않는다.
   await page.reload();
   await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 2000 });          // 캐시로 먼저 그림
-  await expect(page.getByText('OCR 건너뜀')).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('전체 가입')).not.toBeVisible();
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('OCR 건너뜀')).toBeVisible();
   await page.getByRole('radio', { name: '사용자' }).click();
   await expect(page.getByText('김성대')).toHaveCount(0);      // 목록은 기기에 없으니 새로 올 때까지 로딩 자리
   // 다른 관리자 계정으로 바꾸면 이전 계정의 값은 한 프레임도 보이지 않는다.
   await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, JSON.stringify(session('admin-cache-b'))]);
   await page.goto('/?api=sample/api/v1&view=settings&section=admin');
   await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
-  await page.waitForTimeout(1500);
   await expect(page.getByText('전체 가입')).toHaveCount(0);
   await expect(page.getByText('김성대')).toHaveCount(0);
 });

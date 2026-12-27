@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { BADGE, BADGE_COUNT, BADGE_TONE, DEVICE_ACTION, ERROR_TEXT, TOAST_PLACE, TOAST_SHELL, HEADER_ICON_BUTTON, NOTE_TEXT, DANGER_BUTTON, GHOST_BUTTON, SETTINGS_INPUT, SOLID_BUTTON, STATUS_META, STATUS_TONE, TEXT_BUTTON } from '../cls';
-import { HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
+import { AdminPending, HEAD_ROW, HEAD_ROW_TITLE, SETTING_ROW_CLASS } from '../platform-settings';
 import { MenuSelect } from '../menu-select';
 import { Pager } from '../pager';
 import { SegmentedChoice } from '../segmented-choice';
@@ -132,11 +132,11 @@ export default function AdminConsole({ client, userId, onDenied }: { client: Sup
     if (next === 'ops') url.searchParams.delete('tab'); else url.searchParams.set('tab', next);
     history.replaceState(history.state, '', url);
   };
-  return <div ref={root} className="settings px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
+  return <div ref={root} className="settings relative px-[var(--gutter)] pb-[calc(var(--tabbar-h)+32px)] min-[720px]:px-[24px] min-[720px]:pb-[48px]">
     {access === 'error' ? <><Tabs tab={tab} onPick={pick} /><Failed onRetry={() => setAttempt(attempt + 1)} /></>
       : own && access === 'yes' ? <Refine dataProvider={dataProvider} options={{ disableTelemetry: true, reactQuery: { clientConfig: queryClient } }}>
         <StoreContext.Provider value={own}><AdminClient.Provider value={client}><Console tab={tab} onPick={pick} /></AdminClient.Provider></StoreContext.Provider>
-      </Refine> : <><Tabs tab={tab} onPick={pick} /><Loading rows={4} /></>}
+      </Refine> : <AdminPending />}
   </div>;
 }
 
@@ -244,7 +244,7 @@ function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; to
   return <div className={TILE}><p className={TILE_LABEL}>{label}</p><p className={`${TILE_VALUE} ${tone ? TONE[tone] : ''}`}>{value}</p>{sub ? <p className="m-0 mt-[2px] text-[12px] leading-[16px] tabular-nums text-ink-2">{sub}</p> : null}</div>;
 }
 
-type Query<T> = { error?: unknown; data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
+type Query<T> = { isFetchedAfterMount: boolean; error?: unknown; data?: { data: T } | undefined; dataUpdatedAt?: number; isError: boolean; isFetching: boolean; isPending: boolean; refetch: () => Promise<unknown> };
 
 const scrollToSection = (id: SectionKey) => {
   const el = document.getElementById(`admin-sec-${id}`);
@@ -256,11 +256,10 @@ const scrollToSection = (id: SectionKey) => {
 const gapSubject = (gaps: string[]) => gaps.join('·') + (/[태의]$/.test(gaps.at(-1) ?? '') ? '를' : '을');
 
 /** 탭 바로 아래 한 줄: 정상이면 "모두 정상이에요", 이상이면 "확인 필요 N건 · 항목별 건수"(아이콘·글자색). 누르면 첫 문제 구역으로 부드럽게 스크롤하고 그 구역 제목에 포커스를 둔다(화면 전환 없음, 신고·문의뿐이면 그 탭). */
-function StatusStrip({ items, gaps, ready, onGo, onRefresh, busy }: { items: Item[]; gaps: string[]; ready: boolean; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
+function StatusStrip({ items, gaps, onGo, onRefresh, busy }: { items: Item[]; gaps: string[]; onGo: (item: Item) => void; onRefresh: () => void; busy: boolean }) {
   const worst = items.some((item) => item.tone === 'bad') ? 'bad' : 'warn';
   const shell = 'mt-[12px] flex min-h-[52px] items-center gap-[8px] rounded-lg border border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[16px]';
   const refresh = <button type="button" className={`${TEXT_BUTTON} flex-none`} disabled={busy} aria-busy={busy} onClick={onRefresh} aria-label="화면 전체 새로고침">전체 새로고침</button>;
-  if (!ready) return <div className={`${shell} pr-[var(--gutter)]`} role="status" aria-busy="true" aria-label="불러오는 중"><span className={`${BAR} w-[45%]`} /></div>;
   if (!items.length && gaps.length) return <div className={shell}>
     <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gapSubject(gaps)} 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
   </div>;
@@ -323,9 +322,9 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const moreMissing = more.isError && !m && /could not find the function|function not found|PGRST202/i.test((more.error as Error | null)?.message ?? '');
   const gaps = loadGaps({ overview: overview.isError, status: ops.isError, more: more.isError && !moreMissing, errors: errors.isError && !errorsMissing });
   const cachedFailures = [overview, ops, more, errors].flatMap((q) => q.isError && q.data?.data && q.dataUpdatedAt ? [q.dataUpdatedAt] : []);
-  // 기기에 남은 값으로 시작했으면 오류 기록(기기에 저장하지 않고 맨 뒤에 받는다)을 기다리지 않고 먼저 그린다. 오류 구역은 자리만 잡고 받는 대로 채운다.
-  const startedCached = useRef(!!o && !!s);
-  const ready = (!!o || overview.isError) && (!!s || ops.isError) && (!!m || more.isError || !more.isPending) && (startedCached.current || !!errorRows || errors.isError || !errors.isPending);
+  // 오류 유무는 접을 구역을, 검색어 목록은 서버 구역의 위치를 바꾼다. 캐시만 채워진 상태는
+  // 준비 완료로 세지 않는다. 첫 조회가 성공 또는 실패로 끝나면 이후 갱신에서는 본문을 유지한다.
+  const ready = [ops, overview, more, errors, traffic].every(query => query.isFetchedAfterMount);
   const [info, setInfo] = useState(false);
   const [folded, setFolded] = useState(false);
   /* 구역 순서: 손볼 문제가 있는 구역이 맨 위(워커·실패 게시판·늦은 게시판·알림·처리 대기·서버·저장 공간 순), 그다음 정상 구역은 숫자 현황(서버·처리 대기·저장 공간)→한 줄 요약(워커·알림·게시판). 받는 중에는 흔들리지 않게 기본 순서로 둔다. */
@@ -399,11 +398,12 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
   const foldText = `${gaps.length ? '기존 기록' : foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
   return <>
-    <StatusStrip items={items} gaps={gaps} ready={ready} onGo={go} onRefresh={refetch} busy={busy} />
-    {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gapSubject(gaps)} 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
-    {cachedFailures.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...cachedFailures)).toISOString())} 받은 값을 보여 줘요.</p> : null}
-    {/* 구역 순서가 데이터에 따라 정해지므로 다 받기 전에는 자리표시만 둔다(받은 뒤 구역이 서로 자리를 바꾸며 화면이 움직이지 않게). 아래 그래프는 갱신 흐름에 필요해 숨긴 채로 먼저 붙는다. */}
-    {!ready ? <div aria-busy="true" aria-label="불러오는 중"><Loading rows={3} /></div> : null}
+    {!ready ? <AdminPending /> : <>
+      <StatusStrip items={items} gaps={gaps} onGo={go} onRefresh={refetch} busy={busy} />
+      {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gapSubject(gaps)} 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
+      {cachedFailures.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...cachedFailures)).toISOString())} 받은 값을 보여 줘요.</p> : null}
+    </>}
+    {/* 그래프 조회는 순차 갱신 흐름에 등록해야 하므로 숨긴 채로 먼저 붙인다. */}
     <div hidden={!ready}>
       {shown.filter((key) => hot.has(key)).map((key) => parts[key])}
       <TrafficSection query={traffic} />

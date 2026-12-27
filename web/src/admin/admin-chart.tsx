@@ -92,16 +92,13 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
     const toast = tokenColor('--toast');
     const onToast = tokenColor('--on-toast');
     const fontFamily = getComputedStyle(document.body).fontFamily;
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const label = { color: ink2, fontSize: 12, fontFamily };
     const instance = echarts.init(el, undefined, { renderer: 'canvas', height });
     chart.current = instance;
     const xLabel = (value: number | string) => axisLabel(Number(value) / 1000, live.current.span);
     instance.setOption({
-      animation: !still,
-      animationDuration: 400,
-      animationDurationUpdate: 600,
-      animationEasingUpdate: 'cubicOut',
+      // 첫 표시와 주기 갱신에서 그래프가 저절로 움직이지 않게 한다.
+      animation: false,
       grid: { left: 44, right: 8, top: 8, bottom: 22 },
       tooltip: {
         trigger: 'axis', confine: true, backgroundColor: toast, borderWidth: 0, padding: [4, 8],
