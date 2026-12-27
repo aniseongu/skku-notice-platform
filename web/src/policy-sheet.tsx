@@ -13,11 +13,11 @@ export function PolicyAsk({ app, blocked }: { app: AppController; blocked: boole
   useEffect(() => { if (!blocked && !document.querySelector('dialog[open]')) app.openPolicy(); });
   if (!app.policyOpen) return null;
   const { main, gateway } = app.policyShowing;
-  // 먼저 시행하는 창구 줄을 위에 둔다. 둘 다면 제목은 약관·처리방침 쪽이라, 묶음마다 첫 줄에 날짜를 붙인다.
+  // 아이캠퍼스 첫 줄에는 이미 변경 전후의 날짜가 있다.
   const both = Boolean(main && gateway);
   const dated = (notice: typeof POLICY | typeof GATEWAY, lines: string[]) => lines.map((line, index) => both && !index ? `${policySince(notice)} ${line}` : line);
   const items = [
-    ...(gateway ? dated(GATEWAY, [...GATEWAY.changes]) : []),
+    ...(gateway ? GATEWAY.changes : []),
     ...(main ? dated(POLICY, POLICY.changes.map((change) => change[main])) : []),
   ];
   return <OverlaySheet title={main ? policyTitle(main) : policyTitle(gateway ?? 'changed', GATEWAY)} descriptionId={descriptionId} onClose={app.dismissPolicy}>

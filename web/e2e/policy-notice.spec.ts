@@ -202,6 +202,7 @@ test('공고만 올리는 기존 회원은 올리기 창을 닫은 뒤에 본다
 });
 
 const GATEWAY_LINES = [
+  '아이캠퍼스 정보 처리 변경일을 12월 28일에서 12월 27일 안내 공개 시점으로 앞당겼어요',
   '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
   '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 돼요',
 ];
@@ -235,15 +236,18 @@ async function expectFits(page: Page, project: string) {
 const gatewaySeen = (page: Page, user: string) => page.evaluate((u) => localStorage.getItem(`platform:user:${u}:policy-gateway-seen`), user);
 
 test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창구 안내를 한 번 본다', async ({ page }, testInfo) => {
-  await page.addInitScript(() => localStorage.setItem('platform:user:account-a:policy-seen', '2027-01-05'));
+  await page.addInitScript(() => {
+    localStorage.setItem('platform:user:account-a:policy-seen', '2027-01-05');
+    if (!localStorage.getItem('platform:user:account-a:policy-gateway-seen')) localStorage.setItem('platform:user:account-a:policy-gateway-seen', '2026-12-28');
+  });
   await open(page, 'account-a', { canvas: true, now: '2026-12-27T12:00:00+09:00' });
-  await expect(sheet(page)).toHaveAccessibleName('12월 28일부터 개인정보 처리방침이 바뀌어요');
+  await expect(sheet(page)).toHaveAccessibleName('12월 27일부터 개인정보 처리방침이 바뀌었어요');
   await expect(sheet(page).getByRole('listitem')).toHaveText(GATEWAY_LINES);
   await expect(sheet(page).getByRole('link')).toHaveText(['개인정보 처리방침']);
   await expectFits(page, testInfo.project.name);
   await sheet(page).getByRole('button', { name: '확인했어요' }).click();
   await expect(sheet(page)).toHaveCount(0);
-  expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-28');
+  expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-27-revised');
   await page.reload();
   await settled(page);
   await expect(sheet(page)).toHaveCount(0);
@@ -252,12 +256,12 @@ test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창�
 test('둘 다 안 본 연결 계정은 창 하나에서 함께 보고 둘 다 본 것으로 남는다', async ({ page }, testInfo) => {
   await open(page, 'account-a', { canvas: true });
   await expect(sheet(page)).toHaveAccessibleName('1월 5일부터 약관·처리방침이 바뀌어요');
-  await expect(sheet(page).getByRole('listitem')).toHaveText([`12월 28일부터 ${GATEWAY_LINES[0]}`, GATEWAY_LINES[1], '1월 5일부터 권리침해를 신고하는 방법과 처리 절차가 생겨요', '만 14세 이상만 가입하고 쓸 수 있어요']);
+  await expect(sheet(page).getByRole('listitem')).toHaveText([...GATEWAY_LINES, '1월 5일부터 권리침해를 신고하는 방법과 처리 절차가 생겨요', '만 14세 이상만 가입하고 쓸 수 있어요']);
   await expectFits(page, testInfo.project.name);
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toHaveCount(0);
   expect(await seen(page, 'account-a')).toBe('2027-01-05');
-  expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-28');
+  expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-27-revised');
 });
 
 test('연결했어도 창구 안내 배포일부터 만든 계정에는 보이지 않는다', async ({ page }) => {
