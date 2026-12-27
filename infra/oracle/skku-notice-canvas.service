@@ -12,6 +12,11 @@ Environment=PYTHONPATH=/opt/skku-notice-platform/src
 EnvironmentFile=/etc/skku-notice/worker.env
 # BYOK_MASTER_KEY는 root만 읽는 파일(0600)에 두고 systemd가 읽어 이 서비스의 환경으로만 넘긴다. 다른 워커의 환경 파일에 넣지 않는다.
 EnvironmentFile=/etc/skku-notice/byok.env
+# 학교에 직접 연결이 안 될 때만 쓰는 서울 창구(없으면 무시, infra/aws/school-gateway/README.md)
+EnvironmentFile=-/etc/skku-notice/school-gateway.env
+# 수집(skku)의 사용량 파일은 이 사용자가 쓸 수 없어 따로 센다.
+StateDirectory=skku-notice-canvas
+Environment=SKKU_GATEWAY_STATE=/var/lib/skku-notice-canvas/school-gateway-usage.json
 RuntimeDirectory=skku-notice-canvas
 RuntimeDirectoryMode=0755
 ExecStart=/usr/bin/flock -n /run/skku-notice-canvas/canvas.lock /opt/skku-notice-judge/bin/python -m skku_notice.canvas_worker

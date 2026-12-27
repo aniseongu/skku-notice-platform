@@ -12,6 +12,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from skku_notice import school_gateway
 from skku_notice.canvas_alerts import CanvasItem
 from skku_notice.learningx import LearningXError, LearningXSession
 
@@ -235,6 +236,7 @@ def read_canvas(
             headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
             timeout=10.0,
             follow_redirects=False,
+            **school_gateway.session_options(),   # 직접 연결이 안 될 때만 서울 창구
         )
         lecture_session = None
         try:

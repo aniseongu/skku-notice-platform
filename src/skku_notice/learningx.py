@@ -9,6 +9,8 @@ from urllib.parse import unquote, urljoin, urlsplit
 import httpx
 from selectolax.lexbor import LexborHTMLParser
 
+from skku_notice import school_gateway
+
 BASE = "https://canvas.skku.edu"
 MODULE_LABEL = re.compile(r"강의\s*콘텐츠|주차\s*학습|\b(?:lecture\s*contents?|modules?)\b", re.I)
 LEGACY_LABEL = re.compile(r"\(\s*(?:구|old)\s*\)", re.I)
@@ -39,7 +41,8 @@ class LearningXSession:
     """Never shares the Canvas PAT client's cookie jar or persists the issued token."""
 
     def __init__(self, client: httpx.Client | None = None):
-        self.client = client or httpx.Client(timeout=10, follow_redirects=False)
+        self.client = client or httpx.Client(timeout=10, follow_redirects=False,
+                                             **school_gateway.session_options())
         self._token: str | None = None
 
     def close(self) -> None:

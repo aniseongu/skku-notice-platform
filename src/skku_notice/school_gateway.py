@@ -1,11 +1,13 @@
 """학교에 직접 연결이 안 될 때만 서울 Lambda 창구(infra/aws/school-gateway)를 거친다.
 
 SCHOOL_GATEWAY_URL과 AWS 자격 증명이 없으면 아무것도 하지 않는다(요청 경로가 전과 같다).
-https·443·*.skku.edu의 GET/HEAD와 학교 로그인의 고정 POST(post_allowed)만 보낸다.
+https·443·*.skku.edu의 GET/HEAD와 학교 로그인·아이캠퍼스 LTI의 고정 POST(post_allowed)만 보낸다.
+Authorization은 canvas.skku.edu로 가는 요청에만 싣는다(사용자의 아이캠퍼스 토큰, call).
 본문·쿠키는 로그에 남기지 않는다.
 botocore 대신 hmac으로 서명한다: 수집·OCR venv에 boto3 계열이 없고, 1GB 서버의 두 venv에
 큰 의존성을 더할 만큼 서명이 복잡하지 않다(POST 한 가지, 쿼리 없음).
 하루 호출 상한(SCHOOL_GATEWAY_DAILY_LIMIT)을 상태 파일에 세어 수집·OCR이 함께 지킨다.
+아이캠퍼스 워커는 사용자와 파일이 달라 own_budget으로 따로 센다.
 """
 
 import atexit
@@ -31,9 +33,11 @@ LOGGER = logging.getLogger(__name__)
 LOGIN_HOST = "login.skku.edu"
 BOARD_HOSTS = frozenset({"sce.skku.edu", "semi.skku.edu"})   # Lambda의 허용 목록과 같게
 BOARD_POST_PATH = r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_]*[Pp]roc\.do"
+CANVAS_HOST = "canvas.skku.edu"
+CANVAS_POST_PATH = r"/learningx/(?:lti(?:/[A-Za-z0-9_-]+)*|launch|sso)/?"   # learningx.py의 LTI 양식
 STATE_PATH = Path(os.environ.get("SKKU_GATEWAY_STATE", "/var/lib/skku-notice/school-gateway-usage.json"))
-# 정상 추정(하루 약 4,000)의 3배. 30일을 채워도 36만 건, 평균 4초면 36만 GB-초로 무료 한도 안이다.
-DAILY_LIMIT = 12000
+# 정상 추정(하루 약 4,000)의 2.4배. 아이캠퍼스 워커의 상한(2,400)과 더해 AWS 하루 경보 12,000을 넘지 않는다.
+DAILY_LIMIT = 9600
 # 한 실행에서 서로 다른 호스트 두 곳에 직접 연결이 안 되면 그 뒤로는 바로 창구로 간다.
 DIRECT_DEAD_HOSTS = 2
 # 창구 자체가 연달아 고장이거나 누적 시간이 넘으면 이번 실행에서는 끈다(30분 주기·20분 제한).
@@ -45,7 +49,7 @@ CALL_TIMEOUT = httpx.Timeout(100.0, connect=5.0)
 SCHOOL_ERRORS = frozenset({"connect", "timeout", "read", "truncated", "tls", "private", "url", "method"})
 FORWARD_HEADERS = ("user-agent", "accept", "accept-language", "range", "if-match", "if-none-match",
                    "if-modified-since", "if-unmodified-since", "if-range",
-                   "cookie", "content-type", "referer", "origin")
+                   "cookie", "content-type", "referer", "origin", "authorization")
 
 # 등록된 게시판의 목록 요청 중인지. 글쓴이·사용자가 주소를 정할 수 있는 그 밖의 요청은
 # 전역 상태(직접 연결 포기, 창구 고장 끄기)를 움직이지 못하고 하루 상한·시간의 절반만 쓴다.
@@ -62,6 +66,8 @@ _pending_day = ""
 # 요청마다 쓰지 않고 이만큼 모아 쓴다(프로세스가 죽으면 이보다 적게 덜 세어진다).
 FLUSH_EVERY = 20
 _limit_warned = False
+_own_limit: int | None = None   # own_budget 안에서만
+_deadline: float | None = None
 
 
 class TooLarge(httpx.ReadError):
@@ -138,6 +144,22 @@ def board_list(on: bool = True):
         _listing.reset(token)
 
 
+@contextmanager
+def own_budget(daily: int, seconds: float):
+    """따로 도는 워커(아이캠퍼스): 자기 상태 파일에 자기 하루 상한으로 세고, seconds 뒤에는 보내지 않는다.
+
+    이 프로세스의 요청이 본 요청이라 목록처럼 다룬다(상한 전체를 쓰고, 창구가 연달아 고장이면 끈다).
+    """
+    global _own_limit, _deadline
+    _own_limit, _deadline = daily, time.monotonic() + seconds
+    try:
+        with board_list():
+            yield
+    finally:
+        flush()
+        _own_limit = _deadline = None
+
+
 def reset() -> None:
     global _failures, _spent, _other_spent, _limit_warned, _direct_ok
     _direct_ok = False
@@ -161,6 +183,8 @@ def _settings() -> tuple[str, str, str, str | None] | None:
 
 
 def daily_limit() -> int:
+    if _own_limit is not None:
+        return _own_limit
     try:
         return int(os.environ.get("SCHOOL_GATEWAY_DAILY_LIMIT") or DAILY_LIMIT)
     except ValueError:
@@ -251,10 +275,12 @@ def eligible(url: str) -> bool:
 
 
 def post_allowed(url: str) -> bool:
-    """skku_login이 POST하는 곳만."""
+    """skku_login과 learningx가 POST하는 곳만."""
     if not eligible(url):
         return False
     parsed = urlsplit(url)
+    if parsed.hostname == CANVAS_HOST:
+        return re.fullmatch(CANVAS_POST_PATH, parsed.path) is not None
     if parsed.hostname == LOGIN_HOST:
         return parsed.path == "/loginAction" and not parsed.query
     return parsed.hostname in BOARD_HOSTS and re.fullmatch(BOARD_POST_PATH, parsed.path) is not None
@@ -337,6 +363,9 @@ def call(method: str, url: str, headers: dict[str, str],
     if settings is None or not _allowed(method, url) or not _take():
         return None
     gateway, key, secret, token = settings
+    canvas = urlsplit(url).hostname == CANVAS_HOST
+    if not canvas:
+        headers = {name: value for name, value in headers.items() if name.lower() != "authorization"}
     message = {"method": method, "url": url, "headers": headers}
     if method == "POST":
         message["body"] = base64.b64encode(content or b"").decode("ascii")
@@ -358,6 +387,9 @@ def call(method: str, url: str, headers: dict[str, str],
             data = reply.json()
             if "error" in data:
                 reason = str(data["error"])[:20]
+            elif canvas and data.get("canvas") != 1:
+                # 옛 Lambda는 authorization과 link를 버린다. 그 401을 토큰 거절로, 첫 쪽을 전부로 믿지 않는다.
+                reason = "old-gateway"
             else:
                 status = int(data["status"])
                 raw = base64.b64decode(data.pop("body"), validate=True)
@@ -397,6 +429,8 @@ class Transport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
+        if _deadline is not None and time.monotonic() >= _deadline:
+            raise httpx.ConnectTimeout("run time limit", request=request)
         if not _allowed(request.method, url):
             return self._direct.handle_request(request)
         headers = {name: request.headers[name] for name in FORWARD_HEADERS if name in request.headers}
@@ -424,6 +458,11 @@ class Transport(httpx.BaseTransport):
 def session_transport() -> Transport | None:
     """여러 주소를 다니는 로그인 세션용. 설정이 없으면 None(전과 같다)."""
     return Transport() if _settings() else None
+
+
+def session_options() -> dict:
+    """session_transport를 httpx.Client 인자로. 설정이 없으면 빈 값이라 전과 같다."""
+    return {"transport": Transport()} if _settings() else {}
 
 
 def client_options(url: str) -> dict:

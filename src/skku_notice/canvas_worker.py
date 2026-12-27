@@ -12,9 +12,12 @@ import contextlib
 import io
 import os
 import re
+import time
 from dataclasses import replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
+from datetime import time as day_time
 
+from skku_notice import school_gateway
 from skku_notice.byok_crypto import ByokCryptoError, decrypt_api_key
 from skku_notice.canvas import CanvasError, read_canvas
 from skku_notice.canvas_alerts import CanvasAlert, CanvasState, mark_sent, plan_alerts, problem_alert
@@ -23,7 +26,13 @@ from skku_notice.scheduled_collection import NoticeStore, StoreError
 MAX_USERS_PER_RUN = 20
 MIN_GAP = timedelta(minutes=61)  # LearningX is launched at most once an hour per user
 LEADS = [1440, 180]
-SUMMARY_TIME = time(21, 0)
+SUMMARY_TIME = day_time(21, 0)
+# 서울 창구를 쓸 때의 상한. 3명 기준 하루 1,200~2,000건(수집·OCR의 9,600과 더해 12,000).
+CANVAS_DAILY_LIMIT = 2400
+# 유닛 제한 420초 안에 끝낸다: 이 뒤로는 새 사용자를 시작하지 않고, GATEWAY_SECONDS 뒤에는 보내지 않는다
+# (마지막 창구 호출이 최악 100초).
+START_SECONDS = 240
+GATEWAY_SECONDS = 300
 REJECTED_REASON = "토큰 거절"
 REJECTED = "아이캠퍼스가 이 토큰을 받아 주지 않아요. 토큰을 다시 등록해 주세요."
 INCOMPLETE_TITLE = "아이캠퍼스 일정을 모두 확인하지 못했어요"
@@ -37,11 +46,11 @@ def alert_kind(alert: CanvasAlert) -> str:
     return "problem" if alert.title == "아이캠퍼스 연결이 끊겼어요" else "deadline"
 
 
-def summary_time_of(value: object) -> time:
+def summary_time_of(value: object) -> day_time:
     """The user's daily summary time (HH:MM or HH:MM:SS from the database); 21:00 when missing or invalid."""
     try:
         hour, minute = str(value).split(":")[:2]
-        return time(int(hour), int(minute))
+        return day_time(int(hour), int(minute))
     except (ValueError, TypeError):
         return SUMMARY_TIME
 
@@ -182,6 +191,7 @@ def last_try_failed(row: dict) -> bool:
 
 def run(store, master_key: str, now: datetime, read=read_canvas) -> dict[str, int]:
     counts = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0, "skipped_ok": 0}
+    started = time.monotonic()
     for row in store.tokens():
         last = row.get("last_run_at")
         if last:
@@ -192,6 +202,8 @@ def run(store, master_key: str, now: datetime, read=read_canvas) -> dict[str, in
                     continue
             except ValueError:
                 pass
+        if school_gateway.configured() and time.monotonic() - started >= START_SECONDS:
+            break   # 남은 사용자는 다음 실행이 먼저 한다(last_run_at이 오래된 순)
         counts[process_user(store, master_key, row, now, read)] += 1
     return counts
 
@@ -205,12 +217,21 @@ def exit_code(counts: dict[str, int]) -> int:
     return 1 if (counts["error"] or counts["skipped"]) and not reached else 0
 
 
+def gateway_limit() -> int:
+    """SKKU_CANVAS_GATEWAY_LIMIT=0이면 아이캠퍼스만 창구를 끈다."""
+    try:
+        return int(os.environ.get("SKKU_CANVAS_GATEWAY_LIMIT") or CANVAS_DAILY_LIMIT)
+    except ValueError:
+        return CANVAS_DAILY_LIMIT
+
+
 def main() -> int:
     master_key = os.environ.get("BYOK_MASTER_KEY", "")
     try:
         store = CanvasStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
         try:
-            counts = run(store, master_key, datetime.now(UTC))
+            with school_gateway.own_budget(gateway_limit(), GATEWAY_SECONDS):
+                counts = run(store, master_key, datetime.now(UTC))
         finally:
             store.client.close()
     except (ValueError, StoreError):

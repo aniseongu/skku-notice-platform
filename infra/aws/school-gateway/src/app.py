@@ -1,10 +1,12 @@
-"""학교(*.skku.edu) GET/HEAD와 로그인 고정 POST만 대신 보내는 서울 Lambda 창구. 표준 라이브러리만 쓴다.
+"""학교(*.skku.edu) GET/HEAD와 로그인·아이캠퍼스 LTI 고정 POST만 보내는 서울 Lambda 창구. 표준 라이브러리만.
 
 Function URL(AWS_IAM)이 서명을 확인한 요청만 여기까지 온다.
 요청은 JSON {"method","url","headers","body"(POST만, base64)},
 답은 늘 HTTP 200 JSON이다: {"status","headers","body"(base64)} 또는 {"error": 종류}.
 로그에는 호스트, 상태, 크기, 시간만 남긴다
-(경로·쿼리·쿠키·본문·아이디·비밀번호 없음).
+(경로·쿼리·쿠키·토큰·본문·아이디·비밀번호 없음).
+Authorization 요청 헤더와 link 응답 헤더는 canvas.skku.edu에만 전달한다. 그 호스트의 답에는 "canvas": 1을 붙여
+서버가 옛 창구(둘을 버린다)와 구분한다.
 """
 
 import base64
@@ -26,6 +28,10 @@ LOGIN_HOST = "login.skku.edu"
 LOGIN_PATH = "/loginAction"
 BOARD_HOSTS = frozenset({"sce.skku.edu", "semi.skku.edu"})
 BOARD_POST_PATH = r"(?:/[A-Za-z0-9_-]+)*/[A-Za-z0-9_]*[Pp]roc\.do"
+# 아이캠퍼스(사용자 본인의 토큰으로 일정 읽기): learningx.py가 POST하는 LTI 양식만.
+CANVAS_HOST = "canvas.skku.edu"
+CANVAS_POST_PATH = r"/learningx/(?:lti(?:/[A-Za-z0-9_-]+)*|launch|sso)/?"
+MAX_CANVAS_POST_BODY = 32 * 1024   # LTI 서명 양식은 로그인 양식보다 크다
 # 학교 서버는 연결이 간헐적으로 안 된다(서울 실측: 81곳 중 1회차 23곳 시간 초과, 2회차 0곳).
 # urllib3 Retry(connect=2, backoff_jitter)처럼 연결 단계만 지터를 두고 총 3번 시도한다.
 CONNECT_TIMEOUT = 6
@@ -78,6 +84,8 @@ def _target(url: object) -> tuple[str, str]:
 
 def _post_allowed(host: str, target: str) -> bool:
     path = target.partition("?")[0]
+    if host == CANVAS_HOST:
+        return re.fullmatch(CANVAS_POST_PATH, path) is not None
     if host == LOGIN_HOST:
         return target == LOGIN_PATH
     return host in BOARD_HOSTS and re.fullmatch(BOARD_POST_PATH, path) is not None
@@ -184,14 +192,16 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
     if method == "POST":
         if not _post_allowed(host, target):
             raise Refused("post-url")
-        if payload is None or len(payload) > MAX_POST_BODY:
+        limit = MAX_CANVAS_POST_BODY if host == CANVAS_HOST else MAX_POST_BODY
+        if payload is None or len(payload) > limit:
             raise Refused("post-body")
     else:
         payload = None
     # 재사용한 연결은 처음 연 이름을 기억하므로 Host는 늘 이번 대상으로 적는다.
     sent = {"Host": host, "Accept-Encoding": "identity"}
     for name, value in headers.items():
-        if (isinstance(name, str) and name.lower() in REQUEST_HEADERS
+        allowed = name.lower() in REQUEST_HEADERS if isinstance(name, str) else False
+        if (isinstance(name, str) and (allowed or name.lower() == "authorization" and host == CANVAS_HOST)
                 and isinstance(value, str) and re.fullmatch(r"[\x20-\x7e]{0,8192}", value)):
             sent[name] = value
     address = _address(host)   # 재사용할 때도 요청마다 풀어 공인 IP인지 본다
@@ -245,10 +255,13 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
             raise Refused("truncated")
         # 끝까지 읽었고 서버가 닫겠다고 하지 않은 GET/HEAD 연결만 남긴다.
         keep = method != "POST" and not response.will_close and response.isclosed()
+        canvas = sent["Host"] == CANVAS_HOST
+        allowed = RESPONSE_HEADERS | {"link"} if canvas else RESPONSE_HEADERS
         return {
+            **({"canvas": 1} if canvas else {}),
             "status": response.status,
             # 같은 이름의 Set-Cookie 여러 개를 받은 순서대로 그대로 돌려준다.
-            "headers": [[k, v] for k, v in response.getheaders() if k.lower() in RESPONSE_HEADERS],
+            "headers": [[k, v] for k, v in response.getheaders() if k.lower() in allowed],
             "body": base64.b64encode(bytes(body)).decode("ascii"),
         }
     except (OSError, http.client.HTTPException) as exc:
