@@ -14,6 +14,9 @@ const healthy = () => { const s = okOps(); s.server.snapshot.units = units; retu
 test('failure text reads like a sentence and keeps unknown names', () => {
   assert.equal(failureText({ stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014' }), '후보 조회 시간 초과(57014)');
   assert.equal(failureText({ stage: 'board_collection', kind: 'FetchError' }), '게시판 수집 불러오기 실패');
+  assert.equal(failureText({ stage: 'board_collection', kind: 'BoardFailures' }), '게시판 수집 실패');
+  assert.equal(failureText({ stage: 'systemd', kind: 'Timeout' }), '실행 시간 초과');
+  assert.equal(failureText({ stage: 'systemd', kind: 'ExitCode' }), '서비스 비정상 종료');
   assert.equal(failureText({ stage: 'new_stage', kind: 'NewKind' }), 'new_stage NewKind');
 });
 

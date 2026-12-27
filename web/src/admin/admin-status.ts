@@ -64,6 +64,11 @@ export const clubOriginText = (origin: string | null | undefined) => (origin ? C
 export function failureText(failure: WorkerFailure): string {
   const stage = failure.stage ? STAGE[failure.stage] ?? failure.stage : '';
   const reason = failure.sqlstate ? `${SQLSTATE[failure.sqlstate] ?? 'DB 오류'}(${failure.sqlstate})` : kindText(failure.kind);
+  if (stage && reason.startsWith(stage + ' ')) return reason;
+  if (failure.stage === 'systemd' && !failure.sqlstate) {
+    if (failure.kind === 'ExitCode') return '서비스 비정상 종료';
+    if (failure.kind === 'Timeout' || failure.kind === 'UnitFailure') return reason;
+  }
   return [stage, reason].filter(Boolean).join(' ') || '실패';
 }
 
@@ -110,10 +115,10 @@ export function workerHistory(info?: WorkerInfo, now = Date.now()): string {
   const failure = info.last_failure;
   const previous = failure?.at && info.last_success_at && Date.parse(failure.at) <= Date.parse(info.last_success_at);
   return [
-    info.last_success_at ? `${ago(info.last_success_at, now)} 마지막 정상 종료` : '정상 종료 기록 없음',
+    info.last_success_at ? `마지막 정상 종료 ${ago(info.last_success_at, now)}` : '정상 종료 기록 없음',
     failure ? `${failure.at ? ago(failure.at, now) + ' ' : ''}${previous ? '이전 실패' : '실패'} · ${failureText(failure)}` : null,
     info.overdue ? '정해진 시간에 실행되지 않았어요' : null,
-  ].filter(Boolean).join(' · ');
+  ].filter(Boolean).join('\n');
 }
 
 /** 못 받은 데이터 묶음의 이름. 하나라도 있으면 "정상"이라고 말하지 않는다(받은 것만 정상인 것이다). */

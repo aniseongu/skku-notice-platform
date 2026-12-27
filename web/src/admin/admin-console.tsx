@@ -636,7 +636,7 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
   const history = workerHistory(info);
   if (!unit || !unit.active) {
     const bad = info && (state.tone === 'bad' || state.tone === 'warn');
-    return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={ROW_META}>{history}</p> : null}</div>
+    return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={`${ROW_META} whitespace-pre-line`}>{history}</p> : null}</div>
       <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었어요` : '상태를 못 읽었어요'}</p></div>;
   }
   const meta = [
@@ -647,8 +647,14 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
     info?.candidate_ms != null ? `후보 조회 ${duration(info.candidate_ms)}` : null,
   ].filter(Boolean).join(' · ');
   return <div className={ROW}>
-    <div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{meta ? <p className={ROW_META}>{meta}</p> : null}{history ? <p className={ROW_META}>{history}</p> : null}</div>
-    <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${ROW_SIDE} ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
+    <div className={`${ROW_MAIN} col-span-full`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] min-[720px]:justify-start">
+        <p className={ROW_TITLE}>{label}</p>
+        <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
+      </div>
+      {meta ? <p className={ROW_META}>{meta}</p> : null}
+      {history ? <p className={`${ROW_META} whitespace-pre-line`}>{history}</p> : null}
+    </div>
   </div>;
 }
 
