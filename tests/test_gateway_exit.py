@@ -328,3 +328,52 @@ def test_lambda_hold_sends_nothing_and_logs_no_address(monkeypatch, capsys):
     line = capsys.readouterr().out.splitlines()[-1]
     assert f"env={app._ENV}" in line and "blocked=1" in line and "115.145" not in line
     assert "mode=list" not in line
+
+
+@pytest.mark.parametrize("kind, limit", [("seconds", 16000), ("exits", 30)])
+def test_requests_outside_lists_stop_at_half_of_the_daily_time_and_exits(monkeypatch, caplog, kind, limit):
+    """그림·본문이 다 써도 게시판 목록은 나머지 절반을 쓴다."""
+    other = f"other_{kind}"
+    saved(count=0, other=0, **{kind: limit // 2, other: limit // 2})
+    gate = Gate(monkeypatch, BLOCKED)
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            school_gateway.call("GET", URL, {})
+    assert len(gate.sent) == (0 if kind == "seconds" else 2)      # 다시 보내지 않는다
+    assert caplog.text.count("상한") == 1
+    school_gateway.reset()
+    gate = Gate(monkeypatch, BLOCKED, OK)
+    assert call().status_code == 200 and len(gate.sent) == 2      # 목록은 그대로
+
+
+def test_time_and_exits_are_counted_by_the_kind_of_request(monkeypatch):
+    saved(count=0, other=0, seconds=10, exits=1)                  # 목록 밖 값이 없는 옛 형식
+    gate = Gate(monkeypatch, BLOCKED, OK)
+    clock = iter(range(0, 10000, 7))
+    monkeypatch.setattr(school_gateway.time, "monotonic", lambda: next(clock))
+    school_gateway.call("GET", URL, {})
+    gate.held()
+    data = state()
+    assert data["other_seconds"] == data["seconds"] - 10 == 2 * 7 + school_gateway.HOLD_CHARGE
+    assert data["other_exits"] == 1 and data["exits"] == 2
+    call()
+    assert state()["other_seconds"] == data["other_seconds"]      # 목록의 초는 더하지 않는다
+
+
+def test_canvas_has_its_whole_daily_share(monkeypatch):
+    gate = Gate(monkeypatch, OK)
+    saved(count=1300, other=0, seconds=2500)                      # 2,400건·4,000초의 절반을 넘겼다
+    with school_gateway.own_budget(2400, 300):
+        assert school_gateway.call("GET", URL, {}).status_code == 200
+    assert len(gate.sent) == 1
+
+
+def test_a_late_flush_from_yesterday_keeps_todays_file(monkeypatch):
+    newer = {"day": "2999-01-01", "count": 7, "other": 1, "seconds": 30.0, "exits": 2}
+    school_gateway.STATE_PATH.write_text(json.dumps(newer), encoding="utf-8")
+    monkeypatch.setattr(school_gateway, "_pending_day", "2998-12-31")
+    monkeypatch.setattr(school_gateway, "_pending", 5)
+    monkeypatch.setattr(school_gateway, "_pending_seconds", 100.0)
+    school_gateway.flush()
+    assert json.loads(school_gateway.STATE_PATH.read_text()) == newer
+    assert school_gateway._pending == 0 and school_gateway._pending_seconds == 0
