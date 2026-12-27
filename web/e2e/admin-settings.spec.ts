@@ -1223,6 +1223,8 @@ test('admin console: reported club posts - problem first, dismiss/close/hide eac
   const titles = section.locator('p.font-medium');
   await expect(titles.first()).toContainText('의심스러운 글');
   await expect(section.getByText('확인 필요')).toBeVisible();
+  await expect(section).toContainText('공식 · 운영진 글');
+  await expect(section).not.toContainText(/\b(share|operator)\b/);
   const first = () => section.locator('div.min-w-0').first().locator('xpath=..');
   await first().getByRole('button', { name: '문제없음' }).click();
   await first().getByRole('button', { name: '문제없음' }).last().click();
