@@ -193,7 +193,10 @@ def main() -> int:
         print("Canvas worker configuration or store error", flush=True)
         return 1
     print("Canvas worker: " + " ".join(f"{k}={v}" for k, v in counts.items()), flush=True)
-    return 0
+    # 처리한 사용자가 모두 실패하면(연결 장애 등) 유닛을 failed로 남겨 관리자 화면에 '정상'으로 보이지 않게 한다.
+    # 일부 실패, 전부 건너뜀, 토큰 거절(사용자 토큰 문제)은 성공이다.
+    reached = counts["ok"] + counts["partial"] + counts["rejected"]
+    return 1 if counts["error"] and not reached else 0
 
 
 if __name__ == "__main__":

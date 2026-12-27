@@ -2,6 +2,8 @@
 import sys
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from skku_notice import canvas_worker as worker
 from skku_notice.byok_crypto import b64encode, encrypt_api_key
 from skku_notice.canvas import CanvasError
@@ -146,3 +148,33 @@ def test_the_summary_waits_for_the_users_own_summary_time():
     late = Store([{**row(state=state), "summary_time": "21:00:00"}])
     worker.process_user(late, MASTER, late.rows[0], morning, reader([item(30.0)]))
     assert not any(a.summary_day for _, a in late.alerts), "21:00 summary is not due yet at 09:00"
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ({"error": 3}, 1),                              # 전원 실패는 실패로 끝낸다
+        ({"error": 1, "skipped": 2}, 1),
+        ({"error": 2, "ok": 1}, 0),                     # 일부만 실패
+        ({"error": 2, "partial": 1}, 0),
+        ({"error": 2, "rejected": 1}, 0),               # 토큰 거절은 아이캠퍼스까지 닿은 것
+        ({"rejected": 2}, 0),
+        ({"skipped": 3}, 0),
+        ({}, 0),                                        # 연결한 사용자가 없음
+    ],
+)
+def test_main_fails_only_when_every_processed_user_errored(monkeypatch, capsys, counts, expected):
+    full = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0, **counts}
+
+    class Client:
+        def close(self):
+            pass
+
+    class FakeStore:
+        def __init__(self, *args):
+            self.client = Client()
+
+    monkeypatch.setattr(worker, "CanvasStore", FakeStore)
+    monkeypatch.setattr(worker, "run", lambda *args: full)
+    assert worker.main() == expected
+    assert f"error={full['error']}" in capsys.readouterr().out   # 요약 줄은 늘 남긴다
