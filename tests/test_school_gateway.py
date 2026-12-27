@@ -278,6 +278,8 @@ def public(monkeypatch):
     monkeypatch.setattr(app, "_pool", {})
     monkeypatch.setattr(app, "_reached", set())
     monkeypatch.setattr(app, "_cold_failed", {})
+    monkeypatch.setattr(app, "_answered", False)
+    monkeypatch.setattr(app, "_blocked", {})
 
 
 @pytest.mark.parametrize("url", [

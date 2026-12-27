@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import zlib
 from contextlib import contextmanager
@@ -68,6 +69,15 @@ FLUSH_EVERY = 20
 _limit_warned = False
 _own_limit: int | None = None   # own_budget 안에서만
 _deadline: float | None = None
+
+
+# 막힌 출구(학교가 본문 없는 503만 주는 Lambda 실행 환경)를 만나면 그 환경을 hold로 붙잡고
+# 같은 요청을 다시 보낸다. 한 실행에서 MAX_EXIT_CHANGES번까지, hold는 1·2·3개(동시 실행 한도 10).
+MAX_EXIT_CHANGES = 3
+HOLD_LEAD = 0.5       # hold가 먼저 실행 환경을 잡게 기다리는 시간
+_exit_changes = 0
+_blocked_seen = 0
+_holds: list[threading.Thread] = []
 
 
 class TooLarge(httpx.ReadError):
@@ -161,8 +171,21 @@ def own_budget(daily: int, seconds: float):
         _own_limit = _deadline = None
 
 
+def report_exits() -> None:
+    """실행이 끝날 때 출구를 바꾼 수를 남긴다."""
+    global _exit_changes, _blocked_seen
+    if _blocked_seen:
+        LOGGER.warning("학교 창구 출구 교체 %d회, 막힘 %d회", _exit_changes, _blocked_seen)
+    _exit_changes = _blocked_seen = 0
+    _holds.clear()
+
+
+atexit.register(report_exits)
+
+
 def reset() -> None:
     global _failures, _spent, _other_spent, _limit_warned, _direct_ok
+    report_exits()
     _direct_ok = False
     flush()
     _down.clear()
@@ -356,32 +379,80 @@ def _post(url: str, headers: dict[str, str], body: bytes) -> httpx.Response:
 
 def call(method: str, url: str, headers: dict[str, str],
          content: bytes | None = None) -> httpx.Response | None:
-    """창구로 한 번만 보낸다(다시 보내지 않는다).
+    """창구로 보낸다. 막힌 출구라는 답만 다른 출구로 다시 보낸다.
 
     학교까지 갔으면 학교의 응답, 아니면 None(부른 쪽은 직접 연결 실패로 처리한다)."""
-    global _failures, _spent, _other_spent
+    global _exit_changes, _blocked_seen
     settings = _settings()
     if settings is None or not _allowed(method, url) or not _take():
         return None
-    gateway, key, secret, token = settings
     canvas = urlsplit(url).hostname == CANVAS_HOST
     if not canvas:
         headers = {name: value for name, value in headers.items() if name.lower() != "authorization"}
     message = {"method": method, "url": url, "headers": headers}
     if method == "POST":
         message["body"] = base64.b64encode(content or b"").decode("ascii")
+    host = urlsplit(url).hostname
+    response, blocked, unsent = _exchange(settings, message, host)
+    while blocked:
+        _blocked_seen += 1
+        # POST는 학교에 보내지 않았다는 답(unsent)일 때만 다시 보낸다.
+        if method not in ("GET", "HEAD") and not unsent:
+            break
+        if (_exit_changes >= MAX_EXIT_CHANGES or not _allowed(method, url)
+                or _deadline is not None and time.monotonic() >= _deadline):
+            LOGGER.warning("학교 창구 출구가 모두 막혔어요: %s", host)
+            break
+        _hold(settings, _exit_changes + 1)
+        if not _take():
+            break
+        _exit_changes += 1
+        again, blocked_again, unsent = _exchange(settings, message, host)
+        if again is None:
+            break
+        response, blocked = again, blocked_again
+    return response
+
+
+def _invoke(settings: tuple[str, str, str, str | None], message: dict) -> httpx.Response:
+    gateway, key, secret, token = settings
     body = json.dumps(message).encode()
     region = urlsplit(gateway).netloc.split(".")[2]
     base = {"content-type": "application/json", "accept-encoding": "identity",
             "x-amz-content-sha256": hashlib.sha256(body).hexdigest()}
     if token:
         base["x-amz-security-token"] = token
+    return _post(gateway, sign("POST", gateway, base, body, key=key, secret=secret, region=region,
+                               service="lambda", now=datetime.now(UTC)), body)
+
+
+def _hold(settings: tuple[str, str, str, str | None], count: int) -> None:
+    """학교로는 아무것도 보내지 않고 실행 환경을 잠깐 차지한다(길이는 Lambda가 정한다)."""
+    def send():
+        try:
+            _invoke(settings, {"hold": 1})
+        except Exception:   # 못 붙잡아도 다시 보내기는 한다. 문구에 주소가 섞일 수 있어 남기지 않는다
+            pass
+
+    for _ in range(count):
+        if not _take():
+            break
+        thread = threading.Thread(target=send, daemon=True)
+        thread.start()
+        _holds.append(thread)
+    time.sleep(HOLD_LEAD)
+
+
+def _exchange(settings, message: dict, host: str) -> tuple[httpx.Response | None, bool, bool]:
+    """창구에 한 번. (학교의 응답 또는 None, 막힌 출구, 학교에 안 보냄)."""
+    global _failures, _spent, _other_spent
+    method, canvas = message["method"], host == CANVAS_HOST
+    blocked = unsent = False
     started = time.monotonic()
     reason = "transport"
     result = None
     try:
-        reply = _post(gateway, sign("POST", gateway, base, body, key=key, secret=secret, region=region,
-                                    service="lambda", now=datetime.now(UTC)), body)
+        reply = _invoke(settings, message)
         reason = f"http-{reply.status_code}"
         if reply.status_code == 200:
             reason = "bad-reply"
@@ -393,6 +464,8 @@ def call(method: str, url: str, headers: dict[str, str],
                 reason = "old-gateway"
             else:
                 status = int(data["status"])
+                blocked = status == 503 and data.get("blocked") == 1
+                unsent = blocked and data.get("unsent") == 1
                 raw = base64.b64decode(data.pop("body"), validate=True)
                 del reply   # JSON 원문과 base64 문자열을 더 들고 있지 않는다
                 # Lambda(http.client)는 헤더를 latin-1로 읽는다. 바이트로 되돌려 넘긴다.
@@ -409,7 +482,7 @@ def call(method: str, url: str, headers: dict[str, str],
             _other_spent += elapsed
     if result is not None:
         _failures = 0
-        return bounded(result)   # 위의 except 밖에서: 상한 초과는 TooLarge로 올린다
+        return bounded(result), blocked, unsent   # 위의 except 밖에서: 상한 초과는 TooLarge로 올린다
     if reason == "too-large":
         _failures = 0
         raise TooLarge("gateway response limit")
@@ -418,8 +491,8 @@ def call(method: str, url: str, headers: dict[str, str],
     elif _listing.get():
         _failures += 1
     # 주소·쿼리·서명은 남기지 않는다.
-    LOGGER.warning("학교 창구 실패: %s (%s)", urlsplit(url).hostname, reason)
-    return None
+    LOGGER.warning("학교 창구 실패: %s (%s)", host, reason)
+    return None, False, False
 
 
 class Transport(httpx.BaseTransport):

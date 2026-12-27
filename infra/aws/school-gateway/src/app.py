@@ -7,6 +7,10 @@ Function URL(AWS_IAM)이 서명을 확인한 요청만 여기까지 온다.
 (경로·쿼리·쿠키·토큰·본문·아이디·비밀번호 없음).
 Authorization 요청 헤더와 link 응답 헤더는 canvas.skku.edu에만 전달한다. 그 호스트의 답에는 "canvas": 1을 붙여
 서버가 옛 창구(둘을 버린다)와 구분한다.
+학교 정상 응답(503이 아닌 것)이 한 번도 없는 실행 환경이 본문 없는 503을 받으면 "blocked": 1을 붙이고,
+BLOCK_RECHECK 동안 그 호스트로는(두 호스트가 그러면 어디로도) 보내지 않고 "unsent": 1인 503을 돌려준다.
+{"hold": 1}은 학교로 아무것도 보내지 않고 HOLD_SECONDS 동안 이 환경을 차지해, 서버가 다시 보낸 요청이
+다른 환경으로 가게 한다. 로그의 env는 환경마다 다른 임의 값이다.
 """
 
 import base64
@@ -15,6 +19,7 @@ import ipaddress
 import json
 import random
 import re
+import secrets
 import socket
 import ssl
 import time
@@ -50,6 +55,11 @@ COLD_TOTAL = 82          # 첫 연결 60초 + 읽기 18초 + 여유. 함수 제�
 COLD_COOLDOWN = 300      # 60초를 다 쓰고도 안 된 IP는 이만큼 짧게만 시도한다
 _reached: set[str] = set()                # 이 실행 환경에서 연결에 성공한 IP
 _cold_failed: dict[str, float] = {}
+BLOCK_RECHECK = 600
+HOLD_SECONDS = 2                          # 요청이 길이를 정하지 못한다
+_ENV = secrets.token_hex(3)
+_answered = False                         # 이 환경이 학교의 정상 응답을 받은 적 있다
+_blocked: dict[str, float] = {}           # 본문 없는 503을 받은 호스트와 시각
 REQUEST_HEADERS = frozenset({
     "user-agent", "accept", "accept-language", "range",
     "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range",
@@ -182,6 +192,24 @@ def _connect(host: str, address: str, deadline: float) -> http.client.HTTPSConne
     raise Refused("connect")
 
 
+def _live_blocks() -> set[str]:
+    now = time.monotonic()
+    return set() if _answered else {h for h, at in _blocked.items() if now - at < BLOCK_RECHECK}
+
+
+def _judge(host: str, method: str, result: dict) -> dict:
+    """학교의 답으로 이 출구가 막혔는지 본다."""
+    global _answered
+    if result["status"] != 503:
+        _answered = True
+        _blocked.clear()
+    elif not _answered and not result["body"] and (
+            method != "HEAD" or all(v == "0" for k, v in result["headers"] if k.lower() == "content-length")):
+        _blocked[host] = time.monotonic()
+        result["blocked"] = 1
+    return result
+
+
 def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) -> dict:
     """리디렉션은 따라가지 않고 3xx를 그대로 돌려준다.
 
@@ -197,6 +225,10 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
             raise Refused("post-body")
     else:
         payload = None
+    live = _live_blocks()
+    if host in live or len(live) >= 2:
+        return {**({"canvas": 1} if host == CANVAS_HOST else {}),
+                "status": 503, "headers": [], "body": "", "blocked": 1, "unsent": 1}
     # 재사용한 연결은 처음 연 이름을 기억하므로 Host는 늘 이번 대상으로 적는다.
     sent = {"Host": host, "Accept-Encoding": "identity"}
     for name, value in headers.items():
@@ -212,11 +244,12 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
             if connection.sock is not None and _covers(_names(connection.sock), host):
                 result = _send(connection, address, method, target, None, sent, total, reused=True)
                 if result is not None:
-                    return result
+                    return _judge(host, method, result)
             else:
                 _keep(address, connection)
     connection = _connect(host, address, total)
-    return _send(connection, address, method, target, payload, sent, total, reused=False)
+    return _judge(host, method, _send(connection, address, method, target, payload, sent, total,
+                                      reused=False))
 
 
 def _send(connection, address: str, method: str, target: str, payload: bytes | None, sent: dict,
@@ -279,12 +312,19 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
 
 def handler(event, context):
     started = time.monotonic()
-    host, size = "-", 0
+    host, size, blocked = "-", 0, 0
     try:
         raw = event.get("body") or ""
         if event.get("isBase64Encoded"):
             raw = base64.b64decode(raw)
         request = json.loads(raw)
+        if request.get("hold"):
+            blocked = int(bool(_live_blocks()))
+            time.sleep(HOLD_SECONDS)
+            print(f"gateway host=- status=hold bytes=0 ms={int((time.monotonic() - started) * 1000)} "
+                  f"env={_ENV} blocked={blocked}")
+            return {"statusCode": 200, "headers": {"content-type": "application/json"},
+                    "body": json.dumps({"held": 1})}
         headers = request.get("headers") or {}
         host, _ = _target(request.get("url"))
         payload = request.get("body")
@@ -292,11 +332,13 @@ def handler(event, context):
             payload = base64.b64decode(payload)
         result = fetch(request.get("method"), request["url"], headers, payload)
         status, size = result["status"], len(result["body"]) * 3 // 4
+        blocked = result.get("blocked", 0)
     except Refused as exc:
         result = {"error": str(exc)}
         status = str(exc)
     except Exception as exc:   # 예외 문구에는 주소가 섞일 수 있어 종류만 남긴다
         result = {"error": "internal"}
         status = type(exc).__name__
-    print(f"gateway host={host} status={status} bytes={size} ms={int((time.monotonic() - started) * 1000)}")
+    print(f"gateway host={host} status={status} bytes={size} ms={int((time.monotonic() - started) * 1000)} "
+          f"env={_ENV} blocked={blocked}")
     return {"statusCode": 200, "headers": {"content-type": "application/json"}, "body": json.dumps(result)}
