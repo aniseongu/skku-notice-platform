@@ -13,6 +13,20 @@ export const POLICY = {
   ],
 } as const;
 
+/** 아이캠퍼스가 서울 창구(AWS)를 거치게 된 변경. 아이캠퍼스를 연결한 계정에만 알리고 본 기록은 따로 남긴다. */
+export const GATEWAY = {
+  version: '2026-12-28',
+  effective: '2026-12-28',
+  /** 배포일이 아니라 시행일. 시행 전에 가입한 사람은 모두 안내를 본다. */
+  released: '2026-12-28',
+  changes: [
+    '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
+    '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 돼요',
+  ],
+} as const;
+
+type Notice = { effective: string; released: string };
+
 /** 시행일 뒤 이 날수가 지나면 더 띄우지 않는다. */
 const KEEP_DAYS = 60;
 const DAY = 86_400_000;
@@ -21,15 +35,20 @@ const kstStart = (date: string) => Date.parse(`${date}T00:00:00+09:00`);
 export type PolicyPhase = 'upcoming' | 'changed';
 
 /** 이 계정에 지금 알릴 것이 있는지. 가입 시각을 모르면 띄우지 않는다. */
-export function policyPhase(createdAt: string | null | undefined, now: number): PolicyPhase | null {
+export function policyPhase(createdAt: string | null | undefined, now: number, notice: Notice = POLICY): PolicyPhase | null {
   const joined = createdAt ? Date.parse(createdAt) : NaN;
-  if (!(joined < kstStart(POLICY.released))) return null;
-  const effective = kstStart(POLICY.effective);
+  if (!(joined < kstStart(notice.released))) return null;
+  const effective = kstStart(notice.effective);
   if (now >= effective + (KEEP_DAYS + 1) * DAY) return null;
   return now < effective ? 'upcoming' : 'changed';
 }
 
-export function policyTitle(phase: PolicyPhase): string {
-  const [, month, day] = POLICY.effective.split('-').map(Number);
-  return `${month}월 ${day}일부터 약관·처리방침이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`;
+/** "1월 5일부터" */
+export function policySince(notice: Notice): string {
+  const [, month, day] = notice.effective.split('-').map(Number);
+  return `${month}월 ${day}일부터`;
+}
+
+export function policyTitle(phase: PolicyPhase, notice: Notice = POLICY): string {
+  return `${policySince(notice)} ${notice === GATEWAY ? '개인정보 처리방침' : '약관·처리방침'}이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`;
 }
