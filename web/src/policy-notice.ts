@@ -17,9 +17,10 @@ export const POLICY = {
 export const GATEWAY = {
   version: '2026-12-28',
   effective: '2026-12-28',
-  released: '2026-12-27',
+  /** 배포일이 아니라 시행일. 시행 전에 가입한 사람은 모두 안내를 본다. */
+  released: '2026-12-28',
   changes: [
-    '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제·마감 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
+    '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
     '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 돼요',
   ],
 } as const;

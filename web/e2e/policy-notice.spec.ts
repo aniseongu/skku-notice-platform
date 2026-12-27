@@ -202,9 +202,36 @@ test('공고만 올리는 기존 회원은 올리기 창을 닫은 뒤에 본다
 });
 
 const GATEWAY_LINES = [
-  '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제·마감 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
+  '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 서울의 Amazon Web Services(AWS)를 거쳐요',
   '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 돼요',
 ];
+/** 휴대폰은 360px, PC는 1440px에서 넘침이 없고 어느 줄도 가운뎃점으로 시작하지 않는다. */
+async function expectFits(page: Page, project: string) {
+  await page.setViewportSize({ width: project.endsWith('mobile') ? 360 : 1440, height: 780 });
+  const found = await sheet(page).evaluate((el) => {
+    const overflow = [el, ...el.querySelectorAll('*')].filter((node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && (box.left < -0.5 || box.right > innerWidth + 0.5);
+    }).length;
+    const starts: string[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      let top = -Infinity;
+      for (let i = 0; i < node.data.length; i += 1) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const box = range.getClientRects()[0];
+        if (!box || !box.width || !node.data[i].trim()) continue;
+        if (box.top > top + box.height / 2) { starts.push(node.data[i]); top = box.top; }
+      }
+    }
+    return { overflow, starts };
+  });
+  expect(found.overflow).toBe(0);
+  expect(found.starts.length).toBeGreaterThan(3);
+  expect(found.starts).not.toContain('·');
+}
 const gatewaySeen = (page: Page, user: string) => page.evaluate((u) => localStorage.getItem(`platform:user:${u}:policy-gateway-seen`), user);
 
 test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창구 안내를 한 번 본다', async ({ page }, testInfo) => {
@@ -213,12 +240,7 @@ test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창�
   await expect(sheet(page)).toHaveAccessibleName('12월 28일부터 개인정보 처리방침이 바뀌어요');
   await expect(sheet(page).getByRole('listitem')).toHaveText(GATEWAY_LINES);
   await expect(sheet(page).getByRole('link')).toHaveText(['개인정보 처리방침']);
-  await page.setViewportSize({ width: testInfo.project.name.endsWith('mobile') ? 360 : 1440, height: 780 });
-  const overflow = await sheet(page).evaluate((el) => [el, ...el.querySelectorAll('*')].filter((node) => {
-    const box = node.getBoundingClientRect();
-    return box.width > 0 && (box.left < -0.5 || box.right > innerWidth + 0.5);
-  }).length);
-  expect(overflow).toBe(0);
+  await expectFits(page, testInfo.project.name);
   await sheet(page).getByRole('button', { name: '확인했어요' }).click();
   await expect(sheet(page)).toHaveCount(0);
   expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-28');
@@ -227,10 +249,11 @@ test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창�
   await expect(sheet(page)).toHaveCount(0);
 });
 
-test('둘 다 안 본 연결 계정은 창 하나에서 함께 보고 둘 다 본 것으로 남는다', async ({ page }) => {
+test('둘 다 안 본 연결 계정은 창 하나에서 함께 보고 둘 다 본 것으로 남는다', async ({ page }, testInfo) => {
   await open(page, 'account-a', { canvas: true });
   await expect(sheet(page)).toHaveAccessibleName('1월 5일부터 약관·처리방침이 바뀌어요');
-  await expect(sheet(page).getByRole('listitem')).toHaveText(['권리침해를 신고하는 방법과 처리 절차가 생겨요', '만 14세 이상만 가입하고 쓸 수 있어요', `12월 28일부터 ${GATEWAY_LINES[0]}`, GATEWAY_LINES[1]]);
+  await expect(sheet(page).getByRole('listitem')).toHaveText([`12월 28일부터 ${GATEWAY_LINES[0]}`, GATEWAY_LINES[1], '1월 5일부터 권리침해를 신고하는 방법과 처리 절차가 생겨요', '만 14세 이상만 가입하고 쓸 수 있어요']);
+  await expectFits(page, testInfo.project.name);
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toHaveCount(0);
   expect(await seen(page, 'account-a')).toBe('2027-01-05');
@@ -238,7 +261,7 @@ test('둘 다 안 본 연결 계정은 창 하나에서 함께 보고 둘 다 �
 });
 
 test('연결했어도 창구 안내 배포일부터 만든 계정에는 보이지 않는다', async ({ page }) => {
-  await open(page, 'account-new', { canvas: true, created: '2026-12-27T00:00:00+09:00' });
+  await open(page, 'account-new', { canvas: true, created: '2026-12-28T00:00:00+09:00' });
   await settled(page);
   await expect(sheet(page)).toHaveCount(0);
 });

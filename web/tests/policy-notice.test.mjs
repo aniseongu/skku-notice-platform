@@ -27,8 +27,9 @@ test('제목', () => {
 
 test('창구 안내는 자기 시행일과 배포일을 따른다', () => {
   const now = at('2026-12-27T12:00:00+09:00');
-  assert.equal(policyPhase('2026-12-26T23:59:59+09:00', now, GATEWAY), 'upcoming');
-  assert.equal(policyPhase('2026-12-27T00:00:00+09:00', now, GATEWAY), null);
+  assert.equal(GATEWAY.released, GATEWAY.effective);
+  assert.equal(policyPhase('2026-12-27T23:59:59+09:00', now, GATEWAY), 'upcoming');
+  assert.equal(policyPhase('2026-12-28T00:00:00+09:00', now, GATEWAY), null);
   assert.equal(policyPhase(OLD, at('2026-12-28T00:00:00+09:00'), GATEWAY), 'changed');
   assert.equal(policyTitle('upcoming', GATEWAY), '12월 28일부터 개인정보 처리방침이 바뀌어요');
 });

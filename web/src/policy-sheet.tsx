@@ -13,10 +13,12 @@ export function PolicyAsk({ app, blocked }: { app: AppController; blocked: boole
   useEffect(() => { if (!blocked && !document.querySelector('dialog[open]')) app.openPolicy(); });
   if (!app.policyOpen) return null;
   const { main, gateway } = app.policyShowing;
-  // 둘 다면 제목은 약관·처리방침 쪽이라, 창구 줄에는 날짜를 따로 붙인다.
+  // 먼저 시행하는 창구 줄을 위에 둔다. 둘 다면 제목은 약관·처리방침 쪽이라, 묶음마다 첫 줄에 날짜를 붙인다.
+  const both = Boolean(main && gateway);
+  const dated = (notice: typeof POLICY | typeof GATEWAY, lines: string[]) => lines.map((line, index) => both && !index ? `${policySince(notice)} ${line}` : line);
   const items = [
-    ...(main ? POLICY.changes.map((change) => change[main]) : []),
-    ...(gateway ? GATEWAY.changes.map((change, index) => main && !index ? `${policySince(GATEWAY)} ${change}` : change) : []),
+    ...(gateway ? dated(GATEWAY, [...GATEWAY.changes]) : []),
+    ...(main ? dated(POLICY, POLICY.changes.map((change) => change[main])) : []),
   ];
   return <OverlaySheet title={main ? policyTitle(main) : policyTitle(gateway ?? 'changed', GATEWAY)} descriptionId={descriptionId} onClose={app.dismissPolicy}>
     <ul id={descriptionId} className="m-0 mt-[8px] flex list-disc flex-col gap-[4px] pl-[18px] text-[15px] leading-[22px] text-ink-2 break-keep text-pretty">
