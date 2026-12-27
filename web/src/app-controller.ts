@@ -111,6 +111,7 @@ export const TABS: { id: Tab; label: string; icon: IconName }[] = [
 ];
 const GENERIC_INTERN = /^(인턴|인턴십|인턴쉽|intern|internship)$/i;
 export const STALE_MS = 2 * 3600_000;
+export const ACCOUNT_WAIT_LIMIT_MS = 8000;
 // 화면을 켜 둔 채로 있어도 1시간 주기의 새 공지와 D-day가 바뀌도록 5분마다 다시 받는다.
 /** 로그인 뒤 같은 자리로 돌아오게 현재 주소를 쓴다. 로그인 결과가 남긴 code, error, 해시만 뺀다(딥링크와 ?view=settings는 유지). */
 function cleanReturnUrl(): string {
@@ -2601,7 +2602,7 @@ export class AppController extends Reactive {
   async refreshProfile(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
-      const row = await withTimeout(loadProfile(authClient, userId), AppController.FIRST_LIST_LIMIT_MS);
+      const row = await withTimeout(loadProfile(authClient, userId), ACCOUNT_WAIT_LIMIT_MS);
       if (epoch !== this.subscriptionsEpoch) return;
       this.profile = row ?? EMPTY_PROFILE;
       rememberOnboarded(userId, !!this.profile.onboardedAt);   // 완료로 기억했는데 서버가 아니라고 하면 지운다

@@ -34,7 +34,7 @@ import { useBottomBounce } from './bottom-bounce';
 import { PAGE_ROWS, pagedTab } from './list-page';
 import { summarize } from './explore-map';
 import type { ExploreModel } from './explore-map-view';
-import { type AppController, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
+import { type AppController, ACCOUNT_WAIT_LIMIT_MS, CLUB_FEDERATION, STALE_MS, TABS, remember, settingsTitle } from './app-controller';
 import type { UserProfile } from './profile';
 import { Avatar } from './ui';
 import { InstallBanner, installBannerWanted } from './install-banner';
@@ -51,7 +51,6 @@ import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한�
 
 const SavedReorderScreen = lazy(() => import('./saved-reorder'));
 const Onboarding = lazy(() => import('./onboarding').then((m) => ({ default: m.Onboarding })));
-const ACCOUNT_WAIT_LIMIT_MS = 8000;
 import './notice-detail';
 
 const SHORTCUTS: { group: string; items: [string, string[]][] }[] = [
