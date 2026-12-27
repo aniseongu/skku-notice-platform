@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 import logging
+import socket
 import threading
 from pathlib import Path
 
@@ -36,13 +37,14 @@ class Gate:
 
     def __init__(self, monkeypatch, *replies):
         self.replies, self.sent, self.holds, self.order = list(replies), [], 0, []
-        self.lock = threading.Lock()
+        self.lock, self.release = threading.Lock(), threading.Event()
 
         def post(url, headers, body):
             message = json.loads(body)
             if message.get("hold"):
                 with self.lock:
                     self.holds += 1
+                self.release.wait(5)
                 return httpx.Response(200, json={"held": 1})
             self.sent.append(message)
             reply = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
@@ -53,6 +55,7 @@ class Gate:
         monkeypatch.setattr(school_gateway, "_post", post)
 
     def held(self):
+        self.release.set()
         for thread in school_gateway._holds:
             thread.join(5)
         return self.holds
@@ -82,8 +85,7 @@ def test_blocked_exit_is_held_and_the_same_request_is_sent_again(monkeypatch, ca
     response = call()
     assert response.status_code == 200 and response.read() == b"ok"
     assert len(gate.sent) == 2 and gate.sent[0] == gate.sent[1] and gate.held() == 1
-    assert sum(school_gateway._used(school_gateway.datetime.now(school_gateway.UTC).date().isoformat())
-               [:1]) == 3   # 두 번 보낸 것과 hold가 하루 상한에 들어간다
+    assert school_gateway._used(today())["count"] == 3   # 두 번 보낸 것과 hold가 하루 상한에 들어간다
     with caplog.at_level(logging.WARNING):
         school_gateway.reset()
     assert "출구 교체 1회, 막힘 1회" in caplog.text
@@ -93,9 +95,9 @@ def test_three_new_exits_per_run_then_503_as_before(monkeypatch, caplog):
     gate = Gate(monkeypatch, BLOCKED)
     with caplog.at_level(logging.WARNING):
         assert call().status_code == 503
-        assert len(gate.sent) == 4 and gate.held() == 1 + 2 + 3
+        assert len(gate.sent) == 4
         assert call().status_code == 503          # 실행 상한을 다 썼으면 한 번만 보낸다
-        assert len(gate.sent) == 5 and gate.held() == 6
+        assert len(gate.sent) == 5 and gate.held() == 2
         school_gateway.reset()
     assert "출구가 모두 막혔어요" in caplog.text and "출구 교체 3회, 막힘 5회" in caplog.text
 
@@ -137,6 +139,75 @@ def test_daily_limit_also_bounds_retries(monkeypatch):
     assert len(gate.sent) + gate.held() <= 2
 
 
+def today():
+    return school_gateway.datetime.now(school_gateway.UTC).date().isoformat()
+
+
+def saved(**values):
+    school_gateway.STATE_PATH.write_text(json.dumps({"day": today(), **values}), encoding="utf-8")
+
+
+def state():
+    school_gateway.flush()
+    return json.loads(school_gateway.STATE_PATH.read_text(encoding="utf-8"))
+
+
+def test_seconds_and_exit_changes_are_saved_per_day(monkeypatch):
+    saved(count=5, other=1)                                   # 옛 형식
+    gate = Gate(monkeypatch, BLOCKED, OK)
+    clock = iter(range(0, 10000, 7))
+    monkeypatch.setattr(school_gateway.time, "monotonic", lambda: next(clock))
+    assert call().status_code == 200
+    gate.held()
+    data = state()
+    assert data["count"] == 8 and data["other"] == 1 and data["exits"] == 1
+    assert data["seconds"] == 2 * 7 + school_gateway.HOLD_CHARGE
+    school_gateway.reset()                                    # 다음 실행도 이어 센다
+    call()
+    assert state()["seconds"] > data["seconds"] and state()["exits"] == 1
+
+
+@pytest.mark.parametrize("own, limit", [(False, 16000), (True, 4000)])
+def test_daily_seconds_stop_the_gateway_with_one_warning(monkeypatch, caplog, own, limit):
+    gate = Gate(monkeypatch, OK)
+    budget = school_gateway.own_budget(100, 300) if own else school_gateway.board_list()
+    saved(count=0, other=0, seconds=limit)
+    with caplog.at_level(logging.WARNING), budget:
+        assert school_gateway.call("GET", URL, {}) is None
+        assert school_gateway.call("GET", URL, {}) is None
+    assert gate.sent == [] and caplog.text.count("사용 시간 상한") == 1
+    saved(count=0, other=0, seconds=limit - 1)
+    with school_gateway.own_budget(100, 300) if own else school_gateway.board_list():
+        assert school_gateway.call("GET", URL, {}).status_code == 200
+
+
+@pytest.mark.parametrize("own, limit", [(False, 30), (True, 10)])
+def test_daily_exit_changes_stop_only_the_changing(monkeypatch, caplog, own, limit):
+    gate = Gate(monkeypatch, BLOCKED)
+    saved(count=0, other=0, exits=limit - 1)
+    with caplog.at_level(logging.WARNING), \
+            (school_gateway.own_budget(100, 300) if own else school_gateway.board_list()):
+        assert school_gateway.call("GET", URL, {}).status_code == 503
+        assert school_gateway.call("GET", URL, {}).status_code == 503
+    assert len(gate.sent) == 3                                # 1 + 교체 1, 그 뒤는 한 번만
+    assert caplog.text.count("출구 교체 하루 상한") == 1 and caplog.text.count("출구가 모두 막혔어요") <= 1
+
+
+def test_no_more_than_two_holds_at_a_time(monkeypatch):
+    gate = Gate(monkeypatch, BLOCKED)
+    call()
+    assert sum(t.is_alive() for t in school_gateway._holds) == 2
+    assert gate.held() == 2
+
+
+def test_the_all_blocked_warning_is_once_per_run(monkeypatch, caplog):
+    Gate(monkeypatch, BLOCKED)
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            call()
+    assert caplog.text.count("출구가 모두 막혔어요") == 1
+
+
 # Lambda
 
 
@@ -151,9 +222,10 @@ class School:
 
         def send(connection, address, method, target, payload, sent, total, *, reused):
             self.requests.append(sent["Host"])
-            status, body = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+            status, body, *extra = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
             canvas = {"canvas": 1} if sent["Host"] == app.CANVAS_HOST else {}
-            return {**canvas, "status": status, "headers": [], "body": base64.b64encode(body).decode()}
+            return {**canvas, "status": status, "headers": extra[0] if extra else [],
+                    "body": base64.b64encode(body).decode()}
 
         monkeypatch.setattr(app, "_send", send)
         monkeypatch.setattr(app, "_pool", {})
@@ -191,6 +263,44 @@ def test_lambda_does_not_call_other_answers_blocked(monkeypatch, reply):
     assert len(school.requests) == 2
 
 
+def test_lambda_503_with_retry_after_is_not_blocked(monkeypatch):
+    school = School(monkeypatch, (503, b"", [["Retry-After", "120"]]))
+    for _ in range(2):
+        reply = fetch()
+        assert "blocked" not in reply and reply["headers"] == [["Retry-After", "120"]]
+    assert len(school.requests) == 2
+
+
+def test_retry_after_reaches_the_server(monkeypatch):
+    gate = Gate(monkeypatch, {**said(503), "headers": [["Retry-After", "120"]]})
+    assert call().headers["retry-after"] == "120" and len(gate.sent) == 1 and gate.held() == 0
+
+
+def test_lambda_never_shares_a_connection_between_canvas_and_other_hosts(monkeypatch):
+    opened = []
+    monkeypatch.setattr(app.socket, "getaddrinfo",
+                        lambda *_, **__: [(2, 1, 6, "", ("115.145.129.1", 443))])
+    monkeypatch.setattr(app, "_names", lambda _: ("*.skku.edu",))
+    monkeypatch.setattr(app, "_pool", {})
+    monkeypatch.setattr(app, "_answered", False)
+    monkeypatch.setattr(app, "_blocked", {})
+
+    def connect(host, *_):
+        ours, theirs = socket.socketpair()
+        theirs.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+        connection = app.http.client.HTTPConnection(host)
+        connection.sock = ours
+        opened.append(theirs)
+        return connection
+
+    monkeypatch.setattr(app, "_connect", connect)
+    assert fetch(CANVAS)["status"] == 200 and app._pool == {}      # 토큰 없이도 남기지 않는다
+    assert fetch()["status"] == 200 and len(app._pool) == 1        # 다른 호스트는 전처럼
+    assert app.fetch("GET", CANVAS, {"authorization": "Bearer t"})["status"] == 200
+    assert len(opened) == 3 and len(app._pool) == 1                # 남은 연결에 토큰을 싣지 않는다
+    assert b"Bearer" not in opened[1].recv(65536)
+
+
 def test_lambda_one_host_down_does_not_stop_other_hosts(monkeypatch):
     school = School(monkeypatch, (503, b""), (200, b"ok"))
     assert fetch()["blocked"] == 1
@@ -198,13 +308,14 @@ def test_lambda_one_host_down_does_not_stop_other_hosts(monkeypatch):
     assert fetch()["status"] == 200 and len(school.requests) == 3
 
 
-def test_lambda_two_blocked_hosts_block_the_whole_exit(monkeypatch):
+def test_lambda_three_blocked_hosts_block_the_whole_exit(monkeypatch):
     school = School(monkeypatch, (503, b""))
     fetch()
-    fetch("https://sw.skku.edu/")
+    assert "unsent" not in fetch("https://sw.skku.edu/")
+    assert "unsent" not in fetch("https://math.skku.edu/")   # 두 곳까지는 다른 호스트를 막지 않는다
     assert fetch(CANVAS) == {"canvas": 1, "status": 503, "headers": [], "body": "",
                              "blocked": 1, "unsent": 1}
-    assert fetch(LOGIN, "POST")["unsent"] == 1 and len(school.requests) == 2
+    assert fetch(LOGIN, "POST")["unsent"] == 1 and len(school.requests) == 3
 
 
 def test_lambda_hold_sends_nothing_and_logs_no_address(monkeypatch, capsys):

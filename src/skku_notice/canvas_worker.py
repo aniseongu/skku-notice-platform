@@ -29,6 +29,7 @@ MAX_USERS_PER_RUN = 20
 MIN_GAP = timedelta(minutes=61)  # LearningX is launched at most once an hour per user
 LEADS = [1440, 180]
 SUMMARY_TIME = day_time(21, 0)
+# 학교 쉼(school_rest)은 따르지 않는다: 사용자별 1시간 1회인 별도 서비스라 의도한 설계다.
 # 서울 창구를 쓸 때의 상한. 3명 기준 하루 1,200~2,000건(수집·OCR의 9,600과 더해 12,000).
 CANVAS_DAILY_LIMIT = 2400
 # 유닛 제한 420초 안에 끝낸다: 이 뒤로는 새 사용자를 시작하지 않고, GATEWAY_SECONDS 뒤에는 보내지 않는다
@@ -91,7 +92,7 @@ class CanvasStore(NoticeStore):
             "GET",
             "user_canvas_tokens",
             params={
-                "select": "user_id,ciphertext,state,last_run_at,last_ok_at,last_reason,summary_time",
+                "select": "user_id,ciphertext,state,last_run_at,last_ok_at,last_reason,summary_time,updated_at",
                 "disabled_at": "is.null",
                 "order": "last_run_at.asc.nullsfirst",
                 "limit": str(MAX_USERS_PER_RUN),
@@ -100,6 +101,15 @@ class CanvasStore(NoticeStore):
 
     def update(self, user_id: str, fields: dict) -> None:
         self._request("PATCH", "user_canvas_tokens", params={"user_id": f"eq.{user_id}"}, json=fields)
+
+    def disable(self, user_id: str, updated_at: str | None, fields: dict) -> bool:
+        """읽었을 때의 토큰에만 적용한다. updated_at은 토큰을 다시 등록할 때만 바뀐다(Edge Function byok)."""
+        response = self._request(
+            "PATCH", "user_canvas_tokens",
+            params={"user_id": f"eq.{user_id}", "updated_at": f"eq.{updated_at}", "select": "user_id"},
+            json=fields, headers={"Prefer": "return=representation"},
+        )
+        return bool(response.json())
 
     def add_alerts(self, user_id: str, alerts: list) -> None:
         if alerts:
@@ -118,8 +128,8 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
     try:
         token = decrypt_api_key(master_key, f"{user_id}:canvas", row["ciphertext"])
     except ByokCryptoError:
-        store.update(user_id, {"disabled_at": stamp, "error_at": stamp,
-                               "last_error": "저장된 토큰을 읽지 못했어요. 다시 등록해 주세요."})
+        store.disable(user_id, row.get("updated_at"), {"disabled_at": stamp, "error_at": stamp,
+                                                       "last_error": "저장된 토큰을 읽지 못했어요. 다시 등록해 주세요."})
         return "error"
     state = state_from_row(row.get("state"))
     incomplete = [False]
@@ -137,10 +147,12 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
         if str(exc) == REJECTED_REASON:
             state = replace(state, problem=state.problem or {"code": "token-rejected", "notifiedProblem": False})
             alert = problem_alert(state)
-            store.add_alerts(user_id, [alert] if alert else [])
             state = replace(state, problem={"code": "token-rejected", "notifiedProblem": True})
-            store.update(user_id, {"disabled_at": stamp, "error_at": stamp, "last_error": REJECTED,
-                                   "last_reason": REJECTED_REASON, "last_run_at": stamp, "state": state_to_row(state)})
+            fields = {"disabled_at": stamp, "error_at": stamp, "last_error": REJECTED,
+                      "last_reason": REJECTED_REASON, "last_run_at": stamp, "state": state_to_row(state)}
+            # 그 사이 새 토큰이 등록됐으면 끄지도 알리지도 않는다. 다음 실행이 새 토큰으로 읽는다.
+            if store.disable(user_id, row.get("updated_at"), fields):
+                store.add_alerts(user_id, [alert] if alert else [])
             return "rejected"
         reason = safe_reason(f"아이캠퍼스 조회 실패: {exc}\n{log.getvalue()}", token)
         store.update(user_id, {"last_reason": reason, "last_run_at": stamp, "state": state_to_row(state)})

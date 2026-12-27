@@ -358,6 +358,15 @@ def test_a_failure_through_the_gateway_is_not_retried(monkeypatch, configured, a
     assert len(calls) == 1 and len(tried) == 1
 
 
+@pytest.mark.parametrize("daily", [100, 0])
+def test_after_the_deadline_a_direct_failure_is_not_retried(monkeypatch, configured, daily):
+    tried = blocked(monkeypatch)
+    calls = answers(monkeypatch, lambda _: reply())
+    with school_gateway.own_budget(daily, -1), pytest.raises(canvas.CanvasError, match="Canvas 연결 실패"):
+        canvas.read_canvas(TOKEN, NOW, gap=0)
+    assert len(tried) == 1 and calls == []
+
+
 def test_direct_failures_without_the_gateway_are_retried_as_before(monkeypatch, configured):
     tried = blocked(monkeypatch)
     calls = answers(monkeypatch, lambda _: reply())
@@ -367,7 +376,7 @@ def test_direct_failures_without_the_gateway_are_retried_as_before(monkeypatch, 
 
 
 @pytest.mark.parametrize("headers, kept", [
-    ({"Authorization": f"Bearer {TOKEN}"}, False), ({"cookie": "a=b"}, False), ({}, True),
+    ({"Authorization": f"Bearer {TOKEN}"}, False), ({"cookie": "a=b"}, False), ({}, False),
 ])
 def test_the_lambda_does_not_reuse_a_connection_that_carried_a_secret(monkeypatch, headers, kept):
     school(monkeypatch, lambda *_: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]")

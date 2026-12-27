@@ -64,6 +64,14 @@ _other_spent = 0.0
 _pending = 0          # 파일에 아직 더하지 않은 수
 _pending_other = 0    # 그중 목록이 아닌 요청
 _pending_day = ""
+_pending_seconds = 0.0
+_pending_exits = 0
+_seconds_warned = False
+# Lambda 사용 시간(hold 포함, 서버가 잰 초)의 하루(UTC) 상한. 256MB라 16,000초가 4,000 GB-초이고,
+# 아이캠퍼스 몫과 더해 월 약 15.5만 GB-초로 자동 정지선 20만 아래다.
+DAILY_SECONDS = 16000
+CANVAS_DAILY_SECONDS = 4000   # own_budget 안(아이캠퍼스)
+# 상한은 보내기 전에만 보므로 마지막 호출과 저장 전 몫만큼은 넘을 수 있다(작아서 그대로 둔다).
 # 요청마다 쓰지 않고 이만큼 모아 쓴다(프로세스가 죽으면 이보다 적게 덜 세어진다).
 FLUSH_EVERY = 20
 _limit_warned = False
@@ -72,8 +80,15 @@ _deadline: float | None = None
 
 
 # 막힌 출구(학교가 본문 없는 503만 주는 Lambda 실행 환경)를 만나면 그 환경을 hold로 붙잡고
-# 같은 요청을 다시 보낸다. 한 실행에서 MAX_EXIT_CHANGES번까지, hold는 1·2·3개(동시 실행 한도 10).
+# 같은 요청을 다시 보낸다. 한 실행에서 MAX_EXIT_CHANGES번, 하루 DAILY_EXITS번까지.
+# 진짜 점검 503도 새 환경에서는 막힘과 구분되지 않아 실행당 이만큼 더 보낸다(이 상한으로 충분하다).
 MAX_EXIT_CHANGES = 3
+DAILY_EXITS = 30
+CANVAS_DAILY_EXITS = 10
+# 동시에 띄우는 hold. 워커 셋이 겹쳐도 3 × (요청 1 + hold 2) = 9로 동시 실행 한도 10 안이다.
+MAX_HOLDS = 2
+HOLD_CHARGE = 3.0     # hold 하나에 셈하는 초(Lambda 2초 + 여유)
+_exhausted_warned = _exit_cap_warned = False
 HOLD_LEAD = 0.5       # hold가 먼저 실행 환경을 잡게 기다리는 시간
 _exit_changes = 0
 _blocked_seen = 0
@@ -173,7 +188,8 @@ def own_budget(daily: int, seconds: float):
 
 def report_exits() -> None:
     """실행이 끝날 때 출구를 바꾼 수를 남긴다."""
-    global _exit_changes, _blocked_seen
+    global _exit_changes, _blocked_seen, _exhausted_warned, _exit_cap_warned
+    _exhausted_warned = _exit_cap_warned = False
     if _blocked_seen:
         LOGGER.warning("학교 창구 출구 교체 %d회, 막힘 %d회", _exit_changes, _blocked_seen)
     _exit_changes = _blocked_seen = 0
@@ -183,8 +199,13 @@ def report_exits() -> None:
 atexit.register(report_exits)
 
 
+def _past_deadline() -> bool:
+    return _deadline is not None and time.monotonic() >= _deadline
+
+
 def reset() -> None:
-    global _failures, _spent, _other_spent, _limit_warned, _direct_ok
+    global _failures, _spent, _other_spent, _limit_warned, _direct_ok, _seconds_warned
+    _seconds_warned = False
     report_exits()
     _direct_ok = False
     flush()
@@ -215,38 +236,43 @@ def daily_limit() -> int:
         return DAILY_LIMIT
 
 
-def _saved(day: str) -> tuple[int, int]:
-    """파일의 (전체, 목록이 아닌 것)."""
+def _saved(day: str) -> dict:
+    """파일의 하루 수. count 전체, other 목록이 아닌 것, seconds 사용 초, exits 출구 교체.
+    옛 형식에 없는 값은 0."""
     try:
         data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        return (int(data["count"]), int(data.get("other", 0))) if data["day"] == day else (0, 0)
+        if data["day"] == day:
+            return {"count": int(data["count"]), "other": int(data.get("other", 0)),
+                    "seconds": float(data.get("seconds", 0)), "exits": int(data.get("exits", 0))}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return 0, 0
+        pass
+    return {"count": 0, "other": 0, "seconds": 0.0, "exits": 0}
 
 
-def _used(today: str) -> tuple[int, int]:
-    """오늘(UTC) 보낸 수."""
-    count, other = _saved(today)
+def _used(today: str) -> dict:
+    """오늘(UTC) 쓴 것. 아직 파일에 안 더한 것까지."""
+    used = _saved(today)
     if _pending_day == today:
-        count, other = count + _pending, other + _pending_other
-    return count, other
+        for name, value in (("count", _pending), ("other", _pending_other),
+                            ("seconds", _pending_seconds), ("exits", _pending_exits)):
+            used[name] += value
+    return used
 
 
 def flush() -> None:
     """모아 둔 수를 파일에 더한다. 못 쓰면 메모리에 남겨 이 실행의 상한 계산에 쓴다."""
-    global _pending, _pending_other
-    if not _pending:
+    global _pending, _pending_other, _pending_seconds, _pending_exits
+    if not (_pending or _pending_seconds or _pending_exits):
         return
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         with STATE_PATH.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             tmp = STATE_PATH.with_suffix(".tmp")
-            count, other = _saved(_pending_day)
-            tmp.write_text(json.dumps({"day": _pending_day, "count": count + _pending,
-                                       "other": other + _pending_other}), encoding="utf-8")
+            tmp.write_text(json.dumps({"day": _pending_day, **_used(_pending_day)}), encoding="utf-8")
             tmp.replace(STATE_PATH)
-        _pending = _pending_other = 0
+        _pending = _pending_other = _pending_exits = 0
+        _pending_seconds = 0.0
     except OSError:
         LOGGER.warning("학교 창구 사용량을 저장하지 못했어요")
 
@@ -255,9 +281,15 @@ atexit.register(flush)
 
 
 def _under_limit() -> bool:
-    global _limit_warned
-    count, other = _used(datetime.now(UTC).date().isoformat())
-    if count < daily_limit() and (_listing.get() or other < daily_limit() // 2):
+    global _limit_warned, _seconds_warned
+    used = _used(datetime.now(UTC).date().isoformat())
+    seconds = DAILY_SECONDS if _own_limit is None else CANVAS_DAILY_SECONDS
+    if used["seconds"] >= seconds:
+        if not _seconds_warned:
+            _seconds_warned = True
+            LOGGER.warning("학교 창구 하루 사용 시간 상한(%d초)에 닿았어요", seconds)
+        return False
+    if used["count"] < daily_limit() and (_listing.get() or used["other"] < daily_limit() // 2):
         return True
     if not _limit_warned:
         _limit_warned = True
@@ -267,19 +299,37 @@ def _under_limit() -> bool:
 
 def _take() -> bool:
     """보내기 전에 한 건을 센다. 상한이면 False."""
-    global _pending, _pending_other, _pending_day
+    global _pending, _pending_other, _pending_day, _pending_seconds, _pending_exits
     today = datetime.now(UTC).date().isoformat()
     if not _under_limit():
         flush()
         return False
     if _pending_day != today:
         flush()
-        _pending, _pending_other, _pending_day = 0, 0, today
+        _pending, _pending_other, _pending_seconds, _pending_exits, _pending_day = 0, 0, 0.0, 0, today
     _pending += 1
     _pending_other += 0 if _listing.get() else 1
     if _pending >= FLUSH_EVERY:
         flush()
     return True
+
+
+def _add_seconds(seconds: float) -> None:
+    global _pending_seconds
+    _pending_seconds += seconds
+    if _pending_seconds >= 60:
+        flush()
+
+
+def _exit_allowed() -> bool:
+    global _exit_cap_warned
+    limit = DAILY_EXITS if _own_limit is None else CANVAS_DAILY_EXITS
+    if _used(datetime.now(UTC).date().isoformat())["exits"] < limit:
+        return True
+    if not _exit_cap_warned:
+        _exit_cap_warned = True
+        LOGGER.warning("학교 창구 출구 교체 하루 상한(%d회)에 닿았어요", limit)
+    return False
 
 
 def enabled() -> bool:
@@ -382,7 +432,7 @@ def call(method: str, url: str, headers: dict[str, str],
     """창구로 보낸다. 막힌 출구라는 답만 다른 출구로 다시 보낸다.
 
     학교까지 갔으면 학교의 응답, 아니면 None(부른 쪽은 직접 연결 실패로 처리한다)."""
-    global _exit_changes, _blocked_seen
+    global _exit_changes, _blocked_seen, _exhausted_warned, _pending_exits
     settings = _settings()
     if settings is None or not _allowed(method, url) or not _take():
         return None
@@ -399,14 +449,19 @@ def call(method: str, url: str, headers: dict[str, str],
         # POST는 학교에 보내지 않았다는 답(unsent)일 때만 다시 보낸다.
         if method not in ("GET", "HEAD") and not unsent:
             break
-        if (_exit_changes >= MAX_EXIT_CHANGES or not _allowed(method, url)
-                or _deadline is not None and time.monotonic() >= _deadline):
-            LOGGER.warning("학교 창구 출구가 모두 막혔어요: %s", host)
+        if _exit_changes >= MAX_EXIT_CHANGES or not _allowed(method, url) or _past_deadline():
+            if not _exhausted_warned:
+                _exhausted_warned = True
+                LOGGER.warning("학교 창구 출구가 모두 막혔어요: %s", host)
+            break
+        if not _exit_allowed():
             break
         _hold(settings, _exit_changes + 1)
         if not _take():
             break
         _exit_changes += 1
+        _pending_exits += 1
+        flush()
         again, blocked_again, unsent = _exchange(settings, message, host)
         if again is None:
             break
@@ -434,12 +489,14 @@ def _hold(settings: tuple[str, str, str, str | None], count: int) -> None:
         except Exception:   # 못 붙잡아도 다시 보내기는 한다. 문구에 주소가 섞일 수 있어 남기지 않는다
             pass
 
-    for _ in range(count):
+    alive = sum(thread.is_alive() for thread in _holds)
+    for _ in range(min(count, MAX_HOLDS - alive)):
         if not _take():
             break
         thread = threading.Thread(target=send, daemon=True)
         thread.start()
         _holds.append(thread)
+        _add_seconds(HOLD_CHARGE)
     time.sleep(HOLD_LEAD)
 
 
@@ -480,6 +537,7 @@ def _exchange(settings, message: dict, host: str) -> tuple[httpx.Response | None
         _spent += elapsed
         if not _listing.get():
             _other_spent += elapsed
+        _add_seconds(elapsed)
     if result is not None:
         _failures = 0
         return bounded(result), blocked, unsent   # 위의 except 밖에서: 상한 초과는 TooLarge로 올린다
@@ -502,6 +560,14 @@ class Transport(httpx.BaseTransport):
         self._direct = direct or httpx.HTTPTransport()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return self._route(request)
+        except httpx.TransportError as exc:
+            if _past_deadline():
+                exc.via_gateway = True   # 마감 뒤에는 부른 쪽도 다시 시도하지 않는다(유닛 제한)
+            raise
+
+    def _route(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if not _allowed(request.method, url):
             return self._direct.handle_request(request)
@@ -517,7 +583,7 @@ class Transport(httpx.BaseTransport):
             else:
                 note_direct_success(url)
                 return response
-        if _deadline is not None and time.monotonic() >= _deadline:
+        if _past_deadline():
             raise error   # 마감은 창구에만 건다. 직접 연결은 전과 같다
         content = request.read() if request.method == "POST" else None
         response = call(request.method, url, headers, content)

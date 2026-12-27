@@ -8,9 +8,10 @@ Function URL(AWS_IAM)이 서명을 확인한 요청만 여기까지 온다.
 Authorization 요청 헤더와 link 응답 헤더는 canvas.skku.edu에만 전달한다. 그 호스트의 답에는 "canvas": 1을 붙여
 서버가 옛 창구(둘을 버린다)와 구분한다.
 학교 정상 응답(503이 아닌 것)이 한 번도 없는 실행 환경이 본문 없는 503을 받으면 "blocked": 1을 붙이고,
-BLOCK_RECHECK 동안 그 호스트로는(두 호스트가 그러면 어디로도) 보내지 않고 "unsent": 1인 503을 돌려준다.
+BLOCK_RECHECK 동안 그 호스트로는(세 호스트가 그러면 어디로도) 보내지 않고 "unsent": 1인 503을 돌려준다.
 {"hold": 1}은 학교로 아무것도 보내지 않고 HOLD_SECONDS 동안 이 환경을 차지해, 서버가 다시 보낸 요청이
-다른 환경으로 가게 한다. 로그의 env는 환경마다 다른 임의 값이다.
+다른 환경으로 가게 한다. Retry-After가 있는 503은 막힘이 아니다(학교가 기다리라고 한 것).
+아이캠퍼스 연결은 남기지도 꺼내 쓰지도 않는다. 로그의 env는 환경마다 다른 임의 값이다.
 """
 
 import base64
@@ -203,8 +204,10 @@ def _judge(host: str, method: str, result: dict) -> dict:
     if result["status"] != 503:
         _answered = True
         _blocked.clear()
-    elif not _answered and not result["body"] and (
-            method != "HEAD" or all(v == "0" for k, v in result["headers"] if k.lower() == "content-length")):
+    elif not _answered and not result["body"]:
+        headers = {k.lower(): v for k, v in result["headers"]}
+        if "retry-after" in headers or method == "HEAD" and headers.get("content-length", "0") != "0":
+            return result
         _blocked[host] = time.monotonic()
         result["blocked"] = 1
     return result
@@ -226,7 +229,7 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
     else:
         payload = None
     live = _live_blocks()
-    if host in live or len(live) >= 2:
+    if host in live or len(live) >= 3:
         return {**({"canvas": 1} if host == CANVAS_HOST else {}),
                 "status": 503, "headers": [], "body": "", "blocked": 1, "unsent": 1}
     # 재사용한 연결은 처음 연 이름을 기억하므로 Host는 늘 이번 대상으로 적는다.
@@ -238,7 +241,7 @@ def fetch(method: str, url: str, headers: dict, payload: bytes | None = None) ->
             sent[name] = value
     address = _address(host)   # 재사용할 때도 요청마다 풀어 공인 IP인지 본다
     total = time.monotonic() + (COLD_TOTAL if _cold(address) else TOTAL_DEADLINE)
-    if method != "POST":
+    if method != "POST" and host != CANVAS_HOST:   # 다른 이름으로 연 연결에 토큰을 싣지 않는다
         connection = _pool.pop(address, None)
         if connection is not None:
             if connection.sock is not None and _covers(_names(connection.sock), host):
@@ -287,10 +290,9 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
         elif length.isdigit() and len(body) < int(length):
             raise Refused("truncated")
         # 끝까지 읽었고 서버가 닫겠다고 하지 않은 GET/HEAD 연결만 남긴다.
-        # 토큰·쿠키가 실린 아이캠퍼스 연결은 다음 요청에 다시 쓰지 않는다.
-        secret = sent["Host"] == CANVAS_HOST and any(n.lower() in ("authorization", "cookie") for n in sent)
-        keep = method != "POST" and not secret and not response.will_close and response.isclosed()
+        # 아이캠퍼스 연결은 남기지 않는다(같은 IP·인증서를 쓰는 다른 호스트와 섞이지 않게).
         canvas = sent["Host"] == CANVAS_HOST
+        keep = method != "POST" and not canvas and not response.will_close and response.isclosed()
         allowed = RESPONSE_HEADERS | {"link"} if canvas else RESPONSE_HEADERS
         return {
             **({"canvas": 1} if canvas else {}),

@@ -2,6 +2,7 @@
 import sys
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
 from skku_notice import canvas_worker as worker
@@ -35,6 +36,10 @@ class Store:
 
     def add_alerts(self, user_id, alerts):
         self.alerts.extend((user_id, a) for a in alerts)
+
+    def disable(self, user_id, updated_at, fields):
+        self.updates.append((user_id, fields))
+        return True
 
 
 def item(hours=2.0):
@@ -231,3 +236,39 @@ def test_the_token_query_reads_what_the_exit_code_needs():
 
     worker.CanvasStore.tokens(Fake())
     assert {"last_run_at", "last_ok_at", "last_reason"} <= set(seen["select"].split(","))
+
+
+class Reregistered(Store):
+    """조회하는 사이 사용자가 토큰을 다시 등록했다."""
+
+    def disable(self, user_id, updated_at, fields):
+        self.seen = updated_at
+        return False
+
+
+@pytest.mark.parametrize("broken", ["rejected", "decrypt"])
+def test_an_old_result_does_not_disable_a_new_token(broken):
+    data = {**row(), "updated_at": "2026-12-27T01:00:00.123456+00:00"}
+    if broken == "decrypt":
+        data["ciphertext"] = "x" * 60
+    store = Reregistered([data])
+    worker.process_user(store, MASTER, data, NOW, reader(error=CanvasError("토큰 거절")))
+    assert store.seen == data["updated_at"] and store.updates == [] and store.alerts == []
+
+
+def test_disabling_is_conditional_on_the_token_that_was_read(monkeypatch):
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(200, json=[] if request.method == "PATCH" else [])
+
+    store = worker.CanvasStore("https://example.supabase.co", "sb_secret_test")
+    store.client = httpx.Client(transport=httpx.MockTransport(handle), base_url=store.client.base_url)
+    store.tokens()
+    assert "updated_at" in requests[0].url.params["select"]
+    stamp = "2026-12-27T01:00:00.123456+00:00"
+    assert store.disable("u1", stamp, {"disabled_at": "now"}) is False
+    patch = requests[1]
+    assert patch.url.params["updated_at"] == f"eq.{stamp}" and patch.url.params["user_id"] == "eq.u1"
+    assert patch.url.params["select"] == "user_id" and "ciphertext" not in str(patch.url)
