@@ -1288,3 +1288,85 @@ def test_a_failing_extended_posting_is_tried_once_a_day_and_new_postings_go_firs
     fresh[:] = ["101", "102", "103", "104"]
     asked = run(48)
     assert asked[:4] == ["101", "102", "103", "104"] and len(asked) == 5
+
+
+def _school_run(monkeypatch, store, numbers):
+    read: list[str] = []
+    base = "https://www.skku.edu/notice?articleNo="
+    listed = [replace(NOTICE, article_no=n, url=base + n) for n in numbers]
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "fetch_list", lambda *_, **__: "list")
+    monkeypatch.setattr(job, "parse_list", lambda *_: list(listed))
+    monkeypatch.setattr(job, "fetch_detail", lambda url, *_: read.append(url.rsplit("=", 1)[1]) or "detail")
+    monkeypatch.setattr(job, "parse_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    return read
+
+
+def test_school_board_skips_notices_the_database_already_deleted(monkeypatch):
+    store = MemoryStore()
+    store.tombstones = {"school/1", "school/2"}
+    read = _school_run(monkeypatch, store, ("1", "2", "3"))
+    monkeypatch.setattr(job, "DETAIL_BUDGET", 1)   # 지운 글이 본문 한도를 쓰면 3번을 못 읽는다
+    job.run_collection(SETTINGS, store, NOW)
+    assert read == ["3"]
+    written = [row["id"] for table, rows in store.writes if table == "platform_notices" for row in rows]
+    assert written == ["school/3"]
+
+
+def test_deleted_notice_lookup_asks_only_for_unsaved_numbers_once_per_board(monkeypatch):
+    store = MemoryStore()
+    asked: list[list[str]] = []
+
+    def deleted(_source_id, numbers):
+        asked.append(sorted(numbers))
+        return set()
+
+    store.deleted_numbers = deleted
+    _school_run(monkeypatch, store, ("1", "2"))
+    job.run_collection(SETTINGS, store, NOW)
+    assert asked == [["1", "2"]]
+    asked.clear()
+    job.run_collection(SETTINGS, store, NOW)   # 저장된 글뿐이면 조회하지 않는다
+    assert asked == []
+
+
+@pytest.mark.parametrize("error", [job.StoreError("down"), ValueError("invalid notice id")])
+def test_school_board_keeps_collecting_when_the_deleted_notice_lookup_fails(monkeypatch, error):
+    store = MemoryStore()
+
+    def fail(*_):
+        raise error
+
+    store.deleted_numbers = fail
+    read = _school_run(monkeypatch, store, ("1",))
+    assert job.run_collection(SETTINGS, store, NOW) == (1, 0)
+    assert read == ["1"] and "school/1" in store.rows
+
+
+def test_deleted_notice_lookup_hitting_402_stops_before_reading_bodies(monkeypatch):
+    store = MemoryStore()
+
+    def restricted(*_):
+        store.restricted = True
+        raise job.StoreError("restricted")
+
+    store.deleted_numbers = restricted
+    read = _school_run(monkeypatch, store, ("1",))
+    assert job.run_collection(SETTINGS, store, NOW) == (0, 1)
+    assert read == [] and not store.rows
+
+
+def test_external_collection_skips_postings_the_database_already_deleted(monkeypatch):
+    store = MemoryStore()
+    store.tombstones = {"intern/1"}
+    postings = [(replace(NOTICE, source_id="intern", article_no=n, url=f"https://x.test/{n}",
+                         posted_on=date(2026, 11, 6)), None) for n in ("1", "2")]
+    monkeypatch.setitem(job.COLLECTORS, "linkareer", lambda *_: postings)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    monkeypatch.setattr(job, "parse_linkareer_detail", lambda *_: SimpleNamespace(
+        body_text="본문", body_html="<p>본문</p>", attachments=(), images=()))
+    asked = []
+    job.run_external_collection(SETTINGS, store, NOW,
+                                post=lambda _u, query, _h: asked.append(query["variables"]["id"]))
+    assert asked == ["2"] and sorted(store.rows) == ["intern/2"]

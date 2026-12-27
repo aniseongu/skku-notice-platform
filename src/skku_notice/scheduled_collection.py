@@ -694,6 +694,22 @@ def _unreachable(error: Exception) -> bool:
     return isinstance(error.__cause__, (httpx.ConnectTimeout, httpx.ConnectError))
 
 
+def skipped_deleted(store, source_id: str, numbers: list[str], previous: dict) -> set[str]:
+    """목록에 남아 있지만 보관 기간이 지나 지운 글의 번호.
+
+    저장해도 DB가 버리므로 본문을 받지도 저장하지도 않는다. 저장되지 않은 번호가 있을 때만 한 번 묻는다.
+    """
+    unsaved = [n for n in numbers if f"{source_id}/{n}" not in previous]
+    if not unsaved:
+        return set()
+    try:
+        return store.deleted_numbers(source_id, unsaved)
+    except (StoreError, ValueError):
+        if getattr(store, "restricted", False):
+            raise
+        return set()  # 조회만 실패하면 그대로 수집한다(지운 글은 DB 트리거가 다시 넣지 않는다).
+
+
 def run_collection(
     settings: dict, store: NoticeStore, now: datetime, subscribed: set[str] | None = None,
     *, failures: dict[str, str] | None = None, detail_failures: dict[str, int] | None = None,
@@ -769,17 +785,12 @@ def run_collection(
             store.upsert("platform_sources", [source_row])
             updates = []
             detailed: set[str] = set()
+            gone = skipped_deleted(store, source["id"], [n.article_no for n in notices], previous)
+            notices = [n for n in notices if n.article_no not in gone]
             if source_details is not None:
                 # 본문 한도가 있는 게시판은 아직 저장하지 않은 글을 먼저, 그 안에서 최신 글부터 본문을 받는다.
                 # 본문이 계속 실패하는 저장된 글이 한도를 다 쓰지 않게 하고, 같은 날짜는 목록 순서를 지킨다.
                 stored = {key.split("/", 1)[1] for key in previous}
-                # 보관 기간이 지나 지운 글은 저장해도 DB가 버리므로 본문 한도를 쓰지 않게 뺀다.
-                try:
-                    gone = store.deleted_numbers(
-                        source["id"], [n.article_no for n in notices if n.article_no not in stored])
-                except StoreError:
-                    gone = set()  # 조회만 실패하면 그대로 수집한다(지운 글은 DB 트리거가 다시 넣지 않는다).
-                notices = [n for n in notices if n.article_no not in gone]
                 notices = sorted(
                     reversed(notices), reverse=True,
                     key=lambda n, stored=stored: (n.article_no not in stored, n.posted_on, n.pinned))
@@ -1188,6 +1199,8 @@ def run_external_collection(
                 postings = COLLECTORS[source["kind"]](post, now, source_id)
             numbers = [notice.article_no for notice, _ in postings]
             previous = store.notices(source_id, numbers)
+            gone = skipped_deleted(store, source_id, numbers, previous)
+            postings = [(n, d) for n, d in postings if n.article_no not in gone]
             source_row = {
                 "id": source_id,
                 "name": source["name"],

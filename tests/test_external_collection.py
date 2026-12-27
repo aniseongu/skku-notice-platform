@@ -66,6 +66,9 @@ class MemoryStore:
         keys = [f"{source_id}/{n}" for n in numbers]
         return {key: self.rows[key] for key in keys if key in self.rows}
 
+    def deleted_numbers(self, source_id, numbers):
+        return set()
+
     def fetched_external_numbers(self, source_id, limit=300):
         return [r["article_no"] for r in self.rows.values()
                 if r["source_id"] == source_id and r.get("fetched_at")]
