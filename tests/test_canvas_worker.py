@@ -2,6 +2,8 @@
 import sys
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from skku_notice import canvas_worker as worker
 from skku_notice.byok_crypto import b64encode, encrypt_api_key
 from skku_notice.canvas import CanvasError
@@ -146,3 +148,86 @@ def test_the_summary_waits_for_the_users_own_summary_time():
     late = Store([{**row(state=state), "summary_time": "21:00:00"}])
     worker.process_user(late, MASTER, late.rows[0], morning, reader([item(30.0)]))
     assert not any(a.summary_day for _, a in late.alerts), "21:00 summary is not due yet at 09:00"
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ({"error": 3}, 1),                              # 전원 실패는 실패로 끝낸다
+        ({"error": 1, "skipped": 2}, 1),
+        ({"skipped": 2}, 1),                            # 기다리는 사용자도 마지막 시도가 실패
+        ({"error": 1, "skipped": 2, "skipped_ok": 1}, 0),
+        ({"error": 2, "ok": 1}, 0),                     # 일부만 실패
+        ({"error": 2, "partial": 1}, 0),
+        ({"error": 2, "rejected": 1}, 0),               # 토큰 거절은 아이캠퍼스까지 닿은 것
+        ({"rejected": 2}, 0),
+        ({"skipped": 3, "skipped_ok": 3}, 0),
+        ({}, 0),                                        # 연결한 사용자가 없음
+    ],
+)
+def test_main_fails_only_when_every_processed_user_errored(monkeypatch, capsys, counts, expected):
+    full = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0, "skipped_ok": 0, **counts}
+
+    class Client:
+        def close(self):
+            pass
+
+    class FakeStore:
+        def __init__(self, *args):
+            self.client = Client()
+
+    monkeypatch.setattr(worker, "CanvasStore", FakeStore)
+    monkeypatch.setattr(worker, "run", lambda *args: full)
+    assert worker.main() == expected
+    assert f"error={full['error']}" in capsys.readouterr().out   # 요약 줄은 늘 남긴다
+
+
+def ran(user, minutes_ago, ok_minutes_ago=None, reason="아이캠퍼스 조회 실패: Canvas 연결 실패"):
+    """마지막 시도(와 마지막 성공)가 있는 행. 성공하면 두 시각이 같다."""
+
+    def at(minutes):
+        return (NOW - timedelta(minutes=minutes)).isoformat()
+
+    return {**row(user, last_run_at=at(minutes_ago)),
+            "last_ok_at": None if ok_minutes_ago is None else at(ok_minutes_ago), "last_reason": reason}
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([ran("a", 30), ran("b", 30, ok_minutes_ago=200)], 1),     # 모두 기다리는 중, 마지막 시도는 실패
+        ([ran("a", 30), ran("b", 30, ok_minutes_ago=30)], 0),      # 한 명은 마지막 시도가 성공(partial 포함)
+        ([ran("a", 30), ran("b", 30, reason="토큰 거절")], 0),       # 토큰을 다시 등록한 직후
+        ([], 0),
+    ],
+)
+def test_a_run_that_only_waits_keeps_reporting_the_last_failure(rows, expected):
+    store = Store(rows)
+    counts = worker.run(store, MASTER, NOW, reader(error=AssertionError("요청하면 안 된다")))
+    assert store.updates == [] and worker.exit_code(counts) == expected
+
+
+@pytest.mark.parametrize(
+    ("others", "expected"),
+    [
+        ([ran("b", 30)], 1),                        # 전원 장애
+        ([ran("b", 30, ok_minutes_ago=30)], 0),     # 한 사용자만 실패
+        ([], 1),                                    # 새 사용자 한 명의 첫 시도가 실패(구별 불가)
+    ],
+)
+def test_one_failing_user_is_told_apart_from_an_outage(others, expected):
+    store = Store([ran("a", 90), *others])
+    counts = worker.run(store, MASTER, NOW, reader(error=CanvasError("Canvas 연결 실패")))
+    assert counts["error"] == 1 and worker.exit_code(counts) == expected
+
+
+def test_the_token_query_reads_what_the_exit_code_needs():
+    seen = {}
+
+    class Fake:
+        def _request(self, method, table, params):
+            seen.update(params)
+            return type("R", (), {"json": lambda self: []})()
+
+    worker.CanvasStore.tokens(Fake())
+    assert {"last_run_at", "last_ok_at", "last_reason"} <= set(seen["select"].split(","))

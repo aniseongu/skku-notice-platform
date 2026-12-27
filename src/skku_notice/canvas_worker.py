@@ -24,6 +24,7 @@ MAX_USERS_PER_RUN = 20
 MIN_GAP = timedelta(minutes=61)  # LearningX is launched at most once an hour per user
 LEADS = [1440, 180]
 SUMMARY_TIME = time(21, 0)
+REJECTED_REASON = "토큰 거절"
 REJECTED = "아이캠퍼스가 이 토큰을 받아 주지 않아요. 토큰을 다시 등록해 주세요."
 INCOMPLETE_TITLE = "아이캠퍼스 일정을 모두 확인하지 못했어요"
 INCOMPLETE_BODY = "잠시 뒤 다시 확인할게요. 아이캠퍼스에서도 확인할 수 있어요"
@@ -79,7 +80,7 @@ class CanvasStore(NoticeStore):
             "GET",
             "user_canvas_tokens",
             params={
-                "select": "user_id,ciphertext,state,last_run_at,summary_time",
+                "select": "user_id,ciphertext,state,last_run_at,last_ok_at,last_reason,summary_time",
                 "disabled_at": "is.null",
                 "order": "last_run_at.asc.nullsfirst",
                 "limit": str(MAX_USERS_PER_RUN),
@@ -122,13 +123,13 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
         with contextlib.redirect_stderr(log):
             items = read(token, now, reserve_learningx=reserve, on_incomplete=lambda: incomplete.__setitem__(0, True))
     except CanvasError as exc:
-        if str(exc) == "토큰 거절":
+        if str(exc) == REJECTED_REASON:
             state = replace(state, problem=state.problem or {"code": "token-rejected", "notifiedProblem": False})
             alert = problem_alert(state)
             store.add_alerts(user_id, [alert] if alert else [])
             state = replace(state, problem={"code": "token-rejected", "notifiedProblem": True})
             store.update(user_id, {"disabled_at": stamp, "error_at": stamp, "last_error": REJECTED,
-                                   "last_reason": "토큰 거절", "last_run_at": stamp, "state": state_to_row(state)})
+                                   "last_reason": REJECTED_REASON, "last_run_at": stamp, "state": state_to_row(state)})
             return "rejected"
         reason = safe_reason(f"아이캠퍼스 조회 실패: {exc}\n{log.getvalue()}", token)
         store.update(user_id, {"last_reason": reason, "last_run_at": stamp, "state": state_to_row(state)})
@@ -166,19 +167,42 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
     return "partial" if incomplete[0] else "ok"
 
 
+def last_try_failed(row: dict) -> bool:
+    """The last attempt did not reach iCampus: success (ok or partial) writes last_ok_at = last_run_at.
+
+    A rejected token is the user's problem, not an outage (registering again keeps both columns).
+    """
+    if row.get("last_reason") == REJECTED_REASON:
+        return False
+    try:
+        return datetime.fromisoformat(row["last_ok_at"]) < datetime.fromisoformat(row["last_run_at"])
+    except (KeyError, TypeError, ValueError):
+        return True   # never succeeded
+
+
 def run(store, master_key: str, now: datetime, read=read_canvas) -> dict[str, int]:
-    counts = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0}
+    counts = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0, "skipped_ok": 0}
     for row in store.tokens():
         last = row.get("last_run_at")
         if last:
             try:
                 if now - datetime.fromisoformat(last) < MIN_GAP:
                     counts["skipped"] += 1
+                    counts["skipped_ok"] += not last_try_failed(row)
                     continue
             except ValueError:
                 pass
         counts[process_user(store, master_key, row, now, read)] += 1
     return counts
+
+
+def exit_code(counts: dict[str, int]) -> int:
+    """1 when nobody reached iCampus: now, and also while the failed users wait for their next try.
+
+    Without the second part, the runs in between (all skipped) would show the worker as fine again.
+    """
+    reached = counts["ok"] + counts["partial"] + counts["rejected"] + counts["skipped_ok"]
+    return 1 if (counts["error"] or counts["skipped"]) and not reached else 0
 
 
 def main() -> int:
@@ -193,7 +217,7 @@ def main() -> int:
         print("Canvas worker configuration or store error", flush=True)
         return 1
     print("Canvas worker: " + " ".join(f"{k}={v}" for k, v in counts.items()), flush=True)
-    return 0
+    return exit_code(counts)
 
 
 if __name__ == "__main__":
