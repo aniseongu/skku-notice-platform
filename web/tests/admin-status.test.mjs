@@ -180,3 +180,13 @@ test('worker history distinguishes service exit from data retrieval and marks ol
   assert.doesNotMatch(recent, /마지막 성공|이전 실패/);
   assert.match(workerHistory({ last_success_at: ok, last_failure: failure(120) }, now), /이전 실패/);
 });
+
+test('the always-on API records its start as success, never as a completed job', () => {
+  const stamp = '2026-12-24T06:20:00Z';
+  const info = { interval_seconds: null, last_run_at: stamp, last_finished_at: stamp, last_success_at: stamp, duration_ms: 0 };
+  assert.equal(workerHistory(info), '');
+  const failed = workerHistory({ ...info, last_failure: { at: '2026-12-25T06:20:00Z', stage: 'systemd', kind: 'ExitCode' } });
+  assert.match(failed, /서비스 비정상 종료/);
+  assert.doesNotMatch(failed, /마지막 정상 종료|정상 종료 기록 없음/);
+  assert.match(workerHistory({ ...info, interval_seconds: 1800 }), /마지막 정상 종료/);
+});

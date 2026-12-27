@@ -643,12 +643,12 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
     unit.memory_bytes ? `메모리 ${bytes(unit.memory_bytes)}` : null,
-    info?.duration_ms != null ? `걸린 시간 ${duration(info.duration_ms)}` : null,
+    info?.duration_ms != null && info.interval_seconds !== null ? `걸린 시간 ${duration(info.duration_ms)}` : null,
     info?.candidate_ms != null ? `후보 조회 ${duration(info.candidate_ms)}` : null,
   ].filter(Boolean).join(' · ');
   return <div className={ROW}>
-    <div className={`${ROW_MAIN} col-span-full`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] min-[720px]:justify-start">
+    <div className={`${ROW_MAIN} col-span-full max-[720px]:pr-[8px] min-[920px]:grid min-[920px]:grid-cols-[220px_minmax(0,1fr)] min-[920px]:gap-x-[16px]`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] min-[720px]:justify-start min-[920px]:row-span-2 min-[920px]:self-start">
         <p className={ROW_TITLE}>{label}</p>
         <p className={`m-0 inline-flex items-center gap-[6px] text-[14px] font-semibold ${TONE[state.tone]}`}><span aria-hidden="true" className={`size-[8px] rounded-full ${DOT[state.tone]}`} />{state.text}</p>
       </div>
