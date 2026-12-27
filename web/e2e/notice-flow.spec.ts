@@ -905,17 +905,25 @@ test('leaving settings returns to the list with the detail pane closed, whicheve
   }
 });
 
-test('initial loading does not animate the refresh button', async ({ page }) => {
+test('initial loading shows only the common full-screen message until the notice list arrives', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/notices.json', async (route) => { await gate; await route.continue(); });
+  const requested = page.waitForRequest('**/notices.json');
   await page.goto('/?api=sample/api/v1');
   const button = page.getByRole('button', { name: '공지 다시 가져오기' });
-  await expect(page.getByText('공지를 불러오고 있어요')).toBeVisible();
-  await expect(button).toBeDisabled();
-  await expect(page.locator('.loading-mark, .animate-spin')).toHaveCount(0);
-  release();
+  const pending = page.getByRole('status').filter({ hasText: '불러오고 있어요' });
+  try {
+    await requested;
+    await expect(pending).toHaveText('불러오고 있어요');
+    await expect(pending).toBeVisible();
+    await expect(button).toHaveCount(0);
+    await expect(page.locator('.list-pane, .sidebar, .tabbar')).toHaveCount(0);
+    await expect(page.locator('.loading-mark, .animate-spin')).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
   await expect(button).toBeEnabled();
+  await expect(pending).toHaveCount(0);
 });
 
 test('refresh button and R refetch the notice list, lock while loading, and keep the list with a message on failure', async ({ page }) => {
@@ -2482,7 +2490,7 @@ test('an account that has not finished first-run setup goes straight to setup wi
   await expect(page.getByRole('heading', { name: '주전공이 어디예요?' })).toBeVisible();
 });
 
-test('an account remembered as finished keeps the list visible while the profile loads', async ({ page }) => {
+test('even an account remembered as finished waits for the profile before showing the list', async ({ page }) => {
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(() => {
@@ -2490,11 +2498,14 @@ test('an account remembered as finished keeps the list visible while the profile
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.authUserId = 'account-a'; app.profileStatus = 'loading';
   });
-  await expect(page.getByText('성대 공지').first()).toBeAttached();   // 구독이 없는 계정은 행이 없으므로 목록 화면의 탭이 남는지 본다
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toHaveCount(0);
-  // 다른 계정의 표시는 이 계정의 것이 아니다.
+  const pending = page.getByRole('status').filter({ hasText: '불러오고 있어요' });
+  await expect(pending).toHaveText('불러오고 있어요');
+  await expect(pending).toBeVisible();
+  await expect(page.locator('.list-pane, .sidebar, .tabbar')).toHaveCount(0);
+  // 다른 계정의 완료 표시는 이 계정의 것이 아니다.
   await page.evaluate(() => { (document.querySelector('notice-app') as unknown as Record<string, unknown>).authUserId = 'account-b'; });
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(pending).toBeVisible();
+  await expect(page.locator('.list-pane, .sidebar, .tabbar')).toHaveCount(0);
 });
 
 test('현장실습 tab shows only field-practice notices, hides expired ones, and opens a sectioned detail', async ({ page }, testInfo) => {

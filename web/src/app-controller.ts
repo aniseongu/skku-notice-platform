@@ -2029,7 +2029,7 @@ export class AppController extends Reactive {
       || (!this.listCachePending && this.failed && this.cacheReady && isRestricted())
       || (!this.listCachePending && this.accountDataLoaded && this.aiStateLoaded
         && this.profileStatus !== 'idle' && this.profileStatus !== 'loading'
-        && (!this.liveFeedReady || this.exploreSavedStatus !== 'idle')
+        && (!authClient || !this.liveFeedReady || this.stateSyncedEpoch === this.subscriptionsEpoch || this.exploreSavedStatus !== 'idle')
         && (this.tab() !== 'saved' || !this.opportunitiesLoading));
     if (ready && (this.liveFeedReady || this.failed)) this.firstListReady = true;
     return ready;
