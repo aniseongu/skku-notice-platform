@@ -41,7 +41,7 @@ export type Tone = 'ok' | 'run' | 'bad' | 'warn';
 /** 서버가 보내는 단계·종류·SQL 코드를 사람이 읽는 말로 바꾼다. 모르는 값은 받은 이름 그대로 둔다. */
 const STAGE: Record<string, string> = {
   configuration: '설정 확인', board_collection: '게시판 수집', candidate_lookup: '후보 조회', claim: '발송 대상 확정', notice_delivery: '알림 발송',
-  delivery_record: '발송 기록', deferred: '미룬 알림', canvas: '아이캠퍼스', required: '필수 정보 알림', saved_deadline: '마감 알림', feedback: '문의 알림',
+  delivery_record: '발송 기록', deferred: '미룬 알림', canvas: '아이캠퍼스', canvas_send: '아이캠퍼스 알림 발송', feedback_mail: '문의 메일', required: '필수 정보 알림', saved_deadline: '마감 알림', feedback: '문의 알림',
   snapshot_collect: '상태 수집', snapshot_save: '상태 저장', systemd: '서비스 실행', sample: '서버 측정',
 };
 const KIND: Record<string, string> = {
@@ -55,6 +55,10 @@ const SQLSTATE: Record<string, string> = {
   '42501': '권한 없음', '22023': '잘못된 값', '23503': '참조 오류', '23505': '중복', '25006': '읽기 전용', '08000': '연결 끊김', '08003': '연결 끊김', '08006': '연결 끊김',
 };
 export const kindText = (kind: string | null | undefined) => (kind ? KIND[kind] ?? kind : '');
+
+/** 동아리 모집 글이 들어온 곳(notice_club_meta.origin). */
+const CLUB_ORIGIN: Record<string, string> = { school_notice: '학교 공지', linkareer: '링커리어', everytime: '에브리타임', blog: '블로그', share: '공유 링크', operator: '운영진 글', submitted: '직접 올린 글' };
+export const clubOriginText = (origin: string | null | undefined) => (origin ? CLUB_ORIGIN[origin] ?? origin : '');
 
 /** 예: 후보 조회 시간 초과(57014). */
 export function failureText(failure: WorkerFailure): string {

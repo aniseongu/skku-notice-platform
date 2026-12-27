@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attention, failureText, keyErrorTile, stripTarget, stripText, workerState } from '../src/admin/admin-status.ts';
+import { attention, clubOriginText, failureText, keyErrorTile, stripTarget, stripText, workerState } from '../src/admin/admin-status.ts';
 
 const okOps = (extra = {}) => ({
   server: { collected_at: new Date().toISOString(), snapshot: { memory_kb: { total: 1000, available: 400, swap_total: 1000, swap_free: 900 }, disk_bytes: { total: 100, free: 50 }, units: {} }, ...extra },
@@ -15,6 +15,13 @@ test('failure text reads like a sentence and keeps unknown names', () => {
   assert.equal(failureText({ stage: 'candidate_lookup', kind: 'StoreError', sqlstate: '57014' }), '후보 조회 시간 초과(57014)');
   assert.equal(failureText({ stage: 'board_collection', kind: 'FetchError' }), '게시판 수집 불러오기 실패');
   assert.equal(failureText({ stage: 'new_stage', kind: 'NewKind' }), 'new_stage NewKind');
+});
+
+test('every stage the push worker records and every club post origin reads in Korean', () => {
+  assert.equal(failureText({ stage: 'canvas_send', kind: 'StoreError' }), '아이캠퍼스 알림 발송 DB 오류');
+  assert.equal(failureText({ stage: 'feedback_mail', kind: 'OtherError' }), '문의 메일 알 수 없는 오류');
+  for (const origin of ['school_notice', 'linkareer', 'everytime', 'blog', 'share', 'operator', 'submitted']) assert.match(clubOriginText(origin), /^[가-힣 ]+$/);
+  assert.equal(clubOriginText('new_origin'), 'new_origin');
 });
 
 test('healthy data has nothing to check', () => {

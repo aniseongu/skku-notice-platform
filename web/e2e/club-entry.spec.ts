@@ -76,6 +76,11 @@ async function enter(page: Page) {
   await expect(rows(page).first()).toContainText('시험동아리');
 }
 
+// 시험이 끝날 때 아직 도는 가로채기(notices.json 다시 읽기)가 닫힌 응답을 읽어 실패로 잡히지 않게 먼저 걷는다.
+test.afterEach(async ({ context }) => {
+  for (const open of context.pages()) await open.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('구독이 없어도 탭과 교내 글이 보이고, 외부 연합 글은 켠 사람에게만 보인다', async ({ page }) => {
   await open(page, 'account-a', { subscribed: false });
   await enter(page);

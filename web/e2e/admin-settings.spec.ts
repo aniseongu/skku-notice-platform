@@ -1223,6 +1223,8 @@ test('admin console: reported club posts - problem first, dismiss/close/hide eac
   const titles = section.locator('p.font-medium');
   await expect(titles.first()).toContainText('의심스러운 글');
   await expect(section.getByText('확인 필요')).toBeVisible();
+  await expect(section).toContainText('공식 · 운영진 글');
+  await expect(section).not.toContainText(/\b(share|operator)\b/);
   const first = () => section.locator('div.min-w-0').first().locator('xpath=..');
   await first().getByRole('button', { name: '문제없음' }).click();
   await first().getByRole('button', { name: '문제없음' }).last().click();
@@ -1589,6 +1591,8 @@ test('admin scroll: switching tabs starts at the top', async ({ page }) => {
   await open(page, 'admin-tabtop', true, '/?api=sample/api/v1&view=settings', 0, { more: 'data', pager: { total: 60, offsets: [] } });
   await row(page).click();
   const tab = (name: string) => page.getByRole('radio', { name }).evaluate((el: HTMLElement) => el.click());   // 누르려고 화면을 밀지 않는다
+  // 권한 확인 중의 탭 줄은 곧 다시 그려진다. 거기서 누르면 떨어져 나간 단추를 누를 수 있어 운영 탭이 뜬 뒤에 누른다.
+  await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 15000 });
   await tab('사용자');
   await expect(page.getByText('user0@example.com', { exact: true })).toBeVisible();
   await tab('운영');
