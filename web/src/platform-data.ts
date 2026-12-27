@@ -32,11 +32,11 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
     return read('id,name,url,last_success_at');
   };
   // expires_at 컬럼이 없는 데이터베이스에서는 빼고 다시 읽는다.
-  const readNotices = async () => {
+  const readNotices = async (expectedRows: number) => {
     // 같은 날짜 안의 순서를 원본(alert)처럼 (게시일, 처음 본 시각, 번호) 내림차순으로 고정한다. 정렬은 게시일만 보므로 이 입력 순서가 그대로 남는다.
     // 1000개(서버 최대 행 수)씩 나눠 끝까지 읽는다. 최신 1000개만 읽으면 게시일이 오래됐지만 마감이 남은 글이 빠진다.
     const read = (columns: string) => readAllRows((from, to) => client.from('platform_notices').select(columns)
-      .order('posted_on', { ascending: false }).order('first_seen', { ascending: false }).order('id', { ascending: false }).range(from, to));
+      .order('posted_on', { ascending: false }).order('first_seen', { ascending: false }).order('id', { ascending: false }).range(from, to), expectedRows);
     const withExpiry = await read(`${NOTICE_COLUMNS},expires_at`);
     return withExpiry.error ? read(NOTICE_COLUMNS) : withExpiry;
   };
@@ -45,9 +45,11 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
     const [signature, restored] = await Promise.all([memo ? readFeedSignature(client).catch(() => null) : null, memo?.restore]);
     const known = memo?.value ?? restored;
     const reuse = known && signature && signature === known.signature && feedMemoFresh(known, now) ? known : null;
-    return { signature, reuse, noticeResult: reuse ? { data: reuse.notices, error: null } : await readNotices() };
+    const expectedRows = Number(signature?.split('|')[0]);
+    const noticeResult = reuse ? { data: reuse.notices, error: null } : await readNotices(expectedRows);
+    return { signature, reuse, expectedRows, noticeResult };
   };
-  const [sourceResult, { signature, reuse, noticeResult }] = await Promise.all([readSources(), checkedNotices()]);
+  const [sourceResult, { signature, reuse, expectedRows, noticeResult }] = await Promise.all([readSources(), checkedNotices()]);
   if (sourceResult.error || noticeResult.error || !sourceResult.data?.length || !noticeResult.data?.length) return null;
   const sourceRows = sourceResult.data as unknown as { id: string; name: string; url: string; last_success_at: string | null; external?: boolean; coop?: boolean; club?: boolean; shared_board?: boolean }[];
   // 일시 중지한 게시판은 더 수집하지 않으니 기준 시각에서 뺀다.
@@ -59,7 +61,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
   const notices = [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()];
   if (memo) {
     memo.downloaded = !reuse;
-    memo.value = reuse ?? (signature && Number(signature.split('|')[0]) === notices.length ? { signature, at: now, notices } : null);
+    memo.value = reuse ?? (signature && expectedRows === notices.length ? { signature, at: now, notices } : null);
   }
   return { version: 1, generated_at: generatedAt,
     sources: sourceRows.map(({ id, name, url, external, coop, club, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(club === true ? { club: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),

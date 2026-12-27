@@ -61,3 +61,22 @@ test('an error in a later wave keeps the rows before it and reports the error', 
   assert.equal(error, boom);
   assert.equal(data.length, PAGE_ROWS * 2);
 });
+
+test('a known total starts the required pages together and skips the empty fourth page', async () => {
+  const all = rows(2558), asked = [];
+  const pending = readAllRows(async (from, to) => {
+    asked.push(from);
+    return { data: all.slice(from, to + 1), error: null };
+  }, all.length);
+  assert.deepEqual(asked, [0, 1000, 2000]);
+  assert.deepEqual((await pending).data, all);
+  assert.equal(asked.length, 3);
+});
+
+test('a stale count is only a concurrency hint, including at an exact page boundary', async () => {
+  const all = rows(2005);
+  for (const hint of [0, 998, 2000, 5100]) {
+    const { data } = await readAllRows(async (from, to) => ({ data: all.slice(from, to + 1), error: null }), hint);
+    assert.deepEqual(data, all);
+  }
+});
