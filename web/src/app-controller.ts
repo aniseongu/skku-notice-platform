@@ -21,7 +21,7 @@ import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, 
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
-import { POLICY, policyPhase } from './policy-notice';
+import { GATEWAY, POLICY, policyPhase, type PolicyPhase } from './policy-notice';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -182,7 +182,7 @@ function rememberSelected(id?: string | null): string | null {
 export function remember(key: string, value?: string): string | null {
   try {
     // push-off는 계정별이다. 예전 기기 공통 값은 누가 껐는지 알 수 없어 현재 계정으로 옮기지 않고 버린다.
-    const storageKey = ['push-off', 'keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen'].includes(key) ? localKey(key) : key;
+    const storageKey = ['push-off', 'keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen', 'policy-gateway-seen'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -4158,19 +4158,39 @@ export class AppController extends Reactive {
   /** 알림·공유 링크로 연 공지를 보는 중. */
   linkedHold = false;
 
-  /** 아직 알려야 하는지. */
-  policyDue(): boolean {
-    return !!this.authUserId && policyPhase(this.authCreatedAt, Date.now()) !== null && remember('policy-seen') !== POLICY.version;
+  /** 창에 담은 것. 닫을 때 이것만 본 것으로 남긴다. */
+  policyShowing: { main: PolicyPhase | null; gateway: PolicyPhase | null } = { main: null, gateway: null };
+
+  /** 이 계정에 알릴 것. 창구 안내는 아이캠퍼스를 연결한 계정만이라, 연결 여부를 아직 모르면 waiting이다(따로 조회하지 않는다). */
+  private policyPending(): { main: PolicyPhase | null; gateway: PolicyPhase | null; waiting: boolean } {
+    if (!this.authUserId) return { main: null, gateway: null, waiting: false };
+    const now = Date.now();
+    const main = remember('policy-seen') === POLICY.version ? null : policyPhase(this.authCreatedAt, now);
+    const gateway = remember('policy-gateway-seen') === GATEWAY.version ? null : policyPhase(this.authCreatedAt, now, GATEWAY);
+    const known = this.canvasKnown || this.aiStateLoaded;
+    return { main, gateway: known && this.canvasStatus ? gateway : null, waiting: !!gateway && !known };
   }
+
+  /** 아직 알려야 하는지. */
+  policyDue(): boolean { const due = this.policyPending(); return !!due.main || !!due.gateway || due.waiting; }
   /** 다른 자동 창(알림 패널, 설치 배너, AI 키 안내)이 비켜야 하는지. */
   policyFirst(): boolean { return this.policyDue() || (!!this.authUserId && this.policyShownFor === this.authUserId); }
 
   openPolicy(): void {
-    if (this.policyOpen || this.sheetBack || !this.policyDue() || readClubIntent(this.authUserId!)) return;
+    // 이번 방문에 한 번 띄운 계정은, 뒤늦게 아이캠퍼스를 연결해도 다시 띄우지 않는다.
+    if (this.policyOpen || this.sheetBack || !this.authUserId || this.policyShownFor === this.authUserId) return;
+    const { main, gateway, waiting } = this.policyPending();
+    if (waiting || (!main && !gateway) || readClubIntent(this.authUserId)) return;
+    this.policyShowing = { main, gateway };
     this.policyShownFor = this.authUserId;
     history.pushState({ ...history.state, policy: true }, '');
     this.policyOpen = true;
     this.requestUpdate();
+  }
+
+  private markPolicySeen(): void {
+    if (this.policyShowing.main) remember('policy-seen', POLICY.version);
+    if (this.policyShowing.gateway) remember('policy-gateway-seen', GATEWAY.version);
   }
 
   private hidePolicy(): void {
@@ -4180,7 +4200,7 @@ export class AppController extends Reactive {
   /** 단추·바깥·Escape로 닫으면 본 것으로 남긴다. */
   dismissPolicy = (): void => {
     if (!this.policyOpen) return;
-    remember('policy-seen', POLICY.version);
+    this.markPolicySeen();
     this.hidePolicy();
     this.popSheet();
   };
@@ -4738,7 +4758,7 @@ export class AppController extends Reactive {
       return;
     }
     if (history.state?.clubForm) { history.back(); return; }
-    if (this.policyOpen) { remember('policy-seen', POLICY.version); this.hidePolicy(); return; }
+    if (this.policyOpen) { this.markPolicySeen(); this.hidePolicy(); return; }
     if (this.clubAskOpen) { this.clubAskOpen = false; this.requestUpdate(); return; }
     // 창을 닫은 뒤 '앞으로'를 누르면 남은 창의 빈 기록 칸에 닿는다. 바로 되돌아온다.
     if (history.state?.clubAsk || history.state?.policy) { this.popSheet(); return; }
