@@ -174,19 +174,19 @@ test('worker history distinguishes service exit from data retrieval and marks ol
   const now = Date.parse('2026-12-27T10:00:00Z');
   const ok = new Date(now - 3600_000).toISOString();
   const failure = (minutes) => ({ at: new Date(now - minutes * 60_000).toISOString(), stage: 'systemd', kind: 'ExitCode' });
-  const recent = workerHistory({ last_success_at: ok, last_failure: failure(5) }, now);
+  const recent = workerHistory({ last_success_at: ok, last_failure: failure(5) }, now, 'canvas');
   assert.match(recent, /마지막 정상 종료/);
   assert.match(recent, /5분 전 실패/);
   assert.doesNotMatch(recent, /마지막 성공|이전 실패/);
-  assert.match(workerHistory({ last_success_at: ok, last_failure: failure(120) }, now), /이전 실패/);
+  assert.match(workerHistory({ last_success_at: ok, last_failure: failure(120) }, now, 'canvas'), /이전 실패/);
 });
 
 test('the always-on API records its start as success, never as a completed job', () => {
   const stamp = '2026-12-24T06:20:00Z';
   const info = { interval_seconds: null, last_run_at: stamp, last_finished_at: stamp, last_success_at: stamp, duration_ms: 0 };
-  assert.equal(workerHistory(info), '');
-  const failed = workerHistory({ ...info, last_failure: { at: '2026-12-25T06:20:00Z', stage: 'systemd', kind: 'ExitCode' } });
+  for (const interval_seconds of [null, undefined, 0]) assert.equal(workerHistory({ ...info, interval_seconds }, Date.now(), 'api'), '');
+  const failed = workerHistory({ ...info, last_failure: { at: '2026-12-25T06:20:00Z', stage: 'systemd', kind: 'ExitCode' } }, Date.now(), 'api');
   assert.match(failed, /서비스 비정상 종료/);
   assert.doesNotMatch(failed, /마지막 정상 종료|정상 종료 기록 없음/);
-  assert.match(workerHistory({ ...info, interval_seconds: 1800 }), /마지막 정상 종료/);
+  assert.match(workerHistory({ ...info, interval_seconds: 1800 }, Date.now(), 'canvas'), /마지막 정상 종료/);
 });

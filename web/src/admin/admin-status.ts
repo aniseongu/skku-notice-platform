@@ -110,13 +110,13 @@ export function workerEvidence(info: WorkerInfo | undefined): { text: string; to
 }
 
 // 워커 이력은 서비스 실행 결과다. 조회 대상이 없어도 정상 종료할 수 있다.
-export function workerHistory(info?: WorkerInfo, now = Date.now()): string {
+export function workerHistory(info: WorkerInfo | undefined, now: number, worker: string): string {
   if (!info) return '';
   const failure = info.last_failure;
   const previous = failure?.at && info.last_success_at && Date.parse(failure.at) <= Date.parse(info.last_success_at);
   return [
     // 주기가 없는 API 서버는 시작 시각이 성공·종료 시각으로도 기록된다.
-    info.interval_seconds === null ? null : info.last_success_at ? `마지막 정상 종료 ${ago(info.last_success_at, now)}` : '정상 종료 기록 없음',
+    worker === 'api' ? null : info.last_success_at ? `마지막 정상 종료 ${ago(info.last_success_at, now)}` : '정상 종료 기록 없음',
     failure ? `${failure.at ? ago(failure.at, now) + ' ' : ''}${previous ? '이전 실패' : '실패'} · ${failureText(failure)}` : null,
     info.overdue ? '정해진 시간에 실행되지 않았어요' : null,
   ].filter(Boolean).join('\n');

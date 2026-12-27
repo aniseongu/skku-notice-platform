@@ -609,7 +609,7 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
     // 상태는 못 받았어도 기록(more.workers)에 실패·누락이 있으면 그 증거는 그대로 보여 준다.
     const evidence = WORKERS.map(([key, label]) => ({ key, label, info: info?.[key], state: workerEvidence(info?.[key]) })).filter((row) => row.state);
     return <Section id="workers" flag={flag} title="워커"><Failed onRetry={onRetry ?? (() => undefined)} />
-      {evidence.length ? <div className={BOX}>{evidence.map((row) => <WorkerRow key={row.key} label={row.label} unit={undefined} info={row.info} state={row.state!} />)}</div> : null}
+      {evidence.length ? <div className={BOX}>{evidence.map((row) => <WorkerRow key={row.key} worker={row.key} label={row.label} unit={undefined} info={row.info} state={row.state!} />)}</div> : null}
     </Section>;
   }
   const rows = WORKERS.map(([key, label]) => ({ key, label, unit: units?.[key], info: info?.[key], state: workerState(units?.[key], info?.[key]) }));
@@ -626,14 +626,14 @@ function Workers({ units, loading, failed, onRetry, info, flag }: { units?: Reco
         <span className={`inline-flex min-w-0 items-start gap-[8px] ${worst === 'bad' || worst === 'warn' ? 'font-semibold' : ''}`}><span aria-hidden="true" className={`mt-[7px] size-[8px] flex-none rounded-full ${DOT[worst]}`} /><span className="min-w-0 [overflow-wrap:anywhere]">{summary}</span></span>
         <svg className={`size-[20px] flex-none fill-none stroke-current [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round] ${open ? 'rotate-180' : ''}`} viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
-      {open ? sorted.map((row) => <WorkerRow key={row.key} label={row.label} unit={row.unit} info={row.info} state={row.state} />) : null}
+      {open ? sorted.map((row) => <WorkerRow key={row.key} worker={row.key} label={row.label} unit={row.unit} info={row.info} state={row.state} />) : null}
     </div>
   </Section>;
 }
 
 
-function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitStatus; info?: WorkerInfo; state: { text: string; tone: Tone } }) {
-  const history = workerHistory(info);
+function WorkerRow({ worker, label, unit, info, state }: { worker: string; label: string; unit?: UnitStatus; info?: WorkerInfo; state: { text: string; tone: Tone } }) {
+  const history = workerHistory(info, Date.now(), worker);
   if (!unit || !unit.active) {
     const bad = info && (state.tone === 'bad' || state.tone === 'warn');
     return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={`${ROW_META} whitespace-pre-line`}>{history}</p> : null}</div>
@@ -643,7 +643,7 @@ function WorkerRow({ label, unit, info, state }: { label: string; unit?: UnitSta
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
     unit.next_run_at ? `다음 ${until(unit.next_run_at)}` : null,
     unit.memory_bytes ? `메모리 ${bytes(unit.memory_bytes)}` : null,
-    info?.duration_ms != null && info.interval_seconds !== null ? `걸린 시간 ${duration(info.duration_ms)}` : null,
+    info?.duration_ms != null && worker !== 'api' ? `걸린 시간 ${duration(info.duration_ms)}` : null,
     info?.candidate_ms != null ? `후보 조회 ${duration(info.candidate_ms)}` : null,
   ].filter(Boolean).join(' · ');
   return <div className={ROW}>
