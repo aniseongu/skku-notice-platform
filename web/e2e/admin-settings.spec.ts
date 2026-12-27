@@ -253,9 +253,25 @@ test('normal account: no admin row, and the admin address falls back to settings
   await expect(page.getByRole('heading', { name: '내 설정' })).toBeVisible();
   await expect(row(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '운영', exact: true })).toHaveCount(0);
-  await page.goto('/?api=sample/api/v1&view=settings&section=admin');
-  await settled(page);
-  await expect(page.getByRole('tab', { name: '사용자' }).or(page.getByRole('radio', { name: '사용자' }))).toHaveCount(0);
+  await page.addInitScript(() => {
+    const w = window as unknown as { adminVisible: boolean };
+    w.adminVisible = false;
+    new MutationObserver(() => {
+      if (document.title.includes('관리자') || document.querySelector('h1')?.textContent === '관리자'
+        || document.querySelector('[aria-label="관리 메뉴"], #admin-sec-server')) w.adminVisible = true;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const calls: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname.includes('/rpc/admin_')) calls.push('admin'); });
+  for (const tab of ['', '&tab=users']) {
+    await page.goto('/?api=sample/api/v1&view=settings&section=admin' + tab);
+    await settled(page);
+    await expect(page.getByRole('heading', { name: '설정', level: 1, exact: true })).toBeVisible();
+    await expect(row(page)).toHaveCount(0);
+    await expect(page).not.toHaveURL(/section=admin|tab=users/);
+    expect(await page.evaluate(() => (window as unknown as { adminVisible: boolean }).adminVisible)).toBe(false);
+  }
+  expect(calls).toEqual([]);
 });
 
 test('admin account: row opens the console in the settings frame, back returns in one step', async ({ page }) => {
@@ -366,7 +382,11 @@ test('admin entry waits for search terms and errors without moving visible secti
     try {
       await expect(server).not.toBeVisible({ timeout: 750 });
       await expect(waiting).toBeVisible();
+      const pending = page.getByRole('dialog', { name: '불러오는 중' });
+      await expect(pending).toBeVisible();
+      await expect(page.getByRole('navigation', { name: '관리 메뉴' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '화면 전체 새로고침' })).toHaveCount(0);
+      expect(await pending.boundingBox()).toEqual({ x: 0, y: 0, ...page.viewportSize() });
     } finally { release(); }
     await expect(server).toBeVisible();
     const top = (await server.boundingBox())!.y;
@@ -375,6 +395,41 @@ test('admin entry waits for search terms and errors without moving visible secti
     await page.waitForTimeout(600);
     expect((await server.boundingBox())!.y).toBe(top);
   }
+});
+
+test('admin users direct entry shows a full-screen loading state until the list arrives', async ({ page }) => {
+  await open(page, 'admin-users-loading', true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const url = '**/rpc/admin_list_users*';
+  await page.route(url, async route => { await gate; await route.fallback(); }, { times: 1 });
+  const requested = page.waitForRequest(url);
+  try {
+    await page.goto('/?api=sample/api/v1&view=settings&section=admin&tab=users');
+    await requested;
+    await expect(page.getByRole('dialog', { name: '불러오는 중' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '관리 메뉴' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: '이메일이나 이름으로 찾기' })).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.getByText('김성대')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '불러오는 중' })).toHaveCount(0);
+});
+
+test('admin loading can be left using browser back', async ({ page }) => {
+  await open(page, 'admin-loading-back', true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const url = '**/rpc/admin_ops_status*';
+  await page.route(url, async route => { await gate; await route.fallback(); }, { times: 1 });
+  const requested = page.waitForRequest(url);
+  try {
+    await row(page).click();
+    await requested;
+    await expect(page.getByRole('dialog', { name: '불러오는 중' })).toBeVisible();
+    await page.goBack();
+    await expect(row(page)).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '불러오는 중' })).toHaveCount(0);
+  } finally { release(); }
 });
 
 test('admin console: cached numbers wait for live checks, and another account never sees them', async ({ page }) => {
@@ -403,8 +458,9 @@ test('admin console: cached numbers wait for live checks, and another account ne
   await mock(page, true, 500);
   // 캐시가 있어도 오류와 검색어를 받기 전에는 이전 배치를 잠깐 보여 주지 않는다.
   await page.reload();
-  await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('dialog', { name: '불러오는 중' })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '운영' })).toHaveCount(0);
   await expect(page.getByText('전체 가입')).not.toBeVisible();
   await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 10000 });
   await expect(page.getByText('OCR 건너뜀')).toBeVisible();
@@ -413,8 +469,8 @@ test('admin console: cached numbers wait for live checks, and another account ne
   // 다른 관리자 계정으로 바꾸면 이전 계정의 값은 한 프레임도 보이지 않는다.
   await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, JSON.stringify(session('admin-cache-b'))]);
   await page.goto('/?api=sample/api/v1&view=settings&section=admin');
-  await expect(page.getByRole('radio', { name: '운영' })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText('전체 가입')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '불러오는 중' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('전체 가입')).not.toBeVisible();
   await expect(page.getByText('김성대')).toHaveCount(0);
 });
 
@@ -469,8 +525,7 @@ test('admin console: when admin right was revoked, cached numbers are never draw
   await open(page, 'admin-revoked', true);
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
-  await page.waitForTimeout(1200);
-  expect(await keysOf(page)).toContain('admin-cache:v2:admin-revoked');
+  await expect.poll(() => keysOf(page)).toContain('admin-cache:v2:admin-revoked');
   await page.unroute('https://mock-admin.supabase.co/**');
   await mock(page, true, 0, { isAdmin: (call) => call <= 1 });      // 앱이 처음 확인할 때만 관리자, 이후는 권한 없음
   await watchSeen(page);

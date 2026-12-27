@@ -11,7 +11,7 @@ const source = readFileSync(new URL('../src/app-controller.ts', import.meta.url)
 const methods = ['  async refresh(', '  body(', '  abortBodies(', '  retryBody('].map((start) =>
   source.slice(source.indexOf(start), source.indexOf('\n  }', source.indexOf(start)) + 4));
 const timeout = source.slice(source.indexOf('function withTimeout'));
-const script = new vm.Script(stripTypeScriptTypes(`${timeout}\n(class { ${methods.join('\n')} })`));
+const script = new vm.Script(stripTypeScriptTypes(`${timeout}\n(class AppController { static FIRST_LIST_LIMIT_MS = 20_000; ${methods.join('\n')} })`));
 
 const notice = { id: 'coop-1', source_id: 'coop', article_no: '1' };
 const newBody = { id: notice.id, body: '새 본문' };
@@ -33,7 +33,7 @@ function setup({ owner = null, cached = null } = {}) {
     clearTimeout,
   });
   const app = Object.assign(new Controller(), {
-    authUserId: owner, deferredIds: new Set(), bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, feedSeq: 0, generatedAt: 'old', board: 'all',
+    authUserId: owner, bodies: new Map(), bodyAborts: new Map(), subscriptionsEpoch: 0, feedSeq: 0, generatedAt: 'old', board: 'all',
     hasCoop: () => true, clubSourceIds: () => [], clubTabShown: () => false, syncStates() {}, tab: () => 'saved', requestUpdate() {},
   });
   return { app, requests, writes };

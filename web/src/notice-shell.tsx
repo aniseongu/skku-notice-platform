@@ -120,17 +120,28 @@ export function NoticeShell({ app }: { app: AppController }) {
   }, [drawerOpen]);
   // 화면이 반영된 뒤에 포커스 이동 같은 후속 작업이 풀리게 알린다.
   useEffect(() => { app.commit(); app.resumeClubIntent(); app.resumeDeepLink(); });
+  // 직접 주소와 앞으로 가기 모두 권한이 확인되기 전에는 관리자 제목을 표시하지 않는다.
+  const adminLocked = app.view === 'settings' && app.settingsSection === 'admin' && !app.isAdmin;
+  useLayoutEffect(() => {
+    if (adminLocked && app.authReady && app.authUserId && app.adminChecked) app.openSettingsHome();
+  }, [app, adminLocked, app.authReady, app.authUserId, app.adminChecked]);
   // 로그인 전 화면은 서버가 넣은 검색용 제목(첫 화면·공지 제목)을 그대로 둔다.
   useEffect(() => {
     if (!app.authReady || app.gated) return;
-    document.title = app.view === 'settings' ? `${settingsTitle()} - ${APP_NAME}` : APP_NAME;
+    document.title = app.view === 'settings' && !adminLocked ? `${settingsTitle()} - ${APP_NAME}` : APP_NAME;
   });
   // 처음 열 때 첫 목록이 오기 전에는 짧은 불러오기 문구 하나만 둔다(캐시가 없을 때 목록 틀과 다른 문구가 한 번 더 비치지 않게). 한 번 목록이 보인 뒤의 재조회로는 되돌아가지 않는다.
-  const listShownFor = useRef<string | null>(null);
-  const shellDrawn = useRef(false);
+  const listShownFor = useRef<string | null | undefined>(undefined);
+  const settingsShownFor = useRef<string | null | undefined>(undefined);
+  const shownAccount = useRef(app.authUserId);
+  if (shownAccount.current !== app.authUserId) {
+    shownAccount.current = app.authUserId;
+    listShownFor.current = undefined;
+    settingsShownFor.current = undefined;
+  }
   // 알림·공유 링크로 연 공지(deepId)는 전체 목록을 기다리지 않고 바로 보여 준다.
-  const firstListWait = !!app.authUserId && !app.deepId && listShownFor.current !== app.authUserId && app.firstListPending();
-  if (app.authUserId && !firstListWait) listShownFor.current = app.authUserId;
+  const firstListWait = !app.deepId && listShownFor.current !== app.authUserId && app.firstListPending();
+  if (app.authReady && !firstListWait) listShownFor.current = app.authUserId;
   const onboarding = app.needsOnboarding();
   const onboardingLoaded = useScreenLoaded('onboarding', onboarding);
   const settingsLoaded = useScreenLoaded('settings', app.view === 'settings');
@@ -159,9 +170,11 @@ export function NoticeShell({ app }: { app: AppController }) {
   if (onboarding && !onboardingLoaded && !app.gated) return <LoginStatus />;
   if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
   if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
-  // 설정 주소로 바로 열면 설정 조각이 올 때까지 빈 본문 틀이 비치지 않게 불러오기 화면 하나만 둔다(이미 화면을 그린 뒤 설정으로 옮길 때는 그대로).
-  if (app.view === 'settings' && !settingsLoaded && !shellDrawn.current) return <LoginStatus />;
-  shellDrawn.current = true;
+  // 계정마다 처음 설정 화면을 열 때는 필요한 정보와 화면 조각이 준비되기를 기다린다.
+  if (app.view === 'settings' && settingsShownFor.current !== app.authUserId) {
+    if (!settingsLoaded || (app.settingsSection !== 'explore' && app.settingsSection !== 'admin' && !app.settingsReady(true))) return <LoginStatus />;
+    if (app.settingsSection !== 'admin' && app.settingsSection !== 'explore') settingsShownFor.current = app.authUserId;
+  }
   // 첫 목록이 준비되기 전의 개수는 계정 정보가 오면 바뀌므로(판정 대기 공지가 빠진다) 보이지 않는다.
   const ready = app.userDataReady();
   const counts = Object.fromEntries(TABS.map((t) => [t.id, ready ? app.tabCount(t.id) : null]));
@@ -172,7 +185,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   const sidebarTab = settingsSection === 'explore' ? 'saved' : settings ? null : app.tab();
   const board = app.activeBoard();
   const keywordTotals = app.keywordTotals();
-  const title = settings ? settingsTitle() : app.keyword ? app.keyword : TABS.find((t) => t.id === app.view)!.label;
+  const title = settings ? (adminLocked ? '' : settingsTitle()) : app.keyword ? app.keyword : TABS.find((t) => t.id === app.view)!.label;
   const shared = app.sharedDetail !== null;
   const usesDetailPane = app.usesDetailPane;
   const selected = settings || app.sharedFailure || !usesDetailPane ? undefined : list.find((n) => n.id === app.selectedId) ?? app.deepShown(app.selectedId) ?? (app.reloadNoticePending ? undefined : list[0]);
@@ -496,8 +509,6 @@ function UpdatedTime({ app, count }: { app: AppController; count?: number }) {
   if ((app.loading && !app.generatedAt) || !app.listReady()) return <p className={`${UPDATED} text-ink-3`} role="status">공지를 불러오고 있어요</p>;
   if (!app.generatedAt) return <p className={`${UPDATED} text-ink-3`}>받은 시각을 알 수 없어요</p>;
   const stale = Date.now() - Date.parse(app.generatedAt) > STALE_MS;
-  if (app.hasNewNotices()) return <button type="button" className={`${UPDATED} relative cursor-pointer border-0 bg-transparent p-0 font-semibold text-accent before:absolute before:inset-x-0 before:-inset-y-[10px]`} onClick={() => app.showNewNotices()}>새 {noticeWord(app)} 보기</button>;
-  if (app.checkingCachedFeed()) return <p className={`${UPDATED} text-ink-3`} role="status">새 공지 확인 중</p>;
   const time = new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   }).format(new Date(app.generatedAt));

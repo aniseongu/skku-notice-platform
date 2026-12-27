@@ -1,6 +1,7 @@
 // 설정 화면. 구조와 문구는 원본(첫 쪽 → 하위 쪽)을 따르고, 계정·게시판·내 정보는 다중 사용자 구조에 맞췄다.
 // 스위치는 바로 반영되는 설정에만 쓰고(role="switch"), 켜짐·꺼짐을 글자로도 알린다(색에만 의존하지 않는다).
 import { SiteNote } from './site-note';
+import { FullScreenPending } from './login-screen';
 import { applyUpdate, updateAvailable } from './app-update';
 import { warmIfCurrent } from './load-recovery';
 import { createRoot, type Root } from 'react-dom/client';
@@ -1239,13 +1240,11 @@ function ClubSettings({ model }: { model: SettingsModel }) {
   </div>;
 }
 
-// 코드·권한 확인과 운영 조회가 이어져도 메뉴가 들어설 자리 아래 같은 위치에 표시한다.
+// 관리자 청크·권한·조회가 끝날 때까지 공통 전체 화면으로 기다린다.
 export function AdminPending() {
-  return <div className="min-h-[204px]" aria-busy="true">
-    <p role="status" className="absolute inset-x-0 top-[128px] m-0 text-center text-[15px] leading-[22px] text-ink-2">불러오고 있어요</p>
-  </div>;
+  return <FullScreenPending />;
 }
-const adminFrame = <div className="settings relative"><AdminPending /></div>;
+const adminFrame = <AdminPending />;
 
 export function PlatformSettings({ model }: { model: SettingsModel }) {
   switch (model.section) {

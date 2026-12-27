@@ -305,7 +305,6 @@ export class AppController extends Reactive {
   private listCachePending = false;
   private liveFeedReady = false;
   private feedMemo: FeedMemo | null = null;
-  private deferredIds = new Set<string>();
   private liveAccountReady = false;
   private savedTouched = new Set<string>();
   private liveListFields = new Set<'deadlines' | 'judgments' | 'interests' | 'translations' | 'graduation' | 'aiWaiting'>();
@@ -610,8 +609,9 @@ export class AppController extends Reactive {
   }
   /** 첫 목록을 무작정 기다리지 않게 하는 상한. 이 시간이 지나면 받은 것만으로 그린다. */
   static readonly FIRST_LOAD_LIMIT_MS = 5000;
-  static readonly FIRST_LIST_WAIT_MS = 1500;
-  private listWaitOver = false;
+  static readonly FIRST_LIST_LIMIT_MS = 20_000;
+  private firstListCapped = false;
+  private firstListReady = false;
   /** 마지막 refresh가 시작한 내 판정 읽기. 직접 새로고침의 결과를 셀 때 기다린다. */
   private mineSync: Promise<void> | null = null;
   failed = false;
@@ -781,7 +781,6 @@ export class AppController extends Reactive {
             void clearAdminCache(previousUserId);
           }
           this.feedMemo = null;
-          this.deferredIds.clear();
           this.storedSettings = null;
           this.liveSettings.clear();
           this.cacheReady = false; this.listCachePending = !!userId; this.liveFeedReady = false; this.liveAccountReady = false;
@@ -816,8 +815,16 @@ export class AppController extends Reactive {
           this.preferencesError = '';
           this.preferencesUnavailable = false;
           this.accountDataLoaded = !userId; this.aiStateLoaded = !userId; this.settingsCapped = !userId;
-          this.listWaitOver = !userId;
-          if (userId) setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) { this.listWaitOver = true; this.requestUpdate(); } }, AppController.FIRST_LIST_WAIT_MS);
+          this.firstListCapped = !userId;
+          this.firstListReady = false;
+          if (userId) setTimeout(() => {
+            if (this.isCurrentAccount(userId, epoch)) {
+              this.firstListCapped = true;
+              this.accountDataLoaded = true;
+              this.aiStateLoaded = true;
+              this.requestUpdate();
+            }
+          }, AppController.FIRST_LIST_LIMIT_MS);
           if (userId) setTimeout(() => {
             if (!this.isCurrentAccount(userId, epoch)) return;
             const deepId = this.deepId;
@@ -838,7 +845,7 @@ export class AppController extends Reactive {
                   this.saveCurrentListCache(userId, epoch);
                 });
               });
-              setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) { this.accountDataLoaded = true; this.aiStateLoaded = true; this.settingsCapped = true; } }, AppController.FIRST_LOAD_LIMIT_MS);
+              setTimeout(() => { if (this.isCurrentAccount(userId, epoch)) { this.settingsCapped = true; } }, AppController.FIRST_LOAD_LIMIT_MS);
               if (this.byokChecked) void this.refreshByok(userId, epoch);
               else void this.recheckByok();
               void this.refreshPush(userId, epoch); void this.refreshCalendar(userId, epoch); void this.syncStates(); void this.refreshAdmin(userId, epoch);
@@ -999,15 +1006,14 @@ export class AppController extends Reactive {
     if (userId && !manual && !memo.value) memo.restore = withTimeout(loadFeedMemo(userId), 200).catch(() => null);
     this.loading = true;
     try {
-      const notices = await retryFeed(() => fetchJson<NoticesFile>('notices.json', false, undefined, memo), current);
+      const controller = new AbortController();
+      const notices = await withTimeout(
+        retryFeed(() => fetchJson<NoticesFile>('notices.json', false, controller.signal, memo), () => current() && !controller.signal.aborted),
+        AppController.FIRST_LIST_LIMIT_MS, () => controller.abort(),
+      );
       if (!current()) return;
       this.feedMemo = memo.value;
       if (userId && memo.downloaded && memo.value) void saveFeedMemo(userId, memo.value);
-      // 느린 접속에서 이미 캐시를 보여 줬거나 자동 갱신이면, 새 글이 읽던 줄을 밀지 않게 한다.
-      const preserve = (background || (initial && this.listWaitOver && !this.liveFeedReady)) && this.notices.length
-        && this.view !== 'settings' && this.tab() !== 'saved' && !this.deepId;
-      const previous = preserve ? new Set(this.notices.filter(n => !this.deferredIds.has(n.id) && !this.isWaiting(n)).map(n => n.id)) : null;
-      this.deferredIds.clear();
       // 뒤늦게 채운 본문도 새 수집 결과와 함께 다시 받는다.
       if (this.generatedAt !== notices!.generated_at) {
         if (this.liveFeedReady && this.deepNotice) {
@@ -1022,7 +1028,6 @@ export class AppController extends Reactive {
       const bySource = new Map(notices!.sources.map((source) => [source.id, source]));
       this.notices = notices!.notices.filter((notice) => !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, bySource.get(notice.source_id)));
       this.sources = notices!.sources;
-      if (previous) for (const n of this.notices) if (!previous.has(n.id)) this.deferredIds.add(n.id);
       if (userId) void this.refreshSaveCounts(userId, epoch);
       this.liveFeedReady = true;
       if (userId) this.saveCurrentListCache(userId, epoch);
@@ -2012,22 +2017,33 @@ export class AppController extends Reactive {
   /** 내 졸업요건 판정 요약(공지 번호별). 목록 표지와 "인턴십 충족만"에 쓴다. */
   graduationStatuses = new Map<string, GraduationStatuses>();
   graduationOnly = remember('view-grad') === '1';
-  /** 기기 목록이 있어도 먼저 서버의 수집 시각과 판정 대기를 확인한다. 느리면 저장한 목록을 열어 둔다. */
+  /** 첫 화면은 최신 피드와 계정별 목록 정보가 준비된 뒤 한 번에 표시한다. 실패하면 기기 캐시를 사용한다. */
   firstListPending(): boolean {
-    if (this.loading && !this.liveFeedReady && (!this.generatedAt || !this.listWaitOver)) return true;
-    return !this.listReady() || (!this.listWaitOver && (!this.accountDataLoaded || !this.aiStateLoaded));
+    if (!this.liveFeedReady && this.loading) return true;
+    return !this.listReady();
   }
-  checkingCachedFeed(): boolean { return this.loading && !this.liveFeedReady && !!this.generatedAt; }
   cachePending(): boolean { return !!this.authUserId && this.listCachePending && !this.liveFeedReady; }
-  /** 이 기기에 저장된 목록을 읽는 동안에는 서버 목록이 먼저 와도 기다린다. 먼저 그리면 AI 확인 중인 공지가 보였다가 사라지며 아래가 밀린다. */
-  /** 저장된 목록이 없으면 계정 정보(판정 대기·AI 설정)까지 온 뒤 한 번에 그린다. 목록만 먼저 그리면 탭 숫자와 "AI 확인 전"이 뒤늦게 붙는다.
-   *  계정 정보가 FIRST_LIST_WAIT_MS보다 늦으면 기다리지 않고 목록부터 보여 준다. */
-  listReady(): boolean { return !this.authUserId || this.settingsCapped || (!this.listCachePending && (this.userDataReady() || this.listWaitOver) && (this.hasKnownSubscriptions() || !this.subscriptionsLoading)); }
+  listReady(): boolean {
+    if (!this.authUserId || this.firstListReady) return true;
+    const ready = this.firstListCapped
+      || (!this.listCachePending && this.failed && this.cacheReady && isRestricted())
+      || (!this.listCachePending && this.accountDataLoaded && this.aiStateLoaded
+        && this.profileStatus !== 'idle' && this.profileStatus !== 'loading'
+        && (!this.liveFeedReady || this.exploreSavedStatus !== 'idle')
+        && (this.tab() !== 'saved' || !this.opportunitiesLoading));
+    if (ready && (this.liveFeedReady || this.failed)) this.firstListReady = true;
+    return ready;
+  }
   userDataReady(): boolean { return !this.authUserId || this.cacheReady || (this.accountDataLoaded && this.aiStateLoaded); }
   /** 설정 화면은 이 기기 알림 상태, 기기 목록, 프로필까지 받은 뒤 한 번에 그린다. 먼저 그리면 새로고침 때 "확인하고 있어요"→"켜져 있어요",
    * "아직 받는 게시판이 없어요"→목록처럼 문구가 차례로 바뀌며 아래가 밀린다. */
-  settingsReady(): boolean {
+  settingsReady(first = false): boolean {
     if (!this.authUserId) return true;
+    if (first) {
+      return this.firstListCapped || (this.accountDataLoaded && this.aiStateLoaded
+        && this.profileStatus !== 'idle' && this.profileStatus !== 'loading'
+        && (this.settingsCapped || (this.pushStatus !== 'checking' && this.devicesLoaded)));
+    }
     const cached = this.storedSettings;
     if (cached?.profile && cached.ai && cached.keywords) {
       if (this.settingsSection === 'boards') {
@@ -2577,6 +2593,7 @@ export class AppController extends Reactive {
       else this.stateChain = null;   // 빈 피드로는 서버에만 저장된 공지의 내용을 찾지 못한다
     } catch {
       // 사용자가 할 일이 없는 뒤쪽 동기화라 토스트로 알리지 않는다(토스 규칙: 행동할 수 없는 오류는 띄우지 않는다). 다음 새로고침에서 실패한 단계부터 잇는다.
+      if (this.isCurrentAccount(userId, epoch) && this.exploreSavedStatus === 'idle') this.exploreSavedStatus = 'failed';
       if (epoch !== this.subscriptionsEpoch && this.stateChain === current) this.stateChain = null;
     }
   }
@@ -2584,7 +2601,7 @@ export class AppController extends Reactive {
   async refreshProfile(userId: string, epoch: number): Promise<void> {
     if (!authClient) return;
     try {
-      const row = await loadProfile(authClient, userId);
+      const row = await withTimeout(loadProfile(authClient, userId), AppController.FIRST_LIST_LIMIT_MS);
       if (epoch !== this.subscriptionsEpoch) return;
       this.profile = row ?? EMPTY_PROFILE;
       rememberOnboarded(userId, !!this.profile.onboardedAt);   // 완료로 기억했는데 서버가 아니라고 하면 지운다
@@ -4486,19 +4503,9 @@ export class AppController extends Reactive {
     return this.listed(this.filtered(this.listSource()));
   }
 
-  hasNewNotices(): boolean {
-    if (!this.deferredIds.size || this.tab() === 'saved') return false;
-    return this.listed(this.filtered(this.decorated(this.notices))).some(n => this.deferredIds.has(n.id));
-  }
-  showNewNotices(): void {
-    this.deferredIds.clear();
-    this.resetPage();
-    this.requestUpdate();
-  }
-
   private listSource(): Notice[] {
     if (this.tab() === 'saved') return this.decorated(this.savedNotices());
-    return this.decorated(this.deferredIds.size ? this.notices.filter(n => !this.deferredIds.has(n.id)) : this.notices);
+    return this.decorated(this.notices);
   }
 
   /** 게시판·키워드·검색으로 거른 공지에 지금 탭의 나머지 조건을 건다. 목록과 관심 키워드 숫자가 같이 쓴다. */
@@ -4524,7 +4531,6 @@ export class AppController extends Reactive {
   }
 
   setView(view: View) {
-    this.deferredIds.clear();
     this.closeInbox();
     const entering = view === 'settings' && this.view !== 'settings';
     this.selecting = false; this.selectedReads = [];
@@ -4850,7 +4856,6 @@ export class AppController extends Reactive {
   /** 목록 조건(보기, 게시판, 키워드, 필터, 정렬)이 바뀌면 상세 칸은 닫힌 채로 새 목록을 보여 준다.
    *  첫 공지가 저절로 열려 읽은 글로 오해되지 않게 하며, 사용자가 정해 둔 열림 설정(remember)은 건드리지 않고 이번만 닫는다. */
   listChanged() {
-    this.deferredIds.clear();
     this.resetPage();
     this.sharedDetail = null;
     this.selectedId = null;

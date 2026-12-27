@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('cached list appears before the feed and stays isolated by account', async ({ page }) => {
+test('cached list waits for the feed and stays isolated by account', async ({ page }) => {
   await page.route('**/src/auth.ts*', (route) => route.fulfill({ contentType: 'application/javascript', body: `
     const session = () => ({ user: { id: localStorage.getItem('test-user') || 'a', user_metadata: {} } });
     const chain = (result) => { const q = new Proxy({}, { get(_, prop) { if (prop === 'then') return (resolve, reject) => Promise.resolve(result).then(resolve, reject); return () => q; } }); return q; };
@@ -34,10 +34,13 @@ test('cached list appears before the feed and stays isolated by account', async 
   const releaseWarmFeed = holdFeed();
   try {
     await page.reload();
-    await expect(rows.first()).toBeVisible();
+    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    await page.waitForTimeout(1800);
+    await expect(rows).toHaveCount(0);
   } finally {
     releaseWarmFeed();
   }
+  await expect(rows.first()).toBeVisible();
   await page.evaluate(() => localStorage.setItem('test-user', 'b'));
   const releaseNewAccountFeed = holdFeed();
   try {

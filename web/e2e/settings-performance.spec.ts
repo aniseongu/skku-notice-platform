@@ -95,54 +95,6 @@ function settingsButton(page: Page, mobile: boolean) {
 
 const openList = (page: Page) => page.goto('/?api=sample/api/v1');
 
-async function startMeasurement(page: Page, mobile: boolean) {
-  await settingsButton(page, mobile).evaluate((button) => {
-    button.addEventListener('click', () => {
-      const start = performance.now();
-      void (window as unknown as { startSettingsProfileDelay(): Promise<void> }).startSettingsProfileDelay();
-      const shifts: number[] = [];
-      const positions: { x: number; y: number }[] = [];
-      let account: number | null = null;
-      let body: number | null = null;
-      let frame = 0;
-      const observer = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) {
-          if (entry.startTime >= start && !entry.hadRecentInput) shifts.push(entry.value);
-        }
-      });
-      observer.observe({ type: 'layout-shift' });
-      const sample = () => {
-        const row = document.querySelector<HTMLElement>('.account-row');
-        const heading = document.querySelector<HTMLElement>('#s-preferences');
-        if (row && getComputedStyle(row).visibility === 'visible') {
-          account ??= performance.now() - start;
-          const { x, y } = row.getBoundingClientRect();
-          positions.push({ x, y });
-        }
-        if (heading && getComputedStyle(heading).visibility === 'visible') body ??= performance.now() - start;
-        frame = requestAnimationFrame(sample);
-      };
-      frame = requestAnimationFrame(sample);
-      Object.assign(window, { finishSettingsMeasurement: () => {
-        cancelAnimationFrame(frame);
-        observer.disconnect();
-        return {
-          account: account === null ? null : Math.round(account),
-          body: body === null ? null : Math.round(body),
-          cls: shifts.reduce((total, shift) => total + shift, 0),
-          accountMovement: Math.max(...positions.map(({ x, y }) => Math.hypot(x - positions[0].x, y - positions[0].y))),
-        };
-      } });
-    }, { capture: true, once: true });
-  });
-  await settingsButton(page, mobile).click();
-}
-
-const finishMeasurement = (page: Page) => page.evaluate(async () => {
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  return (window as unknown as { finishSettingsMeasurement(): { account: number | null; body: number | null; cls: number; accountMovement: number } }).finishSettingsMeasurement();
-});
-
 const readCache = (page: Page, id: string) => page.evaluate(async (userId) => {
   if (!(await indexedDB.databases()).some((db) => db.name === 'keyval-store')) return null;
   return new Promise<Record<string, unknown> | null>((resolve, reject) => {
@@ -157,48 +109,31 @@ const readCache = (page: Page, id: string) => page.evaluate(async (userId) => {
   });
 }, id);
 
-test('settings paint with a fixed account row and restore a warm cache before the server', async ({ page }, testInfo) => {
-  const mobile = testInfo.project.name === 'mobile';
+test('initial settings paint waits for the live profile on a cold and warm entry', async ({ page }) => {
   const mock = await mockAccount(page);
-  mock.slowProfile();
-  await openList(page);
-  await startMeasurement(page, mobile);
   const account = page.locator('.account-row');
   const body = page.getByRole('heading', { name: '내 설정' });
   const profile = page.getByRole('link', { name: /프로필 설정/ });
-  if (!baseline) {
+  const loading = page.getByText('불러오고 있어요', { exact: true });
+  for (const [year, warm] of [[3, false], [4, true]] as const) {
+    if (warm) mock.changeProfile();
+    mock.slowProfile();
+    try {
+      await page.goto('/?api=sample/api/v1&view=settings');
+      if (!baseline) {
+        await expect(loading).toBeVisible();
+        await expect(account).toHaveCount(0);
+        await expect(body).toHaveCount(0);
+      }
+    } finally { mock.startProfileDelay(); }
+    await expect(body).toBeVisible();
+    await expect(profile).toContainText(`${year}학년`);
     await expect(account).toContainText(nameA);
     await expect(account).toContainText('settings-a@example.test');
     await expect(account.locator('.avatar')).toHaveCSS('width', '56px');
     await expect(account.locator('.avatar')).toHaveCSS('height', '56px');
-    await expect(body).toBeHidden();
-  }
-  await expect(body).toBeVisible();
-  await expect(profile).toContainText('3학년');
-  await expect(account.locator('.avatar')).toHaveAttribute('data-loaded', 'true');
-  const cold = await finishMeasurement(page);
-
-  if (!baseline) await expect.poll(async () => (await readCache(page, accountA))?.profile).toBeDefined();
-  mock.changeProfile();
-  mock.slowProfile();
-  // Re-enter using a fresh document in the same browser context to exercise IndexedDB restoration.
-  await openList(page);
-  await startMeasurement(page, mobile);
-  if (!baseline) await expect(profile).toContainText('3학년');
-  await expect(profile).toContainText('4학년');
-  await expect(account.locator('.avatar')).toHaveAttribute('data-loaded', 'true');
-  const warm = await finishMeasurement(page);
-  console.log(`settings-performance ${testInfo.project.name} ${JSON.stringify({ cold, warm })}`);
-  expect(cold.cls).toBe(0);
-  expect(warm.cls).toBe(0);
-  expect(cold.accountMovement).toBe(0);
-  expect(warm.accountMovement).toBe(0);
-  if (!baseline) {
-    expect(cold.account).not.toBeNull();
-    expect(cold.account!).toBeLessThan(100);
-    expect(warm.body).not.toBeNull();
-    expect(warm.body!).toBeLessThanOrEqual(100);
-    await expect.poll(async () => (await readCache(page, accountA))?.profile).toMatchObject({ year: 4 });
+    await expect(account.locator('.avatar')).toHaveAttribute('data-loaded', 'true');
+    if (!baseline) await expect.poll(async () => (await readCache(page, accountA))?.profile).toMatchObject({ year });
   }
 });
 

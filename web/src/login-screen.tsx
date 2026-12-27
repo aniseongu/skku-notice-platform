@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 // 로그인 전용 화면. 로그인하기 전에는 앱의 어떤 부분도 보이지 않고 이 화면만 뜬다.
 import { TEXT_BUTTON } from './cls';
 import { BrandLockup } from './notice-layout';
@@ -35,6 +36,25 @@ export function LoginStatus({ text = '불러오고 있어요' }: { text?: string
     return () => { if (timer) window.clearTimeout(timer); waitEnd = performance.now(); };
   }, []);
   return <div className="flex min-h-dvh items-center justify-center bg-surface px-[24px]"><div role="status" className={`text-center ${shown ? '' : 'invisible'}`}><p className="m-0 text-[15px] leading-[22px] text-ink-2">{text}</p></div></div>;
+}
+
+/** 기존 화면 안에서 진입 조회를 하는 동안에도 로그인 때와 같은 화면을 보여 준다.
+ * 대화상자의 top layer로 메뉴와 사이드바의 입력 및 낭독도 함께 막는다. */
+export function FullScreenPending() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return createPortal(<>
+    <style>{'body:has(dialog[data-page-loading][open]) { overflow: hidden } body:has(dialog[data-page-loading][open]) #app { visibility: hidden }'}</style>
+    <dialog ref={dialog} data-page-loading aria-busy="true" aria-label="불러오는 중" onCancel={(event) => event.preventDefault()}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-surface p-0 text-ink">
+      <LoginStatus />
+    </dialog>
+  </>, document.body);
 }
 
 export function LoginScreen({ app }: { app: AppController }) {

@@ -182,10 +182,12 @@ test('a late list snapshot fills pending fields without replacing the live feed 
   try {
     await page.goto('/');
     const row = page.locator('notice-rows-screen .row').filter({ hasText: '목록 첫 번째 공지' });
+    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    snapshot.release();
+    await expect(row).toHaveCount(0);
+    deadlines.release();
     await expect(row).toBeVisible();
     await expect(row).not.toContainText(/D-/);
-    snapshot.release();
-    await expect(row).toContainText(/D-/);
     await expect(page.locator('notice-rows-screen .row').filter({ hasText: '예전 공지 제목' })).toHaveCount(0);
     await expect(page.locator('notice-rows-screen .row').filter({ hasText: '목록의 미구독 게시판 공지' })).toHaveCount(0);
     expect(fixture.requests.filter((request) => request.columns === 'notice_id,deadline,deadline_kind')).toHaveLength(2);
@@ -234,8 +236,10 @@ test('subscription changes survive a reload before the server returns subscripti
   });
   try {
     await page.reload();
-    await expect(added).toBeVisible();
+    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    await expect(added).toHaveCount(0);
   } finally { held.release(); }
+  await expect(added).toBeVisible();
 });
 
 test('refresh pulls remote saves and explicit refresh also sees a recent removal', async ({ page }) => {

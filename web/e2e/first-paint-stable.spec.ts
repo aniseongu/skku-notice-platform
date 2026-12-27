@@ -30,8 +30,11 @@ test('cached first paint already hides AI-waiting notices (no late row removal)'
   await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
   await expect.poll(() => rows.count()).toBeGreaterThan(0);
   const settled = await rows.count();
-  await page.evaluate(() => localStorage.setItem('rpc-delay', '1500'));
+  await page.evaluate(() => localStorage.setItem('rpc-delay', '2200'));
   await page.reload();
+  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1600);
+  await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   const firstPaint = await rows.count();
   await page.waitForTimeout(2200);
@@ -57,8 +60,11 @@ test('a live feed that beats the slow device cache does not flash AI-waiting not
   const rows = page.locator('notice-rows-screen a.row');
   await expect(rows.first()).toBeVisible();
   await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
-  await page.evaluate(() => { localStorage.setItem('rpc-delay', '1500'); localStorage.setItem('idb-delay', '200'); });
+  await page.evaluate(() => { localStorage.setItem('rpc-delay', '2200'); localStorage.setItem('idb-delay', '200'); });
   await page.reload();
+  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1600);
+  await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   await page.waitForTimeout(2200);
   expect(await page.evaluate(() => (window as unknown as { __rows: number[] }).__rows)).toHaveLength(1);   // 줄 수가 한 번도 바뀌지 않는다
@@ -80,8 +86,11 @@ test('cached reopen on a phone does not shift the layout after the header line s
   const rows = page.locator('notice-rows-screen a.row');
   await expect(rows.first()).toBeVisible();
   await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
-  await page.evaluate(() => localStorage.setItem('rpc-delay', '1500'));
+  await page.evaluate(() => localStorage.setItem('rpc-delay', '2200'));
   await page.reload();
+  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1600);
+  await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
   await expect(page.locator('.updated.waiting')).toContainText('AI 확인 전 3건');
   await page.waitForTimeout(2200);

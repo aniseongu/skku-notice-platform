@@ -196,7 +196,7 @@ function Console({ tab, onPick }: { tab: Tab; onPick: (tab: Tab) => void }) {
   return <>
     <Tabs tab={tab} onPick={onPick} counts={counts} onWarm={warmUsers} />
     <div>
-      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} traffic={traffic.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage /> : <RequestsPage />}
+      {tab === 'ops' ? <OpsPage onOpen={onPick} overview={overview.query} ops={status.query} more={more.query} errors={errors.query} traffic={traffic.query} refresh={() => { void refresh(); }} flow={flow} charts={charts} /> : tab === 'users' ? <UsersPage /> : tab === 'reports' ? <ReportsPage pending={clubReportQuery.isPending || clubPendingQuery.isPending} /> : <RequestsPage pending={operatorQuery.isPending} />}
     </div>
   </>;
 }
@@ -339,7 +339,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   </Fragment>;
   const part_queue = <Fragment key="queue">
     <Section id="queue" flag={flagged('queue')} title="처리 대기">
-      {!s ? <TileSkeleton count={6} grid={TILE_GRID} subs={[1, 3, 5]} /> : <div className={TILE_GRID}>
+      {ops.isError && !s ? <Failed onRetry={refetch} /> : !s ? <TileSkeleton count={6} grid={TILE_GRID} subs={[1, 3, 5]} /> : <div className={TILE_GRID}>
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
         <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
@@ -351,7 +351,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   </Fragment>;
   const part_push = <Fragment key="push">
     <Section id="push" flag={flagged('push')} title="알림 못 보냄 (24시간)">
-      {!s ? <TileSkeleton count={4} grid={TILE_GRID} subs={[2, 3]} /> : <div className={TILE_GRID}>
+      {ops.isError && !s ? <Failed onRetry={refetch} /> : !s ? <TileSkeleton count={4} grid={TILE_GRID} subs={[2, 3]} /> : <div className={TILE_GRID}>
         <Tile label="못 보낸 알림" value={s.push.not_sent_24h} tone={s.push.not_sent_24h ? 'warn' : undefined} />
         {m?.push ? <>
           <Tile label="전송 실패" value={m.push.failed_24h ?? 0} />
@@ -363,7 +363,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   </Fragment>;
   const part_stale = <Fragment key="stale">
     <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판">
-      {!s ? <Loading rows={1} />
+      {ops.isError && !s ? <Failed onRetry={refetch} /> : !s ? <Loading rows={1} />
         : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했어요.</Empty>
         : <div className={BOX}>{s.stale_sources.map((source) => <div key={source.id} className={ROW}>
           <div className={ROW_MAIN}><p className={ROW_TITLE}>{source.name}</p><p className={ROW_META}>{source.id}</p></div>
@@ -675,6 +675,13 @@ function sanctionText(user: UserRow): string | null {
 
 const AI_PROVIDER_NAME: Record<string, string> = { gemini: 'Gemini', groq: 'Groq' };
 
+/** 한 번 화면을 그린 뒤에는 개별 동작이나 자동 갱신이 전체 화면을 가리지 않는다. */
+function useInitialPending(pending: boolean): boolean {
+  const settled = useRef(false);
+  if (!pending) settled.current = true;
+  return !settled.current;
+}
+
 function UsersPage() {
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
@@ -707,6 +714,7 @@ function UsersPage() {
   // 보는 사이 사용자가 줄어 빈 쪽이 되면 첫 쪽으로 돌아간다.
   const gone = page > 1 && !!list.data && !list.isPlaceholderData && rows.length === 0;
   useEffect(() => { if (gone) setPage(1); }, [gone]);
+  if (useInitialPending(list.isPending)) return <AdminPending />;
   return <Section title={list.data ? `사용자 ${total}명` : '사용자'}>
     <label className="mb-[8px] block"><span className="visually-hidden">이메일이나 이름으로 찾기</span>
       <input type="search" className={`${SETTINGS_INPUT} w-full`} placeholder="이메일이나 이름으로 찾기" value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -765,10 +773,9 @@ function HideControls({ hidden, noun, busy, onSet }: { hidden: boolean; noun: '�
       : <Confirm label="숨기기" question={noun === '댓글' ? '이 댓글을 숨길까요? 쓴 사람은 30일 동안 이 글에 댓글을 못 써요' : `이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
   </div>;
 }
-function CommentsSection() {
+function useComments(page: number) {
   const client = useContext(AdminClient);
-  const [page, setPage] = useState(1);
-  const query = useQuery({
+  return useQuery({
     queryKey: [...COMMENTS_KEY, page], enabled: !!client, retry: 1, staleTime: 30_000, refetchOnWindowFocus: false, placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await client!.rpc('admin_list_comments', { p_limit: COMMENTS_PAGE, p_offset: (page - 1) * COMMENTS_PAGE });
@@ -776,6 +783,9 @@ function CommentsSection() {
       return (Array.isArray(data) ? data : []) as CommentRow[];
     },
   });
+}
+
+function CommentsSection({ page, setPage, query }: { page: number; setPage: (page: number) => void; query: ReturnType<typeof useComments> }) {
   const { set, busy } = useSetHidden();
   const [error, setError] = useState('');
   const rows = query.data ?? [];
@@ -798,7 +808,10 @@ function CommentsSection() {
   </Section>;
 }
 
-function ReportsPage() {
+function ReportsPage({ pending }: { pending: boolean }) {
+  const [commentsPage, setCommentsPage] = useState(1);
+  const comments = useComments(commentsPage);
+  const newPosts = useNewClubPosts();
   const list = useAdminList<ReportRow>('reports', {});
   const hide = useSetHidden();
   const [error, setError] = useState('');
@@ -807,8 +820,9 @@ function ReportsPage() {
     if (!await hide.set(row.kind, row.post_id, hidden)) setError('바꾸지 못했어요. 다시 시도해 주세요.');
   };
   const rows = list.query.data?.data ?? [];
+  if (useInitialPending(pending || list.query.isPending || comments.isPending || newPosts.isPending)) return <AdminPending />;
   return <>
-  <PendingClubPostsSection /><ClubReportsSection /><NewClubPostsSection />
+  <PendingClubPostsSection /><ClubReportsSection /><NewClubPostsSection posts={newPosts.data ?? []} />
   <Section title="신고된 글">
     <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
     {error ? <p className={ERROR_TEXT} role="alert">{error}</p> : null}
@@ -822,7 +836,7 @@ function ReportsPage() {
         <HideControls hidden={!!row.hidden_at} noun="글" busy={hide.busy} onSet={(hidden) => { void set(row, hidden); }} />
       </div>)}</div>}
   </Section>
-  <CommentsSection />
+  <CommentsSection page={commentsPage} setPage={setCommentsPage} query={comments} />
   </>;
 }
 
@@ -850,7 +864,8 @@ function FeedbackItem({ row, resolvedAt, busy, onSet }: { row: FeedbackRow; reso
   </div>;
 }
 
-function RequestsPage() {
+function RequestsPage({ pending: entryPending }: { pending: boolean }) {
+  const clubs = useClubChoicesQuery();
   const requests = useAdminList<BoardRequestRow>('board_requests', {});
   const feedback = useAdminList<FeedbackRow>('feedback', {});
   const requestRows = requests.query.data?.data ?? [];
@@ -919,10 +934,11 @@ function RequestsPage() {
   );
   // 할 일(반영할 문의)이 있으면 문의가 위, 없으면 요청이 위.
   const todoFirst = openRows.length > 0;
+  if (useInitialPending(entryPending || requests.query.isPending || feedback.query.isPending || clubs.isPending)) return <AdminPending />;
   return <>
     <OperatorRequestsSection />
     {todoFirst ? <>{feedbackSection}{requestSection}</> : <>{requestSection}{feedbackSection}</>}
-    <ClubQuickRegister />
+    <ClubQuickRegister clubs={clubs.data ?? []} />
   </>;
 }
 
@@ -947,9 +963,9 @@ function useOperatorRequests(enabled = true) {
 const usePendingOperatorRequests = (): OperatorRequestRow[] => useOperatorRequests().data ?? [];
 
 interface ClubChoice { id: number; name: string; kind: ClubKind }
-function useClubChoices(): ClubChoice[] {
+function useClubChoicesQuery() {
   const client = useContext(AdminClient);
-  const query = useQuery({
+  return useQuery({
     queryKey: ['admin', 'club-choices'], enabled: !!client, retry: false, staleTime: Infinity,
     queryFn: async () => {
       const { data, error } = await client!.from('clubs').select('id, name, kind').is('removed_at', null).order('name').limit(400);
@@ -957,8 +973,8 @@ function useClubChoices(): ClubChoice[] {
       return ((data ?? []) as ClubChoice[]).map((row) => ({ ...row, id: Number(row.id) }));
     },
   });
-  return query.data ?? [];
 }
+const useClubChoices = (): ClubChoice[] => useClubChoicesQuery().data ?? [];
 
 /** 동아리 하나 고르기. 143곳이라 펼친 목록 안에서 스크롤한다. */
 function ClubPicker({ label, clubs, value, onPick }: { label: string; clubs: readonly ClubChoice[]; value: string; onPick: (id: string) => void }) {
@@ -1020,9 +1036,8 @@ function OperatorRequestItem({ row }: { row: OperatorRequestRow }) {
 }
 
 /** 인스타그램 게시물 주소와 동아리·마감만 받아 제보로 올린다(관리자도 제보 글로 올라가 "공식"이 아니다). */
-function ClubQuickRegister() {
+function ClubQuickRegister({ clubs }: { clubs: ClubChoice[] }) {
   const client = useContext(AdminClient);
-  const clubs = useClubChoices();
   const [form, setForm] = useState({ clubId: '', url: '', deadline: '', always: false });
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
@@ -1200,17 +1215,21 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
   </div>;
 }
 
-function NewClubPostsSection() {
+function useNewClubPosts() {
   const client = useContext(AdminClient);
-  const queryClient = useQueryClient();
-  const rows = useQuery({
+  return useQuery({
     queryKey: NEW_CLUB_KEY, enabled: !!client, retry: false, staleTime: 30_000,
     queryFn: async () => {
       const { data, error } = await client!.rpc('admin_list_new_club_posts');
       if (error) throw error;
       return (Array.isArray(data) ? data : []) as NewClubPost[];
     },
-  }).data ?? [];
+  });
+}
+
+function NewClubPostsSection({ posts: rows }: { posts: NewClubPost[] }) {
+  const client = useContext(AdminClient);
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const act = async (rpc: string, params: Record<string, unknown>) => {
