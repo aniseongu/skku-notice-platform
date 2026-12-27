@@ -42,8 +42,10 @@ def _get_pages(client: httpx.Client, path: str, gap: float = 1.0) -> list[dict]:
         for attempt in range(3):
             try:
                 response = client.get(url)
-            except httpx.RequestError:
-                if attempt == 2:
+            except httpx.RequestError as exc:
+                # 창구까지 실패했거나 너무 큰 응답은 다시 해도 같고 시간과 학교 연결만 더 쓴다.
+                gateway = getattr(exc, "via_gateway", False) or isinstance(exc, school_gateway.TooLarge)
+                if attempt == 2 or gateway:
                     raise CanvasError("Canvas 연결 실패") from None
                 time.sleep(2**attempt)
                 continue

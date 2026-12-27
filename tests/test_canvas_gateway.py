@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from skku_notice import canvas, canvas_worker, school_gateway, school_rest
+from skku_notice.byok_crypto import b64encode, encrypt_api_key
 from skku_notice.learningx import LearningXSession
 
 ROOT = Path(__file__).parents[1]
@@ -263,7 +264,7 @@ def test_without_gateway_settings_canvas_connects_directly_as_before(monkeypatch
 
 
 def test_the_worker_has_its_own_daily_limit_and_deadline(monkeypatch, configured):
-    tried = blocked(monkeypatch)
+    blocked(monkeypatch)
     calls = answers(monkeypatch, lambda _: reply())
     with school_gateway.own_budget(3, 300), client() as session:
         for _ in range(3):
@@ -272,10 +273,9 @@ def test_the_worker_has_its_own_daily_limit_and_deadline(monkeypatch, configured
             session.get(ME)
     assert len(calls) == 3
     assert school_gateway.daily_limit() == school_gateway.DAILY_LIMIT   # 밖에서는 전과 같다
-    tried.clear()
     with school_gateway.own_budget(100, 0), client() as session, pytest.raises(httpx.ConnectTimeout):
         session.get(ME)
-    assert tried == [] and len(calls) == 3   # 시간이 다 되면 아무것도 보내지 않는다
+    assert len(calls) == 3   # 시간이 다 되면 창구로는 보내지 않는다
 
 
 def test_a_broken_gateway_is_turned_off_after_three_tries(monkeypatch, configured):
@@ -339,3 +339,73 @@ def test_limits_and_unit_settings_fit_together():
     timeout = int(re.search(r"TimeoutStartSec=(\d+)", unit)[1])
     assert canvas_worker.GATEWAY_SECONDS + school_gateway.CALL_TIMEOUT.read < timeout
     assert canvas_worker.START_SECONDS < canvas_worker.GATEWAY_SECONDS
+
+
+def test_the_deadline_never_blocks_a_working_direct_connection(monkeypatch, configured):
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *_: httpx.Response(200, content=b"[]"))
+    calls = answers(monkeypatch, lambda _: reply())
+    with school_gateway.own_budget(100, 0), client() as session:
+        assert session.get(ME).status_code == 200
+    assert calls == []
+
+
+@pytest.mark.parametrize("answer", [{"error": "connect"}, {"error": "too-large"}])
+def test_a_failure_through_the_gateway_is_not_retried(monkeypatch, configured, answer):
+    tried = blocked(monkeypatch)
+    calls = answers(monkeypatch, lambda _: answer)
+    with school_gateway.own_budget(100, 300), pytest.raises(canvas.CanvasError, match="Canvas 연결 실패"):
+        canvas.read_canvas(TOKEN, NOW, gap=0)
+    assert len(calls) == 1 and len(tried) == 1
+
+
+def test_direct_failures_without_the_gateway_are_retried_as_before(monkeypatch, configured):
+    tried = blocked(monkeypatch)
+    calls = answers(monkeypatch, lambda _: reply())
+    with school_gateway.own_budget(0, 300), pytest.raises(canvas.CanvasError, match="Canvas 연결 실패"):
+        canvas.read_canvas(TOKEN, NOW, gap=0)
+    assert len(tried) == 3 and calls == []
+
+
+@pytest.mark.parametrize("headers, kept", [
+    ({"Authorization": f"Bearer {TOKEN}"}, False), ({"cookie": "a=b"}, False), ({}, True),
+])
+def test_the_lambda_does_not_reuse_a_connection_that_carried_a_secret(monkeypatch, headers, kept):
+    school(monkeypatch, lambda *_: b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]")
+    message = {"method": "GET", "url": ME, "headers": headers}
+    assert json.loads(app.handler({"body": json.dumps(message)}, None)["body"])["status"] == 200
+    assert bool(app._pool) is kept
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_gateway_warnings_go_to_the_journal_not_to_the_users_reason(monkeypatch, configured, capsys, fails):
+    blocked(monkeypatch)
+    answers(monkeypatch, lambda _: {"error": "internal"})
+    master = b64encode(b"k" * 32)
+    updates = []
+
+    class Users:
+        def tokens(self):
+            return [{"user_id": "user-secret-id", "state": {},
+                     "ciphertext": encrypt_api_key(master, "user-secret-id:canvas", TOKEN, b"i" * 12)}]
+
+        def update(self, user_id, fields):
+            updates.append(fields)
+
+        def add_alerts(self, *_):
+            pass
+
+    def read(token, now, **_):
+        with client() as session:
+            try:
+                session.get(ME)
+            except httpx.ConnectTimeout:
+                if fails:
+                    raise canvas.CanvasError("Canvas 연결 실패") from None
+        return []
+
+    with school_gateway.own_budget(100, 300):
+        canvas_worker.run(Users(), master, NOW, read)
+    err = capsys.readouterr().err
+    assert "학교 창구 실패: canvas.skku.edu" in err
+    assert TOKEN not in err and "user-secret-id" not in err
+    assert "학교 창구" not in (updates[-1]["last_reason"] or "")

@@ -10,8 +10,10 @@ Never log tokens, ciphertext or exception texts that could carry them.
 
 import contextlib
 import io
+import logging
 import os
 import re
+import sys
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -189,22 +191,34 @@ def last_try_failed(row: dict) -> bool:
         return True   # never succeeded
 
 
+@contextlib.contextmanager
+def gateway_warnings_to_journal():
+    """process_user는 stderr를 사용자에게 보일 사유(last_reason)로 모은다. 창구 경고는 그 밖(journal)에 남긴다."""
+    handler = logging.StreamHandler(sys.stderr)   # 가로채기 전의 stderr를 붙잡아 둔다
+    school_gateway.LOGGER.addHandler(handler)
+    try:
+        yield
+    finally:
+        school_gateway.LOGGER.removeHandler(handler)
+
+
 def run(store, master_key: str, now: datetime, read=read_canvas) -> dict[str, int]:
     counts = {"ok": 0, "partial": 0, "rejected": 0, "error": 0, "skipped": 0, "skipped_ok": 0}
     started = time.monotonic()
-    for row in store.tokens():
-        last = row.get("last_run_at")
-        if last:
-            try:
-                if now - datetime.fromisoformat(last) < MIN_GAP:
-                    counts["skipped"] += 1
-                    counts["skipped_ok"] += not last_try_failed(row)
-                    continue
-            except ValueError:
-                pass
-        if school_gateway.configured() and time.monotonic() - started >= START_SECONDS:
-            break   # 남은 사용자는 다음 실행이 먼저 한다(last_run_at이 오래된 순)
-        counts[process_user(store, master_key, row, now, read)] += 1
+    with gateway_warnings_to_journal():
+        for row in store.tokens():
+            last = row.get("last_run_at")
+            if last:
+                try:
+                    if now - datetime.fromisoformat(last) < MIN_GAP:
+                        counts["skipped"] += 1
+                        counts["skipped_ok"] += not last_try_failed(row)
+                        continue
+                except ValueError:
+                    pass
+            if school_gateway.configured() and time.monotonic() - started >= START_SECONDS:
+                break   # 남은 사용자는 다음 실행이 먼저 한다(last_run_at이 오래된 순)
+            counts[process_user(store, master_key, row, now, read)] += 1
     return counts
 
 

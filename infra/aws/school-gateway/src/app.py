@@ -254,7 +254,9 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
         elif length.isdigit() and len(body) < int(length):
             raise Refused("truncated")
         # 끝까지 읽었고 서버가 닫겠다고 하지 않은 GET/HEAD 연결만 남긴다.
-        keep = method != "POST" and not response.will_close and response.isclosed()
+        # 토큰·쿠키가 실린 아이캠퍼스 연결은 다음 요청에 다시 쓰지 않는다.
+        secret = sent["Host"] == CANVAS_HOST and any(n.lower() in ("authorization", "cookie") for n in sent)
+        keep = method != "POST" and not secret and not response.will_close and response.isclosed()
         canvas = sent["Host"] == CANVAS_HOST
         allowed = RESPONSE_HEADERS | {"link"} if canvas else RESPONSE_HEADERS
         return {

@@ -146,7 +146,8 @@ def board_list(on: bool = True):
 
 @contextmanager
 def own_budget(daily: int, seconds: float):
-    """따로 도는 워커(아이캠퍼스): 자기 상태 파일에 자기 하루 상한으로 세고, seconds 뒤에는 보내지 않는다.
+    """따로 도는 워커(아이캠퍼스): 자기 상태 파일에 자기 하루 상한으로 세고,
+    seconds 뒤에는 창구로 보내지 않는다.
 
     이 프로세스의 요청이 본 요청이라 목록처럼 다룬다(상한 전체를 쓰고, 창구가 연달아 고장이면 끈다).
     """
@@ -429,8 +430,6 @@ class Transport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        if _deadline is not None and time.monotonic() >= _deadline:
-            raise httpx.ConnectTimeout("run time limit", request=request)
         if not _allowed(request.method, url):
             return self._direct.handle_request(request)
         headers = {name: request.headers[name] for name in FORWARD_HEADERS if name in request.headers}
@@ -445,9 +444,12 @@ class Transport(httpx.BaseTransport):
             else:
                 note_direct_success(url)
                 return response
+        if _deadline is not None and time.monotonic() >= _deadline:
+            raise error   # 마감은 창구에만 건다. 직접 연결은 전과 같다
         content = request.read() if request.method == "POST" else None
         response = call(request.method, url, headers, content)
         if response is None:
+            error.via_gateway = True   # 창구까지 실패했다. 부른 쪽은 다시 시도하지 않아도 된다
             raise error
         return response
 
