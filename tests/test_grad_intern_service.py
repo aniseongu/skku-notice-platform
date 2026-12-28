@@ -471,3 +471,21 @@ def test_applicable_department_rows_keep_their_facts_and_checks():
     slim = svc.compact(result)
     assert slim["facts"] == result["facts"] and slim["department"]["checks"] == result["department"]["checks"]
     assert set(result["department"]) - set(slim["department"]) == {"sources", "rule_version"}
+
+
+def test_graduation_uses_remaining_worker_time_and_leaves_next_request_pending():
+    store = Store([request(), dict(request(), notice_id="n2")], key_row())
+    models = Models(AI)
+    svc.run_graduation(store, MASTER, NOW, factory(models), sleep=lambda _: None,
+                       deadline=100, clock=lambda: 99 if models.calls else 0)
+    assert models.calls == 1
+    assert [row["notice_id"] for row in store.saved] == ["n1"]
+
+
+def test_graduation_rechecks_deadline_after_sleep():
+    store = Store([request(), dict(request(), notice_id="n2")], key_row())
+    models = Models(AI)
+    sleeps = []
+    svc.run_graduation(store, MASTER, NOW, factory(models), sleep=sleeps.append,
+                       deadline=100, clock=lambda: 101 if sleeps else 0)
+    assert models.calls == 1 and len(store.saved) == 1

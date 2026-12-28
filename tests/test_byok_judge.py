@@ -395,8 +395,9 @@ def test_a_backlog_is_worked_through_in_several_paced_batches_in_one_run():
 
 def test_the_run_budget_stops_further_batches_and_users():
     store = BacklogStore([key_row("user-a"), key_row("user-b")], 26)
-    ticks = iter([0, 0, 10_000, 10_000, 10_000, 10_000])
-    counts = judge.run_judging(store, MASTER, NOW, echo_factory, sleep=lambda _s: None, clock=lambda: next(ticks))
+    def elapsed():
+        return 10_000 if store.saved else 0
+    counts = judge.run_judging(store, MASTER, NOW, echo_factory, sleep=lambda _s: None, clock=elapsed)
     assert counts["judged"] == 6 and counts["users"] == 1
 
 
@@ -695,3 +696,23 @@ def test_capped_key_outside_user_preferences_is_not_counted(preferences):
     store.ops_ai_limits = {}
     judge.run_judging(store, MASTER, NOW, factory(Reply("{}")))
     assert store.ops_ai_limits == {}
+
+
+def test_slow_school_batch_defers_internships_and_translation():
+    store = FakeStore([key_row("user-a")], school=[{"notice_id": "sw/1", "title": "t", "body": "b"}])
+    store.translations = list(ITEMS)
+    client = echo_factory(None)
+    judge.run_judging(store, MASTER, NOW, lambda _: client, sleep=lambda _: None,
+                      clock=lambda: 1000 if store.saved else 0)
+    assert [row["notice_id"] for row in store.saved] == ["sw/1"]
+    assert not store.translation_rows
+    assert len(client.models.calls) == 1
+
+
+def test_worker_limits_sdk_wait_without_hidden_retries(monkeypatch):
+    from skku_notice import gemini_client
+
+    monkeypatch.setattr(gemini_client.genai, "Client", lambda **kw: kw["http_options"])
+    options = gemini_client.worker_gemini_client("fake")
+    assert options.timeout == 60_000
+    assert options.retry_options.attempts == 1

@@ -98,15 +98,17 @@ def rows_for(store, user_id: str, gemini_row: dict | None) -> dict[str, dict]:
 
 
 def run_graduation(store, master_key: str, now: datetime, client_factory=None, sleep=time.sleep,
-                   provider_factory=None) -> dict[str, int]:
+                   provider_factory=None, *, deadline=float("inf"), clock=time.monotonic) -> dict[str, int]:
     from skku_notice.ai_providers import make_client
     from skku_notice.byok_judge import DAILY_CALLS, PACE_SECONDS, _RecordingClient
-    from skku_notice.gemini_client import gemini_client
+    from skku_notice.gemini_client import worker_gemini_client
 
     provider_factory = provider_factory or make_client
 
-    client_factory = client_factory or gemini_client
+    client_factory = client_factory or worker_gemini_client
     counts = {"grad_queued": 0, "grad_stale": 0, "grad_retry": 0, "grad_rerule": 0, "grad_assessed": 0, "grad_cached": 0, "grad_ai": 0, "grad_ai_unavailable": 0}
+    if clock() >= deadline:
+        return counts
     # 버튼 없이 미리 판정한다: 아직 채우지 못한 요건이 있는 사용자의 최근 인턴 공고를 대기열에 넣는다.
     counts["grad_queued"] = store.enqueue_graduation(ENQUEUE_PER_RUN)
     counts["grad_stale"] = store.requeue_stale(DEPT_RULESET, STALE_PER_RUN) if hasattr(store, "requeue_stale") else 0
@@ -115,6 +117,8 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
     today = now.astimezone(UTC).date().isoformat()
     used_calls = 0
     for req in store.graduation_requests(MAX_PER_RUN):
+        if clock() >= deadline:
+            break
         user_id, notice_id = req["user_id"], req["notice_id"]
         key = store.key_for(user_id)
         previous = store.assessment(user_id, notice_id) or {}
@@ -168,14 +172,18 @@ def run_graduation(store, master_key: str, now: datetime, client_factory=None, s
                 continue  # 이번 실행의 AI 호출 몫을 다 썼다. 대기 상태로 두고 다음 실행에서 이어서 처리한다.
             half = DAILY_CALLS // 2  # 하루 한도의 절반까지만 졸업요건에 쓰고, 나머지는 인턴 공고 판정에 남겨 둔다.
             user_ai = build_user_ai(store, master_key, user_id, rows, today, now, half,
-                                    gemini_client_for=lambda k: _RecordingClient(client_factory(k)),
+                                    gemini_client_for=lambda k: _RecordingClient(client_factory(k), lambda: clock() < deadline),
                                     provider_client_for=provider_factory)
             if not user_ai.candidates:
                 at_limit = any(used_today(r, today) >= half for r in rows.values())
                 ai_status = "limit" if at_limit else "unavailable"
             else:
+                if clock() + (PACE_SECONDS if used_calls else 0) >= deadline:
+                    break
                 if used_calls:
                     sleep(PACE_SECONDS)
+                    if clock() >= deadline:
+                        break
                 used_calls += 1
                 ai = call_gemini(req["title"], req.get("body") or "", user_ai.primary_model, "routed", client=user_ai.client)
                 user_ai.settle(store, now)

@@ -18,7 +18,7 @@ from skku_notice.ai_models import cap_for
 from skku_notice.ai_providers import make_client
 from skku_notice.ai_users import build_user_ai, gather_rows, record_local_caps, used_today
 from skku_notice.call_gate import gated_call
-from skku_notice.gemini_client import gemini_client
+from skku_notice.gemini_client import worker_gemini_client
 from skku_notice.grad_intern_facts import valid_reply
 from skku_notice.grad_intern_sources import EXTRACTOR_VERSION
 from skku_notice.intern_ai import BATCH, FACTS_BATCH, judge_internships
@@ -32,7 +32,9 @@ MAX_USERS_PER_RUN = 20
 # 무료 Gemini 분당 한도를 넘지 않게 호출 사이에 쉬고, 서비스 제한 420초 안에 끝나도록 시간 예산을 둔다.
 ROUNDS_PER_PHASE = 4
 PACE_SECONDS = 5.0
-RUN_BUDGET_SECONDS = 330.0
+# 마지막 Gemini 1회와 Groq 최대 2회(스키마 재요청 포함), 저장에 210초를 남긴다.
+WORKER_BUDGET_SECONDS = 210.0
+RUN_BUDGET_SECONDS = WORKER_BUDGET_SECONDS - 60  # 졸업요건 대기열도 매번 처리할 시간을 둔다.
 # Groq 무료 키만 있는 사용자: 분당 토큰 한도(gpt-oss-20b 8,000) 안에 들게 2건씩, 본문은 2,000자까지 보내고
 # 다음 묶음은 1분 창이 지난 뒤 보낸다. 6건을 한꺼번에 보내면 413(요청이 큼) 뒤
 # 429(분당 한도)로 이어졌다(2026-11-13 로그).
@@ -365,7 +367,8 @@ OVERLOADED = {500, 503, 504}
 class _RecordingClient:
     """Wraps the Gemini client so the worker can tell a rejected key from a transient failure."""
 
-    def __init__(self, inner):
+    def __init__(self, inner, can_retry=lambda: True):
+        self.can_retry = can_retry
         self.models = self
         self._inner = inner
         self.error_code: int | None = None
@@ -378,6 +381,8 @@ class _RecordingClient:
             code = getattr(exc, "code", None)
             if code in OVERLOADED:
                 for model in FALLBACK_MODELS:
+                    if not self.can_retry():
+                        break
                     if model == kwargs.get("model"):
                         continue
                     try:
@@ -389,7 +394,7 @@ class _RecordingClient:
             raise
 
 
-def judge_split(judge, items: list[dict], model, profile, client) -> dict:
+def judge_split(judge, items: list[dict], model, profile, client, can_retry=lambda: True) -> dict:
     """한 묶음이 업체의 분당 토큰 한도보다 커서(413) 모든 후보가 거절하면 반으로 나눠 다시 보낸다.
 
     Groq 무료는 요청 하나의 크기에도 한도가 있어 긴 공지 여섯 개를 묶으면 거절된다.
@@ -401,7 +406,9 @@ def judge_split(judge, items: list[dict], model, profile, client) -> dict:
     middle = len(items) // 2
     merged: dict = {}
     for part in (items[:middle], items[middle:]):
-        merged.update(judge_split(judge, part, model, profile, client))
+        if not can_retry():
+            break
+        merged.update(judge_split(judge, part, model, profile, client, can_retry))
         if client.failed and client.error_code != 413:
             return merged   # 413이 아닌 오류(키 거부, 한도)는 더 두드리지 않는다
     if merged and client.error_code == 413:
@@ -410,13 +417,17 @@ def judge_split(judge, items: list[dict], model, profile, client) -> dict:
 
 
 def run_judging(
-    store: JudgeStore, master_key: str, now: datetime, client_factory=gemini_client,
+    store: JudgeStore, master_key: str, now: datetime, client_factory=worker_gemini_client,
     sleep=time.sleep, clock=time.monotonic, provider_factory=make_client,
 ) -> dict[str, int]:
     counts = {"users": 0, "judged": 0, "translated": 0, "translation_failed": 0,
               "rejected": 0, "limited": 0, "errors": 0, "dup_reused": 0}
     today = now.astimezone(UTC).date().isoformat()
-    started = clock()
+    deadline = clock() + RUN_BUDGET_SECONDS
+
+    def can_start(delay=0):
+        return clock() + delay < deadline
+
     load_dormant_users = getattr(store, "load_dormant_users", None)
     if load_dormant_users:
         load_dormant_users()
@@ -427,7 +438,7 @@ def run_judging(
         except StoreError:  # 함수가 아직 없거나 실패해도 판정은 계속한다
             print("사본 AI 결과 재사용을 건너뛰었어요", file=sys.stderr, flush=True)
     for user_id, gemini_row in _users(store):
-        if clock() - started > RUN_BUDGET_SECONDS or getattr(store, "restricted", False):
+        if not can_start() or getattr(store, "restricted", False):
             break
         rows = gather_rows(store, user_id, gemini_row)
         if rows and all(used_today(r, today) >= cap_for(name, DAILY_CALLS) for name, r in rows.items()):
@@ -443,7 +454,7 @@ def run_judging(
             continue
         counts["users"] += 1
         ai = build_user_ai(store, master_key, user_id, rows, today, now, DAILY_CALLS,
-                           gemini_client_for=lambda key: _RecordingClient(client_factory(key)),
+                           gemini_client_for=lambda key: _RecordingClient(client_factory(key), can_start),
                            provider_client_for=provider_factory, counts=counts)
         if not ai.candidates:
             continue  # 키를 못 읽었다(오류로 셈). 판정은 다음 실행으로 미룬다(코드 기반 경로는 그대로)
@@ -470,6 +481,8 @@ def run_judging(
         calls = 0
         school_cut = False   # 학교 공지 판정이 실행 시간·묶음 상한으로 끊겼는지(판정할 것이 더 있었는지)
         for first_batch, judge, refill in phases:
+            if not can_start(PACE_SECONDS if calls else 0):
+                break
             # 학교 공지가 상한 때문에 이번 실행에서 다 끝나지 않았으면 외부 공고는 다음 실행으로 미룬다
             # (학교 공지가 늘 앞에 선다). AI가 빈 결과만 주는 학교 공지는 외부 공고를 막지 않는다.
             if judge is judge_internships and school_cut and refill_school_left(store, user_id):
@@ -477,11 +490,13 @@ def run_judging(
             batch = refill(user_id) if first_batch is None and not ai.capped() else first_batch
             for round_no in range(ROUNDS_PER_PHASE):
                 if round_no:
-                    if clock() - started > RUN_BUDGET_SECONDS:
+                    if not can_start():
                         school_cut = judge is judge_school_notices
                         break
                     batch = refill(user_id)
                 if not batch or ai.capped():
+                    break
+                if not can_start(PACE_SECONDS if calls else 0):
                     break
                 if calls:
                     sleep(PACE_SECONDS)
@@ -507,21 +522,28 @@ def run_judging(
                     if number:
                         if ai.capped():
                             break   # 오늘 한도를 다 썼다. 이미 받은 판정은 아래에서 저장한다
-                        if clock() - started + gap > RUN_BUDGET_SECONDS:
+                        if not can_start(gap):
                             out_of_time = True
                             school_cut = school_cut or judge is judge_school_notices
                             break   # 남은 글은 판정이 저장되지 않아 다음 실행에서 이어진다
                         sleep(gap)
+                    if not can_start():
+                        out_of_time = True
+                        break
                     used_profile = club_profile if is_club_notice(chunk[0]["id"]) else profile
-                    part = judge_split(call, chunk, ai.primary_model, used_profile, client)
+                    part = judge_split(call, chunk, ai.primary_model, used_profile, client, can_start)
                     if merged and not part and not client.failed and not ai.capped():
                         # 합친 답이 잘리거나 모양이 틀렸으면 판정만 다시 받는다(판정을 잃지 않게).
                         # 다시 보낼 때도 업체 간격과 남은 시간을 지킨다.
-                        if clock() - started + gap > RUN_BUDGET_SECONDS:
+                        if not can_start(gap):
                             out_of_time = True
                             break
                         sleep(gap)
-                        part = judge_split(judge_internships, chunk, ai.primary_model, profile, client)
+                        if not can_start():
+                            out_of_time = True
+                            break
+                        part = judge_split(judge_internships, chunk, ai.primary_model, profile,
+                                           client, can_start)
                     found.update(part)
                     if client.failed:
                         break
@@ -560,7 +582,7 @@ def run_judging(
         if client.failed:
             continue
         for item in translations:
-            if ai.capped():
+            if not can_start() or ai.capped():
                 break
             translated = translate_notice(
                 item["title"], item.get("body"), ai.primary_model, "routed", client=client
@@ -634,11 +656,12 @@ def main() -> int:
         store = JudgeStore(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SECRET_KEY", ""))
         store.state_dir = os.environ.get("STATE_DIRECTORY")
         try:
+            deadline = time.monotonic() + WORKER_BUDGET_SECONDS
             counts = run_judging(store, master_key, datetime.now(UTC))
             from skku_notice.grad_intern_service import run_graduation
 
             try:
-                counts.update(run_graduation(store, master_key, datetime.now(UTC)))
+                counts.update(run_graduation(store, master_key, datetime.now(UTC), deadline=deadline))
             except StoreError:
                 # 졸업요건 표가 아직 없는 환경이어도 기존 판정 결과와 종료 코드는 그대로 둔다.
                 print("졸업요건 요청 처리를 건너뛰었어요", flush=True)
