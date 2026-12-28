@@ -2,7 +2,7 @@ import { useEffect, useId } from 'react';
 import type { AppController } from './app-controller';
 import { SHEET_SOLID_BUTTON } from './cls';
 import { OverlaySheet } from './overlay-sheet';
-import { GATEWAY, POLICY, policySince, policyTitle } from './policy-notice';
+import { GATEWAY, POLICY, policyTitle } from './policy-notice';
 
 const LINK = 'inline-flex min-h-[44px] items-center text-[14px] font-medium text-ink-2 underline underline-offset-2';
 
@@ -13,12 +13,10 @@ export function PolicyAsk({ app, blocked }: { app: AppController; blocked: boole
   useEffect(() => { if (!blocked && !document.querySelector('dialog[open]')) app.openPolicy(); });
   if (!app.policyOpen) return null;
   const { main, gateway } = app.policyShowing;
-  // 아이캠퍼스 첫 줄에는 이미 변경 전후의 날짜가 있다.
-  const both = Boolean(main && gateway);
-  const dated = (notice: typeof POLICY | typeof GATEWAY, lines: string[]) => lines.map((line, index) => both && !index ? `${policySince(notice)} ${line}` : line);
+  // 각 안내의 첫 문장에 변경 전후 날짜가 들어 있다.
   const items = [
     ...(gateway ? GATEWAY.changes : []),
-    ...(main ? dated(POLICY, POLICY.changes.map((change) => change[main])) : []),
+    ...(main ? POLICY.changes.map((change) => change[main]) : []),
   ];
   return <OverlaySheet title={main ? policyTitle(main) : policyTitle(gateway ?? 'changed', GATEWAY)} descriptionId={descriptionId} onClose={app.dismissPolicy}>
     <ul id={descriptionId} className="m-0 mt-[8px] flex list-disc flex-col gap-[4px] pl-[18px] text-[15px] leading-[22px] text-ink-2 break-keep text-pretty">

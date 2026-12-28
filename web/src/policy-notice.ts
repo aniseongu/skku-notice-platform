@@ -1,15 +1,17 @@
 /** 약관·처리방침이 바뀔 때 기존 회원에게 한 번 알리는 창의 내용. 다음 개정 때는 POLICY만 고친다. */
 export const POLICY = {
   /** 계정별로 "봤음"을 남기는 판 번호. */
-  version: '2027-01-05',
+  version: '2026-12-28',
   /** 시행일(KST). */
-  effective: '2027-01-05',
-  /** 이 안내를 배포하는 날(KST). 이날부터 만든 계정은 새 글을 보고 가입했으므로 띄우지 않는다. 배포일이 달라지면 고친다. */
-  released: '2026-12-26',
+  effective: '2026-12-28',
+  /** 공개 당일에 가입한 계정까지 안내하고 다음 날(KST)부터 제외한다. */
+  released: '2026-12-29',
   /** 바뀐 점. upcoming은 시행 전, changed는 시행일부터. */
   changes: [
+    { upcoming: '시행일을 1월 5일에서 12월 28일 안내 공개 시점으로 앞당겨요', changed: '시행일을 1월 5일에서 12월 28일 안내 공개 시점으로 앞당겼어요' },
     { upcoming: '권리침해를 신고하는 방법과 처리 절차가 생겨요', changed: '권리침해를 신고하는 방법과 처리 절차가 생겼어요' },
     { upcoming: '만 14세 이상만 가입하고 쓸 수 있어요', changed: '만 14세 이상만 가입하고 쓸 수 있어요' },
+    { upcoming: '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요', changed: '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요' },
   ],
 } as const;
 
@@ -44,7 +46,7 @@ export function policyPhase(createdAt: string | null | undefined, now: number, n
   return now < effective ? 'upcoming' : 'changed';
 }
 
-/** "1월 5일부터" */
+/** "12월 28일부터" */
 export function policySince(notice: Notice): string {
   const [, month, day] = notice.effective.split('-').map(Number);
   return `${month}월 ${day}일부터`;
