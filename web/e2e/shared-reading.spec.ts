@@ -25,7 +25,11 @@ test('guest sharing shows only public data and connects locked actions to the ri
   await expect(loginPanel(page)).toBeVisible();
   await expect(page.getByText(sharedBody)).toBeVisible();
   await expect(page.locator('notice-detail-screen .meta time')).toHaveText(/월.*일/);
-  await expect(page.getByRole('link', { name: /장학 안내.pdf/ })).toHaveAttribute('href', 'https://www.skku.edu/file');
+  const file = page.getByRole('link', { name: /장학 안내[.]pdf.*파일 받기/ });
+  await expect(file).toHaveAttribute('href', 'https://www.skku.edu/file');
+  await expect(file.locator('svg')).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="sec-files"] p')).toHaveCount(0);
+  expect((await file.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await expect(page.getByRole('link', { name: '원문 보기' })).toBeVisible();
   await expect(page.getByRole('button', { name: '로그인하고 내 진행 상태 기록하기' })).toBeVisible();
   await expect(page.getByRole('button', { name: '로그인하고 댓글 보기' })).toBeVisible();

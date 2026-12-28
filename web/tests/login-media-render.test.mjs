@@ -89,13 +89,17 @@ browserTest('notice detail uses signed media, preserves missing links and clears
         ] },
       };
     });
-    await page.getByText('파일을 바로 받아요').waitFor({ timeout: 4000 });
+    await page.locator('.file[href^="https://storage.example/"]').waitFor({ timeout: 4000 });
+    assert.equal(await page.getByRole('link', { name: /a\.pdf.*파일 받기/ }).count(), 1);
+    assert.equal(await page.locator('.attachments a.file svg[aria-hidden="true"]').count(), 2);
+    assert.equal(await page.locator('section[aria-labelledby="sec-files"] p').count(), 0);
     assert.match(await page.locator('.file').first().getAttribute('href'), /^https:\/\/storage\.example\//);
     assert.equal(await page.locator('.file').last().getAttribute('href'), 'https://school.example/missing');
     assert.match(await page.locator('img').getAttribute('src'), /^https:\/\/storage\.example\//);
     assert.equal(await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열려요').count(), 0);
     await page.evaluate(() => window.logout());
     await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열려요').waitFor({ timeout: 4000 });
+    assert.equal(await page.locator('section[aria-labelledby="sec-files"] p').count(), 0);
     assert.equal(await page.locator('.file').first().getAttribute('href'), 'https://school.example/file');
     assert.equal(await page.locator('img').getAttribute('src'), 'https://school.example/image');
   } finally { await browser.close(); }
