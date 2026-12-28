@@ -316,3 +316,31 @@ test('내 글 고치기: 저장된 값이 채워지고 바꾼 값이 간다. 공
   await sheet.getByRole('button', { name: '고치기' }).click();
   await expect.poll(() => calls(page)).toEqual([['edit', 'club-campus/9201', { title: '내 모집', name: '시험동아리', category: 'central', deadline: DEADLINE, alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '바뀐 글' }]]);
 });
+
+test('사진 선택을 취소해도 빈 작성 창과 쓰던 공고를 그대로 유지한다', async ({ page }) => {
+  await setup(page);
+  await openForm(page);
+  const sheet = page.getByRole('dialog', { name: '모집 공고 올리기' });
+  const discard = page.getByRole('dialog', { name: '쓰던 글을 버릴까요?' });
+  const cancelPicker = async () => {
+    const picker = page.waitForEvent('filechooser');
+    await sheet.getByRole('button', { name: '사진 고르기' }).click();
+    // 운영체제 선택창 대신 파일 입력에서 발생하는 네이티브 취소 이벤트를 재현한다.
+    await (await picker).element().dispatchEvent('cancel', { bubbles: true, cancelable: false });
+    await expect(sheet).toBeVisible({ timeout: 1500 });
+    await expect(discard).toHaveCount(0, { timeout: 1500 });
+  };
+  await cancelPicker();
+  const title = sheet.getByRole('textbox', { name: /^제목/ });
+  const body = sheet.getByRole('textbox', { name: /^본문/ });
+  await title.fill('신입 회원 모집');
+  await body.fill('함께 활동할 분을 모집합니다.');
+  await cancelPicker();
+  await expect(title).toHaveValue('신입 회원 모집');
+  await expect(body).toHaveValue('함께 활동할 분을 모집합니다.');
+  await sheet.evaluate(node => node.dispatchEvent(new Event('cancel', { cancelable: true })));
+  await expect(discard).toBeVisible();
+  await discard.getByRole('button', { name: '계속 쓰기' }).click();
+  await expect(body).toHaveValue('함께 활동할 분을 모집합니다.');
+  expect(await calls(page)).toEqual([]);
+});

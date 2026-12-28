@@ -98,7 +98,12 @@ export function OverlaySheet({ title, trigger, full = false, centered = false, d
     aria-labelledby={headingId} aria-describedby={descriptionId}
     // 전체 창은 우리가 닫는다. 브라우저가 두 번째 Esc·안드로이드 뒤로 가기로 스스로 닫으면 다시 열고 묻는다.
     onClose={full ? (event) => { const node = event.currentTarget; if (!node.open && node.isConnected) { node.showModal(); onClose(); } } : trigger ? (event) => { if (!event.currentTarget.open) onClose(); } : undefined}
-    onCancel={trigger ? (event) => sinkSheet(event.currentTarget) : (event) => { event.preventDefault(); onClose(); }}
+    onCancel={(event) => {
+      // 파일 선택을 취소할 때도 input에서 cancel이 올라온다. 창 자체의 취소만 처리한다.
+      if (event.target !== event.currentTarget) return;
+      if (trigger) sinkSheet(event.currentTarget);
+      else { event.preventDefault(); onClose(); }
+    }}
     onKeyDown={trigger ? undefined : (event) => { event.stopPropagation(); if (full && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } }}
     onClickCapture={(event) => { lastPress.current = pressOf(event); }}
     onPointerDown={(event) => { pressedBackdrop.current = isBackdrop(event); }}
