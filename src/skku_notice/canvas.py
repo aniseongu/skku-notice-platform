@@ -57,6 +57,9 @@ def _get_pages(client: httpx.Client, path: str, gap: float = 1.0) -> list[dict]:
                 unauthorized_seen = True
                 time.sleep(1)
                 continue
+            if response.status_code == 503 and (response.extensions.get("school_blocked")
+                                                or response.headers.get("Retry-After")):
+                raise CanvasError("Canvas HTTP 503")
             if response.status_code >= 500 and attempt < 2:
                 time.sleep(2**attempt)
                 continue

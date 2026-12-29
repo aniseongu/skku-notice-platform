@@ -268,3 +268,19 @@ def test_problem_alert_is_made_once_for_a_rejected_token():
     alert = problem_alert(CanvasState(problem={"kind": "rejected"}))
     assert alert is not None and "연결이 끊겼어요" in alert.title and alert.priority == "high"
     assert problem_alert(CanvasState(problem={"kind": "rejected", "notifiedProblem": True})) is None
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_canvas_respects_gateway_exhaustion_or_retry_after(monkeypatch, blocked):
+    attempts = []
+
+    def respond(request):
+        attempts.append(503)
+        return httpx.Response(503, extensions={"school_blocked": blocked},
+                              headers={} if blocked else {"Retry-After": "600"})
+
+    monkeypatch.setattr(canvas.time, "sleep", lambda _: None)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(canvas.CanvasError, match="Canvas HTTP 503"):
+            canvas._get_pages(client, canvas.FAVORITES, 0)
+    assert attempts == [503]
