@@ -873,3 +873,88 @@ def test_a_successful_answer_resets_the_503_streak():
     school_rest.note_list_unavailable("https://b.skku.edu/notice.do")
     school_rest.note_status("https://c.skku.edu/notice.do", 200)
     assert not school_rest.note_list_unavailable("https://d.skku.edu/notice.do")
+
+
+def test_seoul_only_never_falls_back_to_tokyo(monkeypatch, configured):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    net = Net(monkeypatch, direct="ok")
+    assert get() == "<html>ok</html>"
+    assert net.direct == [] and len(net.calls) == 1
+    monkeypatch.setattr(school_gateway, "TIME_BUDGET", 0)
+    with pytest.raises(fetch.RestingError):
+        get()
+    with httpx.Client(**school_gateway.session_options()) as client:
+        with pytest.raises(httpx.ConnectError):
+            client.get(URL)
+        assert client.get("https://skkustartup.kr/notice_s").text == "direct"
+    assert net.direct == ["https://skkustartup.kr/notice_s"] and len(net.calls) == 1
+
+
+def test_503_retry_after_stops_the_host_immediately(monkeypatch, tmp_path):
+    monkeypatch.setattr(school_rest, "STATE_PATH", tmp_path / "rest.json")
+    net = Net(monkeypatch, direct="ok")
+    def unavailable(_, request):
+        net.direct.append(str(request.url))
+        return httpx.Response(503, headers={"Retry-After": "600"})
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", unavailable)
+    with pytest.raises(fetch.BlockedError):
+        get()
+    assert net.direct == [URL] and school_rest.resting(URL) and not school_rest.resting(OTHER)
+
+
+def test_exhausted_gateway_503_is_not_retried_by_list(monkeypatch, configured):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    monkeypatch.setattr(school_gateway, "MAX_EXIT_CHANGES", 0)
+    net = Net(monkeypatch, reply={"status": 503, "blocked": 1, "body": b"", "headers": []})
+    with pytest.raises(fetch.BlockedError):
+        get()
+    assert len(net.calls) == 1 and not net.direct
+
+
+def test_seoul_only_missing_config_and_unapproved_destinations(monkeypatch):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    net = Net(monkeypatch, direct="ok")
+    with pytest.raises(fetch.RestingError):
+        get()
+    with httpx.Client(**school_gateway.session_options()) as client:
+        for url in (URL, "https://skku.edu./", "http://cse.skku.edu/", "https://cse.skku.edu:8443/"):
+            with pytest.raises(httpx.ConnectError):
+                client.get(url)
+    assert not net.direct and not net.calls
+
+
+def test_seoul_only_probe_does_not_open_direct_socket(monkeypatch, configured):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    net = Net(monkeypatch)
+    monkeypatch.setattr(board_probe, "_public_addresses", lambda _: ["1.1.1.1"])
+    monkeypatch.setattr(board_probe.socket, "create_connection", lambda *_a, **_k: pytest.fail("direct"))
+    assert board_probe._get("cse.skku.edu", "/notice.do") == "<html>ok</html>"
+    assert len(net.calls) == 1
+
+
+def test_seoul_only_external_redirect_cannot_bypass_policy(monkeypatch, configured):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    net = Net(monkeypatch)
+
+    def redirect(_, request):
+        assert request.url.host == "outside.example"
+        return httpx.Response(302, headers={"Location": URL})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", redirect)
+    start = "https://outside.example/"
+    with httpx.Client(**school_gateway.client_options(start)) as client:
+        assert client.get(start, follow_redirects=True).text == "<html>ok</html>"
+    assert len(net.calls) == 1
+
+
+def test_retry_after_does_not_erase_school_wide_503_streak(monkeypatch, tmp_path):
+    monkeypatch.setattr(school_rest, "STATE_PATH", tmp_path / "rest.json")
+
+    def unavailable(_, request):
+        return httpx.Response(503, headers={"Retry-After": "600"})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", unavailable)
+    for host in ("cse", "sw", "ice"):
+        with pytest.raises(fetch.BlockedError):
+            get(f"https://{host}.skku.edu/list")
+    assert school_rest.SCHOOL_WIDE in school_rest.resting_hosts()

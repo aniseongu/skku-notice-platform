@@ -1573,6 +1573,7 @@ def main(argv: list[str] | None = None) -> int:
                 # Backward compatible until the database migration is installed.
                 print("공유 게시판 목록을 불러오지 못했어요", flush=True)
             subscribed = store.subscribed_source_ids()
+            external_rested = len(rested)
             if recently_collected(settings, store, now, subscribed=subscribed):
                 print("최근에 모든 게시판을 확인해 이번 중복 요청을 건너뛰어요.", flush=True)
                 school_count, failed = 0, 0
@@ -1591,6 +1592,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"모집 글 사진 정리 건너뜀 ({type(exc).__name__})", flush=True)
             if failed or external_failed:
                 ops.fail("BoardFailures")
+            elif len(rested) > external_rested:
+                # 학교가 거절해 목록을 건너뛴 회차는 복구가 아니다. 외부 공지 후속 작업은 계속한다.
+                ops.fail("RestingError", partial=True)
             # 구독자 없는 게시판이 기준 시각을 끌어내리지 않게 한다. 실패해도 수집 결과에는 영향이 없다.
             try:
                 catalog = [s["id"] for s in school_sources(settings) if s.get("on_demand")]

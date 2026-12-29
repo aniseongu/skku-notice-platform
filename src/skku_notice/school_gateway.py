@@ -1,6 +1,6 @@
-"""학교에 직접 연결이 안 될 때만 서울 Lambda 창구(infra/aws/school-gateway)를 거친다.
+"""학교 요청은 SKKU_SCHOOL_GATEWAY_ONLY=1이면 처음부터, 그 외에는 직접 연결 실패 시 서울 Lambda를 거친다.
 
-SCHOOL_GATEWAY_URL과 AWS 자격 증명이 없으면 아무것도 하지 않는다(요청 경로가 전과 같다).
+전용 모드에서는 설정 누락이나 한도 소진 시에도 학교로 직접 연결하지 않는다.
 https·443·*.skku.edu의 GET/HEAD와 학교 로그인·아이캠퍼스 LTI의 고정 POST(post_allowed)만 보낸다.
 Authorization은 canvas.skku.edu로 가는 요청에만 싣는다(사용자의 아이캠퍼스 토큰, call).
 본문·쿠키는 로그에 남기지 않는다.
@@ -359,6 +359,14 @@ def enabled() -> bool:
             and (_listing.get() or _other_spent < TIME_BUDGET / 2) and _under_limit())
 
 
+def requires_gateway(url: str) -> bool:
+    """허용하지 않는 포트나 HTTP로 리디렉션돼도 학교에 직접 연결하지 않는다."""
+    if not gateway_only():
+        return False
+    host = (urlsplit(url).hostname or "").rstrip(".")
+    return host == "skku.edu" or host.endswith(".skku.edu")
+
+
 def eligible(url: str) -> bool:
     try:
         parsed = urlsplit(url)
@@ -390,6 +398,10 @@ def usable(url: str) -> bool:
     return enabled() and eligible(url)
 
 
+def gateway_only() -> bool:
+    return os.environ.get("SKKU_SCHOOL_GATEWAY_ONLY") == "1"
+
+
 def direct_dead() -> bool:
     """이번 실행에서 학교에 직접 연결이 안 된다고 본 상태(창구를 쓸 수 있을 때만 True)."""
     return enabled() and len(_down) >= DIRECT_DEAD_HOSTS
@@ -397,6 +409,8 @@ def direct_dead() -> bool:
 
 def stranded() -> bool:
     """직접 연결이 안 되는데 창구도 꺼졌다(시간·상한·고장). 학교 요청은 기다리지 않고 건너뛴다."""
+    if gateway_only():
+        return not enabled()
     return (_settings() is not None and not _direct_ok and len(_down) >= DIRECT_DEAD_HOSTS
             and not enabled())
 
@@ -406,7 +420,7 @@ def configured() -> bool:
 
 
 def skip_direct(url: str) -> bool:
-    return direct_dead() or (urlsplit(url).hostname or "") in _down | _other_down
+    return gateway_only() or direct_dead() or (urlsplit(url).hostname or "") in _down | _other_down
 
 
 def note_direct_failure(url: str) -> None:
@@ -489,6 +503,8 @@ def call(method: str, url: str, headers: dict[str, str],
         if again is None:
             break
         response, blocked = again, blocked_again
+    if blocked and response is not None:
+        response.extensions["school_blocked"] = True
     return response
 
 
@@ -577,7 +593,7 @@ def _exchange(settings, message: dict, host: str) -> tuple[httpx.Response | None
 
 
 class Transport(httpx.BaseTransport):
-    """직접 연결을 먼저 하고, 연결이 안 되면 창구로 보낸다. 창구도 실패하면 직접 연결의 오류를 낸다."""
+    """허용된 학교 요청을 전용 모드 또는 직접 연결 실패 시 서울 Lambda로 보낸다."""
 
     def __init__(self, direct: httpx.BaseTransport | None = None):
         self._direct = direct or httpx.HTTPTransport()
@@ -593,6 +609,10 @@ class Transport(httpx.BaseTransport):
     def _route(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if not _allowed(request.method, url):
+            if requires_gateway(url):
+                error = httpx.ConnectError("school gateway unavailable", request=request)
+                error.via_gateway = True
+                raise error
             return self._direct.handle_request(request)
         headers = {name: request.headers[name] for name in FORWARD_HEADERS if name in request.headers}
         if skip_direct(url):
@@ -620,15 +640,15 @@ class Transport(httpx.BaseTransport):
 
 
 def session_transport() -> Transport | None:
-    """여러 주소를 다니는 로그인 세션용. 설정이 없으면 None(전과 같다)."""
-    return Transport() if _settings() else None
+    """여러 주소를 다니는 로그인 세션용. 일반 모드에서 설정이 없으면 None."""
+    return Transport() if gateway_only() or _settings() else None
 
 
 def session_options() -> dict:
     """session_transport를 httpx.Client 인자로. 설정이 없으면 빈 값이라 전과 같다."""
-    return {"transport": Transport()} if _settings() else {}
+    return {"transport": Transport()} if gateway_only() or _settings() else {}
 
 
 def client_options(url: str) -> dict:
     """httpx.Client에 더할 인자. 창구를 안 쓰면 빈 값이라 전과 같다."""
-    return {"transport": Transport()} if usable(url) else {}
+    return {"transport": Transport()} if gateway_only() or usable(url) else {}

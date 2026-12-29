@@ -223,7 +223,9 @@ def _fetch_list(url: str, user_agent: str, timeout_seconds: float, *, strict: bo
                 if board and response.status_code == 403:
                     refused = school_rest.note_list_forbidden(url)
                 elif board and response.status_code == 503:
-                    refused = school_rest.note_list_unavailable(url)
+                    refused = school_rest.note_list_unavailable(url) or refused
+                    # Lambda가 이미 재시도를 마친 거절은 같은 목록에서 반복하지 않는다.
+                    refused = refused or bool(response.extensions.get("school_blocked"))
                 if refused:
                     raise BlockedError(f"{url}: HTTP {response.status_code}")
                 if response.status_code == 200:

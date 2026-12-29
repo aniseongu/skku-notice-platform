@@ -79,7 +79,8 @@ def _get_bytes(host: str, target: str, *, limit: int = MAX_BODY, image: bool = F
     url = f"https://{host}{target}"
     _check_rest(url)
     address = _public_addresses(host)[0]
-    if school_gateway.usable(url) and school_gateway.skip_direct(url):
+    if school_gateway.requires_gateway(url) or (
+            school_gateway.usable(url) and school_gateway.skip_direct(url)):
         return _via_gateway(url, limit=limit, image=image)
     try:
         try:

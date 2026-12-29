@@ -120,7 +120,7 @@ def _retry_after(value: str | None) -> float:
 
 
 def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
-    """응답을 받을 때마다 부른다. 429라 쉬기 시작했으면 True."""
+    """응답을 받을 때마다 부른다. 429 또는 Retry-After가 있는 503으로 쉬기 시작했으면 True."""
     host = _guarded_host(url)
     if host is None:
         return False
@@ -129,7 +129,7 @@ def note_status(url: str, status: int, retry_after: str | None = None) -> bool:
         _school_timeouts.clear()
         if status < 500:
             _unavailable.clear()
-    if status != 429:
+    if status != 429 and not (status == 503 and retry_after):
         return False
     seconds = _retry_after(retry_after)
     LOGGER.warning("학교 서버 거절: %s HTTP %s, %d초 쉬어요", host, status, seconds)

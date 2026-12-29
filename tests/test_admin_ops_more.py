@@ -110,7 +110,8 @@ def test_push_records_expirations_and_preserves_delivery(monkeypatch, mock_store
 
 
 @pytest.mark.parametrize("board_down,purge_down,recheck_down", [
-    (False, False, False), (True, False, False), (True, True, False), (False, False, True),
+    ("rest", False, False), (False, False, False), (True, False, False), (True, True, False),
+    (False, False, True),
 ])
 def test_crawl_records_board_and_purge_results(
     monkeypatch, mock_store, capsys, board_down, purge_down, recheck_down,
@@ -135,6 +136,8 @@ def test_crawl_records_board_and_purge_results(
     ])
 
     def fetch_list(*args):
+        if board_down == "rest":
+            raise job.RestingError(SECRET)
         if board_down:
             raise job.FetchError(SECRET)
         return "<html></html>"
@@ -156,11 +159,13 @@ def test_crawl_records_board_and_purge_results(
     monkeypatch.setattr(job, "parse_list", lambda *a: [])
     monkeypatch.setattr(store, "recheck_pool", lambda *_: (recheck_rows, set()))
     monkeypatch.setattr(job, "recently_collected", lambda *a, **kw: False)
-    assert job.main([]) == int(board_down)
+    assert job.main([]) == int(board_down is True)
 
     [payload] = recorded
     assert payload["p_worker"] == "crawl"
-    assert payload["p_run"]["board_failures"] == ({"school": "FetchError"} if board_down else {})
+    assert payload["p_run"]["board_failures"] == ({"school": "FetchError"} if board_down is True else {})
+    if board_down == "rest":
+        assert payload["p_run"]["kind"] == "RestingError"
     assert payload["p_run"]["recheck_failures"] == ({"school": 2} if recheck_down else {})
     purge = payload["p_run"]["purge"]
     assert purge["ok"] is not purge_down
