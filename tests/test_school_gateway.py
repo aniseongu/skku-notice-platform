@@ -958,3 +958,38 @@ def test_retry_after_does_not_erase_school_wide_503_streak(monkeypatch, tmp_path
         with pytest.raises(fetch.BlockedError):
             get(f"https://{host}.skku.edu/list")
     assert school_rest.SCHOOL_WIDE in school_rest.resting_hosts()
+
+
+@pytest.mark.parametrize(("host", "target", "reused", "budget", "expected"), [
+    ("job.skku.edu", "/Recruit/RecruitView.aspx?rcdx=A1&modalChk=Y", True, 43, 30),
+    ("job.skku.edu", "/Recruit/RecruitView.aspx?rcdx=A1&modalChk=Y", False, 43, 30),
+    ("job.skku.edu", "/Recruit/RecruitView.aspx?rcdx=A1&modalChk=Y", True, 12, 12),
+    ("job.skku.edu", "/Recruit/RecruitInternList.aspx?rp=1", True, 43, 6),
+    ("job.skku.edu", "/Recruit/RecruitInternList.aspx?rp=1", False, 43, 18),
+    ("other.skku.edu", "/Recruit/RecruitView.aspx?rcdx=A1&modalChk=Y", False, 43, 18),
+])
+def test_career_detail_first_byte_budget(monkeypatch, host, target, reused, budget, expected):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(app.time, "monotonic", lambda: 0)
+    connection = MagicMock()
+    response = connection.getresponse.return_value
+    response.status = 200
+    response.getheader.return_value = "2"
+    response.read1.side_effect = [b"ok", b""]
+    response.will_close = True
+    connection.sock.fileno.return_value = 1
+    result = app._send(connection, "unused", "GET", target, None, {"Host": host}, budget, reused=reused)
+    assert connection.sock.settimeout.call_args_list[0].args == (expected,)
+    assert result["status"] == 200
+
+
+def test_reused_slow_career_detail_does_not_send_again():
+    from unittest.mock import MagicMock
+
+    connection = MagicMock()
+    connection.getresponse.side_effect = TimeoutError()
+    with pytest.raises(app.Refused, match="timeout"):
+        app._send(connection, "unused", "GET", "/Recruit/RecruitView.aspx?rcdx=A1&modalChk=Y",
+                  None, {"Host": "job.skku.edu"}, app.time.monotonic() + 43, reused=True)
+    connection.close.assert_called_once()

@@ -44,7 +44,8 @@ CONNECT_TIMEOUT = 6
 CONNECT_ATTEMPTS = 4
 CONNECT_PAUSE = (0.2, 0.7)
 READ_DEADLINE = 18
-# 연결 4번(24초+지터)과 재시도를 합쳐 한 호출이 이 안에 끝난다(함수 45초, 서버 대기 50초).
+CAREER_DETAIL_DEADLINE = 30  # 인턴 상세 두 건의 첫 응답이 각각 21.12초(2026-12-31)
+# 일반 연결과 읽기를 합친 상한. 새 연결 환경은 COLD_TOTAL 적용(함수 90초, 호출 측 100초).
 TOTAL_DEADLINE = 43
 REUSE_TIMEOUT = 6   # 남겨 둔 연결이 조용히 끊겼으면 여기서 포기하고 새로 연결한다
 POOL_SIZE = 4
@@ -52,7 +53,7 @@ POOL_SIZE = 4
 COLD_TIMEOUT = 3
 COLD_PAUSE = (0.1, 0.3)
 COLD_BUDGET = 60
-COLD_TOTAL = 82          # 첫 연결 60초 + 읽기 18초 + 여유. 함수 제한 90초보다 짧게
+COLD_TOTAL = 82          # 첫 연결과 읽기를 합친 상한. 함수 제한 90초보다 짧게
 COLD_COOLDOWN = 300      # 60초를 다 쓰고도 안 된 IP는 이만큼 짧게만 시도한다
 _reached: set[str] = set()                # 이 실행 환경에서 연결에 성공한 IP
 _cold_failed: dict[str, float] = {}
@@ -260,9 +261,12 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
     """한 연결로 한 번 보낸다. 재사용한 연결이 죽었거나 421이면 None(GET/HEAD를 새 연결로 다시)."""
     keep = answered = False
     try:
-        deadline = min(total, time.monotonic() + READ_DEADLINE)
+        career_detail = (method == "GET" and sent["Host"] == "job.skku.edu"
+                         and target.partition("?")[0] == "/Recruit/RecruitView.aspx")
+        read_limit = CAREER_DETAIL_DEADLINE if career_detail else READ_DEADLINE
+        deadline = min(total, time.monotonic() + read_limit)
         sock = connection.sock
-        first = REUSE_TIMEOUT if reused else READ_DEADLINE   # 응답 머리를 기다리는 시간
+        first = REUSE_TIMEOUT if reused and not career_detail else read_limit   # 응답 머리를 기다리는 시간
         sock.settimeout(max(0.1, min(first, deadline - time.monotonic())))
         connection.request(method, target, body=payload, headers=sent)
         response = connection.getresponse()
@@ -302,7 +306,7 @@ def _send(connection, address: str, method: str, target: str, payload: bytes | N
             "body": base64.b64encode(bytes(body)).decode("ascii"),
         }
     except (OSError, http.client.HTTPException) as exc:
-        if reused and not answered:
+        if reused and not answered and not (career_detail and isinstance(exc, TimeoutError)):
             return None
         raise Refused("timeout" if isinstance(exc, TimeoutError) else "read") from exc
     finally:
