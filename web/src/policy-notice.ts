@@ -1,4 +1,4 @@
-/** 약관·처리방침이 바뀔 때 기존 회원에게 한 번 알리는 창의 내용. 다음 개정 때는 POLICY만 고친다. */
+/** 1월 1일 이용약관 변경 안내. */
 export const POLICY = {
   /** 계정별로 "봤음"을 남기는 판 번호. */
   version: '2027-01-01',
@@ -6,12 +6,16 @@ export const POLICY = {
   effective: '2027-01-01',
   /** 공개 당일에 가입한 계정까지 안내하고 다음 날(KST)부터 제외한다. */
   released: '2027-01-02',
-  /** 바뀐 점. upcoming은 시행 전, changed는 시행일부터. */
+  change: '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요해요. 이미 가입한 계정은 그대로 써요',
+} as const;
+
+const DECEMBER_POLICY = {
+  version: '2026-12-28',
+  released: '2026-12-29',
   changes: [
-    { upcoming: '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요해요. 이미 가입한 계정은 그대로 써요', changed: '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요해요. 이미 가입한 계정은 그대로 써요' },
-    { upcoming: '권리침해를 신고하는 방법과 처리 절차가 생겨요', changed: '권리침해를 신고하는 방법과 처리 절차가 생겼어요' },
-    { upcoming: '만 14세 이상만 가입하고 쓸 수 있어요', changed: '만 14세 이상만 가입하고 쓸 수 있어요' },
-    { upcoming: '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요', changed: '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요' },
+    '권리침해를 신고하는 방법과 처리 절차가 생겼어요',
+    '만 14세 이상만 가입하고 쓸 수 있어요',
+    '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요',
   ],
 } as const;
 
@@ -35,7 +39,9 @@ const KEEP_DAYS = 60;
 const DAY = 86_400_000;
 const kstStart = (date: string) => Date.parse(`${date}T00:00:00+09:00`);
 
-export type PolicyPhase = 'upcoming' | 'changed';
+type PolicyPhase = 'upcoming' | 'changed';
+type MainPolicy = { phase: PolicyPhase; includeDecember: boolean };
+export type PolicyShowing = { main: MainPolicy | null; gateway: PolicyPhase | null };
 
 /** 이 계정에 지금 알릴 것이 있는지. 가입 시각을 모르면 띄우지 않는다. */
 export function policyPhase(createdAt: string | null | undefined, now: number, notice: Notice = POLICY): PolicyPhase | null {
@@ -46,12 +52,31 @@ export function policyPhase(createdAt: string | null | undefined, now: number, n
   return now < effective ? 'upcoming' : 'changed';
 }
 
-/** "1월 1일부터" */
-export function policySince(notice: Notice): string {
+export function pendingPolicy(createdAt: string | null | undefined, now: number, seen: string | null): MainPolicy | null {
+  if (seen === POLICY.version) return null;
+  const phase = policyPhase(createdAt, now);
+  if (!phase) return null;
+  const includeDecember = seen !== DECEMBER_POLICY.version && Date.parse(createdAt ?? '') < kstStart(DECEMBER_POLICY.released);
+  return { phase, includeDecember };
+}
+
+function policySince(notice: Notice): string {
   const [, month, day] = notice.effective.split('-').map(Number);
   return `${month}월 ${day}일부터`;
 }
 
-export function policyTitle(phase: PolicyPhase, notice: Notice = POLICY): string {
-  return `${policySince(notice)} ${notice === GATEWAY ? '개인정보 처리방침' : '약관·처리방침'}이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`;
+export function policyContent({ main, gateway }: PolicyShowing) {
+  const phase = main?.phase ?? gateway;
+  if (!phase) return null;
+  const showTerms = !!main;
+  const showPrivacy = !!gateway || !!main?.includeDecember;
+  const subject = showTerms
+    ? (showPrivacy ? '약관·처리방침' : `${policySince(POLICY)} 약관`)
+    : `${policySince(GATEWAY)} 개인정보 처리방침`;
+  const items = [
+    ...(gateway ? GATEWAY.changes : []),
+    ...(main ? [POLICY.change] : []),
+    ...(main?.includeDecember ? DECEMBER_POLICY.changes : []),
+  ];
+  return { title: `${subject}이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`, items, showTerms, showPrivacy };
 }

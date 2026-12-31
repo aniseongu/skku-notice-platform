@@ -20,7 +20,7 @@ import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, 
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
-import { GATEWAY, POLICY, policyPhase, type PolicyPhase } from './policy-notice';
+import { GATEWAY, POLICY, pendingPolicy, policyPhase, type PolicyShowing } from './policy-notice';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -122,6 +122,11 @@ function cleanReturnUrl(): string {
 }
 
 const REFRESH_MS = 5 * 60_000;
+export const SIGNUP_BLOCKED_MESSAGE = '성균관대 구글 계정(@g.skku.edu)으로만 가입할 수 있어요. 학교 계정을 골라 다시 눌러 주세요';
+/** 서버가 가입 도메인 때문에 거절하고 돌려보냈는지. 주소의 글자는 화면에 옮기지 않는다. */
+function signupRejected(): boolean {
+  return [location.search, location.hash.slice(1)].some((part) => new URLSearchParams(part).get('error_description')?.includes('signup_domain_not_allowed'));
+}
 const isTab = (value: string | null): value is Tab => TABS.some((t) => t.id === value);
 const normalizeTab = (value: string | null) => value === 'mine' || value === 'deadline' ? 'all' : value;
 const INTERACTIVE = 'a, button, input, textarea, select, [contenteditable]';
@@ -749,8 +754,11 @@ export class AppController extends Reactive {
     remember('coop-sort', this.coopSort);
     remember('club-post-sort', this.clubSort);
     applyTheme(this.theme);
-    // 구글 화면에서 취소하고 돌아오면 주소에 오류가 붙는다. 조용히 지운다(오류 문구 없음).
-    if (authClient && /[?&#](error|error_description)=/.test(location.search + location.hash)) history.replaceState(history.state, '', cleanReturnUrl());
+    // 구글 화면에서 취소하고 돌아오면 주소에 오류가 붙는다. 조용히 지운다(오류 문구 없음). 가입 도메인 거절만 안내한다.
+    if (authClient && /[?&#](error|error_description)=/.test(location.search + location.hash)) {
+      if (signupRejected()) { this.authError = SIGNUP_BLOCKED_MESSAGE; clearClubIntent(); }
+      history.replaceState(history.state, '', cleanReturnUrl());
+    }
     if (authClient) {
       this.checkCalendarReturn();
       const onAuth = (event: string, session: Session | null) => {
@@ -794,6 +802,7 @@ export class AppController extends Reactive {
           this.preview = { status: 'idle' };
           const kept = savedSelection(); this.selectionReady = false;   // 아래에서 계정을 바꾸는 동안 저장된 선택을 덮어쓰지 않는다
           this.authUserId = userId;
+          if (userId) this.authError = '';
           const epoch = this.advanceAccountEpoch();
           this.syncInboxOwner(userId, previousUserId);
           this.myDeadlines = new Map(); this.summaryDeadlineWrites.clear(); ++this.deadlineRequest; this.myTranslations = new Map(); this.detailTranslations = new Map(); ++this.translationRequest;
@@ -1208,7 +1217,8 @@ export class AppController extends Reactive {
     this.clearDeepLink();
     ++this.previewRequest;
     this.preview = { status: 'idle' };
-    this.authError = '';
+    // 가입 거절 안내는 로그인하거나 다시 누를 때까지 로그인 화면에 남긴다.
+    if (this.authError !== SIGNUP_BLOCKED_MESSAGE) this.authError = '';
   };
 
   private clearDeepLink() {
@@ -4173,13 +4183,13 @@ export class AppController extends Reactive {
   linkedHold = false;
 
   /** 창에 담은 것. 닫을 때 이것만 본 것으로 남긴다. */
-  policyShowing: { main: PolicyPhase | null; gateway: PolicyPhase | null } = { main: null, gateway: null };
+  policyShowing: PolicyShowing = { main: null, gateway: null };
 
   /** 이 계정에 알릴 것. 창구 안내는 아이캠퍼스를 연결한 계정만이라, 연결 여부를 아직 모르면 waiting이다(따로 조회하지 않는다). */
-  private policyPending(): { main: PolicyPhase | null; gateway: PolicyPhase | null; waiting: boolean } {
+  private policyPending(): PolicyShowing & { waiting: boolean } {
     if (!this.authUserId) return { main: null, gateway: null, waiting: false };
     const now = Date.now();
-    const main = remember('policy-seen') === POLICY.version ? null : policyPhase(this.authCreatedAt, now);
+    const main = pendingPolicy(this.authCreatedAt, now, remember('policy-seen'));
     const gateway = remember('policy-gateway-seen') === GATEWAY.version ? null : policyPhase(this.authCreatedAt, now, GATEWAY);
     const known = this.canvasKnown || this.aiStateLoaded;
     return { main, gateway: known && this.canvasStatus ? gateway : null, waiting: !!gateway && !known };

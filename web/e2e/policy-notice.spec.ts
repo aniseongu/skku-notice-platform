@@ -9,15 +9,15 @@ const POLICY_LINES = [
   '만 14세 이상만 가입하고 쓸 수 있어요',
   '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요',
 ];
-const BEFORE = '2027-01-01T12:00:00+09:00';
+const NOTICE_DAY = '2027-01-01T12:00:00+09:00';
 const session = (id: string, created: string) => ({
   access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: 36000, expires_at: 4102444800,
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: created },
 });
 
-interface Options { now?: string; created?: string; path?: string; canvas?: boolean }
+interface Options { now?: string; created?: string; path?: string; canvas?: boolean; policySeen?: string }
 async function open(page: Page, user: string, options: Options = {}) {
-  await page.clock.setFixedTime(new Date(options.now ?? BEFORE));
+  await page.clock.setFixedTime(new Date(options.now ?? NOTICE_DAY));
   // 본문 그림은 학교 서버에 있다. GitHub에서는 응답이 오지 않아 networkidle이 끝나지 않으므로 바로 끊는다.
   await page.route('https://www.skku.edu/**', (route) => route.abort());
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
@@ -29,14 +29,23 @@ async function open(page: Page, user: string, options: Options = {}) {
     if (options.canvas && url.pathname.endsWith('/rest/v1/user_canvas_tokens')) return json([{ token_hint: 'abcd', disabled_at: null, last_error: null, last_ok_at: null }]);
     return json(url.pathname.includes('/rpc/') ? null : []);
   });
-  await page.addInitScript(([key, value]) => {
+  await page.addInitScript(({ key, value, policyKey, policySeen }) => {
     Reflect.deleteProperty(window, 'PushManager');
-    if (!sessionStorage.getItem('seeded')) { localStorage.setItem(key, value); sessionStorage.setItem('seeded', '1'); }
-  }, [KEY, JSON.stringify(session(user, options.created ?? '2026-01-01T00:00:00Z'))]);
+    if (!sessionStorage.getItem('seeded')) {
+      localStorage.setItem(key, value);
+      if (policySeen) localStorage.setItem(policyKey, policySeen);
+      sessionStorage.setItem('seeded', '1');
+    }
+  }, {
+    key: KEY,
+    value: JSON.stringify(session(user, options.created ?? '2026-01-01T00:00:00Z')),
+    policyKey: `platform:user:${user}:policy-seen`,
+    policySeen: options.policySeen,
+  });
   await page.goto(options.path ?? '/?api=sample/api/v1');
 }
 
-const sheet = (page: Page) => page.getByRole('dialog', { name: /(약관·|개인정보 )처리방침이/ });
+const sheet = (page: Page) => page.getByRole('dialog', { name: /(?:약관|약관·처리방침|개인정보 처리방침)이 바뀌/ });
 const rows = (page: Page) => page.locator('notice-rows-screen a.row');
 const app = (page: Page, run: string) => page.evaluate(`(async () => { const app = document.querySelector('notice-app'); ${run} })()`);
 const seen = (page: Page, user: string) => page.evaluate((u) => localStorage.getItem(`platform:user:${u}:policy-seen`), user);
@@ -52,7 +61,7 @@ test('기존 회원에게 한 번만 보이고, 어느 것으로 닫아도 본 �
     const page = await context.newPage();
     await open(page, user);
     await expect(sheet(page)).toBeVisible();
-    await expect(sheet(page)).toHaveAccessibleName('1월 1일부터 약관·처리방침이 바뀌었어요');
+    await expect(sheet(page)).toHaveAccessibleName('약관·처리방침이 바뀌었어요');
     await expect(sheet(page).getByRole('listitem')).toHaveText(POLICY_LINES);
     await expect(sheet(page)).not.toContainText('동의');
     if (close === 'button') await sheet(page).getByRole('button', { name: '확인했어요' }).click();
@@ -110,10 +119,32 @@ test('계정 A에서 본 기록은 B에 넘어가지 않는다', async ({ contex
   await expect(sheet(b)).toBeVisible();
 });
 
-test('배포 다음 날부터 만든 계정과 가입 시각을 모르는 계정에는 보이지 않는다', async ({ context }) => {
-  for (const [user, created] of [['account-new', '2027-01-02T00:00:00+09:00'], ['account-unknown', '']] as const) {
+test('12월 안내를 본 계정과 그 대상이 아니었던 계정에는 약관 변경만 보여 준다', async ({ context }) => {
+  for (const [user, options] of [
+    ['account-december-seen', { policySeen: '2026-12-28' }],
+    ['account-december-late', { created: '2026-12-29T00:00:00+09:00' }],
+    ['account-january', { created: '2027-01-01T23:59:59+09:00', now: '2027-01-02T00:00:00+09:00' }],
+  ] as const) {
     const page = await context.newPage();
-    await open(page, user, { created });
+    await open(page, user, options);
+    await expect(sheet(page)).toHaveAccessibleName('1월 1일부터 약관이 바뀌었어요');
+    await expect(sheet(page).getByRole('listitem')).toHaveText(POLICY_LINES.slice(0, 1));
+    await expect(sheet(page).getByRole('link')).toHaveText(['이용약관']);
+    await sheet(page).getByRole('button', { name: '확인했어요' }).click();
+    await expect(sheet(page)).toHaveCount(0);
+    expect(await seen(page, user)).toBe('2027-01-01');
+    await page.close();
+  }
+});
+
+test('배포 다음 날부터 만든 계정과 가입 시각을 모르는 계정, 새 안내를 본 계정에는 보이지 않는다', async ({ context }) => {
+  for (const [user, options] of [
+    ['account-new', { created: '2027-01-02T00:00:00+09:00', now: '2027-01-02T00:00:00+09:00' }],
+    ['account-unknown', { created: '' }],
+    ['account-january-seen', { policySeen: '2027-01-01' }],
+  ] as const) {
+    const page = await context.newPage();
+    await open(page, user, options);
     await settled(page);
     await expect(sheet(page)).toHaveCount(0);
     await page.close();
@@ -123,7 +154,7 @@ test('배포 다음 날부터 만든 계정과 가입 시각을 모르는 계정
 test('시행일부터는 지난 시제로, 60일이 지나면 띄우지 않는다', async ({ context }) => {
   const after = await context.newPage();
   await open(after, 'account-a', { now: '2027-01-01T00:00:00+09:00' });
-  await expect(sheet(after)).toHaveAccessibleName('1월 1일부터 약관·처리방침이 바뀌었어요');
+  await expect(sheet(after)).toHaveAccessibleName('약관·처리방침이 바뀌었어요');
   await expect(sheet(after)).toContainText('처리 절차가 생겼어요');
   const late = await context.newPage();
   await open(late, 'account-b', { now: '2027-03-03T00:00:00+09:00' });
@@ -261,13 +292,21 @@ test('앞의 안내를 닫은 계정도 아이캠퍼스를 연결했으면 창�
 
 test('둘 다 안 본 연결 계정은 창 하나에서 함께 보고 둘 다 본 것으로 남는다', async ({ page }, testInfo) => {
   await open(page, 'account-a', { canvas: true });
-  await expect(sheet(page)).toHaveAccessibleName('1월 1일부터 약관·처리방침이 바뀌었어요');
+  await expect(sheet(page)).toHaveAccessibleName('약관·처리방침이 바뀌었어요');
   await expect(sheet(page).getByRole('listitem')).toHaveText([...GATEWAY_LINES, ...POLICY_LINES]);
+  await expect(sheet(page).getByRole('link')).toHaveText(['이용약관', '개인정보 처리방침']);
   await expectFits(page, testInfo.project.name);
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toHaveCount(0);
   expect(await seen(page, 'account-a')).toBe('2027-01-01');
   expect(await gatewaySeen(page, 'account-a')).toBe('2026-12-27-revised');
+});
+
+test('12월 안내를 본 연결 계정은 약관과 창구 변경을 함께 본다', async ({ page }) => {
+  await open(page, 'account-a', { canvas: true, policySeen: '2026-12-28' });
+  await expect(sheet(page)).toHaveAccessibleName('약관·처리방침이 바뀌었어요');
+  await expect(sheet(page).getByRole('listitem')).toHaveText([...GATEWAY_LINES, POLICY_LINES[0]]);
+  await expect(sheet(page).getByRole('link')).toHaveText(['이용약관', '개인정보 처리방침']);
 });
 
 test('연결했어도 두 안내의 대상에서 제외된 날부터 만든 계정에는 보이지 않는다', async ({ page }) => {
@@ -277,10 +316,11 @@ test('연결했어도 두 안내의 대상에서 제외된 날부터 만든 계�
 });
 
 
-test('1월 시행 예고를 닫았어도 변경일을 다시 안내한다', async ({ page }, testInfo) => {
-  await page.addInitScript(() => localStorage.setItem('platform:user:account-a:policy-seen', '2027-01-05'));
-  await open(page, 'account-a', { created: '2026-12-28T09:00:00+09:00' });
+test('옛 1월 시행 예고를 닫은 계정에도 두 변경을 함께 안내한다', async ({ page }, testInfo) => {
+  await open(page, 'account-a', { created: '2026-12-28T09:00:00+09:00', policySeen: '2027-01-05' });
+  await expect(sheet(page)).toHaveAccessibleName('약관·처리방침이 바뀌었어요');
   await expect(sheet(page).getByRole('listitem')).toHaveText(POLICY_LINES);
+  await expect(sheet(page).getByRole('link')).toHaveText(['이용약관', '개인정보 처리방침']);
   await expectFits(page, testInfo.project.name);
   await sheet(page).getByRole('button', { name: '확인했어요' }).click();
   expect(await seen(page, 'account-a')).toBe('2027-01-01');

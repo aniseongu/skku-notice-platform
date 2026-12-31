@@ -2,7 +2,7 @@ import { useEffect, useId } from 'react';
 import type { AppController } from './app-controller';
 import { SHEET_SOLID_BUTTON } from './cls';
 import { OverlaySheet } from './overlay-sheet';
-import { GATEWAY, POLICY, policyTitle } from './policy-notice';
+import { policyContent } from './policy-notice';
 
 const LINK = 'inline-flex min-h-[44px] items-center text-[14px] font-medium text-ink-2 underline underline-offset-2';
 
@@ -12,19 +12,15 @@ export function PolicyAsk({ app, blocked }: { app: AppController; blocked: boole
   // 화면의 다른 효과(올리기 창 열기, 링크 공지 열기)가 먼저 돌도록 그린 뒤에 정한다.
   useEffect(() => { if (!blocked && !document.querySelector('dialog[open]')) app.openPolicy(); });
   if (!app.policyOpen) return null;
-  const { main, gateway } = app.policyShowing;
-  // 각 안내의 첫 문장에 변경 전후 날짜가 들어 있다.
-  const items = [
-    ...(gateway ? GATEWAY.changes : []),
-    ...(main ? POLICY.changes.map((change) => change[main]) : []),
-  ];
-  return <OverlaySheet title={main ? policyTitle(main) : policyTitle(gateway ?? 'changed', GATEWAY)} descriptionId={descriptionId} onClose={app.dismissPolicy}>
+  const content = policyContent(app.policyShowing);
+  if (!content) return null;
+  return <OverlaySheet title={content.title} descriptionId={descriptionId} onClose={app.dismissPolicy}>
     <ul id={descriptionId} className="m-0 mt-[8px] flex list-disc flex-col gap-[4px] pl-[18px] text-[15px] leading-[22px] text-ink-2 break-keep text-pretty">
-      {items.map((item) => <li key={item}>{item}</li>)}
+      {content.items.map((item) => <li key={item}>{item}</li>)}
     </ul>
     <div className="mt-[8px] flex flex-wrap gap-x-[20px]">
-      {main ? <a className={LINK} href="./terms.html" target="_blank" rel="noopener">이용약관</a> : null}
-      <a className={LINK} href="./privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a>
+      {content.showTerms ? <a className={LINK} href="./terms.html" target="_blank" rel="noopener">이용약관</a> : null}
+      {content.showPrivacy ? <a className={LINK} href="./privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a> : null}
     </div>
     <button type="button" className={`${SHEET_SOLID_BUTTON} mt-[8px]!`} onClick={app.dismissPolicy}>확인했어요</button>
   </OverlaySheet>;
