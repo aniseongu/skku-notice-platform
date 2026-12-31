@@ -26,6 +26,10 @@ CONNECT_TIMEOUT = 10
 # 학과마다 호스트가 달라도 같은 대역이라, 서로 다른 쪽이 연달아 연결되지 않으면 *.skku.edu 전체를 쉰다.
 SCHOOL_WIDE = "*.skku.edu"
 SCHOOL_STREAK = 3
+# 서울에서도 일시적인 503이 있다. 다음 정기 수집은 허용하되 반복 장애에는 기존 한 시간을 지킨다.
+RECENT_503 = "@recent-503"
+RECURRENCE_WINDOW = 2 * 60 * 60
+FIRST_503_SECONDS = 15 * 60
 MIN_SECONDS = 60
 MAX_SECONDS = 6 * 60 * 60   # 터무니없는 Retry-After로 오래 멈추지 않게 하는 상한
 # *.skku.edu가 아닌 학교 게시판 호스트.
@@ -68,13 +72,14 @@ def _guarded_host(url: str) -> str | None:
     return host if school and host not in EXEMPT_HOSTS else None
 
 
-def _load() -> dict[str, float]:
+def _load(*, include_history: bool = False) -> dict[str, float]:
     try:
         data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
         now = time.time()
         # 끝난 쉼, 숫자가 아니거나 상한을 넘는 값은 버린다(NaN은 비교가 모두 거짓이다).
         return {host: until for host, until in data.items()
-                if type(until) in (int, float) and now < until <= now + MAX_SECONDS}
+                if (include_history or host != RECENT_503)
+                and type(until) in (int, float) and now < until <= now + MAX_SECONDS}
     except (OSError, ValueError, AttributeError, RecursionError):
         return {}
 
@@ -94,19 +99,24 @@ def resting(url: str) -> bool:
     return host in blocked or _school_wide(host) and SCHOOL_WIDE in blocked
 
 
-def _rest(host: str, seconds: float) -> None:
+def _rest(host: str, seconds: float, *, seoul_503: bool = False) -> float:
     _run_blocked.add(host)
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         with STATE_PATH.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            state = _load()
+            state = _load(include_history=True)
+            if seoul_503:
+                if RECENT_503 not in state and not any(_school_wide(key) for key in state):
+                    seconds = FIRST_503_SECONDS
+                state[RECENT_503] = time.time() + RECURRENCE_WINDOW
             state[host] = max(state.get(host, 0), time.time() + seconds)
             tmp = STATE_PATH.with_suffix(".tmp")
             tmp.write_text(json.dumps(state), encoding="utf-8")
             tmp.replace(STATE_PATH)
     except OSError:
         LOGGER.warning("학교 서버 쉼 상태를 저장하지 못했어요")
+    return seconds
 
 
 def _retry_after(value: str | None) -> float:
@@ -156,9 +166,9 @@ def note_list_unavailable(url: str) -> bool:
     _unavailable.add(url)
     if len(_unavailable) < SCHOOL_STREAK:
         return False
+    seconds = _rest(SCHOOL_WIDE, REFUSED_SECONDS, seoul_503=school_gateway.gateway_only())
     LOGGER.warning("학교 서버 거절: 게시판 %d곳이 HTTP 503, %s 전체를 %d초 쉬어요",
-                   len(_unavailable), SCHOOL_WIDE, REFUSED_SECONDS)
-    _rest(SCHOOL_WIDE, REFUSED_SECONDS)
+                   len(_unavailable), SCHOOL_WIDE, seconds)
     return True
 
 

@@ -602,3 +602,42 @@ def test_login_server_timeout_does_not_count_for_the_board(monkeypatch, clock):
         with pytest.raises(fetch.FetchError):
             fetch.fetch_list(f"https://{name}.skku.edu/n.do", "agent", 2)
     assert school_rest.resting_hosts() == []
+
+
+def test_seoul_503_recovers_next_round_but_repeated_outage_backs_off(clock, monkeypatch):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    monkeypatch.setattr(school_rest.school_gateway, "enabled", lambda: True)
+    urls = [f"https://{host}.skku.edu/list" for host in ("enc", "biotech", "english")]
+
+    def outage():
+        for url in urls:
+            school_rest.note_status(url, 503)
+            school_rest.note_list_unavailable(url)
+        school_rest.reset()
+        assert school_rest.resting(urls[0])
+
+    outage()
+    clock[0] += 14 * 60
+    assert school_rest.resting(urls[0])
+    clock[0] += 15 * 60
+    assert school_rest.resting_hosts() == []
+    assert not school_rest.resting(urls[0])
+    outage()
+    clock[0] += 30 * 60
+    assert school_rest.resting(urls[0])
+    clock[0] += 91 * 60
+    outage()
+    clock[0] += 29 * 60
+    assert not school_rest.resting(urls[0])
+
+
+def test_seoul_503_keeps_explicit_wait(clock, monkeypatch):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    monkeypatch.setattr(school_rest.school_gateway, "enabled", lambda: True)
+    for host in ("enc", "biotech", "english"):
+        url = f"https://{host}.skku.edu/list"
+        school_rest.note_status(url, 503, "5400")
+        school_rest.note_list_unavailable(url)
+    school_rest.reset()
+    clock[0] += 70 * 60
+    assert school_rest.resting(url)
