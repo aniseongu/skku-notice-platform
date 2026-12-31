@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { renderPublicContent, SITE_URL, parseSitemapPage, sitemapXml, publicCache } from '../functions/seo.ts';
+import { renderPublicContent, SITE_DESCRIPTION, SITE_URL, parseSitemapPage, sitemapXml, publicCache } from '../functions/seo.ts';
 import { onRequestGet as sitemap, onRequestHead } from '../functions/sitemap.xml.ts';
 import { onRequestGet as rss, feedXml } from '../functions/rss.xml.ts';
 import { onRequestGet as home, onRequestHead as homeHead } from '../functions/index.ts';
@@ -25,12 +25,26 @@ test('public notice is rendered before JavaScript with one canonical and safe ma
   assert.ok(html.includes('<title>공지 &lt;/script&gt;&lt;script&gt;bad()&lt;/script&gt; · 성공</title>'));
   assert.ok(!html.includes('<title>성공</title>'));
 });
-test('homepage has website schema and no fictional dates; unsafe original URLs cannot be rendered through fetch',()=>{
+test('homepage has a descriptive title, introduction and website schema without fictional dates',()=>{
   const html=renderPublicContent(HTML);
   assert.ok(html.includes('"@type":"WebSite"')); assert.ok(!html.includes('dateModified'));
   assert.ok(html.includes(SITE_URL+'/rss.xml'));
-  assert.ok(html.includes('<title>성공 · 성균관대 공지와 인턴 알림</title>'));
-  assert.ok(html.includes('"alternateName":["성균관대 공지 알림"'));
+  const title=html.match(/<title>([^<]+)<\/title>/)[1];
+  assert.equal(title,'성균관대 공지 모아보기, 성공 · 학과 공지와 인턴 알림');
+  assert.ok(title.length<=60);
+  const schema=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+  for (const name of ['성균관대 공지 모아보기', '성대 공지 모아보기', 'SKKU Notice']) assert.ok(schema.alternateName.includes(name));
+  assert.match(html, /<h1 [^>]*>성균관대 공지 모아보기, 성공<\/h1><h2 [^>]*>[^<]+<\/h2><p [^>]*>성균관대 공지사항/);
+});
+test('homepage and manifest share the same description',async()=>{
+  const index=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const vite=await readFile(new URL('../vite.config.ts',import.meta.url),'utf8');
+  assert.ok(SITE_DESCRIPTION.length>=80 && SITE_DESCRIPTION.length<=110);
+  assert.equal(index.match(/<meta name="description" content="([^"]*)">/)[1],SITE_DESCRIPTION);
+  assert.equal(vite.match(/description: '([^']+)'/)[1],SITE_DESCRIPTION);
+  const html=renderPublicContent(index);
+  assert.equal(html.match(/og:description" content="([^"]*)"/)[1],SITE_DESCRIPTION);
+  assert.doesNotMatch(html, /<meta name="keywords"/i);
 });
 test('sitemap index/parts encode public URLs and retain source modification dates',()=>{
   assert.ok(sitemapXml(data,true,0).includes('<sitemapindex'));
@@ -161,7 +175,7 @@ test('home page hides the server body for every browser with JS (no flash before
   assert.ok(home.includes('if(li||true)'));
   const notice1=renderPublicContent(HTML,notice,'school/1');
   assert.ok(notice1.includes('if(li||false)'));
-  assert.ok(home.includes('<div data-ssr ')); assert.ok(home.includes('성균관대 공지와 인턴 알림'));   // 검색 로봇이 받는 HTML에는 그대로 있다
+  assert.ok(home.includes('<div data-ssr ')); assert.ok(home.includes('성균관대 공지 모아보기, 성공</h1>'));   // 검색 로봇이 받는 HTML에는 그대로 있다
 });
 
 const feedEntry=(i,title='제목'+i)=>({id:'school/'+i,title,source_name:'학과',posted_on:'2026-11-2'+(i%10),changed_at:null});

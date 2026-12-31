@@ -29,7 +29,7 @@ export default defineConfig({
         id: './',
         name: APP_NAME,
         short_name: APP_NAME,
-        description: '성균관대 공지와 인턴 공고를 한곳에서 보고 새 소식과 마감 알림을 받아요',
+        description: '성균관대 본교와 학과의 공지, 장학 소식을 한곳에서 확인해요. 인턴·현장실습 공고와 동아리·학회 모집 글도 함께 보고, 저장한 공지의 마감이 다가오면 알림을 받아요.',
         lang: 'ko',
         start_url: './',
         scope: './',

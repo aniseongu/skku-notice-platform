@@ -2,9 +2,9 @@ import { escapeHtml, isNoticeId, injectMeta, searchDescription, type ShareNotice
 import { SOLID_BUTTON, NOTE_TEXT } from '../src/cls.ts';
 
 export const SITE_URL = 'https://skku-notice-platform.pages.dev';
-export const SITE_DESCRIPTION = '성균관대 공지와 인턴 공고를 한곳에서 보고 새 소식과 마감 알림을 받아요';
-export const SITE_TITLE = '성공 · 성균관대 공지와 인턴 알림';
-const SITE_ALT_NAMES = ['성균관대 공지 알림', '성대 공지 알림', 'SKKU 공지 알림'];
+export const SITE_DESCRIPTION = '성균관대 본교와 학과의 공지, 장학 소식을 한곳에서 확인해요. 인턴·현장실습 공고와 동아리·학회 모집 글도 함께 보고, 저장한 공지의 마감이 다가오면 알림을 받아요.';
+export const SITE_TITLE = '성균관대 공지 모아보기, 성공 · 학과 공지와 인턴 알림';
+const SITE_ALT_NAMES = ['성균관대 공지 알림', '성대 공지 알림', 'SKKU 공지 알림', '성균관대 공지 모아보기', '성대 공지 모아보기', 'SKKU Notice'];
 export interface PublicEnv { SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string }
 export interface CacheContext { request: Request; waitUntil?: (promise: Promise<unknown>) => void }
 
@@ -106,15 +106,18 @@ export function renderPublicContent(html: string, notice?: ShareNotice, id?: str
   // 검색 결과 제목: 첫 화면은 서비스 설명을, 공지는 끝에 사이트 이름을 붙인다(og:title은 공지 제목 그대로).
   const docTitle = notice ? `${escapeHtml(notice.title.length > 80 ? `${notice.title.slice(0, 79)}…` : notice.title)} · 성공` : SITE_TITLE;
   out = out.replace(/<title>[^<]*<\/title>/, () => `<title>${docTitle}</title>`);
-  const title = notice?.title ?? '성균관대 공지와 인턴 알림, 성공';
-  const text = notice?.body ?? (notice ? (notice.body_private ? '자세한 내용은 원문에서 확인해 주세요' : '') : SITE_DESCRIPTION);
+  const title = notice?.title ?? '성균관대 공지 모아보기, 성공';
+  const text = notice?.body ?? (notice?.body_private ? '자세한 내용은 원문에서 확인해 주세요' : '');
   const source = notice ? `<p class="${NOTE_TEXT}">${escapeHtml(notice.source_name)}${notice.posted_on ? ` · ${escapeHtml(notice.posted_on)}` : ''}</p>` : '';
   const dueMatch = notice?.deadline && /^(\d{4})-(\d{2})-(\d{2})/.exec(notice.deadline);
   const facts = notice ? [dueMatch ? `마감 ${Number(dueMatch[2])}월 ${Number(dueMatch[3])}일` : '', notice.category ?? ''].filter(Boolean) : [];
   const factLine = facts.length ? `<p class="${NOTE_TEXT}">${facts.map(escapeHtml).join(' · ')}</p>` : '';
   const link = notice?.url ? `<a class="${SOLID_BUTTON} inline-flex items-center justify-center no-underline" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener noreferrer">원문 보기</a>` : '';
+  const bodyClass = 'w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]';
+  const body = notice ? `<div class="${bodyClass}">${escapeHtml(text)}</div>` :
+    `<h2 class="m-0 text-[17px] leading-[24px]">학교와 학과의 새 소식</h2><p class="m-0 ${bodyClass}">성균관대 공지사항과 학과 공지, 장학 소식을 한곳에서 찾아볼 수 있어요. 인턴이나 현장실습을 찾거나 새로 들어갈 동아리나 학회를 알아볼 때도 함께 살펴보세요. 관심 있는 공지를 저장하면 마감 알림을 받을 수 있어요.</p>`;
   // PC 폭에서는 앱 CSS가 body 스크롤을 잠근다(desktop.css). 앱이 뜨기 전 서버 본문은 이 상자 안에서 스크롤한다.
-  const content = `<notice-app><div data-ssr class="min-[720px]:h-dvh min-[720px]:overflow-y-auto"><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}${factLine}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1><div class="w-full whitespace-pre-wrap text-[15px] leading-[26px] [overflow-wrap:anywhere]">${escapeHtml(text)}</div>${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main>${notice ? recentLinks(recent.filter(n => n.id !== id).slice(0, 5), '다른 최근 공지') : recentLinks(recent)}</div></notice-app>`;
+  const content = `<notice-app><div data-ssr class="min-[720px]:h-dvh min-[720px]:overflow-y-auto"><main class="mx-auto min-h-dvh max-w-[760px] px-[20px] py-[32px] text-ink"><article class="flex flex-col items-start gap-[16px]">${source}${factLine}<h1 class="m-0 w-full whitespace-normal text-[22px] leading-[32px] [overflow-wrap:anywhere]">${escapeHtml(title)}</h1>${body}${link}<noscript><p class="${NOTE_TEXT}">로그인과 알림 설정은 자바스크립트를 켜면 이용할 수 있어요</p></noscript></article></main>${notice ? recentLinks(recent.filter(n => n.id !== id).slice(0, 5), '다른 최근 공지') : recentLinks(recent)}</div></notice-app>`;
   out = out.replace('<div id="app"></div>', () => `<div id="app">${content}</div>`);
   return out;
 }
