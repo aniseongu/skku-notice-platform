@@ -641,3 +641,16 @@ def test_seoul_503_keeps_explicit_wait(clock, monkeypatch):
     school_rest.reset()
     clock[0] += 70 * 60
     assert school_rest.resting(url)
+
+
+def test_seoul_503_does_not_extend_unrelated_host_wait_to_entire_school(clock, monkeypatch):
+    monkeypatch.setenv("SKKU_SCHOOL_GATEWAY_ONLY", "1")
+    monkeypatch.setattr(school_rest.school_gateway, "enabled", lambda: True)
+    other = "https://other.skku.edu/list"
+    school_rest.note_status(other, 429, "5400")
+    for host in ("enc", "biotech", "english"):
+        school_rest.note_list_unavailable(f"https://{host}.skku.edu/list")
+    school_rest.reset()
+    clock[0] += 29 * 60
+    assert school_rest.resting(other)
+    assert not school_rest.resting("https://enc.skku.edu/list")

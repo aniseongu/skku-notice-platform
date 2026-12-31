@@ -107,7 +107,7 @@ def _rest(host: str, seconds: float, *, seoul_503: bool = False) -> float:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = _load(include_history=True)
             if seoul_503:
-                if RECENT_503 not in state and not any(_school_wide(key) for key in state):
+                if RECENT_503 not in state:
                     seconds = FIRST_503_SECONDS
                 state[RECENT_503] = time.time() + RECURRENCE_WINDOW
             state[host] = max(state.get(host, 0), time.time() + seconds)
