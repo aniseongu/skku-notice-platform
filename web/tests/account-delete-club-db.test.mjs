@@ -16,7 +16,7 @@ const asRole = async (db, role, fn) => { await db.exec(`set role ${role}`); try 
 
 async function build() {
   const db = new PGlite();
-  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create schema auth; create schema extensions; create table auth.users(id uuid primary key, email text);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create schema storage;

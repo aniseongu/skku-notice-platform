@@ -19,7 +19,7 @@ const asService = async (db, fn) => { await db.exec('set role service_role'); tr
 async function build() {
   const db = new PGlite();
   // Supabase의 storage 표와 기본 권한(행 접근은 RLS가 정한다).
-  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
+  await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create schema auth; create schema extensions; create table auth.users(id uuid primary key, email text);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create schema storage;

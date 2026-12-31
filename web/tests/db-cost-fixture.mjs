@@ -10,7 +10,7 @@ export const uid = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')
 export async function buildFixture() {
   const db = new PGlite();
   await db.exec(`
-    create role anon; create role authenticated; create role service_role bypassrls;
+    create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create role unprivileged;
     create schema auth; create schema extensions;
     create table auth.users(id uuid primary key);
