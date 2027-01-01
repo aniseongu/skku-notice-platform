@@ -14,6 +14,7 @@ from py_vapid import Vapid
 
 from skku_notice import aibootcamp, med, pharm, platform_push, startup
 from skku_notice.deadline import KST
+from skku_notice.formal import formal
 from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, WorkerRun
 
 
@@ -279,7 +280,7 @@ def compose_message(candidate: dict) -> tuple[str, str]:
             lines.append(deadline)
     else:
         if candidate.get("ai_reason"):
-            lines.append(candidate["ai_reason"])
+            lines.append(formal(candidate["ai_reason"]))
         words = candidate.get("matched_words")
         keyword = f"관심 키워드 {', '.join(words)}" if words else None
         if keyword:

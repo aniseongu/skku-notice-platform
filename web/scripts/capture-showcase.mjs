@@ -122,7 +122,7 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
   };
   const checkNotice = async (name) => {
     // 모의 응답이 빠지면 오류 안내가 그림에 그대로 찍힌다. 그런 그림은 만들지 않는다.
-    if (await page.getByText('못했어요').filter({ visible: true }).count()) throw new Error(`${kind}-${name}-${scheme}: 오류 안내가 화면에 떠 있어요`);
+    if (await page.getByText('못했습니다').filter({ visible: true }).count()) throw new Error(`${kind}-${name}-${scheme}: 오류 안내가 화면에 떠 있어요`);
   };
   const save = async (name) => {
     await page.mouse.move(0, 0);
@@ -188,7 +188,7 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
       if (!await page.locator('.save-button[aria-pressed="true"]:visible').count()) await page.locator('.save-button:visible').first().click();
       await page.locator('.save-button[aria-pressed="true"]:visible').first().waitFor();
       // 저장은 11일 전의 일이다. 방금 누른 안내는 사라진 뒤에 찍는다.
-      await page.locator('.toast').filter({ hasText: '저장했어요', visible: true }).waitFor({ state: 'hidden' });
+      await page.locator('.toast').filter({ hasText: '저장했습니다', visible: true }).waitFor({ state: 'hidden' });
       await foldKeywords();
       await save('later');
     } else {

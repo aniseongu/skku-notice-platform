@@ -134,7 +134,7 @@ def test_message_puts_the_notice_title_first_and_never_says_only_new_notice():
 
 def test_new_notice_message_puts_the_ai_reason_first():
     base = {"notice_id": "school/1", "title": "장학 안내", "source_name": "소프트웨어학과 공지"}
-    full = {**base, "ai_reason": "SW 개발 직무라 졸업요건에 맞습니다", "matched_words": ["인턴"],
+    full = {**base, "ai_reason": "SW 개발 직무라 졸업요건에 맞아요", "matched_words": ["인턴"],
             "deadline": "2026-11-09T14:59:00+00:00"}
     assert worker.compose_message(full)[1] == (
         "SW 개발 직무라 졸업요건에 맞습니다\n관심 키워드 인턴, 11월 9일(월) 마감입니다"
@@ -144,7 +144,7 @@ def test_new_notice_message_puts_the_ai_reason_first():
         "SW 개발 직무라 졸업요건에 맞습니다\n11월 9일(월) 마감입니다"
     )
     # 관련 없음·확인 필요 이유도 그대로 첫 줄에 간다. AI 문구가 없으면 키워드·마감 줄부터.
-    reason_only = worker.compose_message({**base, "ai_reason": "기계 설비 업무입니다"})
+    reason_only = worker.compose_message({**base, "ai_reason": "기계 설비 업무예요"})
     assert reason_only[1] == "기계 설비 업무입니다"
     assert worker.compose_message({**base, "ai_reason": None, "matched_words": ["인턴"]})[1] == (
         "관심 키워드 인턴"
@@ -182,7 +182,7 @@ def test_external_posting_message_carries_the_judgment_reason_before_the_deadlin
         "notice_id": "linkareer-intern/1",
         "title": "[회사] 백엔드 인턴",
         "source_name": "링커리어",
-        "ai_reason": "서버 개발 직무입니다",
+        "ai_reason": "서버 개발 직무예요",
         "deadline": "2026-11-09T14:59:00+00:00",
     }
     assert worker.compose_message(candidate) == (
@@ -343,7 +343,8 @@ def test_canvas_push_passes_the_device_recipient(monkeypatch):
 def test_required_message_names_missing_items():
     title = "필요한 정보를 채워 주세요"
     assert worker.required_message(["학교 정보", "인턴십"])[0] == title
-    assert worker.required_message(["학교 정보", "인턴십"])[1] == "앱을 열고 학교 정보, 인턴십만 고르면 됩니다"
+    body = worker.required_message(["학교 정보", "인턴십"])[1]
+    assert body == "앱을 열고 학교 정보, 인턴십만 고르면 됩니다"
 
 
 def test_required_batch_sends_to_every_device_marks_once_and_removes_expired(monkeypatch):

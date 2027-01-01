@@ -1,20 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { formal } from '../src/formal.ts';
 
-test('저장된 해요체 글을 합니다체로 바꾼다', () => {
-  for (const [from, to] of [
-    ['소프트웨어학과 학생이 지원할 수 있어요', '소프트웨어학과 학생이 지원할 수 있습니다'],
-    ['개발 인턴이에요. 3학년부터 지원해요', '개발 인턴입니다. 3학년부터 지원합니다'],
-    ['모집 공고예요', '모집 공고입니다'], ['대상이 아니에요', '대상이 아닙니다'], ['조건이 달라요', '조건이 다릅니다'],
-    ['학교가 멀어요', '학교가 멉니다'], ['확인이 어려워요', '확인이 어렵습니다'], ['여러 주제를 다뤄요', '여러 주제를 다룹니다'],
-    ['화면에 보여요', '화면에 보입니다'], ['이력서를 내면 돼요', '이력서를 내면 됩니다'], ['알림을 켜요', '알림을 켭니다'],
-    ['하나를 골라요', '하나를 고릅니다'], ['단추를 눌러요', '단추를 누릅니다'], ['글을 써요', '글을 씁니다'], ['알림을 배워요', '알림을 배웁니다'],
-    ['가입하지 않았어요(다시 시도)', '가입하지 않았습니다(다시 시도)'],
-  ]) assert.equal(formal(from), to);
-});
-
-test('물음, 요청, 이름씨와 이미 합니다체인 글은 그대로 둔다', () => {
-  for (const text of ['복수전공이 있나요?', '지울까요?', '다시 시도해 주세요', '기한을 확인하세요', '확인 필요', '주요 업무', '자격 요건 개요', '지원할 수 있습니다', '제출 서류: 이력서', ''])
-    assert.equal(formal(text), text);
-});
+// 서버 알림(src/skku_notice/formal.py)도 같은 사례로 시험한다.
+const cases = JSON.parse(readFileSync(new URL('../../tests/fixtures/formal-cases.json', import.meta.url)));
+test('저장된 해요체 글을 합니다체로 바꾼다', () => { for (const [from, to] of cases.change) assert.equal(formal(from), to); });
+test('물음·요청·이름씨·따옴표 안·뜻이 둘인 말은 그대로 둔다', () => { for (const text of cases.keep) assert.equal(formal(text), text); });

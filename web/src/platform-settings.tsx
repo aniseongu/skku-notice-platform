@@ -785,7 +785,7 @@ function BoardOrderList({ order, editing, onToggle, busy = false }: { order: Set
       {order.boards.map((board) => <BoardRow key={board.id} board={board} editing={editing} onToggle={onToggle} busy={busy} reorder={state} />)}
     </ul>)}
     {/* 아래에는 문제가 생겼을 때만 적는다. 바로 저장되며 성공은 따로 알리지 않는다. */}
-    {editing && order.status === 'failed' ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0 mt-[8px]" role="alert">저장하지 못했습니다. 다시 옮기면 또 저장합니다</p> : null}
+    {editing && order.status === 'failed' ? <p className="field-note error text-[14px] leading-[20px] text-danger m-0 mt-[8px]" role="alert">저장하지 못했습니다. 다시 옮기면 저장을 재시도합니다</p> : null}
   </div>;
 }
 
@@ -989,7 +989,7 @@ function Profile({ model }: { model: SettingsModel }) {
       </> : null}
       <Setting name="3품 인턴십">
         <SegmentedChoice label="3품 인턴십" value={threePAnswer(profile)} disabled={!ready}
-          options={[['done', '완료'], ['todo', '미완료'], ['no', '선택 안 함']] as const}
+          options={[['done', '완료'], ['todo', '미완료'], ['no', '계획 없음']] as const}
           onPick={(value) => save(threePFields(value as ThreePAnswer))} /></Setting>
       {isSoftwareOriginal(profile) ? <>
         <Setting name="솦 인턴십">

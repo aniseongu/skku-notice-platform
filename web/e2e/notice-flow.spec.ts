@@ -262,7 +262,7 @@ test('notification settings show each device state and call the right actions', 
   const screen = page.locator('platform-settings-screen');
   await expect(screen.getByText('로그인하면 이 기기로 알림을 받을 수 있습니다')).toBeVisible();
   await withApp(page, { authUserId: 'account-a', pushStatus: 'off', subscriptions: [], enablePush: 'fn:enable', disablePush: 'fn:disable' });
-  await expect(screen.getByText('꺼짐', { exact: false }).first()).toContainText('꺼짐');
+  await expect(screen.getByRole('switch', { name: /이 기기 알림/ })).toHaveAccessibleName(/꺼짐/);
   const sw = screen.getByRole('switch', { name: /이 기기 알림/ });
   await sw.click();
   expect(await calls(page)).toEqual([['enable']]);
@@ -1411,7 +1411,7 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByText(/^마지막 반영 /)).toBeVisible();
   await expect(screen.getByRole('button', { name: '다시 연결하기' })).toHaveCount(0);
   // 멈췄으면 이유와 다음 행동(다시 연결)을 보여 준다.
-  await withApp(page, { calendarAuto: { active: false, error: '구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요.', lastRunAt: null } });
+  await withApp(page, { calendarAuto: { active: false, error: '구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요.', lastRunAt: null } });
   await expect(screen.getByText('구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요.')).toBeVisible();
   await expect(screen.getByText('연결됨', { exact: true })).toHaveCount(0);
   await withApp(page, { calendarAuto: { active: true, error: null, lastRunAt: null }, connectCalendar: 'fn:connect', syncCalendarNow: 'fn:sync', disconnectCalendar: 'fn:disconnect' });
@@ -1999,7 +1999,7 @@ test('software original major is asked for the admission year and the internship
   await expect(dialog.getByText('3품 인턴십을 골라 주세요')).toBeVisible();
   await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '미완료' }).click();
   await expect(dialog.getByText('3품 인턴십을 골라 주세요')).toBeVisible();
-  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '선택 안 함' }).click();
+  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '계획 없음' }).click();
   await expect(dialog.getByRole('button', { name: '다음' })).toBeEnabled();
   await dialog.getByRole('button', { name: '다음' }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
@@ -2017,7 +2017,7 @@ test('software original major is asked for the admission year and the internship
     app.aiPrefs = { aiEnabled: false };   // 판정을 기다리는 공지는 목록에서 빠지므로 이 시험은 AI를 꺼 둔다
     app.profile = { ...(app.profile as object), programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }], deptInternshipDone: false, university3pInternshipDone: false, university3pInternshipSelected: true };
     app.showsGraduation = () => true;
-    app.graduationFor = () => ({ state: 'ready', aiStatus: 'no_key', department: track('NEEDS_REVIEW', '학과 확인 필요', '담당 업무가 SW와 맞는지 확인하지 못했습니다', 'unknown'), university3p: track('NOT_ELIGIBLE', '3품 기준에 못 미칩니다', '최대 240시간이라 280시간에 못 미칩니다', 'fail'), facts: { organizationName: null, workMode: 'unknown', startDate: null, endDate: null, hours: null, taskCategory: 'unknown', missing: ['담당 업무'] } });
+    app.graduationFor = () => ({ state: 'ready', aiStatus: 'no_key', department: track('NEEDS_REVIEW', '학과 확인 필요', '담당 업무가 SW와 맞는지 확인하지 못했어요', 'unknown'), university3p: track('NOT_ELIGIBLE', '3품 기준에 못 미칩니다', '최대 240시간이라 280시간에 못 미칩니다', 'fail'), facts: { organizationName: null, workMode: 'unknown', startDate: null, endDate: null, hours: null, taskCategory: 'unknown', missing: ['담당 업무'] } });
     app.requestUpdate();
   });
   await page.locator('notice-rows-screen a.row').nth(1).click();

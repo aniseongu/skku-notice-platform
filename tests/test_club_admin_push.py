@@ -60,8 +60,8 @@ def test_grouped_push_has_names_and_categories_only(monkeypatch):
 
 
 def test_titles_for_one_post(monkeypatch):
-    assert push.compose_club_admin([post(kind="official")])[0] == "새 모집 글이 올라왔어요"
-    assert push.compose_club_admin([post(flagged=True)])[0] == "확인할 모집 글이 있어요"
+    assert push.compose_club_admin([post(kind="official")])[0] == "새 모집 글이 올라왔습니다"
+    assert push.compose_club_admin([post(flagged=True)])[0] == "확인할 모집 글이 있습니다"
     assert push.compose_club_admin([post(n) for n in range(5)])[1].endswith(" 외 2건")
 
 
@@ -90,8 +90,8 @@ def test_nothing_to_do_reads_once(monkeypatch):
 
 
 def test_titles_follow_what_the_admin_has_to_do():
-    assert push.compose_club_admin([post(kind="edit")])[0] == "확인할 수정이 있어요"
-    assert push.compose_club_admin([post(kind="official")])[0] == "새 모집 글이 올라왔어요"
+    assert push.compose_club_admin([post(kind="edit")])[0] == "확인할 수정이 있습니다"
+    assert push.compose_club_admin([post(kind="official")])[0] == "새 모집 글이 올라왔습니다"
     assert push.compose_club_admin([post(kind="edit"), post(2)])[0] == "확인할 모집 글 2건"
 
 
@@ -120,6 +120,6 @@ def test_owner_hears_approval_and_rejection(monkeypatch):
     counts = push.run_club_owner_batch(Owners(), "private", "mailto:a@b.co", APP)
     assert counts["sent"] == 2 and marked == [("a", "sent"), ("r", "sent")]
     assert [(m["title"], m["url"]) for m in sent] == [
-        ("모집 글이 올라갔어요", APP + "?notice=club-campus%2F7"),
-        ("모집 글을 돌려보냈어요", APP + "?view=settings&section=club"),
+        ("모집 글이 올라갔습니다", APP + "?notice=club-campus%2F7"),
+        ("모집 글을 돌려보냈습니다", APP + "?view=settings&section=club"),
     ]

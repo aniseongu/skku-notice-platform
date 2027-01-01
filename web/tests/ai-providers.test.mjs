@@ -28,7 +28,7 @@ test('a malformed key is refused before any request and the label states code-ba
   assert.equal(looksLikeAiKey('bad key'), false);
   await assert.rejects(registerAiKey({ functions: { invoke: () => { throw new Error('must not call'); } } }, 'groq', 'bad key'), /붙여 넣어/);
   assert.match(aiModeLabel(0, DEFAULT_AI_PREFERENCES), /기본 방식/);
-  assert.match(aiModeLabel(3, DEFAULT_AI_PREFERENCES), /알아서/);
+  assert.match(aiModeLabel(3, DEFAULT_AI_PREFERENCES), /자동 선택/);
   assert.match(aiModeLabel(2, { ...DEFAULT_AI_PREFERENCES, aiEnabled: false }), /꺼짐/);
   for (const g of Object.values(PROVIDER_GUIDE)) assert.match(g.url, /^https:\/\//);
 });

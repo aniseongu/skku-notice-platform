@@ -24,7 +24,7 @@ const SCENES: { name: string; lines: [string, string] }[] = [
 const TITLE = '겨울방학 소프트웨어 인턴 모집 안내';
 
 type Theme = 'auto' | 'light' | 'dark';
-const shot = (name: string, scheme: 'light' | 'dark') => `showcase/${name}-${scheme}.webp?v=17`;
+const shot = (name: string, scheme: 'light' | 'dark') => `showcase/${name}-${scheme}.webp?v=18`;
 
 /** 앱에서 고른 테마를 따른다. 자동이면 브라우저가 기기 설정에 맞는 한 장만 받는다. */
 function Shot({ name, theme, width, height }: { name: string; theme: Theme; width: number; height: number }) {

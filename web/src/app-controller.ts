@@ -3638,7 +3638,7 @@ export class AppController extends Reactive {
           this.recordSetting(userId, epoch, 'keywords', words);
         }
       } catch {
-        if (epoch === this.subscriptionsEpoch) this.keywordNote = '저장하지 못했습니다. 다시 바꾸면 또 저장합니다';
+        if (epoch === this.subscriptionsEpoch) this.keywordNote = '저장하지 못했습니다. 다시 바꾸면 저장을 재시도합니다';
       }
     });
   }

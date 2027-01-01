@@ -56,7 +56,10 @@ class FakeStore:
         self.removed.append((subscription_id, user_id))
 
 
-@pytest.mark.parametrize("count,body", [(1, "내 팀원 모집에 새 신청이 왔어요"), (3, "새 신청 3개가 왔어요")])
+@pytest.mark.parametrize("count,body", [
+    (1, "내 팀원 모집에 새 신청이 왔습니다"),
+    (3, "새 신청 3개가 왔습니다"),
+])
 def test_compose(count, body):
     assert worker.compose_team_activity(claimed(count=count)) == ("공지 제목", body)
 
@@ -108,12 +111,12 @@ def test_batch_claims_before_send_uses_latest_count_and_handles_delivery_outcome
                             ("claim-bad-post", "failed"), ("claim-bad-count", "failed")]
     assert store.removed == [("expired_404", "team-owner"), ("expired_410", "team-owner")]
     assert payloads[0] == {
-        "title": "공지 제목", "body": "새 신청 2개가 왔어요",
+        "title": "공지 제목", "body": "새 신청 2개가 왔습니다",
         "url": "https://skku-notice-platform.pages.dev/?notice=school%2F1&focus=team",
         "tag": f"team:{POST}", "silent": False,
         "to": hashlib.sha256(b"skku-inbox:team-owner").hexdigest()[:16],
     }
-    assert payloads[1]["body"] == "내 팀원 모집에 새 신청이 왔어요"
+    assert payloads[1]["body"] == "내 팀원 모집에 새 신청이 왔습니다"
     for payload in payloads:
         wire = json.dumps(payload)
         assert "private application" not in wire and "team-owner" not in wire
@@ -208,7 +211,7 @@ def test_main_runs_team_batch_and_reports_failures_without_exposing_details(monk
 
 
 @pytest.mark.parametrize("kind,body", [
-    ("approved", "신청이 승인됐어요"), ("rejected", "신청 결과가 나왔어요"),
+    ("approved", "신청이 승인됐습니다"), ("rejected", "신청 결과가 나왔습니다"),
 ])
 def test_decision_payloads(monkeypatch, kind, body):
     row = {**claimed(), "event_kind": kind, "user_id": "applicant"}

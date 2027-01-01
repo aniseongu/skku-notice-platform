@@ -110,8 +110,8 @@ test('신3품 인턴십 답은 채움·선택 여부로 오간다', () => {
 });
 
 test('이유는 이름 표기와 규정 설명을 떼고 첫 문장만 남긴다', () => {
-  assert.equal(shortReason('학과 졸업 인턴십: 공고에서 확인되지 않은 조건이 있습니다'), '공고에서 확인되지 않은 조건이 있습니다');
-  assert.equal(shortReason('기관 종류를 확인하지 못했습니다. 기타 기관은 수행 전에 졸업평가위원회 심의가 필요합니다'), '기관 종류를 확인하지 못했습니다');
+  assert.equal(shortReason('학과 졸업 인턴십: 공고에서 확인되지 않은 조건이 있어요'), '공고에서 확인되지 않은 조건이 있습니다');
+  assert.equal(shortReason('기관 종류를 확인하지 못했어요. 기타 기관은 수행 전에 졸업평가위원회 심의가 필요해요'), '기관 종류를 확인하지 못했습니다');
   assert.equal(shortReason('근무 시간을 공고에서 확인하지 못했습니다'), '근무 시간을 공고에서 확인하지 못했습니다');
   const track = { status: 'NEEDS_REVIEW', label: '확인 필요', checks: [{ ruleId: 'a', result: 'unknown', note: '기관 종류를 확인하지 못했습니다. 기타 기관은 심의가 필요합니다' }], unknowns: [], afterCompletion: [], notes: [] };
   assert.equal(reasonOf(track), '기관 종류를 확인하지 못했습니다');

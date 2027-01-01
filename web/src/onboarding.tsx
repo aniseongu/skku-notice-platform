@@ -25,7 +25,7 @@ const STEP_LABELS = ['주전공', '복수전공', '학교 정보', '인턴십', 
 const YEARS = [1, 2, 3, 4, 5].map((year) => ({ value: year, label: year === 5 ? '5학년~' : `${year}학년` }));
 const STATUS = ENROLLMENT.map((value) => ({ value, label: value }));
 const ADMISSION = [...ADMISSION_YEARS, OLD_ADMISSION_YEAR].map((value) => ({ value, label: value === OLD_ADMISSION_YEAR ? '2016 이전' : `${value}` }));
-const THREE_P = [{ value: 'done', label: '완료' }, { value: 'todo', label: '미완료' }, { value: 'no', label: '선택 안 함' }];
+const THREE_P = [{ value: 'done', label: '완료' }, { value: 'todo', label: '미완료' }, { value: 'no', label: '계획 없음' }];
 const DEPT_DONE = [{ value: 'yes', label: '완료' }, { value: 'no', label: '미완료' }];
 const SERVICE = MILITARY.map((value) => ({ value, label: value }));
 
