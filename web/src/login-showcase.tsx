@@ -2,9 +2,11 @@
 // 기기 틀 참고(MIT): Magic UI iphone.tsx(https://github.com/magicuidesign/magicui)의 이어지는 둥근 모서리와 금속 테두리,
 // devices.css(https://github.com/picturepan2/devices.css)의 MacBook 뚜껑·하판 비율. 애플 로고·제품 이름·글꼴·배경화면은 쓰지 않는다.
 // 금속 색과 명암(그라데이션)은 토큰에 없어 아래 상수로 모았고 기기 틀 안에서만 쓴다(사용자 요청에 따른 예외).
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { APP_NAME } from './brand';
+import { SPOTS } from './showcase-spots';
+import { LOOP, SCENE_AT, playShowcase } from './showcase-motion';
 
 const METAL = {
   rim: ['#d9d6cf', '#8f8b83', '#f1eee8', '#aaa69e', '#918d85', '#b0aca4', '#e8e5de', '#807c75', '#bcb8b0'],
@@ -14,20 +16,6 @@ const METAL = {
   lights: ['#ff5f57', '#febc2e', '#28c840'],
 };
 
-const SCENE_MS = [4000, 5600, 4500];
-/** 장면 안의 손동작 시각. 목록: 주인공 줄 누름. 상세: 저장 단추 누름, 저장됨(PC에서만 보인다. 휴대폰은 저장 단추가 보이는 칸 아래에 있다). */
-const BEATS = [[3400], [3400, 3800], []];
-// 그림 속 주인공 줄과 저장 단추의 자리(그림 크기에 대한 %). 다시 찍으면 capture-showcase.mjs가 출력하는 ROW·SAVE 값으로 맞춘다.
-type Rect = { left: string; top: string; width: string; height: string };
-const PHONE_ROW = { left: '0.00%', top: '35.47%', width: '100.00%', height: '13.27%' };
-/** 상세의 판단 이유 줄. 맞춤 확인 장면에서 눈이 갈 곳을 옅게 짚는다. */
-const PHONE_REASON = { left: '3.04%', top: '19.67%', width: '93.91%', height: '3.53%' };
-/** 알림이 오는 날(마감 3일 전)의 마감 줄. 알림과 뒤 화면의 남은 날이 어긋나지 않게 덮는다. */
-const PC_ROW = { left: '21.02%', top: '22.51%', width: '78.98%', height: '10.93%' };
-const PC_REASON = { left: '68.21%', top: '23.77%', width: '29.67%', height: '4.08%' };
-const PC_SAVE = { left: '79.13%', top: '2.17%', width: '3.05%', height: '5.79%' };
-const PHONE_DDAY = { left: '4.44%', top: '23.74%', width: '91.11%', height: '2.93%' };
-
 const SCENES: { name: string; lines: [string, string] }[] = [
   { name: '모아보기', lines: ['학과·장학·동아리', '공지를 한곳에서 봐요'] },
   { name: '맞춤 확인', lines: ['내 학과·학년에 맞는지', 'AI가 이유와 함께 알려 줘요'] },
@@ -36,7 +24,7 @@ const SCENES: { name: string; lines: [string, string] }[] = [
 const TITLE = '겨울방학 소프트웨어 인턴 모집 안내';
 
 type Theme = 'auto' | 'light' | 'dark';
-const shot = (name: string, scheme: 'light' | 'dark') => `showcase/${name}-${scheme}.webp?v=16`;
+const shot = (name: string, scheme: 'light' | 'dark') => `showcase/${name}-${scheme}.webp?v=17`;
 
 /** 앱에서 고른 테마를 따른다. 자동이면 브라우저가 기기 설정에 맞는 한 장만 받는다. */
 function Shot({ name, theme, width, height }: { name: string; theme: Theme; width: number; height: number }) {
@@ -44,9 +32,43 @@ function Shot({ name, theme, width, height }: { name: string; theme: Theme; widt
   return theme === 'auto' ? <picture><source media="(prefers-color-scheme: dark)" srcSet={shot(name, 'dark')} />{image}</picture> : image;
 }
 
+type Rect = readonly [left: number, top: number, width: number, height: number];
+const at = ([left, top, width, height]: Rect) => ({ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
+
+/** 그림에서 네모 하나만 오려 제자리에 둔다. */
+function Slice({ of: [left, top, width, height], children, ...rest }: { of: Rect; children: ReactNode; 'data-m'?: string; className?: string }) {
+  return <div {...rest} className={`absolute overflow-clip ${rest.className ?? ''}`} style={at([left, top, width, height])}>
+    <div className="absolute" style={{ left: `${-left / width * 100}%`, top: `${-top / height * 100}%`, width: `${10000 / width}%`, height: `${10000 / height}%` }}>{children}</div>
+  </div>;
+}
+
+/** 공지 목록: 줄마다 조각을 내어 하나씩 들어오고, 묶음째 내려간다. */
+function Rows({ kind, theme, width, height }: { kind: 'phone' | 'pc'; theme: Theme; width: number; height: number }) {
+  const cuts = [0, ...SPOTS[kind].cuts];
+  return <div data-m={kind === 'pc' ? 'scroll' : undefined} className="absolute bg-surface" style={at(SPOTS[kind].rows)}>
+    {cuts.slice(1).map((end, i) => <Slice key={end} data-m={`row-${i}`} of={[0, cuts[i], 100, end - cuts[i]]}><Shot name={`${kind}-rows`} theme={theme} width={width} height={height} /></Slice>)}
+  </div>;
+}
+
+/** 글자를 덮고 있다가 왼쪽부터 걷히는 판. 이유와 요약이 쓰이는 것처럼 보인다. */
+const Cover = ({ name, spot: [left, top, width, height], className }: { name: string; spot: Rect; className: string }) =>
+  <span data-m={name} className={`absolute origin-right [transform:scaleX(0)] ${className}`} style={at([left - 0.3, top - 0.4, width + 1, height + 0.8])} />;
+
+/** 상세 위에 얹는 것: 이유·요약이 쓰이고, 이유 줄을 짚고, 저장 단추가 눌려 바뀐다. */
+function DetailMarks({ kind, theme, paper }: { kind: 'phone' | 'pc'; theme: Theme; paper: string }) {
+  const { reason, summary, save } = SPOTS[kind];
+  return <>
+    <Cover name="reason" spot={reason} className={paper} />
+    {summary.map((line, i) => <Cover key={line[1]} name={`summary-${i}`} spot={line} className={paper} />)}
+    <span data-m="mark" className="showcase-reason absolute origin-left rounded-sm bg-accent opacity-0" style={at([reason[0] - 0.8, reason[1] - 0.8, reason[2] + 1.6, reason[3] + 1.6])} />
+    <span data-m="ring" className="absolute rounded-pill border-2 border-accent opacity-0" style={at(save)} />
+    <span data-m="saved" className="showcase-saved absolute opacity-0" style={at(save)}><Shot name={`${kind}-save`} theme={theme} width={88} height={88} /></span>
+  </>;
+}
+
 /** 저장한 공지의 마감 알림. 왼쪽 설치 아이콘, 문구는 실제 푸시(push_collection.py compose_message의 days_before)와 같다. 3일 전과 하루 전, 오전에 간다. */
-function Push({ on, className }: { on: boolean; className: string }) {
-  return <div className={`showcase-push absolute flex items-start gap-[0.7em] rounded-[1.2em] border border-line bg-surface px-[0.8em] py-[0.7em] leading-[1.4] [box-shadow:var(--shadow-pop)] [transition:translate_250ms_cubic-bezier(0.32,0.72,0,1),opacity_250ms_ease-out] motion-reduce:translate-y-0 motion-reduce:[transition:opacity_250ms_ease-out] ${on ? 'translate-y-0 opacity-100 delay-300' : '-translate-y-[130%] opacity-0'} ${className}`}>
+function Push({ className }: { className: string }) {
+  return <div data-m="push" className={`showcase-push absolute flex items-start gap-[0.7em] rounded-[1.2em] border border-line bg-surface px-[0.8em] py-[0.7em] leading-[1.4] opacity-0 [box-shadow:var(--shadow-pop)] ${className}`}>
     <img src="icon-192.png" alt="" width="192" height="192" className="size-[2.9em] flex-none rounded-[0.65em] border border-line" />
     <div className="min-w-0 flex-1">
       <p className="m-0 flex items-start gap-[0.5em] font-bold text-ink break-keep"><span className="min-w-0 flex-1">{TITLE}</span><span className="flex-none text-[0.85em] font-normal text-ink-2">지금</span></p>
@@ -56,27 +78,10 @@ function Push({ on, className }: { on: boolean; className: string }) {
   </div>;
 }
 
-const Reason = ({ on, at }: { on: boolean; at: Rect }) =>
-  <span className={`showcase-reason absolute rounded-sm bg-accent [transition:opacity_250ms_ease-out] ${on ? 'opacity-15 delay-300' : 'opacity-0'}`} style={at} />;
-
-const Press = ({ on, at, className = 'showcase-pick' }: { on: boolean; at: Rect; className?: string }) =>
-  <span className={`${className} absolute bg-ink [transition:opacity_150ms_ease-out] ${on ? 'opacity-10' : 'opacity-0'}`} style={at} />;
-
-/** 상세의 저장(책갈피) 단추: 눌림 표시 뒤 저장된 모양의 조각 그림이 덮인다. */
-function Save({ name, theme, at, beat, saved }: { name: string; theme: Theme; at: Rect; beat: number; saved: boolean }) {
-  return <>
-    <span className={`showcase-saved absolute [transition:opacity_150ms_ease-out] ${saved ? 'opacity-100' : 'opacity-0'}`} style={at}><Shot name={name} theme={theme} width={88} height={88} /></span>
-    <Press on={beat === 1} at={at} className="showcase-save-press rounded-[20%]" />
-  </>;
-}
-
-const Dday = ({ name, theme, at, on }: { name: string; theme: Theme; at: Rect; on: boolean }) =>
-  <span className={`showcase-dday absolute [transition:opacity_150ms_ease-out] ${on ? 'opacity-100' : 'opacity-0'}`} style={at}><Shot name={name} theme={theme} width={603} height={36} /></span>;
-
 /** 지금 장면이 얼마나 지났는지 차오르는 선. 누르는 것이 아니다. 멈추면 그 자리에 선다. */
-const Bar = ({ on, ms, running, className = '' }: { on: boolean; ms: number; running: boolean; className?: string }) =>
+const Bar = ({ index, className = '' }: { index: number; className?: string }) =>
   <span aria-hidden="true" className={`showcase-bar block h-[3px] overflow-hidden rounded-pill bg-line ${className}`}>
-    {on ? <span className="block size-full origin-left rounded-pill bg-accent [animation:showcase-fill_linear_both]" style={{ animationDuration: `${ms}ms`, animationPlayState: running ? 'running' : 'paused' }} /> : null}
+    <span data-m={`bar-${index}`} className="block size-full origin-left rounded-pill [transform:scaleX(0)] bg-accent" />
   </span>;
 
 /** 이어지는 곡률(continuous corner)의 둥근 사각형. Magic UI iphone.tsx의 식이다. */
@@ -104,26 +109,30 @@ const RIM_PATH = roundedRect(2.5, 1.5, 431, 901, 76) + roundedRect(11, 10, 414, 
 const BEZEL_PATH = roundedRect(7, 6, 422, 892, 71.5);
 
 /** 휴대폰 화면(402×874): 상태 표시줄 54, 앱 800, 홈 막대 20. */
-type Story = { scene: number; beat: number; theme: Theme };
-
-function Phone({ scene, beat, theme, className, pushText = 'text-[length:max(9px,3.6cqw)]' }: Story & { className: string; pushText?: string }) {
+function Phone({ theme, className }: { theme: Theme; className: string }) {
   const id = useId();
-  const detail = scene > 0;
-  // 상세는 옆에서 밀려 들어오고, 처음으로 돌아갈 때는 옅어지기만 한다(자리는 그 뒤에 옮긴다).
-  const layer = `absolute inset-0 motion-reduce:translate-x-0 motion-reduce:[transition:opacity_250ms_ease-out] ${detail ? '[transition:translate_250ms_cubic-bezier(0.32,0.72,0,1),opacity_250ms_ease-out]' : '[transition:opacity_250ms_ease-out,translate_0s_250ms]'}`;
   const app = 'absolute inset-x-0 top-[6.18%] h-[91.53%]';
-  return <div className={`showcase-phone aspect-[436/904] ${className}`}>
+  return <div data-m="camera" className={`showcase-phone aspect-[436/904] origin-top ${className}`}>
     <div className="absolute top-[1.66%] left-[3.9%] h-[96.68%] w-[92.2%] overflow-hidden rounded-[15.4%/7.1%] bg-surface [container-type:inline-size]">
-      <div className={`absolute inset-0 bg-bg motion-reduce:translate-x-0 motion-reduce:[transition:none] ${detail ? '-translate-x-1/4 [transition:translate_250ms_cubic-bezier(0.32,0.72,0,1)]' : 'translate-x-0'}`}>
-        <div className="absolute inset-x-0 bottom-0 h-[8%] bg-surface" />
-        <div className={app}><Shot name="phone-list" theme={theme} width={603} height={1200} /><Press on={scene === 0 && beat === 1} at={PHONE_ROW} /></div>
+      <div data-m="under" className="absolute inset-0 bg-bg">
+        <div className={app}>
+          <div data-m="scroll" className="absolute inset-0">
+            <Shot name="phone-list" theme={theme} width={603} height={1200} />
+            <Rows kind="phone" theme={theme} width={603} height={1569} />
+            <span data-m="press" className="absolute bg-ink opacity-0" style={at(SPOTS.phone.hero)} />
+          </div>
+        </div>
+        <div className="absolute inset-x-0 top-0 h-[6.18%] bg-bg" />
       </div>
-      <div className={`${layer} bg-surface ${detail ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'}`}>
+      <div data-m="detail" className="showcase-detail absolute inset-0 bg-surface opacity-0">
         <div className={app}>
           <Shot name="phone-detail" theme={theme} width={603} height={1200} />
-          <Dday name="phone-dday" theme={theme} at={PHONE_DDAY} on={scene === 2} />
-          <Reason on={scene === 1} at={PHONE_REASON} />
+          <span data-m="later" className="showcase-dday absolute opacity-0" style={at(SPOTS.phone.dday)}><Shot name="phone-dday" theme={theme} width={603} height={36} /></span>
+          <DetailMarks kind="phone" theme={theme} paper="bg-bg" />
         </div>
+      </div>
+      <div className={app}>
+        <div data-m="cursor" className="absolute inset-0 opacity-0"><span data-m="tap" className="absolute -mt-[6.5cqw] -ml-[6.5cqw] block size-[13cqw] rounded-pill border-2 border-surface bg-ink/35 [box-shadow:var(--shadow-pop)]" /></div>
       </div>
       <svg className="absolute top-0 left-0 block w-full text-ink" viewBox="0 0 402 54" fill="currentColor">
         <text x="70" y="36" textAnchor="middle" fontSize="17" fontWeight="600">9:41</text>
@@ -134,7 +143,7 @@ function Phone({ scene, beat, theme, className, pushText = 'text-[length:max(9px
         <path d="M371.500 27.500v4.500q2-.6 2-2.25t-2-2.25z" opacity=".4" />
       </svg>
       <span className="absolute bottom-[0.8%] left-1/2 h-[0.6%] w-[35%] -translate-x-1/2 rounded-pill bg-ink" />
-      <Push on={scene === 2} className={`inset-x-[2.5%] top-[7.9%] ${pushText}`} />
+      <Push className="inset-x-[2.5%] top-[7.9%] text-[length:max(9px,3.6cqw)]" />
     </div>
     <svg className="absolute inset-0 block size-full" viewBox="0 0 436 904" fill="none">
       <defs>
@@ -155,79 +164,94 @@ function Phone({ scene, beat, theme, className, pushText = 'text-[length:max(9px
 }
 
 /** 노트북의 화면 부분만(받침대는 그리지 않는다, 사용자 요청). 1180×658: 브라우저 막대 36, 앱 622. */
-function Laptop({ scene, beat, theme, className }: Story & { className: string }) {
+function Laptop({ theme, className }: { theme: Theme; className: string }) {
   return <div className={`showcase-laptop [container-type:inline-size] ${className}`}>
     <div className="rounded-[2cqw] border p-[0.9cqw]" style={{ background: METAL.lid, borderColor: METAL.lidEdge }}>
       <div className="relative aspect-[1180/658] overflow-hidden rounded-[1.1cqw] bg-surface [container-type:inline-size]">
+        <div className="absolute inset-x-0 bottom-0 h-[94.53%] overflow-clip">
+          <div data-m="camera" className="showcase-camera absolute inset-0 origin-top-left">
+            <Shot name="pc-list" theme={theme} width={1600} height={843} />
+            {/* 목록은 머리 아래에서만 움직인다. */}
+            <div className="absolute inset-x-0 bottom-0 overflow-clip" style={{ top: `${SPOTS.pc.rows[1]}%` }}>
+              <div className="absolute inset-x-0 bottom-0" style={{ height: `${10000 / (100 - SPOTS.pc.rows[1])}%` }}>
+                <Rows kind="pc" theme={theme} width={1264} height={1014} />
+                <span data-m="press" className="absolute bg-ink opacity-0" style={at(SPOTS.pc.hero)} />
+              </div>
+            </div>
+            <div data-m="beside" className="absolute inset-0 opacity-0" style={{ clipPath: `inset(0 ${100 - SPOTS.pc.pane[0]}% 0 0)` }}><Shot name="pc-detail" theme={theme} width={1600} height={843} /></div>
+            <div data-m="detail" className="showcase-detail absolute inset-0 opacity-0">
+              <Slice of={SPOTS.pc.pane}><Shot name="pc-detail" theme={theme} width={1600} height={843} /></Slice>
+            </div>
+            <div data-m="later" className="showcase-later absolute inset-0 opacity-0"><Shot name="pc-later" theme={theme} width={1600} height={843} /></div>
+            <div data-m="marks" className="absolute inset-0 opacity-0"><DetailMarks kind="pc" theme={theme} paper="bg-bg" /></div>
+            <div data-m="cursor" className="absolute inset-0 opacity-0">
+              <span data-m="ripple" className="absolute -mt-[1.6cqw] -ml-[1.6cqw] block size-[3.2cqw] rounded-pill bg-accent opacity-0" />
+              <svg data-m="tap" className="absolute block w-[2.3cqw] origin-top-left overflow-visible" viewBox="0 0 20 24" aria-hidden="true"><path d="M1 1v18.500l4.900-4.600 3.200 7.500 3.500-1.500-3.200-7.300h6.800z" className="fill-ink stroke-surface" strokeWidth="1.600" strokeLinejoin="round" /></svg>
+            </div>
+          </div>
+          <Push className="top-[1.5%] right-[1%] w-[42%] text-[length:1.9cqw]" />
+        </div>
         <div className="absolute inset-x-0 top-0 flex h-[5.47%] items-center border-b border-line bg-sunken">
           <span className="flex gap-[0.6cqw] pl-[1.2cqw]">{METAL.lights.map((color) => <span key={color} className="size-[0.95cqw] rounded-pill" style={{ background: color }} />)}</span>
           <span className="absolute left-1/2 w-[30%] -translate-x-1/2 rounded-[0.6cqw] bg-surface text-center text-[length:1.3cqw] leading-[1.8] text-ink-2">skku-notice-platform.pages.dev</span>
-        </div>
-        <div className="absolute inset-x-0 bottom-0 h-[94.53%] overflow-clip">
-          {/* PC 화면은 글자가 작아서, 맞춤 확인 장면에서는 상세 쪽으로 다가간다. 배율은 왼쪽 메뉴만 빠지고 목록과 상세는 온전히 남는 값이다. */}
-          <div className={`showcase-camera absolute inset-0 origin-top-right [transition:scale_600ms_cubic-bezier(0.32,0.72,0,1)] motion-reduce:scale-100 motion-reduce:[transition:none] ${scene === 1 ? 'scale-[1.266] delay-[400ms]' : 'scale-100'}`}>
-          <Shot name="pc-list" theme={theme} width={1600} height={843} />
-          <Press on={scene === 0 && beat === 1} at={PC_ROW} />
-          <div className={`absolute inset-0 [transition:opacity_200ms_ease-out] ${scene > 0 ? 'opacity-100' : 'opacity-0'}`}>
-            <Shot name="pc-detail" theme={theme} width={1600} height={843} />
-            <Save name="pc-save" theme={theme} at={PC_SAVE} beat={scene === 1 ? beat : 0} saved={scene === 2 || (scene === 1 && beat === 2)} />
-            <div className={`showcase-later absolute inset-0 [transition:opacity_200ms_ease-out] ${scene === 2 ? 'opacity-100' : 'opacity-0'}`}><Shot name="pc-later" theme={theme} width={1600} height={843} /></div>
-            <Reason on={scene === 1} at={PC_REASON} />
-          </div>
-          </div>
-          <Push on={scene === 2} className="top-[1.5%] right-[1%] w-[42%] text-[length:1.9cqw]" />
         </div>
       </div>
     </div>
   </div>;
 }
 
-/** 버튼 없이 공지 하나의 이야기(목록 → 상세에서 저장 → 마감 알림)를 되풀이한다. 기기를 누르면 멈추고 다시 누르면 간다.
- * 마우스를 올린 동안은 잠시 선다. 키보드에는 초점이 왔을 때만 보이는 단추를 둔다. */
+/** 공지 하나의 이야기를 제품 영상처럼 되풀이한다: 공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장하고, 마감 알림이 온다.
+ * 시간표는 showcase-motion.ts 하나다. 기기를 누르면 멈추고(재생 표시가 뜬다) 다시 누르면 이어 간다. 키보드에는 초점이 왔을 때만 보이는 단추를 둔다. */
 export function LoginShowcase({ wide, theme, className = '' }: { wide: boolean; theme: Theme; className?: string }) {
+  const root = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const film = useRef<Animation[]>([]);
+  const time = useRef(0);
+  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [scene, setScene] = useState(0);
-  const [done, setDone] = useState({ scene: 0, beat: 0 });
   const [playing, setPlaying] = useState(true);
-  const [hovered, setHovered] = useState(false);
   const [inView, setInView] = useState(false);
   const [pageShown, setPageShown] = useState(() => !document.hidden);
   useEffect(() => {
+    const query = matchMedia('(prefers-reduced-motion: reduce)');
+    const onReduced = () => setReduced(query.matches);
     const onVisibility = () => setPageShown(!document.hidden);
     const observer = new IntersectionObserver((entries) => setInView(entries[entries.length - 1].intersectionRatio >= 0.2), { threshold: [0, 0.2] });
     if (stage.current) observer.observe(stage.current);
+    query.addEventListener('change', onReduced);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       observer.disconnect();
+      query.removeEventListener('change', onReduced);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
-  // 움직임 줄이기에서도 장면은 넘어간다. 화면이 밀리고 커지는 것만 없애고 옅어지며 바뀐다(Windows에서 애니메이션 효과를 꺼 둔 사람이 많다).
-  const running = playing && !hovered && inView && pageShown;
-  // 멈췄다 다시 가면 남은 시간부터 잇는다. 처음부터 다시 세면 저장된 책갈피가 풀렸다가 또 눌린다.
-  const elapsed = useRef(0);
+  // 첫 그림을 그리기 전에 처음 상태를 잡는다. 폭이나 움직임 설정이 바뀌면 보던 시각에서 새로 만든다.
+  useLayoutEffect(() => {
+    const made = root.current ? playShowcase(root.current, { wide, reduced, from: time.current }) : [];
+    film.current = made;
+    return () => { time.current = Number(made[0]?.currentTime ?? 0) % LOOP; made.forEach((animation) => animation.cancel()); };
+  }, [wide, reduced]);
+  const running = playing && inView && pageShown;
   useEffect(() => {
+    film.current.forEach((animation) => { if (running) animation.play(); else animation.pause(); });
     if (!running) return;
-    const from = elapsed.current, started = performance.now();
-    let moved = false;
-    const next = window.setTimeout(() => { moved = true; elapsed.current = 0; setDone({ scene, beat: 0 }); setScene((scene + 1) % SCENES.length); }, SCENE_MS[scene] - from);
-    const beats = BEATS[scene].map((at, i) => at > from ? window.setTimeout(() => setDone({ scene, beat: i + 1 }), at - from) : 0);
-    return () => {
-      if (!moved) elapsed.current = Math.min(SCENE_MS[scene], from + performance.now() - started);
-      [next, ...beats].forEach((timer) => window.clearTimeout(timer));
-    };
-  }, [running, scene]);
-  const beat = done.scene === scene ? done.beat : 0;
-  const toggle = () => { setHovered(false); setPlaying(!playing); };
+    const look = window.setInterval(() => {
+      const now = Number(film.current[0]?.currentTime ?? 0) % LOOP;
+      setScene(SCENE_AT.filter((from) => now >= from).length - 1);
+    }, 100);
+    return () => window.clearInterval(look);
+  }, [running, wide, reduced]);
+  const toggle = () => setPlaying(!playing);
   // 휴대폰에서는 휴대폰(아래 끝은 살짝 옅어진다)을, PC에서는 노트북을 보인다. 바탕색은 나누지 않는다.
-  return <section className={`login-showcase flex flex-col ${wide ? 'gap-[32px]' : 'gap-[10px]'} ${className}`} aria-label="화면 예시" data-scene={scene}>
+  return <section ref={root} className={`login-showcase flex flex-col ${wide ? 'gap-[32px]' : 'gap-[10px]'} ${className}`} aria-label="화면 예시" data-scene={scene}>
     <div className={`relative ${wide ? '' : 'h-[291px] overflow-clip [mask-image:linear-gradient(to_bottom,#000_97%,transparent)]'}`}>
       {/* 설명은 바깥 요소에 둔다. inert인 안쪽에 두면 접근성 트리에서 함께 빠진다. */}
-      <div ref={stage} role="img" aria-label={`${APP_NAME} 앱 예시 화면: 공지 목록에서 공지를 열어 ${wide ? '저장하고' : '나와 맞는지 보고'}, 마감 전에 알림을 받는 모습`} className="showcase-stage select-none" onClick={toggle}
-        onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }} onPointerLeave={() => setHovered(false)}>
+      <div ref={stage} role="img" aria-label={`${APP_NAME} 앱 예시 화면: 공지 목록에서 공지를 열어 ${wide ? '저장하고' : '나와 맞는지 보고'}, 마감 전에 알림을 받는 모습`} className="showcase-stage select-none" onClick={toggle}>
         <div inert>
-          {wide ? <Laptop scene={scene} beat={beat} theme={theme} className="w-full" /> : <Phone scene={scene} beat={beat} theme={theme} className="relative mx-auto w-[228px]" />}
+          {wide ? <Laptop theme={theme} className="w-full" /> : <Phone theme={theme} className="relative mx-auto w-[228px]" />}
         </div>
+        {playing ? null : <span aria-hidden="true" className={`showcase-paused absolute left-1/2 grid size-[56px] -translate-1/2 place-items-center rounded-pill bg-ink/75 text-surface ${wide ? 'top-1/2' : 'top-[146px]'}`}><svg className="ml-[3px] size-[22px]" viewBox="0 0 20 20" fill="currentColor"><path d="M3 2.200v15.600L17.500 10z" /></svg></span>}
       </div>
       <div className="absolute inset-x-0 top-0 flex justify-center">
         <button type="button" className="showcase-toggle sr-only focus-visible:not-sr-only focus-visible:min-h-[44px]! focus-visible:rounded-md focus-visible:border focus-visible:border-line focus-visible:bg-surface focus-visible:px-[16px]! focus-visible:text-[14px] focus-visible:font-semibold focus-visible:text-ink" onClick={toggle}>
@@ -240,13 +264,13 @@ export function LoginShowcase({ wide, theme, className = '' }: { wide: boolean; 
       {SCENES.map((item, i) => {
         const on = i === scene;
         return <p key={item.name} data-on={on} className={`showcase-caption m-0 break-keep [transition:color_200ms_ease-out] ${on ? 'text-ink' : 'text-ink-3'}`}>
-          <Bar on={on} ms={SCENE_MS[i]} running={running} className="mb-[12px]" />
+          <Bar index={i} className="mb-[12px]" />
           <b className={`block text-[18px] leading-[26px] tracking-[-0.01em] ${on ? 'font-bold text-accent' : 'font-medium'}`}>{item.name}</b>
           <span className="mt-[4px] block text-[14px] leading-[22px]">{item.lines[0]} <br />{item.lines[1]}</span>
         </p>;
       })}
     </div> : <div className="grid">
-      <span aria-hidden="true" className="showcase-bars mb-[10px] grid grid-cols-3 gap-x-[8px]">{SCENES.map((item, i) => <span key={item.name} className={`text-[15px] leading-[22px] ${i === scene ? 'font-bold text-accent' : 'font-medium text-ink-3'}`}><Bar on={i === scene} ms={SCENE_MS[i]} running={running} className="mb-[8px]" />{item.name}</span>)}</span>
+      <span aria-hidden="true" className="showcase-bars mb-[10px] grid grid-cols-3 gap-x-[8px]">{SCENES.map((item, i) => <span key={item.name} className={`text-[15px] leading-[22px] ${i === scene ? 'font-bold text-accent' : 'font-medium text-ink-3'}`}><Bar index={i} className="mb-[8px]" />{item.name}</span>)}</span>
       {SCENES.map((item, i) => <p key={item.name} data-on={i === scene} className={`showcase-caption m-0 [grid-area:2/1] [transition:opacity_200ms_ease-out] ${i === scene ? 'opacity-100' : 'opacity-0'}`}>
         <b className="sr-only">{item.name} </b>
         <span className="block text-[16px] leading-[24px] text-ink-2 break-keep text-balance">{item.lines.join(' ')}</span>

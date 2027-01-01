@@ -1,10 +1,10 @@
 // 로그인 화면 예시(public/showcase/*.webp)를 우리 앱을 직접 찍어 만든다. 공지·판정은 모두 지어낸 것이고 운영 데이터는 쓰지 않는다.
 // 같은 화면·지어낸 공지로 PWA 설치 창의 미리보기(public/screenshots/phone.png, desktop.png)도 다시 만든다.
 // 실행(web/에서): node scripts/capture-showcase.mjs   (Pillow가 있는 Python은 PYTHON=... 로 바꿀 수 있다)
-// 화면을 고쳐 다시 찍으면 src/login-showcase.tsx의 그림 주소 `?v=`를 올리고, 출력되는 첫 줄 위치(ROW)도 맞춘다.
+// 화면을 고쳐 다시 찍으면 src/login-showcase.tsx의 그림 주소 `?v=`를 올린다. 움직임이 짚는 자리(줄, 이유, 요약, 저장 단추)는 src/showcase-spots.ts에 저절로 적힌다.
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,8 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
   const page = await context.newPage();
   await page.clock.setFixedTime(new Date(NOW));
   const state = { later: false, recorded: false };
+  const at = (box) => [box.x / width, box.y / height, box.width / width, box.height / height].map((n) => +(n * 100).toFixed(3));
+  const spot = (name, value) => { if (spots[kind] && scheme === 'light') spots[kind][name] = value; };
   await mock(page, state);
   await page.addInitScript(({ value, id }) => {
     Reflect.deleteProperty(window, 'PushManager');
@@ -131,14 +133,36 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
   };
   if (kind === 'pc') await foldKeywords();
   await save('list');
+  if (!kind.startsWith('install')) {
+    // 목록만 길게 찍는다: 줄이 하나씩 들어오고 아래로 내려가는 장면에 쓴다. 날짜 줄은 바로 아래 공지와 한 조각이다.
+    await page.setViewportSize({ width, height: 1400 });
+    await page.waitForTimeout(600);
+    const list = (await rows.evaluateAll((items) => items.map((item) => { const b = item.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, bottom: b.bottom }; }))).slice(0, kind === 'pc' ? 9 : 8);   // 내려도 보이지 않는 줄은 빼서 그림을 줄인다
+    const top = await page.getByText('오늘', { exact: true }).filter({ visible: true }).first().evaluate((node, firstRow) => {
+      let box = node; while (box.parentElement && box.parentElement.getBoundingClientRect().bottom <= firstRow + 1) box = box.parentElement;
+      return box.getBoundingClientRect().top;
+    }, list[0].y);
+    const clip = { x: list[0].x, y: top, width: list[0].width, height: list.at(-1).bottom - top };
+    await page.screenshot({ path: join(raw, `${kind}-rows-${scheme}.png`), clip });
+    spot('rows', at(clip));
+    spot('cuts', list.map((item) => +((item.bottom - top) / clip.height * 100).toFixed(3)));
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(600);
+  }
   const hero = rows.filter({ hasText: HERO.row.title });
   const box = await hero.boundingBox();
-  console.log(`ROW ${kind}-${scheme}: left ${(box.x / width * 100).toFixed(2)}% top ${(box.y / height * 100).toFixed(2)}% width ${(box.width / width * 100).toFixed(2)}% height ${(box.height / height * 100).toFixed(2)}%`);
+  spot('hero', at(box));
   await hero.click();
   await page.getByText('개발할 인턴을 모집합니다').waitFor();
   await save('detail');
-  const why = await page.locator('.detail-reason:visible').first().boundingBox();
-  console.log(`REASON ${kind}-${scheme}: left ${(why.x / width * 100).toFixed(2)}% top ${(why.y / height * 100).toFixed(2)}% width ${(why.width / width * 100).toFixed(2)}% height ${(why.height / height * 100).toFixed(2)}%`);
+  if (!kind.startsWith('install')) {
+    const textBox = (node) => { const range = document.createRange(); range.selectNodeContents(node); const b = range.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
+    spot('reason', at(await page.locator('.detail-reason:visible').first().evaluate(textBox)));
+    spot('summary', (await page.locator('.summary:visible > :not(h3)').evaluateAll((nodes) => nodes.flatMap((node) => node.children.length ? [...node.children] : [node]).map((node) => {
+      const range = document.createRange(); range.selectNodeContents(node); const b = range.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height };
+    }))).map(at));
+    if (kind === 'pc') spot('pane', at(await page.locator('.detail-pane:visible').first().boundingBox()));
+  }
   // 저장한 뒤의 책갈피 단추만 따로 찍어 상세 그림 위에 겹친다.
   if (!kind.startsWith('install')) {
     const button = page.locator('.save-button:visible').first();
@@ -148,9 +172,9 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
     await page.evaluate(() => document.activeElement?.blur?.());
     await page.waitForTimeout(600);
     await checkNotice('save');
-    const at = await button.boundingBox();
-    console.log(`SAVE ${kind}-${scheme}: left ${(at.x / width * 100).toFixed(2)}% top ${(at.y / height * 100).toFixed(2)}% width ${(at.width / width * 100).toFixed(2)}% height ${(at.height / height * 100).toFixed(2)}%`);
-    await page.screenshot({ path: join(raw, `${kind}-save-${scheme}.png`), clip: at });
+    const place = await button.boundingBox();
+    spot('save', at(place));
+    await page.screenshot({ path: join(raw, `${kind}-save-${scheme}.png`), clip: place });
     // 휴대폰은 마감 줄만, 목록도 함께 보이는 PC는 화면 전체를 그날 것으로 찍는다.
     state.later = true;
     await page.clock.setFixedTime(new Date(LATER));
@@ -169,7 +193,7 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
       await save('later');
     } else {
       const d = await line.boundingBox();
-      console.log(`DDAY ${kind}-${scheme}: left ${(d.x / width * 100).toFixed(2)}% top ${(d.y / height * 100).toFixed(2)}% width ${(d.width / width * 100).toFixed(2)}% height ${(d.height / height * 100).toFixed(2)}%`);
+      spot('dday', at(d));
       await page.screenshot({ path: join(raw, `${kind}-dday-${scheme}.png`), clip: d });
     }
   }
@@ -179,6 +203,7 @@ async function shoot(browser, { kind, width, height, scheme, raw, scale = 2 }) {
 const vite = spawn(join(root, 'node_modules/.bin/vite'), ['--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
   cwd: root, stdio: 'ignore', env: { ...process.env, VITE_SUPABASE_URL: 'https://mock-admin.supabase.co', VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_mock' },
 });
+const spots = { phone: {}, pc: {} };
 const raw = mkdtempSync(join(tmpdir(), 'showcase-'));
 let browser;
 try {
@@ -191,7 +216,7 @@ try {
     await shoot(browser, { kind: 'phone', width: 360, height: 716, scheme, raw });
     await shoot(browser, { kind: 'pc', width: 1180, height: 622, scheme, raw });
   }));
-  for (const file of ['phone-dday-light', 'phone-dday-dark', 'pc-save-light', 'pc-save-dark']) {
+  for (const file of ['phone-dday-light', 'phone-dday-dark', 'phone-save-light', 'phone-save-dark', 'pc-save-light', 'pc-save-dark']) {
     execFileSync(python, ['-c', 'import sys; from PIL import Image; Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2], "WEBP", quality=90, method=6)', join(raw, `${file}.png`), join(out, `${file}.webp`)]);
     console.log(`${file}.webp ${(statSync(join(out, `${file}.webp`)).size / 1024).toFixed(1)}KB`);
   }
@@ -201,12 +226,13 @@ try {
   if (process.env.RAW) { mkdirSync(process.env.RAW, { recursive: true }); execFileSync('cp', ['-r', `${raw}/.`, process.env.RAW]); }
   mkdirSync(out, { recursive: true });
   // 화면에 그려지는 가장 큰 폭(휴대폰 약 240px, PC 약 780px)의 2배 남짓만 남긴다.
-  for (const scheme of ['light', 'dark']) for (const [kind, width, quality] of [['phone', 603, 86], ['pc', 1600, 82]]) for (const name of kind === 'pc' ? ['list', 'detail', 'later'] : ['list', 'detail']) {
+  for (const scheme of ['light', 'dark']) for (const [kind, width, quality] of [['phone', 603, 86], ['pc', 1600, 82]]) for (const name of kind === 'pc' ? ['list', 'detail', 'later', 'rows'] : ['list', 'detail', 'rows']) {
     const file = `${kind}-${name}-${scheme}`;
     execFileSync(python, ['-c', 'import sys; from PIL import Image; im = Image.open(sys.argv[1]).convert("RGB"); w = int(sys.argv[3]); im.resize((w, round(im.height * w / im.width)), Image.LANCZOS).save(sys.argv[2], "WEBP", quality=int(sys.argv[4]), method=6)',
-      join(raw, `${file}.png`), join(out, `${file}.webp`), String(width), String(quality)]);
+      join(raw, `${file}.png`), join(out, `${file}.webp`), String(name === 'rows' ? Math.round(width * spots[kind].rows[2] / 100) : width), String(quality)]);
     console.log(`${file}.webp ${(statSync(join(out, `${file}.webp`)).size / 1024).toFixed(1)}KB`);
   }
+  writeFileSync(join(root, 'src/showcase-spots.ts'), `// scripts/capture-showcase.mjs가 쓴다. 손으로 고치지 않는다. 앱 화면 크기에 대한 %: [왼쪽, 위, 너비, 높이]. cuts는 목록 그림 안에서 줄이 끝나는 자리(%).\nexport const SPOTS = ${JSON.stringify(spots, null, 2).replace(/\[\s+([^[\]]+?)\s+\]/g, (_, list) => `[${list.replace(/\s+/g, ' ')}]`)} as const;\n`);
   for (const [from, name] of [['install-phone-list-light', 'phone'], ['install-pc-detail-light', 'desktop']]) {
     const file = join(root, `public/screenshots/${name}.png`);
     execFileSync(python, ['-c', 'import sys; from PIL import Image; Image.open(sys.argv[1]).convert("RGB").quantize(256, dither=Image.Dither.NONE).save(sys.argv[2], optimize=True)', join(raw, `${from}.png`), file]);
