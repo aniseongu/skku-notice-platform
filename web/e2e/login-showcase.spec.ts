@@ -1,158 +1,273 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deepLink, fastEntryFixture } from './fixtures/fast-entry.mjs';
 
-const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }];
+const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const BLOCKED = '성균관대 구글 계정(@g.skku.edu)으로만 가입할 수 있어요. 학교 계정을 골라 다시 눌러 주세요';
-const RULE = '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)만 쓸 수 있어요';
+const RULE = '@g.skku.edu 계정으로 만 14세부터 가입할 수 있어요';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const showcase = (page: Page) => page.locator('.login-showcase');
+const stage = (page: Page) => page.locator('.showcase-stage');
+const toggle = (page: Page) => page.getByRole('button', { name: /^예시 화면/ });
 const google = (page: Page) => page.getByRole('button', { name: 'Google로 계속하기' });
 const rejectedParams = new URLSearchParams({ error: 'server_error', error_code: 'unexpected_failure', error_description: 'signup_domain_not_allowed' }).toString();
+const scene = (page: Page, value: string) => expect(showcase(page)).toHaveAttribute('data-scene', value);
+
+/** 시계를 잡고 연다. 예시가 화면에 들어온 것을 관찰자가 알 때까지 기다린 뒤 시간을 민다. */
+async function open(page: Page, size = sizes[3]) {
+  await page.clock.install();
+  await page.setViewportSize(size);
+  await page.goto('/');
+  await stage(page).waitFor();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', '화면 폭은 시험 안에서 정한다');
-  await fastEntryFixture(page, { user: null });
+  if (!info.title.startsWith('로그인한 세션')) await fastEntryFixture(page, { user: null });
 });
 
-test('장면이 저절로 넘어가고 배치가 밀리지 않으며 멈춤 단추로 선다', async ({ page }) => {
-  await page.setViewportSize(sizes[3]);
-  await page.goto('/');
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
-  await page.evaluate(async () => {
-    await document.fonts.ready;
+test('목록에서 열고, 저장하고, 마감 알림이 온 뒤 처음으로 돌아간다', async ({ page }) => {
+  // 첫 렌더링부터 재도록 열기 전에 관찰자를 단다.
+  await page.addInitScript(() => {
     const state = window as unknown as { __cls: number };
     state.__cls = 0;
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) state.__cls += (entry as unknown as { value: number }).value;
-    }).observe({ type: 'layout-shift' });
+    }).observe({ type: 'layout-shift', buffered: true });
   });
-  for (const scene of ['1', '2', '0']) await expect(showcase(page)).toHaveAttribute('data-scene', scene, { timeout: 6000 });
+  await open(page);
+  const press = showcase(page).locator('.showcase-pick').first();
+  const saved = showcase(page).locator('.showcase-saved').first();
+  const push = showcase(page).locator('.showcase-push').first();
+  await scene(page, '0');
+  await expect(press).toHaveClass(/opacity-0/);
+  await page.clock.runFor(3500);
+  await expect(press).toHaveClass(/opacity-10/);
+  await page.clock.runFor(600);
+  await scene(page, '1');
+  await expect(saved).toHaveClass(/opacity-0/);
+  await page.clock.runFor(2800);
+  await expect(showcase(page).locator('.showcase-save-press').first()).toHaveClass(/opacity-10/);
+  await page.clock.runFor(500);
+  await expect(saved).toHaveClass(/opacity-100/);
+  await expect(push).toHaveCSS('opacity', '0');
+  await page.clock.runFor(1800);
+  await scene(page, '2');
+  // 저장한 공지의 마감 알림: 게시판 머리말 없이 제목, 남은 날, 게시판.
+  await expect(push.locator('p')).toHaveText(['겨울방학 소프트웨어 인턴 모집 안내지금', '마감까지 3일 남았어요', '소프트웨어학과 공지']);
+  await expect(push).toHaveCSS('opacity', '1');
+  await expect(saved).toHaveClass(/opacity-100/);
+  await page.clock.runFor(4600);
+  await scene(page, '0');
+  await expect(saved).toHaveClass(/opacity-0/);
   expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBe(0);
   await expect(showcase(page).locator('[aria-live]')).toHaveCount(0);
-  await expect(showcase(page).locator('.showcase-caption')).toHaveCount(3);
-  await page.getByRole('button', { name: '예시 화면 멈추기' }).click();
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
-  await page.getByRole('button', { name: '예시 화면 다시 보기' }).click();
-  await page.mouse.move(0, 0);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1', { timeout: 6000 });
+  const captions = showcase(page).locator('.showcase-caption');
+  await expect(captions).toHaveCount(3);
+  await expect(captions.locator('b')).toHaveText(['모아보기', '맞춤 확인', '마감 알림']);
+  await expect(captions.nth(1)).toContainText('무료 AI 키를 연결하면 쓸 수 있어요');
+  await expect(captions.nth(2)).toContainText('저장한 공지는 마감 전에 알림으로 알려 줘요');
+  await expect(showcase(page).locator('.showcase-caption[aria-hidden]')).toHaveCount(0);
+  // 설명은 inert 바깥의 그림 하나에 둔다.
+  await expect(showcase(page).getByRole('img', { name: /^성공 앱 예시 화면/ })).toHaveCount(1);
+  await expect(stage(page).locator('> [inert]')).toHaveCount(1);
 });
 
-test('목록의 첫 줄이 눌린 뒤 같은 공지가 열리고 알림으로 온다', async ({ page }) => {
-  await page.setViewportSize(sizes[3]);
-  await page.goto('/');
-  const row = showcase(page).locator('.showcase-pick').first();
-  const clear = 'rgba(0, 0, 0, 0)';
-  await expect(row).toContainText('겨울방학 소프트웨어 인턴 모집 안내');
-  await expect(row).toContainText('D-14');
-  await expect(row).toHaveCSS('background-color', clear);
-  await expect(row).not.toHaveCSS('background-color', clear, { timeout: 4000 });
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1', { timeout: 3000 });
-  await expect(showcase(page).getByText('[소프트웨어학과] 겨울방학 소프트웨어 인턴 모집 안내').first()).toBeAttached();
+test('보이는 단추 없이, 기기를 누르면 멈추고 다시 누르면 간다', async ({ page }) => {
+  await open(page);
+  await expect(showcase(page).getByRole('radio')).toHaveCount(0);
+  const hidden = (await toggle(page).boundingBox())!;
+  expect(Math.max(hidden.width, hidden.height)).toBeLessThanOrEqual(1);
+  await stage(page).click();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(10_000);
+  await scene(page, '0');
+  await stage(page).click();
+  await page.clock.runFor(4100);
+  await scene(page, '1');
 });
 
 test('마우스를 올린 동안 서고 벗어나면 이어 가며, 터치는 굳히지 않는다', async ({ page }) => {
-  await page.setViewportSize(sizes[3]);
-  await page.goto('/');
-  await showcase(page).hover();
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
+  await open(page);
+  await stage(page).hover();
+  await page.clock.runFor(10_000);
+  await scene(page, '0');
   await page.mouse.move(0, 0);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1', { timeout: 6000 });
-  await showcase(page).dispatchEvent('pointerover', { pointerType: 'touch' });
-  await expect(showcase(page)).toHaveAttribute('data-scene', '2', { timeout: 6000 });
+  await page.clock.runFor(4100);
+  await scene(page, '1');
+  await stage(page).dispatchEvent('pointerover', { pointerType: 'touch' });
+  await page.clock.runFor(5100);
+  await scene(page, '2');
 });
 
-test('키보드 초점이 들어오면 서고 재생 단추로만 다시 간다', async ({ page }) => {
-  await page.goto('/');
-  const toggle = page.getByRole('button', { name: /^예시 화면/ });
-  await toggle.waitFor();
-  // Tab 순서는 멈춤·재생 단추가 장면 단추보다 먼저다.
-  await page.keyboard.press('Tab');
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAccessibleName('예시 화면 다시 보기');
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('radio', { name: '모아보기' })).toBeFocused();
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
-  await page.keyboard.press('Shift+Tab');
+test('키보드 초점이 왔을 때만 단추가 보이고 그것으로 멈추고 다시 본다', async ({ page }) => {
+  await open(page);
+  for (let i = 0; i < 12 && !await toggle(page).evaluate((button) => button === document.activeElement); i++) await page.keyboard.press('Tab');
+  await expect(toggle(page)).toBeFocused();
+  await expect(toggle(page)).toHaveAccessibleName('예시 화면 멈추기');
+  const box = (await toggle(page).boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   await page.keyboard.press('Enter');
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1', { timeout: 6000 });
-  // 감춘 설명은 글자는 남고 낭독에서는 빠진다.
-  await expect(showcase(page).locator('.showcase-caption[aria-hidden="true"]')).toHaveCount(2);
+  await expect(toggle(page)).toHaveAccessibleName('예시 화면 다시 보기');
+  await page.clock.runFor(10_000);
+  await scene(page, '0');
+  await page.keyboard.press('Enter');
+  await page.clock.runFor(4100);
+  await scene(page, '1');
 });
 
 test('탭이 숨거나 예시가 화면 밖이면 넘기지 않는다', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 420 });
-  await page.goto('/');
-  const setHidden = (hidden: boolean) => page.evaluate((value) => {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+  await open(page, { width: 360, height: 420 });
+  await page.clock.runFor(10_000);
+  await scene(page, '0');
+  await stage(page).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const setHidden = (value: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     document.dispatchEvent(new Event('visibilitychange'));
-  }, hidden);
+  }, value);
   await setHidden(true);
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
+  await page.clock.runFor(10_000);
+  await scene(page, '0');
   await setHidden(false);
-  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
-  await page.evaluate(() => scrollTo(0, 0));
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1', { timeout: 6000 });
+  await page.clock.runFor(4100);
+  await scene(page, '1');
 });
 
-test('장면 단추를 누르면 그 장면에서 멈춘다', async ({ page }) => {
-  await page.goto('/');
-  const pick = page.getByRole('radio', { name: '마감 알림', exact: true });
-  await pick.click();
-  await expect(showcase(page)).toHaveAttribute('data-scene', '2');
-  await expect(pick).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('button', { name: '예시 화면 다시 보기' })).toBeVisible();
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '2');
-});
-
-test('움직임 줄이기에서는 첫 장면에 서 있고 단추로 바로 바꾼다', async ({ page }) => {
+test('움직임 줄이기에서는 상세 장면에 서 있고 세 문장이 모두 보인다', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: '예시 화면 다시 보기' })).toBeVisible();
-  await page.waitForTimeout(4500);
-  await expect(showcase(page)).toHaveAttribute('data-scene', '0');
-  await expect(showcase(page).locator('.showcase-pick').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await page.getByRole('radio', { name: '맞춤 확인', exact: true }).click();
-  await expect(showcase(page)).toHaveAttribute('data-scene', '1');
-  expect(await showcase(page).evaluate((root) => root.getAnimations({ subtree: true }).length)).toBe(0);
+  await open(page);
+  await scene(page, '1');
+  await page.clock.runFor(15_000);
+  await scene(page, '1');
+  await expect(toggle(page)).toHaveCount(0);
+  for (const caption of await showcase(page).locator('.showcase-caption').all()) await expect(caption).toHaveCSS('opacity', '1');
+  const tops = await showcase(page).locator('.showcase-caption').evaluateAll((list) => list.map((item) => item.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(3);
+  await stage(page).click();
+  await scene(page, '1');
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`로그인 단추와 가입 안내가 첫 화면에 보인다 (${scheme})`, async ({ page }) => {
-    test.setTimeout(90_000);
+  test(`로그인 단추와 가입 조건이 첫 화면에 보이고 가로로 넘치지 않는다 (${scheme})`, async ({ page }) => {
+    test.setTimeout(150_000);
     await page.emulateMedia({ colorScheme: scheme });
+    const caps = process.env.CAPS;
+    await page.clock.install();
     for (const size of sizes) {
       await page.setViewportSize(size);
       await page.goto('/');
       await expect(google(page)).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      const button = (await google(page).boundingBox())!;
-      expect(button.y + button.height).toBeLessThanOrEqual(size.height);
-      await expect(page.locator('.signup-note')).toContainText(RULE);
-      await expect(page.locator('.signup-note')).toContainText('이미 가입한 계정은 그대로 로그인하면 돼요');
+      const bottom = async (selector: ReturnType<typeof google>) => { const box = (await selector.boundingBox())!; return box.y + box.height; };
+      expect(await bottom(google(page))).toBeLessThanOrEqual(size.height);
+      await expect(page.locator('.signup-terms')).toContainText(RULE);
+      await expect(page.locator('.signup-terms > span').last()).toHaveText('로그인하면 이용약관에 동의하게 돼요');
+      expect(await bottom(page.locator('.signup-terms'))).toBeLessThanOrEqual(size.height);
       const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
       expect(overflow[0]).toBeLessThanOrEqual(0);
       if (size.width === 1440) expect(overflow[1]).toBeLessThanOrEqual(0);
-      for (const control of [...await showcase(page).getByRole('button').all(), ...await showcase(page).getByRole('radio').all()]) {
-        const box = (await control.boundingBox())!;
+      const phone = (await page.locator('.showcase-phone').boundingBox())!;
+      // 동의 문장은 두 줄이고 각각 한 줄에 들어간다.
+      const lines = await page.locator('.signup-terms > span').evaluateAll((spans) => spans.map((span) => span.getBoundingClientRect().height));
+      expect(lines).toEqual([19, 19]);
+      for (const link of [page.getByRole('link', { name: '이용약관' }), page.getByRole('link', { name: '개인정보 처리방침' })]) {
+        const box = (await link.boundingBox())!;
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
       }
-      // 틀 안의 장식 화면은 초점을 받지 않고 낭독에서는 그림 하나다.
-      await expect(showcase(page).getByRole('img', { name: '성공 앱 예시 화면' })).toHaveAttribute('inert', '');
-      if (process.env.CAPS) for (const [index, name] of ['모아보기', '맞춤 확인', '마감 알림'].entries()) {
-        await page.getByRole('radio', { name, exact: true }).click();
-        await page.mouse.move(0, 0);
-        await page.waitForTimeout(1100);
-        await page.screenshot({ path: `${process.env.CAPS}/${size.width}-${scheme}-${index + 1}.png` });
+      const club = (await page.getByRole('button', { name: '동아리·학회 모집 공고 올리기' }).boundingBox())!;
+      if (size.width < 1080) {
+        // 휴대폰에서는 Google 단추와 기기 사이에 그 두 줄뿐이고, 예시 윗부분이 첫 화면에 걸친다.
+        const between = await page.evaluate(() => {
+          const top = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Google로 계속하기')!.getBoundingClientRect().bottom;
+          const end = document.querySelector('.showcase-stage')!.getBoundingClientRect().top;
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          const outside: string[] = [];
+          while (walker.nextNode()) {
+            const node = walker.currentNode, range = document.createRange();
+            range.selectNodeContents(node);
+            const box = range.getBoundingClientRect();
+            if (node.textContent!.trim() && box.height && box.top >= top && box.bottom <= end && !node.parentElement!.closest('.signup-terms, .showcase-stage')) outside.push(node.textContent!);
+          }
+          return outside;
+        });
+        expect(between).toEqual([]);
+        const terms = (await page.locator('.signup-terms').boundingBox())!;
+        expect(terms.y - await bottom(google(page))).toBeGreaterThanOrEqual(12);
+        expect(phone.y - (terms.y + terms.height)).toBeGreaterThanOrEqual(28);
+        expect(phone.y - (terms.y + terms.height)).toBeLessThanOrEqual(36);
+        expect(phone.y).toBeLessThan(size.height);
+        // 장면 설명과 모집 공고 단추는 기기 아래, 처리방침은 맨 아래.
+        const caption = (await showcase(page).locator('.showcase-caption').first().boundingBox())!;
+        expect(caption.y).toBeGreaterThanOrEqual(phone.y + phone.height);
+        expect(club.y).toBeGreaterThanOrEqual(caption.y + caption.height);
+        expect((await page.getByRole('link', { name: '개인정보 처리방침' }).boundingBox())!.y).toBeGreaterThanOrEqual(club.y + club.height);
+      } else {
+        expect(club.y).toBeGreaterThanOrEqual(await bottom(page.locator('.signup-terms')));
+        expect(club.x + club.width).toBeLessThan(phone.x);
+        const laptop = (await page.locator('.showcase-laptop').boundingBox())!;
+        expect(Math.max(laptop.y + laptop.height, phone.y + phone.height)).toBeLessThanOrEqual(size.height);
+        expect(phone.x + phone.width).toBeLessThanOrEqual(size.width);
+      }
+      // 화면에 걸친 그림은 모두 받아졌다.
+      await expect.poll(() => showcase(page).locator('img').evaluateAll((list) => list.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+      await expect.poll(() => showcase(page).locator('img[src^="showcase/"]').evaluateAll((list, dark) => list.every((image) => (image as HTMLImageElement).currentSrc.includes(dark ? '-dark' : '-light')), scheme === 'dark')).toBe(true);
+      if (caps) {
+        if (size.width < 1080) await page.screenshot({ path: `${caps}/${size.width}-${scheme}-full.png`, fullPage: true });
+        await stage(page).evaluate((element) => { if (innerWidth < 1080) element.scrollIntoView({ block: 'start' }); });
+        for (const [index, wait] of [800, 3900, 5000].entries()) {
+          if (index === 0) await page.evaluate(() => scrollTo(0, 0));
+          await page.mouse.move(0, 0);
+          if (size.width < 1080 && index > 0) await stage(page).evaluate((element) => element.scrollIntoView({ block: 'end' }));
+          await page.clock.runFor(wait);
+          await page.waitForTimeout(700);
+          await page.screenshot({ path: `${caps}/${size.width}-${scheme}-${index + 1}.png` });
+        }
       }
     }
   });
 }
+
+test('휴대폰 폭에서는 PC용 그림을 받지 않고, 고른 테마의 그림을 쓴다', async ({ page }) => {
+  const requested: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/showcase/')) requested.push(new URL(request.url()).pathname.split('/').at(-1)!); });
+  await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize(sizes[1]);
+  await page.goto('/');
+  await stage(page).scrollIntoViewIfNeeded();
+  await expect.poll(() => requested.length).toBe(3);
+  await page.waitForLoadState('networkidle');
+  expect(requested.sort()).toEqual(['phone-detail-dark.webp', 'phone-list-dark.webp', 'phone-save-dark.webp']);
+});
+
+test('그림을 못 받아도 기기 틀과 글은 남는다', async ({ page }) => {
+  await page.route('**/showcase/*', (route) => route.abort());
+  await page.setViewportSize(sizes[3]);
+  await page.goto('/');
+  await expect(page.locator('.showcase-laptop')).toBeVisible();
+  await expect(page.locator('.showcase-phone')).toBeVisible();
+  await expect(showcase(page).locator('.showcase-caption')).toHaveCount(3);
+  const box = (await stage(page).boundingBox())!;
+  expect(box.height).toBeGreaterThan(300);
+});
+
+test.describe('설치 배너가 뜬 휴대폰', () => {
+  test.use({ userAgent: IPHONE });
+  test('Google 단추, 가입 조건, 거절 안내를 가리지 않는다', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize(sizes[0]);
+    await page.goto(`/?${rejectedParams}`);
+    const banner = page.getByRole('region', { name: '앱 설치' });
+    await expect(banner).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText(BLOCKED);
+    const top = (await banner.boundingBox())!.y;
+    for (const item of [google(page), page.getByRole('alert'), page.locator('.signup-terms')]) {
+      const box = (await item.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(top);
+    }
+  });
+});
 
 for (const [kind, path] of [['query', `/?${rejectedParams}`], ['hash', `/#${rejectedParams}`]]) {
   test(`가입 거절 주소(${kind})는 안내를 보이고 주소를 지운다`, async ({ page }) => {
@@ -170,13 +285,51 @@ for (const [kind, path] of [['query', `/?${rejectedParams}`], ['hash', `/#${reje
   });
 }
 
-test('공유 링크에서 거절되면 로그인 시트에 안내와 가입 조건이 보인다', async ({ page }) => {
+test('거절 안내가 떠도 제목과 Google 단추 자리가 움직이지 않는다', async ({ page }) => {
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const spots: unknown[] = [];
+    for (const path of ['/', `/?${rejectedParams}`]) {
+      await page.goto(path);
+      if (path !== '/') await expect(page.getByRole('alert')).toHaveText(BLOCKED);
+      await page.evaluate(() => document.fonts.ready);
+      spots.push([await page.getByRole('heading', { level: 1 }).boundingBox(), await google(page).boundingBox()]);
+      // 거절 안내가 학교 계정 조건을 말하므로 같은 문장은 한 번만 있다.
+      await expect(page.getByText('@g.skku.edu')).toHaveCount(1);
+      if (path !== '/') {
+        const alert = (await page.getByRole('alert').boundingBox())!;
+        expect(alert.y + alert.height).toBeLessThanOrEqual(size.height);
+        if (process.env.CAPS) await page.screenshot({ path: `${process.env.CAPS}/${size.width}-rejected.png` });
+      }
+    }
+    expect(spots[1]).toEqual(spots[0]);
+  }
+});
+
+test('로그인한 세션이 있으면 거절 주소로 와도 로그인 화면과 오류가 뜨지 않는다', async ({ page }) => {
+  await fastEntryFixture(page);
+  await page.goto(`/?${rejectedParams}`);
+  await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
+  await expect(google(page)).toHaveCount(0);
+  await expect(page.getByText(BLOCKED)).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.has('error_description')).toBe(false);
+});
+
+test('공유 링크에서 거절되면 시트에 안내가 뜨고, 닫으면 사라진 채 다시 열리지 않는다', async ({ page }) => {
   await page.goto(`${deepLink()}&${rejectedParams}`);
   const panel = page.getByRole('region', { name: '로그인 안내' });
   await expect(panel.getByRole('alert')).toHaveText(BLOCKED);
-  await expect(panel.locator('.signup-note')).toHaveText(RULE);
   expect(new URL(page.url()).searchParams.has('error_description')).toBe(false);
   expect(new URL(page.url()).searchParams.has('notice')).toBe(true);
+  await panel.getByRole('button', { name: '다음에 할게요' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByText(BLOCKED)).toHaveCount(0);
+  await page.setViewportSize(sizes[1]);
+  await page.waitForTimeout(1000);
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await expect(page.getByText(BLOCKED)).toHaveCount(0);
 });
 
 test('취소 같은 다른 오류는 문구 없이 주소만 지운다', async ({ page }) => {

@@ -756,11 +756,12 @@ export class AppController extends Reactive {
     applyTheme(this.theme);
     // 구글 화면에서 취소하고 돌아오면 주소에 오류가 붙는다. 조용히 지운다(오류 문구 없음). 가입 도메인 거절만 안내한다.
     if (authClient && /[?&#](error|error_description)=/.test(location.search + location.hash)) {
-      if (signupRejected()) { this.authError = SIGNUP_BLOCKED_MESSAGE; clearClubIntent(); }
+      this.checkCalendarReturn();   // 주소를 지우기 전에 읽는다. 지운 뒤에는 캘린더 허용을 거절하고 온 것을 알 수 없다.
+      if (signupRejected()) this.authError = SIGNUP_BLOCKED_MESSAGE;
+      clearClubIntent();
       history.replaceState(history.state, '', cleanReturnUrl());
     }
     if (authClient) {
-      this.checkCalendarReturn();
       const onAuth = (event: string, session: Session | null) => {
         // 앱을 다시 열었는데 토큰이 만료돼 있고 갱신이 막혔다(요청 제한 402·오프라인): supabase-js는 기록을 남기지만 세션 없이 시작을 알린다.
         // 기기에 로그인 기록이 있으면 그 사용자의 기기 캐시를 읽기 전용으로 보여 주고, 갱신이 되면(세션이 오면) 이어서 다시 읽는다.

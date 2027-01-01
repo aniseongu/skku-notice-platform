@@ -263,7 +263,7 @@ test('a logged-out share link on a portrait tablet shows the notice alone with t
 test('the login screen offers posting a recruitment notice and remembers that across OAuth', async ({ page }) => {
   await mockAuth(page, null);
   await open(page, '');
-  await page.getByRole('button', { name: 'Google로 로그인하고 모집 공고 올리기' }).click();
+  await page.getByRole('button', { name: '동아리·학회 모집 공고 올리기' }).click();
   expect(await page.evaluate(() => (window as unknown as { __oauth: unknown[] }).__oauth.length)).toBe(1);
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('club-post-intent') ?? 'null'))).toMatchObject({ at: expect.any(Number) });
 });

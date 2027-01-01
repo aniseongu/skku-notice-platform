@@ -11,13 +11,14 @@ const LINKS = {
 } as const;
 
 /** `onContact`가 있으면(로그인한 사람) 문의는 처리방침이 아니라 앱의 문의하기로 바로 간다. */
-export function SiteNote({ links = [], className = '', onContact }: { links?: (keyof typeof LINKS)[]; className?: string; onContact?: () => void }) {
+/** `strong`은 더 알아보기 쉽게 굵게 둘 링크다(로그인 화면의 처리방침). */
+export function SiteNote({ links = [], className = '', onContact, strong }: { links?: (keyof typeof LINKS)[]; className?: string; onContact?: () => void; strong?: keyof typeof LINKS }) {
   return <footer className={`site-note text-center text-[12px] leading-[18px] text-ink-3 break-keep ${className}`}>
     <p className="m-0">{UNOFFICIAL_NOTE}</p>
     {links.length ? <div className="flex flex-wrap items-center justify-center gap-x-[8px]">
       {links.map((key) => {
         const link = LINKS[key];
-        const look = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 text-ink-3 active:bg-hover [@media(hover:hover)]:hover:bg-hover`;
+        const look = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 ${key === strong ? 'font-bold text-ink-2' : 'text-ink-3'} active:bg-hover [@media(hover:hover)]:hover:bg-hover`;
         if (key === 'contact' && onContact) return <button key={key} type="button" className={`${look} cursor-pointer border-0 bg-transparent py-0 text-[12px]`} onClick={onContact}>{link.label}</button>;
         return <a key={key} className={look} href={link.href}
           {...('external' in link ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.label}</a>;

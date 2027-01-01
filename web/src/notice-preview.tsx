@@ -5,7 +5,7 @@ import { APP_NAME } from './brand';
 import { todayKst } from './data';
 import { isInternshipNotice } from './graduation-assessment';
 import { isInAppBrowser } from './install-hint';
-import { LoginStatus, SIGNUP_RULE } from './login-screen';
+import { LoginStatus } from './login-screen';
 import { NoticeExample } from './notice-example';
 import { SiteNote } from './site-note';
 import { BOTTOM_SHEET, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BUTTON, NOTE_TEXT, SETTINGS_ACTION, SHEET_GHOST_BUTTON, SHEET_SOLID_BUTTON } from './cls';
@@ -32,16 +32,14 @@ function SignInAction({ app, focusTarget }: { app: AppController; focusTarget: R
   const inApp = isInAppBrowser(ua);
   const kakaoAndroid = inApp && /Android/i.test(ua) && /KAKAOTALK/i.test(ua);
   const actionClass = `${SHEET_SOLID_BUTTON} disabled:opacity-60`;
-  const rule = <p className="signup-note m-0 mt-[8px] text-center text-[13px] leading-[19px] text-ink-2 break-keep">{SIGNUP_RULE}</p>;
-  if (kakaoAndroid) return <><a ref={(node) => { focusTarget.current = node; }} className={`${actionClass} no-underline`}
-    href={`kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`}>브라우저에서 열기</a>{rule}</>;
+  if (kakaoAndroid) return <a ref={(node) => { focusTarget.current = node; }} className={`${actionClass} no-underline`}
+    href={`kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`}>브라우저에서 열기</a>;
   return <>
     <button ref={(node) => { focusTarget.current = node; }} type="button" className={actionClass} disabled={app.authBusy}
       aria-expanded={inApp ? help : undefined} aria-busy={app.authBusy}
       onClick={() => { if (inApp) setHelp((open) => !open); else void app.signIn(); }}>
       {inApp ? '브라우저에서 열기' : app.authBusy ? 'Google로 이동하고 있어요' : 'Google로 계속하기'}
     </button>
-    {rule}
     {inApp && help ? <p className={`${NOTE_TEXT} mt-[8px]`} role="status">앱 메뉴에서 ‘다른 브라우저로 열기’를 눌러 주세요.</p> : null}
     {app.authError ? <p className="m-0 mt-[8px] text-[14px] text-danger" role="alert">{app.authError}</p> : null}
   </>;
@@ -57,6 +55,7 @@ export function NoticePreview({ app }: { app: AppController }) {
   const close = () => {
     moveFocus.current = true;
     try { sessionStorage.setItem(dismissKey, '1'); } catch { /* 저장할 수 없어도 이번 화면은 닫는다. */ }
+    app.authError = '';   // 안내를 읽고 닫았다. 화면이 다시 그려져도 시트를 또 열지 않는다.
     setSheet(false);
   };
   const askSignIn = () => {
@@ -106,7 +105,7 @@ export function NoticePreview({ app }: { app: AppController }) {
 
   return <div className="notice-preview min-h-dvh bg-bg">
     <ReadingHeader onBack={app.leavePreview} backLabel="뒤로 가기" actions={actions ?? <Brand className="size-[28px] text-accent" />} />
-    <main className={`reading px-[var(--gutter)] pt-[16px] ${sheet ? 'pb-[calc(360px+env(safe-area-inset-bottom))]' : 'pb-[calc(68px+env(safe-area-inset-bottom))]'}`}>
+    <main className={`reading px-[var(--gutter)] pt-[16px] ${sheet ? 'pb-[calc(310px+env(safe-area-inset-bottom))]' : 'pb-[calc(68px+env(safe-area-inset-bottom))]'}`}>
       {detail}
       <SiteNote links={['terms', 'privacy', 'contact']} className="mt-[32px]" />
     </main>

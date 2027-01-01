@@ -16,7 +16,6 @@ export const GoogleG = () => <svg className="flex-none w-[20px] h-[20px]" width=
   <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
 </svg>;
 
-export const SIGNUP_RULE = '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)만 쓸 수 있어요';
 export const LOADING_TEXT_DELAY_MS = 0;
 /** 기다리는 화면. 로그인 확인과 내 정보 불러오기가 같은 문구, 같은 자리라 이어서 기다려도 화면이 한 번만 보인다.
  * 문구는 첫 프레임부터 바로 보이고, 기다리는 동안 단계가 바뀌어도 사라지거나 바뀌지 않는다(사용자 결정 2026-12-09: 새로고침하면 바로 '불러오고 있어요'가 뜨는 구조). 배경은 도착할 화면의 본문 색이다. */
@@ -60,33 +59,38 @@ export function FullScreenPending() {
 
 export function LoginScreen({ app }: { app: AppController }) {
   const busy = app.authBusy;
-  // 토스 첫 화면 구성(TDS Top: 위 그림, 28px 제목, 17px 설명, 아래 고정 단추 하나)을 따른다. 그림 자리에는 제품 예시를 둔다.
-  // 1080px부터는 두 단이다: 왼쪽 로그인 묶음(가운데 세 줄), 오른쪽 예시.
+  // 모집 공고만 올리러 온 사람의 길. 로그인한 뒤 첫 설정 없이 바로 올린다. 휴대폰에서는 예시 아래, PC에서는 왼쪽 묶음 끝에 둔다.
+  const clubPost = <button type="button" className={`${TEXT_BUTTON} min-h-[44px] w-full`} disabled={busy} onClick={() => { void app.signIn(true); }}>동아리·학회 모집 공고 올리기</button>;
+  // 거절 안내가 학교 계정 조건을 말하는 동안에는 같은 말을 되풀이하지 않는다.
+  const rejected = app.authError.includes('@g.skku.edu');
+  // 토스 첫 화면 구성(TDS Top: 28px 제목, 17px 설명, 단추 하나)을 따른다. 휴대폰은 로그인이 먼저이고 예시는 그 아래다.
+  // 1080px부터는 두 단이다: 왼쪽 로그인 묶음, 오른쪽 예시. 두 단 모두 위에서 정한 자리에 두어, 거절 안내가 떠도 제목과 단추가 움직이지 않는다.
   return <div className="flex flex-col min-h-dvh bg-bg">
-    <div className="flex flex-1 flex-col w-full px-[20px] py-0 min-[720px]:my-auto min-[720px]:flex-none min-[720px]:max-w-[420px] min-[720px]:self-center min-[720px]:px-0 min-[720px]:py-[48px] min-[1080px]:grid min-[1080px]:max-w-[1008px] min-[1080px]:grid-cols-[380px_580px] min-[1080px]:grid-rows-[1fr_auto_auto_auto_1fr] min-[1080px]:gap-x-[48px] min-[1080px]:py-[16px]">
-      {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다), 그 아래 TDS Top의 그림 자리에 예시를 둔다. */}
-      <div className="mb-[16px] pt-[calc(24px_+_env(safe-area-inset-top))] min-[720px]:mb-[28px] min-[720px]:pt-0 min-[1080px]:col-start-1 min-[1080px]:row-start-2"><BrandLockup symbolClass="size-[48px]" wordmarkClass="h-[26px] w-[47.6px]" className="gap-[8px]" /></div>
-      <LoginShowcase className="min-[1080px]:col-start-2 min-[1080px]:row-start-1 min-[1080px]:row-span-5 min-[1080px]:self-center" />
-      <div className="flex-1 pt-[20px] min-[720px]:flex-none min-[720px]:pt-[32px] min-[1080px]:col-start-1 min-[1080px]:row-start-3 min-[1080px]:pt-0">
+    <div className="flex flex-col w-full px-[20px] min-[720px]:max-w-[460px] min-[720px]:self-center min-[720px]:pt-[48px] min-[1080px]:grid min-[1080px]:max-w-[1400px] min-[1080px]:grid-cols-[340px_minmax(0,1fr)] min-[1080px]:items-start min-[1080px]:gap-x-[40px] min-[1080px]:pt-0">
+      <div className="min-[1080px]:pt-[max(24px,calc(50dvh_-_290px))]">
+        {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다). */}
+        <div className="mb-[16px] pt-[calc(24px_+_env(safe-area-inset-top))] min-[720px]:mb-[28px] min-[720px]:pt-0"><BrandLockup symbolClass="size-[48px]" wordmarkClass="h-[26px] w-[47.6px]" className="gap-[8px]" /></div>
         <h1 className="m-0 text-[28px] leading-[38px] font-bold tracking-[-0.02em] overflow-visible text-clip whitespace-normal break-keep min-[720px]:text-[30px] min-[720px]:leading-[40px]">필요한 성균관대 공지만<br />알려 줘요</h1>
         <p className="m-0 mt-[8px] text-[17px] leading-[26px] font-medium text-ink-2 break-keep text-balance">AI가 내 학과에 맞는지 확인하고 이유와 마감일을 함께 알려 줘요</p>
-      </div>
-      <div className="pt-[24px] pb-[calc(20px_+_env(safe-area-inset-bottom))] min-[720px]:mt-0 min-[720px]:pb-0 min-[1080px]:col-start-1 min-[1080px]:row-start-4">
-        <div aria-live="polite" className="mb-[12px] empty:hidden">
-          {app.authError ? <p className="m-0 text-[14px] leading-[20px] text-center text-danger break-keep" role="alert">{app.authError}</p> : null}
-        </div>
-        <button type="button" className="flex items-center justify-center gap-[10px] w-full h-[56px] border border-[light-dark(#747775,#8E918F)] rounded-md bg-[light-dark(#FFFFFF,#131314)] text-[light-dark(#1F1F1F,#E3E3E3)] text-[17px] font-semibold [@media(hover:hover)]:[&:hover:not(:disabled)]:bg-[light-dark(#F2F2F2,#1E1F20)] [&:active:not(:disabled)]:bg-[light-dark(#F2F2F2,#1E1F20)] disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2" disabled={busy} aria-busy={busy} onClick={() => { void app.signIn(); }}>
+        <button type="button" className="mt-[24px] flex items-center justify-center gap-[10px] w-full h-[56px] border border-[light-dark(#747775,#8E918F)] rounded-md bg-[light-dark(#FFFFFF,#131314)] text-[light-dark(#1F1F1F,#E3E3E3)] text-[17px] font-semibold [@media(hover:hover)]:[&:hover:not(:disabled)]:bg-[light-dark(#F2F2F2,#1E1F20)] [&:active:not(:disabled)]:bg-[light-dark(#F2F2F2,#1E1F20)] disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2" disabled={busy} aria-busy={busy} onClick={() => { void app.signIn(); }}>
           {busy ? null : <GoogleG />}
           <span>{busy ? 'Google로 이동하고 있어요' : 'Google로 계속하기'}</span>
         </button>
-        <p className="signup-note m-0 mt-[8px] rounded-md bg-sunken px-[12px] py-[8px] text-center text-[13px] leading-[19px] text-ink break-keep text-balance"><b className="font-semibold">{SIGNUP_RULE}</b><br /><span className="text-ink-2">이미 가입한 계정은 그대로 로그인하면 돼요</span></p>
-        {/* 모집 공고만 올리러 온 사람의 길. 로그인한 뒤 첫 설정 없이 바로 올린다. */}
-        <button type="button" className={`${TEXT_BUTTON} mt-[8px] min-h-[44px] w-full`} disabled={busy} onClick={() => { void app.signIn(true); }}>Google로 로그인하고 모집 공고 올리기</button>
-        <p className="m-0 mt-[14px] text-[13px] leading-[20px] text-center text-ink-2 break-keep min-[720px]:text-[14px]">만 14세 이상만 가입할 수 있어요.<br />계속하면 <a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] text-ink" href="./terms.html">이용약관</a>에 동의하는 거예요.<br /><a className="inline-block px-[4px] py-[12px] -mx-[4px] -my-[12px] text-ink" href="./privacy.html">개인정보 처리방침</a>도 확인해 주세요</p>
+        <div aria-live="polite" className="mt-[8px] empty:hidden">
+          {app.authError ? <p className="m-0 text-[14px] leading-[20px] text-center text-danger break-keep text-balance" role="alert">{app.authError}</p> : null}
+        </div>
+        {/* 로그인 앞에는 꼭 필요한 두 줄만 둔다. 처리방침 링크는 맨 아래 사이트 안내에 있다. */}
+        <p className="signup-terms m-0 mt-[14px] text-[13px] leading-[19px] text-center text-ink-2 break-keep">
+          {rejected ? null : <span className="block">@g.skku.edu 계정으로 만 14세부터 가입할 수 있어요</span>}
+          <span className="block">로그인하면 <a className="inline-block px-[4px] py-[13px] -mx-[4px] -my-[13px] text-ink" href="./terms.html">이용약관</a>에 동의하게 돼요</span>
+        </p>
+        {app.isWide ? <div className="mt-[16px]">{clubPost}</div> : null}
       </div>
+      <LoginShowcase wide={app.isWide} theme={app.theme} className="mt-[32px] min-[1080px]:mt-0 min-[1080px]:pt-[max(16px,calc(50dvh_-_340px))] min-[1080px]:pb-0" />
+      {app.isWide ? null : <div className="mt-[16px] pb-[8px]">{clubPost}</div>}
     </div>
     <InstallBanner app={app} />
-    {/* 서비스 정보는 화면 맨 아래에 둔다. PC에서는 창 바닥에 붙고, 휴대폰에서는 로그인 묶음 바로 아래다. 약관·처리방침은 위 동의 문장에 있어 다시 적지 않는다. */}
-    <SiteNote links={['contact', 'source']} className="px-[20px] pt-[8px] pb-[calc(8px_+_env(safe-area-inset-bottom))]" />
+    {/* 서비스 정보는 화면 맨 아래에 둔다. PC에서는 창 바닥에 붙는다. 처리방침은 여기서 굵게 잇고, 약관은 위 동의 문장에 있어 다시 적지 않는다. */}
+    <SiteNote links={['privacy', 'contact', 'source']} strong="privacy" className="mt-auto px-[20px] pt-[8px] pb-[calc(8px_+_env(safe-area-inset-bottom))]" />
   </div>;
 }

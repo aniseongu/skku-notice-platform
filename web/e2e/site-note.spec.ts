@@ -21,9 +21,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize(size);
       await page.goto('/');
       await expect(note(page)).toContainText('성균관대 공식 서비스가 아닙니다');
-      expect(await names(page)).toEqual(['문의·신고', '오픈소스']);
-      // 약관과 처리방침은 동의 문장에 한 번만 있다.
+      expect(await names(page)).toEqual(['개인정보 처리방침', '문의·신고', '오픈소스']);
+      // 약관은 동의 문장에, 처리방침은 맨 아래에 한 번씩만 있다. 처리방침은 더 굵다.
       await expect(page.getByRole('link', { name: '이용약관' })).toHaveCount(1);
+      await expect(page.getByRole('link', { name: '개인정보 처리방침' })).toHaveCount(1);
+      await expect(note(page).getByRole('link', { name: '개인정보 처리방침' })).toHaveCSS('font-weight', '700');
       const button = (await page.getByRole('button', { name: 'Google로 계속하기' }).boundingBox())!;
       expect(button.y + button.height).toBeLessThanOrEqual((await note(page).boundingBox())!.y);
       await noOverflow(page);
