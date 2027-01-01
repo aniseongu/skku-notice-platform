@@ -49,9 +49,16 @@ function tracks(wide: boolean, reduced: boolean): Record<string, Step[]> {
     push: [[PUSH, { opacity: 0, transform: 'translateY(-140%) scale(0.96)' }, 'cubic-bezier(0.34, 1.35, 0.64, 1)'], [PUSH + 620, { opacity: 1, transform: 'translateY(0) scale(1)' }], [END - 350, { opacity: 1, transform: 'translateY(0) scale(1)' }, 'ease-in'], [END - 50, { opacity: 0, transform: 'translateY(-140%) scale(0.96)' }]],
     days: [[LATER - 150, { opacity: 0, transform: 'scale(0.9)' }, OUT], [LATER + 50, { opacity: 1, transform: 'scale(1)' }], [PUSH, { opacity: 1, transform: 'scale(1)' }], [PUSH + 200, { opacity: 0, transform: 'scale(1)' }]],
     later: [[LATER, gone], [LATER + 250, shown], [END, shown], [END + 250, gone]],
-    camera: [[4000, { transform: shot(wide ? 0 : 50, 0, 1) }, IN_OUT], [4800, { transform: shot(reasonX, reasonY, wide ? 1.55 : 1.3) }], [5600, { transform: shot(reasonX, reasonY, wide ? 1.55 : 1.3) }, IN_OUT],
-      [6250, { transform: shot(sumX, sumY, wide ? 1.55 : 1.3) }], [6900, { transform: shot(sumX, sumY, wide ? 1.55 : 1.3) }, IN_OUT], [7600, { transform: shot(saveX, saveY, wide ? 1.55 : 1.3) }], [8950, { transform: shot(saveX, saveY, wide ? 1.55 : 1.3) }, IN_OUT], [9650, { transform: shot(wide ? 0 : 50, 0, 1) }]],
   };
+  const wideView = { transform: shot(wide ? 0 : 50, 0, 1) }, onSave = { transform: shot(saveX, saveY, wide ? 1.55 : 1.2) };
+  if (wide) {
+    const onReason = { transform: shot(reasonX, reasonY, 1.55) }, onSummary = { transform: shot(sumX, sumY, 1.55) };
+    all.camera = [[4000, wideView, IN_OUT], [4800, onReason], [5600, onReason, IN_OUT], [6250, onSummary], [6900, onSummary, IN_OUT], [7600, onSave], [8950, onSave, IN_OUT], [9650, wideView]];
+  } else {
+    // 좁은 화면에서 자주 움직이면 눈이 따라가기 어렵다. 이유와 요약은 한 구도에 담고 저장 단추로 한 번만 옮긴다.
+    const onText = { transform: shot(50, (reasonY + spot.summary[2][1]) / 2, 1.2) };
+    all.camera = [[4000, wideView, IN_OUT], [4800, onText], [6900, onText, IN_OUT], [7650, onSave], [8950, onSave, IN_OUT], [9650, wideView]];
+  }
   all.ring.unshift([SAVE + 39, { opacity: 0, transform: 'scale(0.6)' }]);
   for (let i = 0; i < spot.cuts.length; i++) {
     const from = 120 + i * 110;
@@ -78,7 +85,7 @@ function tracks(wide: boolean, reduced: boolean): Record<string, Step[]> {
     // 손가락은 목록과 같은 거리만큼 끌고, 뗄 때 사라진다.
     const finger = (x: number, y: number, opacity: number): Keyframe => ({ opacity, transform: move(x, y) });
     all.cursor = [[1300, finger(86, 55, 0)], [1480, finger(86, 55, 1)], [1550, finger(86, 55, 1), IN_OUT], [2250, finger(86, 31, 1)], [2330, finger(86, 31, 0)], [2331, finger(86, 31, 0)], [2450, finger(86, 31, 1), IN_OUT], [3050, finger(86, 55, 1)], [3150, finger(86, 55, 0)],
-      [3200, finger(heroX + 24, heroY, 0)], [3400, finger(heroX + 24, heroY, 1)], [TAP + 200, finger(heroX + 24, heroY, 1)], [TAP + 380, finger(heroX + 24, heroY, 0)], [7600, finger(saveX, saveY, 0)], [7800, finger(saveX, saveY, 1)], [SAVE + 60, finger(saveX, saveY, 1)], [SAVE + 260, finger(saveX, saveY, 0)]];
+      [3200, finger(heroX + 24, heroY, 0)], [3400, finger(heroX + 24, heroY, 1)], [TAP + 200, finger(heroX + 24, heroY, 1)], [TAP + 380, finger(heroX + 24, heroY, 0)], [7250, finger(saveX, saveY, 0)], [7500, finger(saveX, saveY, 1)], [SAVE + 60, finger(saveX, saveY, 1)], [SAVE + 260, finger(saveX, saveY, 0)]];
     all.tap = clicks([TAP, SAVE - 40], 1, 0.72);
   }
   // 움직임 줄이기: 화면 전체가 다가가고 밀리는 것만 뺀다. 휴대폰은 저장 단추가 보이는 칸 아래라 다가가지 않으면 손가락도 보이지 않는다.
