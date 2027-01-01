@@ -53,7 +53,7 @@ export async function desiredEvents(
     const end = isSchedule ? new Date(at.getTime() + HOUR_MS) : at;
     events.set(await eventId(notice.id), {
       summary: (notice.title_ko || notice.title).slice(0, 250),
-      description: `${notice.url}\n성공이 넣은 일정이에요.`,
+      description: `${notice.url}\n성공에서 넣은 일정`,
       start: { dateTime: start.toISOString(), timeZone: 'Asia/Seoul' },
       end: { dateTime: end.toISOString(), timeZone: 'Asia/Seoul' },
       source: { title: '원문', url: notice.url },

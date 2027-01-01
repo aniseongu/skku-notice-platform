@@ -95,7 +95,7 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
   const captions = showcase(page).locator('.showcase-caption');
   await expect(captions).toHaveCount(3);
   await expect(captions.locator('b')).toHaveText(['모아보기', '맞춤 확인', '마감 알림']);
-  await expect(captions.nth(1)).toContainText('내 학과·학년에 맞는지 AI가 이유와 함께 확인');
+  await expect(captions.nth(1)).toContainText('내 학과·학년에 맞는 공지인지 확인');
   await expect(captions.nth(2)).toContainText('저장한 공지는 마감\u00a0전에 알림');
   await expect(showcase(page).locator('.showcase-caption[aria-hidden]')).toHaveCount(0);
   // 설명은 inert 바깥의 그림 하나에 둔다.
@@ -210,7 +210,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await bottom(google(page))).toBeLessThanOrEqual(size.height);
       await expect(page.locator('.signup-terms')).toContainText(RULE);
       await expect(page.locator('.signup-terms')).toContainText(AGE);
-      await expect(page.locator('.signup-terms > span').last()).toHaveText(`로그인하면 이용약관에 동의하게 됩니다 · ${AGE}`);
+      await expect(page.locator('.signup-terms > span').last()).toHaveText(`로그인 시 이용약관 동의 · ${AGE}`);
       expect(await bottom(page.locator('.signup-terms'))).toBeLessThanOrEqual(size.height);
       const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
       expect(overflow[0]).toBeLessThanOrEqual(0);

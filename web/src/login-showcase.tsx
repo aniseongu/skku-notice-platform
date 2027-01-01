@@ -18,7 +18,7 @@ const METAL = {
 
 const SCENES: { name: string; lines: [string, string] }[] = [
   { name: '모아보기', lines: ['학과·장학·동아리', '공지를 한곳에서'] },
-  { name: '맞춤 확인', lines: ['내 학과·학년에 맞는지', 'AI가 이유와 함께 확인'] },
+  { name: '맞춤 확인', lines: ['내 학과·학년에', '맞는 공지인지 확인'] },
   { name: '마감 알림', lines: ['저장한 공지는', '마감\u00a0전에 알림'] },
 ];
 const TITLE = '겨울방학 소프트웨어 인턴 모집 안내';
