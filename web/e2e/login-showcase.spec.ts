@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { deepLink, fastEntryFixture } from './fixtures/fast-entry.mjs';
 
-const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
+const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 980, height: 2120 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const BLOCKED = '학교 계정(@g.skku.edu)으로 로그인해 주세요';
 const RULE = '@g.skku.edu 계정으로 가입해요';
 const AGE = '만 14세 이상';
@@ -14,7 +14,7 @@ const rejectedParams = new URLSearchParams({ error: 'server_error', error_code: 
 const scene = (page: Page, value: string) => expect(showcase(page)).toHaveAttribute('data-scene', value);
 
 /** 연다. 예시가 화면에 들어와 움직이기 시작할 때까지 기다린다. */
-async function open(page: Page, size = sizes[3]) {
+async function open(page: Page, size = sizes[4]) {
   await page.setViewportSize(size);
   await page.goto('/');
   await stage(page).waitFor();
@@ -48,7 +48,7 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
       for (const entry of list.getEntries()) state.__cls += (entry as unknown as { value: number }).value;
     }).observe({ type: 'layout-shift', buffered: true });
   });
-  for (const size of [sizes[3], sizes[1]]) {
+  for (const size of [sizes[4], sizes[1]]) {
     await open(page, size);
     await seek(page, 100, true);
     expect((await look(page, 'row-0')).opacity).toBe(0);
@@ -64,7 +64,7 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
     const press = await look(page, 'press'), cursor = (await showcase(page).locator('[data-m="tap"]').boundingBox())!;
     expect(press.opacity).toBeGreaterThan(0.1);
     expect(cursor.y).toBeGreaterThanOrEqual(press.y);
-    expect(cursor.y + (size.width < 1080 ? cursor.height : 0)).toBeLessThanOrEqual(press.y + press.height);
+    expect(cursor.y + (size.width < 960 ? cursor.height : 0)).toBeLessThanOrEqual(press.y + press.height);
     expect((await look(page, 'detail')).opacity * Number((await look(page, 'mark')).opacity)).toBe(0);
     // 이유가 먼저, 요약이 나중에 쓰인다(덮은 판의 너비가 줄어든다).
     await seek(page, 4450, true);
@@ -172,7 +172,7 @@ test('탭이 숨거나 예시가 화면 밖이면 멈춘다', async ({ page }) =
 
 test('움직임 줄이기에서도 이야기는 돌고, 화면이 다가가거나 옆으로 밀리지 않는다', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const size of [sizes[3], sizes[1]]) {
+  for (const size of [sizes[4], sizes[1]]) {
     await open(page, size);
     await seek(page, 0, true);
     const camera = await look(page, 'camera');
@@ -216,8 +216,8 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(overflow[0]).toBeLessThanOrEqual(0);
       if (size.width === 1440) expect(overflow[1]).toBeLessThanOrEqual(0);
       // 휴대폰에서는 휴대폰만, PC에서는 노트북만 보인다.
-      await expect(page.locator('.showcase-phone')).toHaveCount(size.width < 1080 ? 1 : 0);
-      await expect(page.locator('.showcase-laptop')).toHaveCount(size.width < 1080 ? 0 : 1);
+      await expect(page.locator('.showcase-phone')).toHaveCount(size.width < 960 ? 1 : 0);
+      await expect(page.locator('.showcase-laptop')).toHaveCount(size.width < 960 ? 0 : 1);
       const device = (await page.locator('.showcase-phone, .showcase-laptop').boundingBox())!;
       // 로고, 제목, 단추, 가입 조건, 모집 공고, 바닥 안내가 같은 왼쪽 선에서 시작한다.
       const lefts = await page.evaluate(() => {
@@ -235,7 +235,7 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
       }
       const club = (await page.getByRole('button', { name: '동아리·학회 모집 공고 올리기' }).boundingBox())!;
-      if (size.width < 1080) {
+      if (size.width < 960) {
         // 휴대폰에서는 Google 단추와 기기 사이에 그 두 줄뿐이고, 예시 윗부분이 첫 화면에 걸친다.
         const between = await page.evaluate(() => {
           const top = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Google로 계속하기')!.getBoundingClientRect().bottom;
@@ -282,11 +282,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect.poll(() => showcase(page).locator('img').evaluateAll((list) => list.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
       await expect.poll(() => showcase(page).locator('img[src^="showcase/"]').evaluateAll((list, dark) => list.every((image) => (image as HTMLImageElement).currentSrc.includes(dark ? '-dark' : '-light')), scheme === 'dark')).toBe(true);
       if (caps) {
-        if (size.width < 1080) await page.screenshot({ path: `${caps}/${size.width}-${scheme}-full.png`, fullPage: true });
-        await stage(page).evaluate((element) => { if (innerWidth < 1080) element.scrollIntoView({ block: 'start' }); });
+        if (size.width < 960) await page.screenshot({ path: `${caps}/${size.width}-${scheme}-full.png`, fullPage: true });
+        await stage(page).evaluate((element) => { if (innerWidth < 960) element.scrollIntoView({ block: 'start' }); });
         for (const [index, at] of [1500, 6850, 12_000].entries()) {
           if (index === 0) await page.evaluate(() => scrollTo(0, 0));
-          if (size.width < 1080 && index > 0) await stage(page).evaluate((element) => element.scrollIntoView({ block: 'end' }));
+          if (size.width < 960 && index > 0) await stage(page).evaluate((element) => element.scrollIntoView({ block: 'end' }));
           await seek(page, at);
           await page.waitForTimeout(200);
           await page.screenshot({ path: `${caps}/${size.width}-${scheme}-${index + 1}.png` });
@@ -310,7 +310,7 @@ test('휴대폰 폭에서는 PC용 그림을 받지 않고, 고른 테마의 그
 });
 
 test('다가간 동안 상세 칸은 잘리지 않고, 화면 끝 너머가 드러나지 않는다', async ({ page }) => {
-  await open(page, sizes[3]);
+  await open(page, sizes[4]);
   const view = (await page.locator('.showcase-camera').locator('..').boundingBox())!;
   for (const at of [4850, 6500, 7900]) {
     await seek(page, at, true);
@@ -337,7 +337,7 @@ test('설치 앱의 제목 막대가 있어도 맨 아래 링크까지 내려간
 });
 
 test('낮은 창과 확대(좁은 폭)에서도 맨 아래 링크까지 내려가고, 단추가 잘리지 않는다', async ({ page }) => {
-  for (const size of [{ width: 720, height: 450 }, { width: 900, height: 700 }, { width: 1079, height: 600 }, { width: 1080, height: 520 }, { width: 1280, height: 560 }]) {
+  for (const size of [{ width: 720, height: 450 }, { width: 900, height: 700 }, { width: 959, height: 600 }, { width: 960, height: 600 }, { width: 1080, height: 520 }, { width: 1280, height: 560 }]) {
     await page.setViewportSize(size);
     await page.goto('/');
     await stage(page).waitFor();
@@ -353,7 +353,7 @@ test('낮은 창과 확대(좁은 폭)에서도 맨 아래 링크까지 내려�
 
 test('그림을 못 받아도 기기 틀과 글은 남는다', async ({ page }) => {
   await page.route('**/showcase/*', (route) => route.abort());
-  await page.setViewportSize(sizes[3]);
+  await page.setViewportSize(sizes[4]);
   await page.goto('/');
   await expect(page.locator('.showcase-laptop')).toBeVisible();
   await expect(showcase(page).locator('.showcase-caption')).toHaveCount(3);

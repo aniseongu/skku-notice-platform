@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 // 로그인 전용 화면. 로그인하기 전에는 앱의 어떤 부분도 보이지 않고 이 화면만 뜬다.
 import { CHEVRON_RIGHT, TEXT_BUTTON } from './cls';
@@ -58,7 +58,11 @@ export function FullScreenPending() {
   </>, document.body);
 }
 
+const WIDE = matchMedia('(min-width: 960px)');
+const onWide = (notify: () => void) => { WIDE.addEventListener('change', notify); return () => WIDE.removeEventListener('change', notify); };
+
 export function LoginScreen({ app }: { app: AppController }) {
+  const wide = useSyncExternalStore(onWide, () => WIDE.matches);
   const busy = app.authBusy;
   const idle = !busy && !app.authError;
   useEffect(() => { if (idle) window.dispatchEvent(new Event(LOGIN_IDLE_EVENT)); }, [idle]);
@@ -67,15 +71,15 @@ export function LoginScreen({ app }: { app: AppController }) {
   // 거절 안내는 같은 뜻인 가입 조건 줄의 자리에 뜬다. 말이 겹치지 않고 아래도 밀리지 않는다.
   const rejected = app.authError.includes('@g.skku.edu');
   // 토스 첫 화면 구성(TDS Top: 28px 제목, 17px 설명, 단추 하나)을 따른다. 휴대폰은 로그인이 먼저이고 예시는 그 아래다.
-  // 1080px부터는 두 단이다: 왼쪽 로그인 묶음, 오른쪽 예시. 두 단 모두 위에서 정한 자리에 두어, 거절 안내가 떠도 제목과 단추가 움직이지 않는다.
+  // 960px부터는 두 단이다(휴대폰 브라우저의 PC 모드가 보통 980px라 앱의 1080px보다 낮게 잡는다): 왼쪽 로그인 묶음, 오른쪽 예시. 두 단 모두 위에서 정한 자리에 두어, 거절 안내가 떠도 제목과 단추가 움직이지 않는다.
   // 720px부터는 body가 스크롤되지 않으므로(desktop.css) 낮은 창과 확대에서도 끝까지 내려가게 여기서 스크롤한다. 설치 앱의 제목 막대 높이(--wco-h)는 뺀다.
   // 서비스 정보는 맨 아래에 둔다. PC에서는 로그인 칸의 끝이며, 로고는 노트북 위, 이 안내는 장면 설명 끝과 높이를 맞춘다. 처리방침은 여기서 굵게 잇고, 약관은 위 동의 문장에 있어 다시 적지 않는다.
-  const note = <SiteNote links={['privacy', 'contact', 'source']} strong="privacy" start className={app.isWide ? 'mt-auto pt-[24px]' : 'w-full self-center px-[20px] min-[720px]:max-w-[460px] pt-[8px] pb-[calc(8px_+_env(safe-area-inset-bottom))]'} />;
+  const note = <SiteNote links={['privacy', 'contact', 'source']} strong="privacy" start className={wide ? 'mt-auto pt-[24px]' : 'w-full self-center px-[20px] min-[720px]:max-w-[460px] pt-[8px] pb-[calc(8px_+_env(safe-area-inset-bottom))]'} />;
   return <div data-login={idle ? 'idle' : 'busy'} className="flex flex-col bg-bg max-[719px]:min-h-dvh min-[720px]:h-[calc(100dvh_-_var(--wco-h,0px))] min-[720px]:overflow-y-auto">
-    <div className="flex flex-col w-full min-[1080px]:flex-1 px-[20px] min-[720px]:max-w-[460px] min-[720px]:self-center min-[720px]:pt-[48px] min-[1080px]:grid min-[1080px]:max-w-[1360px] min-[1080px]:grid-cols-[clamp(304px,26vw,372px)_minmax(0,1fr)] min-[1080px]:content-center min-[1080px]:gap-x-[clamp(40px,5.5vw,88px)] min-[1080px]:px-[40px] min-[1080px]:pt-[24px] min-[1080px]:pb-[8vh]">
-      <div className="min-[1080px]:flex min-[1080px]:flex-col min-[1080px]:items-start">
+    <div className="flex flex-col w-full min-[960px]:flex-1 px-[20px] min-[720px]:max-w-[460px] min-[720px]:self-center min-[720px]:pt-[48px] min-[960px]:grid min-[960px]:max-w-[1360px] min-[960px]:grid-cols-[clamp(304px,26vw,372px)_minmax(0,1fr)] min-[960px]:content-center min-[960px]:portrait:content-start min-[960px]:gap-x-[clamp(40px,5.5vw,88px)] min-[960px]:px-[40px] min-[960px]:pt-[24px] min-[960px]:portrait:pt-[64px] min-[960px]:pb-[8vh]">
+      <div className="min-[960px]:flex min-[960px]:flex-col min-[960px]:items-start">
         {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다). */}
-        <div className="mb-[4px] pt-[calc(16px_+_env(safe-area-inset-top))] min-[720px]:mb-[14px] min-[720px]:pt-0"><BrandLockup symbolClass="size-[42px] min-[1080px]:size-[48px]" wordmarkClass="h-[23px] w-[42.1px] min-[1080px]:h-[26px] min-[1080px]:w-[47.6px]" className="-ml-[3px] gap-[8px]" /></div>
+        <div className="mb-[4px] pt-[calc(16px_+_env(safe-area-inset-top))] min-[720px]:mb-[14px] min-[720px]:pt-0"><BrandLockup symbolClass="size-[42px] min-[960px]:size-[48px]" wordmarkClass="h-[23px] w-[42.1px] min-[960px]:h-[26px] min-[960px]:w-[47.6px]" className="-ml-[3px] gap-[8px]" /></div>
         <h1 className="m-0 text-[28px] leading-[38px] font-bold tracking-[-0.02em] overflow-visible text-clip whitespace-normal break-keep min-[720px]:text-[30px] min-[720px]:leading-[40px]">필요한 성균관대 공지만<br />알려 줘요</h1>
         <p className="m-0 mt-[8px] text-[17px] leading-[26px] font-medium text-ink-2 break-keep text-balance">지원할 수 있는지, 마감은 언제인지<br />AI가 이유와 함께 확인해요</p>
         {/* 단추는 앱의 강조색을 쓴다(사용자 요청). G는 색을 바꾸지 않고 흰 바탕 위에 둔다. */}
@@ -92,12 +96,12 @@ export function LoginScreen({ app }: { app: AppController }) {
             : <span className="block text-[14px] leading-[20px] text-ink">@g.skku.edu 계정으로 가입해요</span>}
           <span className="mt-[6px] block">로그인하면 <a className="inline-block px-[4px] py-[13px] -mx-[4px] -my-[13px] text-ink" href="./terms.html">이용약관</a>에 동의하게 돼요 · 만 14세 이상</span>
         </p>
-        {app.isWide ? <><div className="mt-[16px]">{clubPost}</div>{note}</> : null}
+        {wide ? <><div className="mt-[16px]">{clubPost}</div>{note}</> : null}
       </div>
-      <LoginShowcase wide={app.isWide} theme={app.theme} className="mt-[20px] min-[1080px]:mt-0" />
-      {app.isWide ? null : <div className="mt-[16px]">{clubPost}</div>}
+      <LoginShowcase wide={wide} theme={app.theme} className="mt-[20px] min-[960px]:mt-0" />
+      {wide ? null : <div className="mt-[16px]">{clubPost}</div>}
     </div>
     <InstallBanner app={app} inline />
-    {app.isWide ? null : note}
+    {wide ? null : note}
   </div>;
 }
