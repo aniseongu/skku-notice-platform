@@ -3,7 +3,7 @@ import { deepLink, fastEntryFixture } from './fixtures/fast-entry.mjs';
 
 const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 980, height: 2120 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const BLOCKED = '학교 계정(@g.skku.edu)으로 로그인해 주세요';
-const RULE = '@g.skku.edu 계정으로 가입';
+const RULE = '@g.skku.edu 계정만 가입 가능';
 const AGE = '만 14세 이상';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const showcase = (page: Page) => page.locator('.login-showcase');
@@ -94,9 +94,9 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
   await expect(showcase(page).locator('[aria-live]')).toHaveCount(0);
   const captions = showcase(page).locator('.showcase-caption');
   await expect(captions).toHaveCount(3);
-  await expect(captions.locator('b')).toHaveText(['모아보기', '맞춤 확인', '마감 알림']);
-  await expect(captions.nth(1)).toContainText('내 학과·학년에 맞는 공지인지 확인');
-  await expect(captions.nth(2)).toContainText('저장한 공지는 마감\u00a0전에 알림');
+  await expect(captions.locator('b')).toHaveText(['공지 목록', '지원 자격', '마감 알림']);
+  await expect(captions.nth(1)).toContainText('AI\u00a0키를 연결하면 내 학과·학년 기준 판정');
+  await expect(captions.nth(2)).toContainText('저장한 공지의 마감 3일 전과 하루 전 알림');
   await expect(showcase(page).locator('.showcase-caption[aria-hidden]')).toHaveCount(0);
   // 설명은 inert 바깥의 그림 하나에 둔다.
   await expect(showcase(page).getByRole('img', { name: /^성공 앱 예시 화면/ })).toHaveCount(1);
@@ -210,7 +210,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await bottom(google(page))).toBeLessThanOrEqual(size.height);
       await expect(page.locator('.signup-terms')).toContainText(RULE);
       await expect(page.locator('.signup-terms')).toContainText(AGE);
-      await expect(page.locator('.signup-terms > span').last()).toHaveText(`로그인 시 이용약관 동의 · ${AGE}`);
+      await expect(page.locator('.signup-terms > span').last()).toHaveText(`이용약관에 동의하고 로그인 · ${AGE}`);
       expect(await bottom(page.locator('.signup-terms'))).toBeLessThanOrEqual(size.height);
       const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
       expect(overflow[0]).toBeLessThanOrEqual(0);

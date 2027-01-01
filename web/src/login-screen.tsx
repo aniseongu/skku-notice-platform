@@ -80,8 +80,8 @@ export function LoginScreen({ app }: { app: AppController }) {
       <div className="min-[960px]:flex min-[960px]:flex-col min-[960px]:items-start">
         {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다). */}
         <div className="mb-[4px] pt-[calc(16px_+_env(safe-area-inset-top))] min-[720px]:mb-[14px] min-[720px]:pt-0"><BrandLockup symbolClass="size-[42px] min-[960px]:size-[48px]" wordmarkClass="h-[23px] w-[42.1px] min-[960px]:h-[26px] min-[960px]:w-[47.6px]" className="-ml-[3px] gap-[8px]" /></div>
-        <h1 className="m-0 text-[28px] leading-[38px] font-bold tracking-[-0.02em] overflow-visible text-clip whitespace-normal break-keep min-[720px]:text-[30px] min-[720px]:leading-[40px]">성균관대 공지,<br />필요한 것만</h1>
-        <p className="m-0 mt-[8px] text-[17px] leading-[26px] font-medium text-ink-2 break-keep text-balance">지원 자격과 마감일,<br />AI가 먼저 확인</p>
+        <h1 className="m-0 text-[28px] leading-[38px] font-bold tracking-[-0.02em] overflow-visible text-clip whitespace-normal break-keep min-[720px]:text-[30px] min-[720px]:leading-[40px]">성균관대 공지<br />한곳에서 모아보기</h1>
+        <p className="m-0 mt-[8px] text-[17px] leading-[26px] font-medium text-ink-2 break-keep text-balance">학과 공지부터 인턴 공고까지<br />마감 알림도 함께</p>
         {/* 단추는 앱의 강조색을 쓴다(사용자 요청). G는 색을 바꾸지 않고 흰 바탕 위에 둔다. */}
         <button type="button" className="mt-[24px] flex items-center justify-center gap-[10px] w-full h-[56px] border-0 rounded-md bg-accent text-on-accent text-[17px] font-semibold [@media(hover:hover)]:[&:hover:not(:disabled)]:opacity-90 [&:active:not(:disabled)]:opacity-80 disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2" disabled={busy} aria-busy={busy} onClick={() => { void app.signIn(); }}>
           {busy ? null : <span className="grid size-[28px] flex-none place-items-center rounded-sm bg-[#fff]"><GoogleG /></span>}
@@ -93,8 +93,8 @@ export function LoginScreen({ app }: { app: AppController }) {
         {/* 로그인 앞에는 꼭 필요한 두 줄만 둔다. 처리방침 링크는 맨 아래 사이트 안내에 있다. */}
         <p className="signup-terms m-0 mt-[14px] text-[13px] leading-[20px] text-ink-2 break-keep">
           {rejected ? <span className="block text-[14px] leading-[20px] text-danger" role="alert"><svg className="mr-[5px] inline-block size-[16px] align-[-3px]" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.75v3.75M8 11.1v.1" /></svg>{app.authError}</span>
-            : <span className="block text-[14px] leading-[20px] text-ink">@g.skku.edu 계정으로 가입</span>}
-          <span className="mt-[6px] block">로그인 시 <a className="inline-block px-[4px] py-[13px] -mx-[4px] -my-[13px] text-ink" href="./terms.html">이용약관</a> 동의 · 만 14세 이상</span>
+            : <span className="block text-[14px] leading-[20px] text-ink">@g.skku.edu 계정만 가입 가능</span>}
+          <span className="mt-[6px] block"><a className="inline-block pr-[4px] py-[13px] -mr-[4px] -my-[13px] text-ink" href="./terms.html">이용약관</a>에 동의하고 로그인 · 만 14세 이상</span>
         </p>
         {wide ? <><div className="mt-[16px]">{clubPost}</div>{note}</> : null}
       </div>

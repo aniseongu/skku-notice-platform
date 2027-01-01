@@ -4,7 +4,7 @@
 import { SPOTS } from './showcase-spots';
 
 export const LOOP = 13_200;
-/** 모아보기, 맞춤 확인, 마감 알림이 시작하는 시각. */
+/** 공지 목록, 지원 자격, 마감 알림이 시작하는 시각. */
 export const SCENE_AT = [0, 4100, 9500];
 
 const OUT = 'cubic-bezier(0.16, 1, 0.3, 1)', IN_OUT = 'cubic-bezier(0.65, 0, 0.35, 1)', POP = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
