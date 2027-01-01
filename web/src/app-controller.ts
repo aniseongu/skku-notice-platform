@@ -122,7 +122,7 @@ function cleanReturnUrl(): string {
 }
 
 const REFRESH_MS = 5 * 60_000;
-export const SIGNUP_BLOCKED_MESSAGE = '성균관대 구글 계정(@g.skku.edu)으로만 가입할 수 있어요. 학교 계정을 골라 다시 눌러 주세요';
+export const SIGNUP_BLOCKED_MESSAGE = '학교 계정(@g.skku.edu)으로 로그인해 주세요';
 /** 서버가 가입 도메인 때문에 거절하고 돌려보냈는지. 주소의 글자는 화면에 옮기지 않는다. */
 function signupRejected(): boolean {
   return [location.search, location.hash.slice(1)].some((part) => new URLSearchParams(part).get('error_description')?.includes('signup_domain_not_allowed'));
@@ -758,7 +758,7 @@ export class AppController extends Reactive {
     if (authClient && /[?&#](error|error_description)=/.test(location.search + location.hash)) {
       this.checkCalendarReturn();   // 주소를 지우기 전에 읽는다. 지운 뒤에는 캘린더 허용을 거절하고 온 것을 알 수 없다.
       if (signupRejected()) this.authError = SIGNUP_BLOCKED_MESSAGE;
-      clearClubIntent();
+      if (!this.calendarDenied) clearClubIntent();   // 로그인을 그만둔 것이다. 캘린더만 거절했으면 하던 일은 남긴다.
       history.replaceState(history.state, '', cleanReturnUrl());
     }
     if (authClient) {

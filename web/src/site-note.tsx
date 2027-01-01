@@ -11,11 +11,11 @@ const LINKS = {
 } as const;
 
 /** `onContact`가 있으면(로그인한 사람) 문의는 처리방침이 아니라 앱의 문의하기로 바로 간다. */
-/** `strong`은 더 알아보기 쉽게 굵게 둘 링크다(로그인 화면의 처리방침). */
-export function SiteNote({ links = [], className = '', onContact, strong }: { links?: (keyof typeof LINKS)[]; className?: string; onContact?: () => void; strong?: keyof typeof LINKS }) {
-  return <footer className={`site-note text-center text-[12px] leading-[18px] text-ink-3 break-keep ${className}`}>
+/** `strong`은 더 알아보기 쉽게 굵게 둘 링크, `start`는 왼쪽 맞춤이다(로그인 화면). */
+export function SiteNote({ links = [], className = '', onContact, strong, start = false }: { links?: (keyof typeof LINKS)[]; className?: string; onContact?: () => void; strong?: keyof typeof LINKS; start?: boolean }) {
+  return <footer className={`site-note ${start ? 'text-left' : 'text-center'} text-[12px] leading-[18px] text-ink-3 break-keep ${className}`}>
     <p className="m-0">{UNOFFICIAL_NOTE}</p>
-    {links.length ? <div className="flex flex-wrap items-center justify-center gap-x-[8px]">
+    {links.length ? <div className={`flex flex-wrap items-center gap-x-[8px] ${start ? '-ml-[6px] justify-start' : 'justify-center'}`}>
       {links.map((key) => {
         const link = LINKS[key];
         const look = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-sm px-[6px] underline underline-offset-2 ${key === strong ? 'font-bold text-ink-2' : 'text-ink-3'} active:bg-hover [@media(hover:hover)]:hover:bg-hover`;
