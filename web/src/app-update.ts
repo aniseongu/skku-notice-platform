@@ -29,9 +29,13 @@ export function dismissUpdate(): void { dismissed = true; emit(); }
 export function resetUpdate(): void { apply = null; dismissed = false; phase = 'idle'; listeners.clear(); }
 
 // 앱 전환 시에도 hidden을 사용한다. https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event
-export function safeToSwapSilently(visibility: DocumentVisibilityState, editing: boolean): boolean {
-  return visibility === 'hidden' && !editing;
+// loginIdle: 로그인 화면에는 잃을 입력이 없고 업데이트 막대도 없어, 보이는 채로 바로 바꾼다(새로고침만으로는 옛 화면이 남는다, 2027-01-01 재현).
+export function safeToSwapSilently(visibility: DocumentVisibilityState, editing: boolean, loginIdle = false): boolean {
+  return (visibility === 'hidden' || loginIdle) && !editing;
 }
+
+/** 로그인 화면이 떠 있고 로그인 이동이나 거절 안내가 없을 때만 붙는 표지. main.ts가 읽는다. */
+export const LOGIN_IDLE_EVENT = 'login-idle';
 
 export const SWAP_WAIT_MS = 8000;
 

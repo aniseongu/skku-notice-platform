@@ -428,3 +428,30 @@ test('취소 같은 다른 오류는 문구 없이 주소만 지운다', async (
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).search).toBe('');
 });
+
+test.describe('새 버전', () => {
+  const ready = (page: Page) => page.evaluate(() => (window as unknown as { testWorker: { onNeedRefresh(): void } }).testWorker.onNeedRefresh());
+  test.beforeEach(({ page }) => page.route(/virtual:pwa-register/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export function registerSW(options) { window.testWorker = options; }' })));
+
+  test('로그인 화면에서는 누르지 않아도 한 번만 바로 바뀐다', async ({ page }) => {
+    await page.goto('/');
+    await stage(page).waitFor();
+    const loaded = page.waitForEvent('load');
+    await ready(page);
+    await loaded;
+    await stage(page).waitFor();
+    let again = 0;
+    page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) again += 1; });
+    await ready(page);
+    await page.waitForTimeout(800);
+    expect(again).toBe(0);
+  });
+
+  test('거절 안내를 읽는 중에는 바꾸지 않는다', async ({ page }) => {
+    await page.goto(`/?${rejectedParams}`);
+    await expect(page.getByRole('alert')).toHaveText(BLOCKED);
+    await ready(page);
+    await page.waitForTimeout(800);
+    await expect(page.getByRole('alert')).toHaveText(BLOCKED);
+  });
+});

@@ -29,6 +29,9 @@ test('a silent swap requires a hidden document and no editing', () => {
   assert.equal(safeToSwapSilently('visible', true), false);
   assert.equal(safeToSwapSilently('hidden', false), true);
   assert.equal(safeToSwapSilently('hidden', true), false);
+  // 로그인 화면은 보이는 채로도 바꾼다.
+  assert.equal(safeToSwapSilently('visible', false, true), true);
+  assert.equal(safeToSwapSilently('visible', true, true), false);
 });
 
 function harness({ waiting = true, activate = false } = {}) {

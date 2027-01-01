@@ -7,7 +7,7 @@ import { authClient } from './auth';
 import { startErrorReporting } from './error-report';
 
 import { saveWorkerConfig } from './notice-prefetch';
-import { markUpdateReady, safeToSwapSilently, setUpdatePhase, swapServiceWorker, updateAvailable, updatePhase, type SwapResult } from './app-update';
+import { LOGIN_IDLE_EVENT, markUpdateReady, safeToSwapSilently, setUpdatePhase, swapServiceWorker, updateAvailable, updatePhase, type SwapResult } from './app-update';
 import { purgePrivateCaches } from './private-cache';
 
 const root = document.getElementById('app');
@@ -56,7 +56,7 @@ new MutationObserver(revokeForSurface).observe(document.body, {
   subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'aria-modal'],
 });
 const canReloadApproved = () => { revokeForSurface(); return approved; };
-const canReloadSilently = () => safeToSwapSilently(document.visibilityState, editingNow());
+const canReloadSilently = () => safeToSwapSilently(document.visibilityState, editingNow(), !!document.querySelector('[data-login-idle]'));
 
 let reloadStarted = false;
 const reloadOnce = (claimSilentSlot = false): boolean => {
@@ -139,6 +139,7 @@ registerSW({
   },
 });
 document.addEventListener('visibilitychange', trySilentSwap);
+window.addEventListener(LOGIN_IDLE_EVENT, trySilentSwap);   // 새 버전을 먼저 찾고 로그인 화면이 나중에 뜬 경우
 
 // 새 배포로 예전 조각 파일이 사라져 미리 불러오기가 실패하면 앱이 멈추지 않게 알림 줄로 다시 열기를 권한다.
 window.addEventListener('vite:preloadError', (event) => {

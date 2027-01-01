@@ -7,6 +7,7 @@ import type { AppController } from './app-controller';
 import { InstallBanner } from './install-banner';
 import { LoginShowcase } from './login-showcase';
 import { SiteNote } from './site-note';
+import { LOGIN_IDLE_EVENT } from './app-update';
 
 // 출처: https://developers.google.com/identity/branding-guidelines
 export const GoogleG = () => <svg className="flex-none w-[20px] h-[20px]" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
@@ -59,6 +60,8 @@ export function FullScreenPending() {
 
 export function LoginScreen({ app }: { app: AppController }) {
   const busy = app.authBusy;
+  const idle = !busy && !app.authError;
+  useEffect(() => { if (idle) window.dispatchEvent(new Event(LOGIN_IDLE_EVENT)); }, [idle]);
   // 모집 공고만 올리러 온 사람의 길. 로그인한 뒤 첫 설정 없이 바로 올린다. 휴대폰에서는 예시 아래, PC에서는 왼쪽 묶음 끝에 둔다.
   const clubPost = <button type="button" className={`${TEXT_BUTTON} inline-flex items-center min-h-[44px] -ml-[8px] px-[8px]!`} disabled={busy} onClick={() => { void app.signIn(true); }}>동아리·학회 모집 공고 올리기<span className={`ml-[4px] ${CHEVRON_RIGHT}`} aria-hidden="true" /></button>;
   // 거절 안내는 같은 뜻인 가입 조건 줄의 자리에 뜬다. 말이 겹치지 않고 아래도 밀리지 않는다.
@@ -68,7 +71,7 @@ export function LoginScreen({ app }: { app: AppController }) {
   // 720px부터는 body가 스크롤되지 않으므로(desktop.css) 낮은 창과 확대에서도 끝까지 내려가게 여기서 스크롤한다. 설치 앱의 제목 막대 높이(--wco-h)는 뺀다.
   // 서비스 정보는 맨 아래에 둔다. PC에서는 로그인 칸의 끝이며, 로고는 노트북 위, 이 안내는 장면 설명 끝과 높이를 맞춘다. 처리방침은 여기서 굵게 잇고, 약관은 위 동의 문장에 있어 다시 적지 않는다.
   const note = <SiteNote links={['privacy', 'contact', 'source']} strong="privacy" start className={app.isWide ? 'mt-auto pt-[24px]' : 'w-full self-center px-[20px] min-[720px]:max-w-[460px] pt-[8px] pb-[calc(8px_+_env(safe-area-inset-bottom))]'} />;
-  return <div className="flex flex-col bg-bg max-[719px]:min-h-dvh min-[720px]:h-[calc(100dvh_-_var(--wco-h,0px))] min-[720px]:overflow-y-auto">
+  return <div data-login-idle={idle || undefined} className="flex flex-col bg-bg max-[719px]:min-h-dvh min-[720px]:h-[calc(100dvh_-_var(--wco-h,0px))] min-[720px]:overflow-y-auto">
     <div className="flex flex-col w-full min-[1080px]:flex-1 px-[20px] min-[720px]:max-w-[460px] min-[720px]:self-center min-[720px]:pt-[48px] min-[1080px]:grid min-[1080px]:max-w-[1360px] min-[1080px]:grid-cols-[clamp(304px,26vw,372px)_minmax(0,1fr)] min-[1080px]:content-center min-[1080px]:gap-x-[clamp(40px,5.5vw,88px)] min-[1080px]:px-[40px] min-[1080px]:pt-[24px] min-[1080px]:pb-[8vh]">
       <div className="min-[1080px]:flex min-[1080px]:flex-col min-[1080px]:items-start">
         {/* 맨 위에 앱 아이콘과 이름(사용자 요청: 아이콘은 보여야 한다). */}
