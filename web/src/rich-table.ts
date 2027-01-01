@@ -38,7 +38,7 @@ export function watchTableScroll(root: HTMLElement): () => void {
     if (scrolls) {
       frame.setAttribute('tabindex', '0');
       frame.setAttribute('role', 'region');
-      frame.setAttribute('aria-label', '표, 옆으로 밀어서 볼 수 있어요');
+      frame.setAttribute('aria-label', '표, 옆으로 밀어서 볼 수 있습니다');
     } else ['tabindex', 'role', 'aria-label'].forEach((name) => frame.removeAttribute(name));
   });
   const resize = new ResizeObserver(update);

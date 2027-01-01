@@ -31,9 +31,9 @@ test('list body paints before slow OCR finishes and the completed body reaches I
     await page.locator(row).click();
     await expect.poll(() => started).toBeGreaterThan(0);
     // The OCR response is still held; this used to remain in loading until it finished.
-    await expect(page.locator('notice-detail-screen .rich')).toContainText('목록 공지 본문이에요.', { timeout: 1500 });
+    await expect(page.locator('notice-detail-screen .rich')).toContainText('목록 공지 본문입니다.', { timeout: 1500 });
     held.release();
-    await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문이에요.');
+    await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문입니다.');
   } finally { held.release(); }
 });
 
@@ -48,23 +48,23 @@ test('reload uses its own persisted body before a held refresh, then updates and
     const request = route.request(), url = new URL(request.url());
     if (request.method() !== 'POST' || request.postDataJSON()?.p_id !== id || !url.searchParams.get('select')?.includes('body')) return route.fallback();
     if (block) await held.promise;
-    const body = block ? '뒤에서 새로 받은 본문이에요.' : '기기에 보관한 본문이에요.';
+    const body = block ? '뒤에서 새로 받은 본문입니다.' : '기기에 보관한 본문입니다.';
     await route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
       id, body, body_html: `<p>${body}</p>`, attachments: [], images: [], fetched_at: block ? '2026-12-12T00:00:01Z' : '2026-12-12T00:00:00Z',
     } });
   });
   try {
     await page.goto('/'); await page.locator(row).click();
-    await expect.poll(() => cachedBody(page)).toBe('기기에 보관한 본문이에요.');
+    await expect.poll(() => cachedBody(page)).toBe('기기에 보관한 본문입니다.');
     const close = page.getByRole('button', { name: page.viewportSize()!.width < 720 ? '목록으로' : '상세 칸 닫기', exact: true });
     await close.click();
     block = true;
     await page.goto('/'); await page.locator(row).waitFor();
     await page.locator(row).click();
-    await expect(page.locator('notice-detail-screen .rich')).toContainText('기기에 보관한 본문이에요.', { timeout: 1500 });
+    await expect(page.locator('notice-detail-screen .rich')).toContainText('기기에 보관한 본문입니다.', { timeout: 1500 });
     held.release();
-    await expect(page.locator('notice-detail-screen .rich')).toContainText('뒤에서 새로 받은 본문이에요.');
-    await expect.poll(() => cachedBody(page)).toBe('뒤에서 새로 받은 본문이에요.');
+    await expect(page.locator('notice-detail-screen .rich')).toContainText('뒤에서 새로 받은 본문입니다.');
+    await expect.poll(() => cachedBody(page)).toBe('뒤에서 새로 받은 본문입니다.');
     await switchAccount(page, 'B');
     await expect.poll(() => cachedBody(page, 'A')).toBe(null);
     await expect.poll(() => cachedBody(page, 'B')).toBe(null);
@@ -102,8 +102,8 @@ test('a prefetched push body paints immediately and is replaced by the current s
     await page.goto('/?notice=skku-notice01%2F100&push=1');
     await expect(rich).toContainText('알림에 저장된 본문');
     held.release();
-    await expect(rich).toContainText('목록 공지 본문이에요.');
-    await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문이에요.');
+    await expect(rich).toContainText('목록 공지 본문입니다.');
+    await expect.poll(() => cachedBody(page)).toBe('목록 공지 본문입니다.');
   } finally { held.release(); }
 });
 

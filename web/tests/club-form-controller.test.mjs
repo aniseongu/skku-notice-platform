@@ -36,7 +36,7 @@ test('closing the sheet while posting still tells the post went up', async () =>
     app.finishClubForm(false); // 닫기
     answer({ data: 'n', error: null });
     await pending;
-    assert.deepEqual(app.said, [hasPhotos ? '글은 보냈어요. 사진은 다 올라가지 않았어요' : '올렸어요']);
+    assert.deepEqual(app.said, [hasPhotos ? '글은 보냈습니다. 사진은 다 올라가지 않았습니다' : '올렸습니다']);
     assert.equal(app.refreshed, 1);
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual([...app.opened], ['n']); // 올린 글의 상세를 연다
@@ -49,7 +49,7 @@ test('a post sent to review is not opened', async () => {
   answer({ data: 'review/1', error: null });
   await pending;
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(app.said, ['올렸어요. 확인한 뒤에 보여요']);
+  assert.deepEqual(app.said, ['올렸습니다. 확인한 뒤에 보입니다']);
   assert.equal(app.opened.length, 0);
   assert.equal(app.refreshed, 0);
   assert.equal(app.clubMine.size, 0);

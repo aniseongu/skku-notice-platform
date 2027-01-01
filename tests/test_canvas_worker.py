@@ -94,7 +94,7 @@ def test_incomplete_reads_record_the_reason_and_use_the_partial_summary_wording(
     assert worker.process_user(store, MASTER, store.rows[0], late, reader([item()], incomplete=True, noise=noise)) == "partial"
     fields = store.updates[-1][1]
     assert "강의 API HTTP 403" in fields["last_reason"] and TOKEN not in fields["last_reason"]
-    summary = [a for _, a in store.alerts if "마감" in a.title or "확인하지 못했어요" in a.title]
+    summary = [a for _, a in store.alerts if "마감" in a.title or "확인하지 못했습니다" in a.title]
     assert any(a.title == worker.INCOMPLETE_TITLE for a in summary)
     assert fields["state"]["partial_summary_sent_on"] == "2026-11-07"
     assert fields["state"]["summary_sent_on"] is None
@@ -105,7 +105,7 @@ def test_rejected_token_disables_the_row_and_queues_one_notice():
     assert worker.process_user(store, MASTER, store.rows[0], NOW, reader(error=CanvasError("토큰 거절"))) == "rejected"
     fields = store.updates[-1][1]
     assert fields["disabled_at"] and "다시 등록" in fields["last_error"]
-    assert [a.title for _, a in store.alerts] == ["아이캠퍼스 연결이 끊겼어요"]
+    assert [a.title for _, a in store.alerts] == ["아이캠퍼스 연결이 끊겼습니다"]
     assert TOKEN not in str(store.updates) + str(store.alerts)
 
 
@@ -139,8 +139,8 @@ def test_alert_kind_and_summary_time_follow_the_users_settings():
     from skku_notice.canvas_alerts import CanvasAlert
 
     assert worker.alert_kind(CanvasAlert("t", "b", "u", summary_day="2026-11-08")) == "summary"
-    assert worker.alert_kind(CanvasAlert("아이캠퍼스 연결이 끊겼어요", "b", "u")) == "problem"
-    assert worker.alert_kind(CanvasAlert("과제 마감까지 3시간 남았어요", "b", "u")) == "deadline"
+    assert worker.alert_kind(CanvasAlert("아이캠퍼스 연결이 끊겼습니다", "b", "u")) == "problem"
+    assert worker.alert_kind(CanvasAlert("과제 마감까지 3시간 남았습니다", "b", "u")) == "deadline"
     assert worker.summary_time_of("07:30:00") == time(7, 30)
     assert worker.summary_time_of("21:00") == time(21, 0)
     for bad in (None, "", "아침", "25:99", 7):

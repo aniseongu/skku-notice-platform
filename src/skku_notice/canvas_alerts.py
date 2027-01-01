@@ -71,11 +71,11 @@ def _summary(items: list[CanvasItem], now: datetime, summary_time: time) -> Canv
     )
     label = "내일까지" if summary_time.hour >= 18 else "오늘"
     if upcoming:
-        title = f"{label} 마감 {len(upcoming)}개가 있어요"
+        title = f"{label} 마감 {len(upcoming)}개가 있습니다"
         body = ", ".join(item.title for item in upcoming[:2])
     else:
-        title = f"{label} 마감이 없어요"
-        body = "편하게 쉬어도 돼요"
+        title = f"{label} 마감이 없습니다"
+        body = "오늘은 쉬어도 됩니다"
     return CanvasAlert(title, body, CANVAS_URL, summary_day=today.isoformat())
 
 
@@ -104,7 +104,7 @@ def plan_alerts(
         keys = tuple(f"{item.key}|m{lead}" for lead in elapsed if lead >= pending[0])
         alerts.append(
             CanvasAlert(
-                f"{item.kind} 마감까지 {remaining_text(left)} 남았어요",
+                f"{item.kind} 마감까지 {remaining_text(left)} 남았습니다",
                 f"{item.title}\n{_context(item)}",
                 item.url,
                 "high" if pending[0] <= 180 else "default",
@@ -124,7 +124,7 @@ def mark_sent(state: CanvasState, alert: CanvasAlert, now: datetime) -> CanvasSt
 def problem_alert(state: CanvasState) -> CanvasAlert | None:
     if state.problem and not state.problem.get("notifiedProblem"):
         return CanvasAlert(
-            "아이캠퍼스 연결이 끊겼어요",
+            "아이캠퍼스 연결이 끊겼습니다",
             "설정 화면에서 아이캠퍼스 토큰을 새로 넣어 주세요",
             CANVAS_URL,
             "high",

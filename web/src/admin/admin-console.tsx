@@ -237,7 +237,7 @@ function ChartSkeleton({ count, grid }: { count: number; grid: string }) {
 }
 
 function Failed({ onRetry }: { onRetry: () => void }) {
-  return <div className="flex flex-wrap items-center gap-[8px] py-[16px]" role="alert"><p className={NOTE_TEXT}>불러오지 못했어요.</p><button type="button" className={TEXT_BUTTON} onClick={onRetry}>다시 시도</button></div>;
+  return <div className="flex flex-wrap items-center gap-[8px] py-[16px]" role="alert"><p className={NOTE_TEXT}>불러오지 못했습니다.</p><button type="button" className={TEXT_BUTTON} onClick={onRetry}>다시 시도</button></div>;
 }
 
 function Tile({ label, value, tone, sub }: { label: string; value: ReactNode; tone?: keyof typeof TONE; sub?: string }) {
@@ -261,14 +261,14 @@ function StatusStrip({ items, gaps, onGo, onRefresh, busy }: { items: Item[]; ga
   const shell = 'mt-[12px] flex min-h-[52px] items-center gap-[8px] rounded-lg border border-transparent bg-surface pl-[var(--gutter)] pr-[8px] min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:pl-[16px]';
   const refresh = <button type="button" className={`${TEXT_BUTTON} flex-none`} disabled={busy} aria-busy={busy} onClick={onRefresh} aria-label="화면 전체 새로고침">전체 새로고침</button>;
   if (!items.length && gaps.length) return <div className={shell}>
-    <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gapSubject(gaps)} 불러오지 못해서 확인하지 못했어요</span></p>{refresh}
+    <p role="status" className={`m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-semibold ${TONE.warn}`}><AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{gapSubject(gaps)} 불러오지 못해서 확인하지 못했습니다</span></p>{refresh}
   </div>;
   if (allClear(items, gaps)) return <div className={shell}>
-    <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span aria-hidden="true" className="inline-flex flex-none text-accent"><CheckCircleIcon /></span>모두 정상이에요</p>{refresh}
+    <p role="status" className="m-0 inline-flex min-w-0 flex-1 items-center gap-[8px] text-[15px] font-medium text-ink"><span aria-hidden="true" className="inline-flex flex-none text-accent"><CheckCircleIcon /></span>모두 정상</p>{refresh}
   </div>;
   const text = stripText(items);
   return <div className={shell}>
-    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동해요`} onClick={() => { const top = stripTarget(items); if (top) onGo(top); }}
+    <button type="button" aria-label={`${text}. 누르면 해당 구역으로 이동합니다`} onClick={() => { const top = stripTarget(items); if (top) onGo(top); }}
       className={`inline-flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center gap-[8px] border-0 bg-transparent p-0 text-left text-[15px] font-semibold ${TONE[worst]}`}>
       <AlertIcon /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </button>{refresh}
@@ -283,7 +283,7 @@ function TrafficSection({ query }: { query: Query<Traffic | null> }) {
   if (query.isError && !traffic) return <Section title="방문·검색"><div className={TRAFFIC_BODY}><Failed onRetry={() => { void query.refetch(); }} /></div></Section>;
   if (!traffic && query.isPending) return <Section title="방문·검색"><TileSkeleton count={4} grid={TILE_GRID} minH={TILE_TALL} /></Section>;
   const t = trafficSummary(traffic);
-  if (t.today == null && t.clicks == null) return <Section title="방문·검색"><div className={TRAFFIC_BODY}><Empty>아직 가져온 숫자가 없어요. 1시간마다 가져와요.</Empty></div></Section>;
+  if (t.today == null && t.clicks == null) return <Section title="방문·검색"><div className={TRAFFIC_BODY}><Empty>아직 가져온 숫자가 없습니다. 1시간마다 가져옵니다.</Empty></div></Section>;
   const num = (value: number | null) => (value == null ? '–' : value.toLocaleString('ko-KR'));
   const compare = (change: string | null, label: string) => (change ? `${label} ${change}` : undefined);
   const through = t.searchThrough ? `${Number(t.searchThrough.slice(5, 7))}월 ${Number(t.searchThrough.slice(8, 10))}일까지` : undefined;
@@ -343,7 +343,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
         <Tile label="OCR 대기" value={s.ocr.pending} tone={s.ocr.pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="OCR 건너뜀" value={s.ocr.failed_permanent} sub="허용 안 된 주소·큰 그림·글자 없는 그림" />
         <Tile label="OCR 다시 시도" value={s.ocr.failed_retry} tone={s.ocr.failed_retry > 0 ? 'warn' : undefined} />
-        <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했어요" />
+        <Tile label="그림만 있는 공고 7일" value={s.ocr.image_only_7d} sub="제목으로 판정했습니다" />
         <Tile label="졸업요건 대기" value={s.ai.graduation_pending} sub={s.ai.graduation_dormant ? `휴면 계정 ${s.ai.graduation_dormant}건 보류` : undefined} tone={s.ai.graduation_pending > LIMITS.queue ? 'warn' : undefined} />
         <Tile label="AI 키 오류 24시간" value={keyErrorTile(s.ai).value} sub={keyErrorTile(s.ai).sub} tone={s.ai.key_errors_24h ? 'warn' : undefined} />
       </div>}
@@ -364,7 +364,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const part_stale = <Fragment key="stale">
     <Section id="stale" flag={flagged('stale')} title="수집이 늦은 게시판">
       {ops.isError && !s ? <Failed onRetry={refetch} /> : !s ? <Loading rows={1} />
-        : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했어요.</Empty>
+        : s.stale_sources.length === 0 ? <Empty>3시간 안에 모두 수집했습니다.</Empty>
         : <div className={BOX}>{s.stale_sources.map((source) => <div key={source.id} className={ROW}>
           <div className={ROW_MAIN}><p className={ROW_TITLE}>{source.name}</p><p className={ROW_META}>{source.id}</p></div>
           <p className={`${ROW_META} ${ROW_SIDE} ${TONE.warn}`}>{source.last_success_at ? `${ago(source.last_success_at)} 마지막 성공` : '아직 수집 안 함'}</p>
@@ -373,7 +373,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   </Fragment>;
   const part_boards = <Fragment key="boards">
     {m ? <Section id="boards" flag={flagged('boards')} title="수집에 실패한 게시판 (24시간)">
-      {!m.boards?.length ? <Empty>실패한 게시판이 없어요.</Empty>
+      {!m.boards?.length ? <Empty>실패한 게시판이 없습니다.</Empty>
         : <div className={BOX}>{[...m.boards].sort((a, b) => Number(!!a.recovered) - Number(!!b.recovered)).map((board) => <div key={board.source_id} className={ROW}>
           <div className={ROW_MAIN}><p className={ROW_TITLE}>{board.source_id}</p><p className={ROW_META}>{board.recovered
             ? ['회복함', board.last_failure_kind ? kindText(board.last_failure_kind) : null, board.last_failure_at ? `${ago(board.last_failure_at)} 마지막 실패` : null].filter(Boolean).join(' · ')
@@ -396,12 +396,12 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
   const problemOrder: SectionKey[] = ['errors', 'workers', 'boards', 'stale', 'push', 'queue', 'server', 'db'];
   const numberOrder: SectionKey[] = ['server', 'queue', 'db'];
   const shown: SectionKey[] = [...problemOrder.filter((key) => hot.has(key)), ...numberOrder.filter((key) => !hot.has(key)), ...FOLDABLE.filter((key) => !hot.has(key) && !foldKeys.includes(key))];
-  const foldText = `${gaps.length ? '기존 기록' : foldKeys.length === FOLDABLE.length ? '이상 없어요' : '나머지는 이상 없어요'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
+  const foldText = `${gaps.length ? '기존 기록' : foldKeys.length === FOLDABLE.length ? '이상 없음' : '나머지는 이상 없음'} · ${foldKeys.map((key) => settled[key]).join(', ')}`;
   return <>
     {!ready ? <AdminPending /> : <>
       <StatusStrip items={items} gaps={gaps} onGo={go} onRefresh={refetch} busy={busy} />
-      {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gapSubject(gaps)} 불러오지 못해서 그 부분은 확인하지 못했어요.</p> : null}
-      {cachedFailures.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...cachedFailures)).toISOString())} 받은 값을 보여 줘요.</p> : null}
+      {gaps.length && items.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>{gapSubject(gaps)} 불러오지 못해서 그 부분은 확인하지 못했습니다.</p> : null}
+      {cachedFailures.length ? <p role="status" className={`${NOTE_TEXT} mt-[8px]`}>새로 받지 못해서 {ago(new Date(Math.min(...cachedFailures)).toISOString())} 받은 값을 보여 줍니다.</p> : null}
     </>}
     {/* 그래프 조회는 순차 갱신 흐름에 등록해야 하므로 숨긴 채로 먼저 붙인다. */}
     <div hidden={!ready}>
@@ -416,7 +416,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
       </div></Section> : null}
       <div id="admin-folded">{folded ? foldKeys.map((key) => parts[key]) : null}</div>
       <Section title="사용자" action={<span className="inline-flex items-center gap-[4px]">
-        <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center no-underline`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열려요)</span></a>
+        <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noopener noreferrer" className={`${TEXT_BUTTON} inline-flex items-center no-underline`}>Cloudflare Web Analytics<span className="visually-hidden"> (새 창으로 열립니다)</span></a>
         <button type="button" aria-label="사용자 숫자 안내" aria-expanded={info} aria-controls="admin-users-note" onClick={() => setInfo(!info)} className={HEADER_ICON_BUTTON}><InfoIcon /></button>
       </span>}>
         {overview.isError && !o ? <Failed onRetry={refetch} /> : !o ? <TileSkeleton count={6} grid={TILE_GRID} /> : <div className={TILE_GRID}>
@@ -427,7 +427,7 @@ function OpsPage({ onOpen, overview, ops, more, errors, traffic, refresh, flow, 
           <Tile label="알림 켠 사람" value={`${o.push_users}`} />
           <Tile label="AI 키 연결" value={o.ai_key_users} />
         </div>}
-        {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때예요. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봐요.</p> : null}
+        {info ? <p id="admin-users-note" className={`${NOTE_TEXT} mt-[8px]`}>사용 시각은 이 앱을 열어 로그인이 갱신된 때와 마지막 로그인 중 늦은 때입니다. 방문자 수는 오른쪽 Cloudflare Web Analytics에서 봅니다.</p> : null}
       </Section>
       <OpsCharts flow={flow} chartsRef={charts} />
     </div>
@@ -441,7 +441,7 @@ function ErrorsSection({ rows, failed, onRetry, flag }: { rows: ClientError[] | 
   const title = '오류 기록 (3일)';
   if (failed) return <Section id="errors" title={title}><Failed onRetry={onRetry} /></Section>;
   if (!rows) return <Section title={title}><Loading rows={1} /></Section>;
-  if (!rows.length) return <Section id="errors" title={title}><Empty>최근 3일 오류가 없어요.</Empty></Section>;
+  if (!rows.length) return <Section id="errors" title={title}><Empty>최근 3일 오류가 없습니다.</Empty></Section>;
   return <Section id="errors" flag={flag} title={title}><div className={BOX}>{rows.map((row) => {
     const key = `${row.kind}|${row.message}|${row.stack?.split('\n')[1] ?? ''}`;
     const expanded = open === key;
@@ -475,7 +475,7 @@ function ServerSection({ server, flag }: { server: Ops['server'] | undefined; fl
   const disk = snap.disk_bytes;
   const { memPct, swapPct, diskFree } = serverReadings(snap);
   const up = snap.uptime_seconds != null ? ` · 켜진 지 ${Math.floor(snap.uptime_seconds / 86400)}일` : '';
-  return <Section id="server" flag={flag} title="서버" action={<span className={`${SIDE_INFO} ${late ? TONE.bad : ''}`}>{!server ? '아직 기록이 없어요. 1분마다 기록해요' : late ? `${recorded(server.collected_at)}, 기록이 멈췄어요${up}` : `${recorded(server.collected_at)}${up}`}</span>}>
+  return <Section id="server" flag={flag} title="서버" action={<span className={`${SIDE_INFO} ${late ? TONE.bad : ''}`}>{!server ? '아직 기록이 없습니다. 1분마다 기록합니다' : late ? `${recorded(server.collected_at)}, 기록이 멈췄습니다${up}` : `${recorded(server.collected_at)}${up}`}</span>}>
     <div className={`${TILE_GRID} ${TILE_TALL}`}>
       <Tile label="메모리" value={memPct != null ? `${Math.round(memPct * 100)}%` : '–'}
         sub={memUsed != null && mem.total ? `${bytes(memUsed)} / ${bytes(mem.total * 1024)}` : undefined}
@@ -499,10 +499,10 @@ function StorageSection({ more, flag }: { more: More; flag: boolean }) {
   return <Section id="db" flag={flag} title="저장 공간·AI 한도">
     <div className={`${TILE_GRID} ${TILE_TALL}`}>
       <Tile label="DB 크기" value={db.percent}
-        sub={[bytesUsed != null && more.database?.limit_bytes ? `${bytes(bytesUsed)} / ${bytes(more.database.limit_bytes)}` : null, db.measured, db.warning].filter(Boolean).join(' · ') || '아직 재지 않았어요'}
+        sub={[bytesUsed != null && more.database?.limit_bytes ? `${bytes(bytesUsed)} / ${bytes(more.database.limit_bytes)}` : null, db.measured, db.warning].filter(Boolean).join(' · ') || '아직 재지 않았습니다'}
         tone={db.full || db.warning ? 'warn' : undefined} />
       <Tile label="마지막 정리" value={!purge ? '–' : purge.ok === false ? '실패' : `${purge.deleted ?? 0}건`}
-        sub={!purge ? '아직 기록이 없어요' : purge.ok === false ? failureText({ kind: purge.kind, sqlstate: purge.sqlstate }) : purge.at ? recorded(purge.at) : undefined}
+        sub={!purge ? '아직 기록이 없습니다' : purge.ok === false ? failureText({ kind: purge.kind, sqlstate: purge.sqlstate }) : purge.at ? recorded(purge.at) : undefined}
         tone={purge?.ok === false ? 'warn' : undefined} />
       {providers.map(([id, p]) => <Tile key={id} label={`${AI_NAME[id] ?? id} 오늘 호출`} value={p?.calls_today ?? 0}
         sub={`한도 걸림 ${(p?.local_cap_blocks_today ?? 0) + (p?.keys_at_judge_cap_today ?? 0)} · 429 ${p?.http_429_today ?? 0}`} />)}
@@ -637,7 +637,7 @@ function WorkerRow({ worker, label, unit, info, state }: { worker: string; label
   if (!unit || !unit.active) {
     const bad = info && (state.tone === 'bad' || state.tone === 'warn');
     return <div className={`${ROW}`}><div className={ROW_MAIN}><p className={ROW_TITLE}>{label}</p>{bad && history ? <p className={`${ROW_META} whitespace-pre-line`}>{history}</p> : null}</div>
-      <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었어요` : '상태를 못 읽었어요'}</p></div>;
+      <p className={`${ROW_META} ${ROW_SIDE} ${bad ? TONE[state.tone] : ''}`}>{bad ? `${state.text} · 상태는 못 읽었습니다` : '상태를 못 읽었습니다'}</p></div>;
   }
   const meta = [
     unit.finished_at && state.text !== '실행 중' ? `${ago(unit.finished_at)} 끝남` : unit.started_at ? `${ago(unit.started_at)} 시작` : null,
@@ -665,7 +665,7 @@ interface UserRow {
   dormant?: boolean; sanction?: { hidden_posts?: number; reports_received?: number; blocked_by_users?: number };
 }
 const USER_FILTERS: readonly (readonly [UsersOnly, string])[] = [['all', '전체'], ['dormant', '휴면'], ['sanctioned', '제재']];
-const USER_EMPTY: Record<UsersOnly, string> = { all: '아직 사용자가 없어요', dormant: '휴면 사용자가 없어요', sanctioned: '제재받은 사용자가 없어요' };
+const USER_EMPTY: Record<UsersOnly, string> = { all: '아직 사용자가 없습니다', dormant: '휴면 사용자가 없습니다', sanctioned: '제재받은 사용자가 없습니다' };
 /** 제재 숫자만 한 줄로(신고로 숨긴 글·받은 신고·차단된 횟수). 차단한 사람이 누구인지는 서버가 주지 않고 화면에도 없다. */
 function sanctionText(user: UserRow): string | null {
   const s = user.sanction;
@@ -722,7 +722,7 @@ function UsersPage() {
     <div className="mb-[8px]"><SegmentedChoice label="사용자 거르기" options={USER_FILTERS} value={only} onPick={pick} grid columns={3} touchHeight /></div>
     <div ref={listTop} className="scroll-mt-[72px]">
     {list.isError && !list.data ? <Failed onRetry={() => { void list.refetch(); }} /> : !list.data ? <Loading rows={6} />
-      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없어요. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
+      : rows.length === 0 ? <Empty>{query ? '찾는 사용자가 없습니다. 다른 이메일이나 이름으로 찾아보세요' : USER_EMPTY[only]}</Empty>
       : <div className={BOX}>{rows.map((user) => { const longIdle = isLongIdle(user); return <div key={user.user_id} className={`${ROW} min-[1280px]:grid-cols-1!`}>
         <div className={`${ROW_MAIN} flex flex-col gap-[4px]`}>
           <p className={ROW_TITLE}>{user.name || '이름 없음'} <span className="font-normal text-ink-2">{user.email}</span></p>
@@ -770,7 +770,7 @@ function HideControls({ hidden, noun, busy, onSet }: { hidden: boolean; noun: '�
     {hidden ? <span className={BADGE_TONE.danger}>숨김</span> : null}
     {hidden
       ? <Confirm label="다시 보이기" question={`이 ${noun}을 다시 보이게 할까요?`} danger={false} disabled={busy} onConfirm={() => onSet(false)} />
-      : <Confirm label="숨기기" question={noun === '댓글' ? '이 댓글을 숨길까요? 쓴 사람은 30일 동안 이 글에 댓글을 못 써요' : `이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
+      : <Confirm label="숨기기" question={noun === '댓글' ? '이 댓글을 숨길까요? 쓴 사람은 30일 동안 이 글에 댓글을 못 씁니다' : `이 ${noun}을 숨길까요?`} disabled={busy} onConfirm={() => onSet(true)} />}
   </div>;
 }
 function useComments(page: number) {
@@ -795,14 +795,14 @@ function CommentsSection({ page, setPage, query }: { page: number; setPage: (pag
   return <Section title="새 댓글" action={total ? <span className={SIDE_INFO}>{total}개</span> : undefined}>
     {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
     {query.isError && !query.data ? <Failed onRetry={() => { void query.refetch(); }} /> : !query.data ? <EmptyLoading />
-      : rows.length === 0 ? <Empty>아직 댓글이 없어요</Empty>
+      : rows.length === 0 ? <Empty>아직 댓글이 없습니다</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={row.post_id} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
           <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, row.role ? COMMENT_ROLE[row.role] ?? row.role : row.anon_no ? `익명 ${row.anon_no}` : null, ago(row.created_at), row.reports ? `신고 ${row.reports}` : null].filter(Boolean).join(' · ')}</p>
           <p className={`${ROW_TITLE} mt-[2px] font-normal whitespace-pre-line`}>{row.body}</p>
         </div>
         <HideControls hidden={!!row.hidden_at} noun="댓글" busy={busy || query.isPlaceholderData}
-          onSet={(hidden) => { setError(''); void set(row.kind, row.post_id, hidden).then((done) => { if (!done) setError('바꾸지 못했어요. 다시 시도해 주세요.'); }); }} />
+          onSet={(hidden) => { setError(''); void set(row.kind, row.post_id, hidden).then((done) => { if (!done) setError('바꾸지 못했습니다. 다시 시도해 주세요.'); }); }} />
       </div>)}</div>}
     <Pager label="새 댓글 쪽" page={page} pages={total ? Math.ceil(total / COMMENTS_PAGE) : page} busy={query.isFetching} onPage={setPage} />
   </Section>;
@@ -817,17 +817,17 @@ function ReportsPage({ pending }: { pending: boolean }) {
   const [error, setError] = useState('');
   const set = async (row: ReportRow, hidden: boolean) => {
     setError('');
-    if (!await hide.set(row.kind, row.post_id, hidden)) setError('바꾸지 못했어요. 다시 시도해 주세요.');
+    if (!await hide.set(row.kind, row.post_id, hidden)) setError('바꾸지 못했습니다. 다시 시도해 주세요.');
   };
   const rows = list.query.data?.data ?? [];
   if (useInitialPending(pending || list.query.isPending || comments.isPending || newPosts.isPending)) return <AdminPending />;
   return <>
   <PendingClubPostsSection /><ClubReportsSection /><NewClubPostsSection posts={newPosts.data ?? []} />
   <Section title="신고된 글">
-    <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨져요. 다시 보이게 하면 신고 기록도 지워져요.</p>
+    <p className={`${NOTE_TEXT} mb-[8px]`}>신고 3건이면 숨겨집니다. 다시 보이게 하면 신고 기록도 지워집니다.</p>
     {error ? <p className={ERROR_TEXT} role="alert">{error}</p> : null}
     {list.query.isError && !list.query.data ? <Failed onRetry={() => { void list.query.refetch(); }} /> : !list.query.data ? <EmptyLoading />
-      : rows.length === 0 ? <Empty>신고된 글이 없어요</Empty>
+      : rows.length === 0 ? <Empty>신고된 글이 없습니다</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={`${row.kind}-${row.post_id}`} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
           <p className={ROW_META}>{[KIND_LABEL[row.kind], row.notice_title, row.reports ? `신고 ${row.reports}` : null, row.last_reported_at ? `${ago(row.last_reported_at)} 신고` : null].filter(Boolean).join(' · ')}</p>
@@ -896,7 +896,7 @@ function RequestsPage({ pending: entryPending }: { pending: boolean }) {
       setOverride((prev) => ({ ...prev, [row.id]: before }));
       // 관리자 권한이 없어졌으면 설정 틀의 권한 거부 경로(MutationCache onError)가 화면을 닫는다. 일반 오류 문구는 그 밖의 실패에만 쓴다.
       const code = (caught as { code?: string } | null)?.code;
-      if (!denied(caught) && code !== '42501' && !/admin_only/.test((caught as Error | null)?.message ?? '')) setError('바꾸지 못했어요. 다시 시도해 주세요.');
+      if (!denied(caught) && code !== '42501' && !/admin_only/.test((caught as Error | null)?.message ?? '')) setError('바꾸지 못했습니다. 다시 시도해 주세요.');
     } finally {
       setPending((prev) => { const next = new Set(prev); next.delete(row.id); return next; });
     }
@@ -904,7 +904,7 @@ function RequestsPage({ pending: entryPending }: { pending: boolean }) {
   const requestSection = (
     <Section title="게시판 추가 요청">
       {requests.query.isError && !requests.query.data ? <Failed onRetry={() => { void requests.query.refetch(); }} /> : !requests.query.data ? <EmptyLoading />
-        : requestRows.length === 0 ? <Empty>받은 요청이 없어요</Empty>
+        : requestRows.length === 0 ? <Empty>받은 요청이 없습니다</Empty>
         : <div className={BOX}>{requestRows.map((row) => {
           const status = REQUEST_STATUS[row.status] ?? { text: row.status, tone: 'ok' as const };
           return <div key={row.id} className={ROW}>
@@ -922,9 +922,9 @@ function RequestsPage({ pending: entryPending }: { pending: boolean }) {
     <Section title="문의">
       {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
       {feedback.query.isError && !feedback.query.data ? <Failed onRetry={() => { void feedback.query.refetch(); }} /> : !feedback.query.data ? <EmptyLoading />
-        : feedbackRows.length === 0 ? <Empty>받은 문의가 없어요</Empty>
+        : feedbackRows.length === 0 ? <Empty>받은 문의가 없습니다</Empty>
         : <>
-          {openRows.length ? <div className={BOX}>{openRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={null} busy={pending.has(row.id)} onSet={set} />)}</div> : <Empty>반영할 문의가 없어요.</Empty>}
+          {openRows.length ? <div className={BOX}>{openRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={null} busy={pending.has(row.id)} onSet={set} />)}</div> : <Empty>반영할 문의가 없습니다.</Empty>}
           {doneRows.length ? <>
             <p className={`${NOTE_TEXT} mt-[20px] mb-[4px] font-semibold`}>반영함 {doneRows.length}건</p>
             <div className={BOX}>{doneRows.map((row) => <FeedbackItem key={row.id} row={row} resolvedAt={resolvedOf(row)} busy={pending.has(row.id)} onSet={set} />)}</div>
@@ -989,7 +989,7 @@ function ClubPicker({ label, clubs, value, onPick }: { label: string; clubs: rea
 function OperatorRequestsSection() {
   const rows = usePendingOperatorRequests();
   return <Section title="동아리 운영진 신청" action={rows.length ? <span className={SIDE_INFO}>대기 {rows.length}건</span> : undefined}>
-    {rows.length === 0 ? <Empty>대기 중인 신청이 없어요</Empty>
+    {rows.length === 0 ? <Empty>대기 중인 신청이 없습니다</Empty>
       : <div className={BOX}>{rows.map((row) => <OperatorRequestItem key={row.id} row={row} />)}</div>}
   </Section>;
 }
@@ -1050,7 +1050,7 @@ function ClubQuickRegister({ clubs }: { clubs: ClubChoice[] }) {
     const url = safeInstagramUrl(form.url.trim());
     if (!club) { setError('동아리를 골라 주세요'); return; }
     if (!url) { setError('인스타그램 게시물 주소(www.instagram.com/p/…)를 넣어 주세요'); return; }
-    if (!form.always && !(deadlineIso(form.deadline) && form.deadline >= tomorrow)) { setError('마감일은 내일부터 고를 수 있어요'); return; }
+    if (!form.always && !(deadlineIso(form.deadline) && form.deadline >= tomorrow)) { setError('마감일은 내일부터 고를 수 있습니다'); return; }
     setBusy(true);
     const { error: failed } = await client.rpc('club_submit_recruitment', {
       p_club_name: club.name, p_category: club.kind, p_deadline: form.always ? null : deadlineIso(form.deadline), p_always_open: form.always,
@@ -1069,7 +1069,7 @@ function ClubQuickRegister({ clubs }: { clubs: ClubChoice[] }) {
       {form.always ? null : <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">마감일
         <input type="date" className={`${SETTINGS_INPUT} w-full`} min={tomorrow} value={form.deadline} onChange={(event) => set({ deadline: event.currentTarget.value })} /></label>}
       {error ? <p className={ERROR_TEXT} role="alert">{error}</p> : null}
-      {done ? <p className={NOTE_TEXT} role="status">제보로 올렸어요</p> : null}
+      {done ? <p className={NOTE_TEXT} role="status">제보로 올렸습니다</p> : null}
       <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>올리기</button>
     </form>
   </Section>;
@@ -1126,7 +1126,7 @@ function PendingClubPostsSection() {
     {/* 어느 줄에서 눌러도 보이게 앱의 토스트 자리에 둔다. */}
     <div className={`toast ${TOAST_SHELL} ${TOAST_PLACE}`} role="status" hidden={!toast}>{toast}</div>
     {query.data === undefined ? query.isError ? <Failed onRetry={() => { void query.refetch(); }} /> : <EmptyLoading />
-      : rows.length === 0 ? <Empty>확인할 모집 글이 없어요</Empty>
+      : rows.length === 0 ? <Empty>확인할 모집 글이 없습니다</Empty>
         : <div className={BOX}>{rows.map((row) => <PendingClubRow key={`${row.ref}:${row.version}`} row={row} onResult={setResult}
           notice={result?.changed === row.ref ? result.text : ''} />)}</div>}
   </Section>;
@@ -1169,9 +1169,9 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
     const text = failed?.message ?? '';
     const changed = text.includes('club_changed');
     if (failed && !changed) {
-      setError(text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없어요' : text.includes('club_not_operator') ? '올린 사람이 이제 운영진이 아니에요. 돌려보내 주세요' : text.includes('club_closed') ? '마감한 글이에요. 돌려보내 주세요' : text.includes('club_uploading') ? '사진을 올리는 중이에요. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했어요. 다시 시도해 주세요');
+      setError(text.includes('club_deadline_passed') ? '마감일이 지나 올릴 수 없습니다' : text.includes('club_not_operator') ? '올린 사람이 이제 운영진이 아닙니다. 돌려보내 주세요' : text.includes('club_closed') ? '마감한 글입니다. 돌려보내 주세요' : text.includes('club_uploading') ? '사진을 올리는 중입니다. 잠시 뒤 다시 눌러 주세요' : '처리하지 못했습니다. 다시 시도해 주세요');
     } else {
-      onResult(changed ? { text: '그사이 내용이 바뀌었어요. 다시 확인해 주세요', changed: row.ref } : { text: `'${title}' ${done}` });
+      onResult(changed ? { text: '그사이 내용이 바뀌었습니다. 다시 확인해 주세요', changed: row.ref } : { text: `'${title}' ${done}` });
       // 새 목록이 올 때까지 단추를 막아 둔다.
       await Promise.all([queryClient.invalidateQueries({ queryKey: PENDING_CLUB_KEY }), queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY })]);
     }
@@ -1194,23 +1194,23 @@ function PendingClubRow({ row, notice, onResult }: { row: PendingClubPost; notic
         {row.prev ? <dd className="m-0 whitespace-pre-line rounded-sm bg-sunken px-[8px] py-[6px] text-[13px] leading-[19px] text-ink-2 [overflow-wrap:anywhere]">{shown(key, row.prev, '전: ')}</dd> : null}
         <dd className={`m-0 whitespace-pre-line text-[14px] leading-[20px] text-ink [overflow-wrap:anywhere] ${row.prev ? 'rounded-sm bg-[color-mix(in_oklch,var(--accent)_12%,transparent)] px-[8px] py-[6px] font-medium' : ''}`}>{shown(key, row.next, row.prev ? '후: ' : '')}</dd>
       </div>)}</dl>
-      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} failNote={row.hidden ? undefined : '다시 불러와야 올릴 수 있어요'} /></div> : null}
-      {!row.hidden && photoState === 'loading' ? <p className={`${NOTE_TEXT} mt-[8px]`}>사진을 다 불러오면 올릴 수 있어요</p> : null}
-      {row.hidden ? <p className={`${ERROR_TEXT} mt-[8px]`}>숨긴 글의 수정이라 올릴 수 없어요. 돌려보내면 목록에서 빠져요</p> : null}
+      {row.photos ? <div className="mt-[8px] grid gap-[4px]"><p className="m-0 text-[13px] font-medium text-ink-2">새 사진 {row.photos}장</p><ClubReportPhotos noticeId={row.ref} auto expected={row.photos} onState={setPhotoState} failNote={row.hidden ? undefined : '다시 불러와야 올릴 수 있습니다'} /></div> : null}
+      {!row.hidden && photoState === 'loading' ? <p className={`${NOTE_TEXT} mt-[8px]`}>사진을 다 불러오면 올릴 수 있습니다</p> : null}
+      {row.hidden ? <p className={`${ERROR_TEXT} mt-[8px]`}>숨긴 글의 수정이라 올릴 수 없습니다. 돌려보내면 목록에서 빠집니다</p> : null}
       {notice || error ? <p className={`${ERROR_TEXT} mt-[8px]`} role="alert">{error || notice}</p> : null}
     </div>
     {rejecting ? <div ref={panel} tabIndex={-1} role="group" aria-label="돌려보내기" className="grid w-full gap-[8px]">
       <p className="m-0 text-[13px] font-medium text-ink-2">돌려보내는 이유</p>
       <SegmentedChoice label="돌려보내는 이유" options={REJECT_REASONS} value={reason || null} onPick={setReason} disabled={busy} grid columns={2} touchHeight />
-      <p className={NOTE_TEXT}>{reason ? '올린 사람에게 돌려보낼까요?' : '이유를 고르면 돌려보낼 수 있어요'}</p>
+      <p className={NOTE_TEXT}>{reason ? '올린 사람에게 돌려보낼까요?' : '이유를 고르면 돌려보낼 수 있습니다'}</p>
       <div className={PENDING_ACTIONS}>
         <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { cancelled.current = true; setReason(''); setRejecting(false); }}>취소</button>
-        <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈어요'); }}>돌려보내기</button>
+        <button type="button" className={DANGER_BUTTON} disabled={busy || !reason} aria-busy={busy} onClick={() => { void act('admin_reject_club_post', { p_reason: reason }, '글을 돌려보냈습니다'); }}>돌려보내기</button>
       </div>
     </div> : <div className={`${PENDING_ACTIONS} has-[[role=group]]:[&>button]:hidden`}>
       <button ref={opener} type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => setRejecting(true)}>돌려보내기</button>
-      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있어요. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={title} detailNote={row.club_name} danger={false}
-        disabled={busy || photoState !== 'ready'} triggerClass={SOLID_BUTTON} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸어요'); }} />}
+      {row.hidden ? null : <Confirm label="올리기" question={row.flagged ? '종교·정치 내용일 수 있습니다. 그래도 올릴까요?' : '이 글을 올릴까요?'} detail={title} detailNote={row.club_name} danger={false}
+        disabled={busy || photoState !== 'ready'} triggerClass={SOLID_BUTTON} onConfirm={() => { void act('admin_approve_club_post', {}, '글을 올렸습니다'); }} />}
     </div>}
   </div>;
 }
@@ -1237,7 +1237,7 @@ function NewClubPostsSection({ posts: rows }: { posts: NewClubPost[] }) {
     setBusy(true); setError('');
     const { data, error: failed } = await client.rpc(rpc, params);
     setBusy(false);
-    if (failed || data === false) { setError(data === false ? '표시 검사에 걸려 그 게시판에는 보일 수 없어요.' : '처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    if (failed || data === false) { setError(data === false ? '표시 검사에 걸려 그 게시판에는 보일 수 없습니다.' : '처리하지 못했습니다. 다시 시도해 주세요.'); return; }
     void queryClient.invalidateQueries({ queryKey: NEW_CLUB_KEY });
   };
   if (!rows.length) return null;
@@ -1293,11 +1293,11 @@ function ClubReportPhotos({ noticeId, auto = false, expected = 0, onState, failN
   };
   // 확인할 글의 사진은 누르지 않아도 보인다(사진을 못 본 채 올리지 않게).
   useEffect(() => { if (auto) void show(); }, [client, noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (failed) return <div className="grid justify-items-start gap-[8px]" role="alert"><p className={ERROR_TEXT}>사진을 불러오지 못했어요.{failNote ? ` ${failNote}` : ''}</p>
+  if (failed) return <div className="grid justify-items-start gap-[8px]" role="alert"><p className={ERROR_TEXT}>사진을 불러오지 못했습니다.{failNote ? ` ${failNote}` : ''}</p>
     <button type="button" className={GHOST_BUTTON} disabled={busy} onClick={() => { void show(); }}>다시 시도</button></div>;
-  if (photos === null && auto) return <p className={NOTE_TEXT} role="status">사진을 불러오고 있어요</p>;
+  if (photos === null && auto) return <p className={NOTE_TEXT} role="status">사진을 불러오는 중</p>;
   if (photos === null) return <button type="button" className={`${TEXT_BUTTON} min-h-[44px]`} disabled={busy} aria-busy={busy} onClick={() => { void show(); }}>사진 보기</button>;
-  if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없어요</p>;
+  if (!photos.length) return <p className={NOTE_TEXT}>올린 사진이 없습니다</p>;
   return <div className="flex flex-wrap gap-[8px]">{photos.map((photo, index) => <a key={`${attempt}:${photo.url}`} href={photo.url} target="_blank" rel="noopener noreferrer" className="grid justify-items-start gap-[2px]">
     <img className="size-[88px] rounded-sm bg-sunken object-cover" src={photo.url} alt={`올린 사진 ${index + 1}`} referrerPolicy="no-referrer"
       onLoad={() => setLoaded((value) => value + 1)} onError={onState ? () => setFailed(true) : undefined} />
@@ -1332,7 +1332,7 @@ function ClubReportsSection() {
     setBusy(true); setError('');
     const { error: failed } = await client.rpc('admin_restore_club_post', { p_notice_id: row.notice_id, p_source_id: sourceId });
     setBusy(false);
-    if (failed) { setError('처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    if (failed) { setError('처리하지 못했습니다. 다시 시도해 주세요.'); return; }
     void queryClient.invalidateQueries({ queryKey: CLUB_REPORT_KEY });
   };
   const resolve = async (row: ClubReportRow, action: ClubAction) => {
@@ -1340,12 +1340,12 @@ function ClubReportsSection() {
     setBusy(true); setError('');
     const { error: failed } = await client.rpc('admin_resolve_club_report', { p_notice_id: row.notice_id, p_action: action });
     setBusy(false);
-    if (failed) { setError('처리하지 못했어요. 다시 시도해 주세요.'); return; }
+    if (failed) { setError('처리하지 못했습니다. 다시 시도해 주세요.'); return; }
     void queryClient.invalidateQueries({ queryKey: CLUB_REPORT_KEY });
   };
   return <Section title="신고된 동아리 공고" action={rows.length ? <span className={SIDE_INFO}>{rows.length}건</span> : undefined}>
     {error ? <p className={`${ERROR_TEXT} mb-[8px]`} role="alert">{error}</p> : null}
-    {rows.length === 0 ? <Empty>신고된 동아리 공고가 없어요</Empty>
+    {rows.length === 0 ? <Empty>신고된 동아리 공고가 없습니다</Empty>
       : <div className={BOX}>{rows.map((row) => <div key={row.notice_id} className={`${ROW} min-[720px]:items-start`}>
         <div className={ROW_MAIN}>
           <p className={ROW_TITLE}>{row.title}{row.needs_review ? <span className={`${BADGE_TONE.soon} ml-[6px]`}>확인 필요</span> : null}</p>

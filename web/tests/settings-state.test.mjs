@@ -24,7 +24,7 @@ test('saving the introduction does not lock the AI key rows, and works while a k
   assert.equal(app.profileSaving, true);
   saves.shift()();
   await first;
-  assert.equal(app.profileMessage, '저장했어요.');
+  assert.equal(app.profileMessage, '저장했습니다.');
   const connecting = make({ byokBusy: true });
   const second = connecting.saveProfile({ interests: 'b' });
   assert.equal(saves.length, 1, '키를 연결하는 중에도 저장된다');
@@ -34,7 +34,7 @@ test('saving the introduction does not lock the AI key rows, and works while a k
 });
 
 test('the saved or failed note does not follow to another settings page', () => {
-  const app = make({ settingsSection: 'keys', profileMessage: '저장했어요.', profileError: 'x' });
+  const app = make({ settingsSection: 'keys', profileMessage: '저장했습니다.', profileError: 'x' });
   app.openSettingsSection('profile');
   assert.equal(app.settingsSection, 'profile');
   assert.equal(app.profileMessage, '');

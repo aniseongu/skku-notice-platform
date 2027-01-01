@@ -233,7 +233,7 @@ def _clock(hour: int, minute: int) -> str:
 
 
 def _deadline_label(value: str | None, kind: str | None = None) -> str | None:
-    """마감은 "12월 5일(토) 마감이에요", 마감 없는 행사·시험은 "12월 9일(화) 오후 2시 일정이에요".
+    """마감은 "12월 5일(토) 마감입니다", 마감 없는 행사·시험은 "12월 9일(화) 오후 2시 일정입니다".
     시각이 없는 날짜는 마감 23:59, 일정 09:00으로 저장되므로(판정 규칙) 그 시각은 적지 않는다."""
     if not value:
         return None
@@ -245,7 +245,7 @@ def _deadline_label(value: str | None, kind: str | None = None) -> str | None:
     label = f"{local.month}월 {local.day}일({'월화수목금토일'[local.weekday()]})"
     if (local.hour, local.minute) != ((9, 0) if event else (23, 59)):
         label += f" {_clock(local.hour, local.minute)}"
-    return f"{label} {'일정' if event else '마감'}이에요"
+    return f"{label} {'일정' if event else '마감'}입니다"
 
 
 def compose_message(candidate: dict) -> tuple[str, str]:
@@ -253,7 +253,7 @@ def compose_message(candidate: dict) -> tuple[str, str]:
 
     A phone shows the title and only the first body line until the user expands it, so the AI reason
     (why this notice matters to this user) comes first in the body, then one short sentence with the
-    matched keyword and the deadline ("관심 키워드 인턴, 12월 5일(토) 마감이에요").
+    matched keyword and the deadline ("관심 키워드 인턴, 12월 5일(토) 마감입니다").
     School board notices carry the board in the title, "[소프트웨어학과] 겨울방학 소프트웨어 인턴 모집 안내"
     (user request 2026-11-13: the board is visible even when the notification is collapsed; this is
     also the original service's "[board] title"). School board names all end in " 공지" (catalog rule),
@@ -266,7 +266,7 @@ def compose_message(candidate: dict) -> tuple[str, str]:
     board = candidate.get("source_name") or candidate["notice_id"].split("/")[0]
     if "days_before" in candidate:
         remaining = candidate.get("days_remaining", candidate["days_before"])
-        reminder = f"마감까지 {remaining}일 남았어요" if remaining else "오늘 마감이에요"
+        reminder = f"마감까지 {remaining}일 남았습니다" if remaining else "오늘 마감입니다"
         return candidate["title"], f"{reminder}\n{board}"
     school = board.endswith(" 공지")
     title = f"[{board.removesuffix(' 공지')}] {candidate['title']}" if school else candidate["title"]
@@ -274,7 +274,7 @@ def compose_message(candidate: dict) -> tuple[str, str]:
     lines = []
     if candidate.get("kind") == "changed":
         what = "제목" if candidate.get("change_kind") == "제목" else "본문"
-        lines.append(f"학교가 {what}을 고쳤어요")
+        lines.append(f"학교가 {what}을 고쳤습니다")
         if deadline:
             lines.append(deadline)
     else:
@@ -472,9 +472,9 @@ def compose_question_reply(candidate: dict) -> tuple[str, str]:
     count = candidate["answer_count"]
     # kind는 댓글 migration(20261225100000) 뒤에만 온다. 없으면 내 댓글의 답글이다.
     if candidate.get("kind") == "club_comment":
-        body = "동아리 모집 글에 새 댓글이 달렸어요" if count == 1 else f"새 댓글 {count}개가 달렸어요"
+        body = "동아리 모집 글에 새 댓글이 달렸습니다" if count == 1 else f"새 댓글 {count}개가 달렸습니다"
     else:
-        body = "내 댓글에 새 답글이 달렸어요" if count == 1 else f"새 답글 {count}개가 달렸어요"
+        body = "내 댓글에 새 답글이 달렸습니다" if count == 1 else f"새 답글 {count}개가 달렸습니다"
     return candidate["title"], body
 
 
@@ -522,11 +522,11 @@ def compose_team_activity(candidate: dict) -> tuple[str, str]:
     kind = candidate["event_kind"]
     if kind == "application":
         count = candidate["event_count"]
-        body = "내 팀원 모집에 새 신청이 왔어요" if count == 1 else f"새 신청 {count}개가 왔어요"
+        body = "내 팀원 모집에 새 신청이 왔습니다" if count == 1 else f"새 신청 {count}개가 왔습니다"
     elif kind == "approved":
-        body = "신청이 승인됐어요"
+        body = "신청이 승인됐습니다"
     else:
-        body = "신청 결과가 나왔어요"
+        body = "신청 결과가 나왔습니다"
     return candidate["title"], body
 
 
@@ -669,7 +669,7 @@ def run_deferred_batch(
 def required_message(missing: list[str]) -> tuple[str, str]:
     """채워야 할 필수 정보를 알리는 알림 문구."""
     items = [str(item) for item in missing][:5]
-    return "필요한 정보를 채워 주세요", f"앱을 열고 {', '.join(items)}만 고르면 돼요"
+    return "필요한 정보를 채워 주세요", f"앱을 열고 {', '.join(items)}만 고르면 됩니다"
 
 
 def run_required_batch(
@@ -713,7 +713,7 @@ def feedback_mail(row: dict) -> dict:
     first = " ".join(text.split())[:40] or "내용 없음"
     reply = str(row.get("reply_email") or "").strip()
     lines = [f"종류: {label}", f"보낸 때: {row.get('created_at', '')}", "", text, ""]
-    lines.append(f"답장 메일: {reply}" if reply else "답장 메일: 적지 않았어요(답장할 수 없어요)")
+    lines.append(f"답장 메일: {reply}" if reply else "답장 메일: 적지 않았습니다(답장할 수 없습니다)")
     mail = {"subject": f"[성공 문의] {label}: {first}", "text": "\n".join(lines)}
     if EMAIL_RE.match(reply):
         mail["reply_to"] = reply
@@ -778,11 +778,11 @@ def compose_club_admin(posts: list[dict]) -> tuple[str, str]:
     kinds = {post.get("kind", "pending") for post in posts}
     one = len(posts) == 1
     if kinds == {"official"}:  # 인증된 운영진 공고는 이미 올라갔다.
-        title = "새 모집 글이 올라왔어요" if one else f"새 모집 글 {len(posts)}건"
+        title = "새 모집 글이 올라왔습니다" if one else f"새 모집 글 {len(posts)}건"
     elif kinds == {"edit"}:
-        title = "확인할 수정이 있어요" if one else f"확인할 수정 {len(posts)}건"
+        title = "확인할 수정이 있습니다" if one else f"확인할 수정 {len(posts)}건"
     else:
-        title = "확인할 모집 글이 있어요" if one else f"확인할 모집 글 {len(posts)}건"
+        title = "확인할 모집 글이 있습니다" if one else f"확인할 모집 글 {len(posts)}건"
     return title, _club_lines(posts)
 
 
@@ -801,7 +801,7 @@ def run_club_owner_batch(
         if url:
             outcome = send_one(
                 _subscription(claim), private_key, subject, user_id=claim["user_id"],
-                title="모집 글이 올라갔어요" if approved else "모집 글을 돌려보냈어요",
+                title="모집 글이 올라갔습니다" if approved else "모집 글을 돌려보냈습니다",
                 body=claim["title"], url=url, tag="club-owner",
             )
         if _remove_if_expired(store, outcome, claim["subscription_id"], claim["user_id"]):

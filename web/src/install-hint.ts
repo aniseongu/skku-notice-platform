@@ -18,16 +18,16 @@ export type ManualInstallMode = Exclude<InstallMode, 'prompt' | 'none'>;
 /** 설치 창이 없는 브라우저에서 보여 줄 방법 한 줄. 버튼이 아니라 안내다. */
 export const MANUAL_INSTALL_HINT: Record<ManualInstallMode, { lead: string; action: string; tail: string }> = {
   // iOS 26 Safari 기본(작은) 배치는 공유 버튼이 ⋯ 안에 있다. 위·아래 배치는 공유 버튼이 바로 보인다(2026-11-13 확인).
-  ios: { lead: '공유 버튼(안 보이면 ⋯)에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있어요' },
+  ios: { lead: '공유 버튼(안 보이면 ⋯)에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있습니다' },
   // iOS 16.4부터 크롬·엣지도 공유 메뉴로 홈 화면에 추가할 수 있다(9to5mac 2023-07, Apple WebKit 블로그).
-  'ios-browser': { lead: '주소창 옆 공유 버튼에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있어요' },
-  'ios-open-safari': { lead: '', action: 'Safari', tail: '로 열어 공유 버튼에서 ‘홈 화면에 추가’를 누르면 앱처럼 쓸 수 있어요' },
+  'ios-browser': { lead: '주소창 옆 공유 버튼에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있습니다' },
+  'ios-open-safari': { lead: '', action: 'Safari', tail: '로 열어 공유 버튼에서 ‘홈 화면에 추가’를 누르면 앱처럼 쓸 수 있습니다' },
   // 삼성 안내: 메뉴(≡) → 현재 페이지 추가 → 홈 화면. 메뉴 이름은 따로 따옴표로 묶어 한 항목으로 읽히지 않게 한다.
-  samsung: { lead: '메뉴(≡)에서 ', action: '‘현재 페이지 추가’ → ‘홈 화면’', tail: '을 눌러요' },
+  samsung: { lead: '메뉴(≡)에서 ', action: '‘현재 페이지 추가’ → ‘홈 화면’', tail: '을 누릅니다' },
   // 파이어폭스 안드로이드는 주소창이 기본으로 아래라 메뉴 위치를 적지 않는다. 설치할 수 있는 사이트는 ‘설치’, 아니면 ‘홈 화면에 추가’로 보인다.
-  firefox: { lead: '메뉴(⋮)에서 ', action: '‘설치’나 ‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있어요' },
-  menu: { lead: '브라우저 메뉴(⋮)에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있어요' },
-  'in-app': { lead: '앱 안에서는 설치할 수 없어요. 메뉴에서 ', action: '‘다른 브라우저로 열기’', tail: '를 누른 뒤 설치해 주세요' },
+  firefox: { lead: '메뉴(⋮)에서 ', action: '‘설치’나 ‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있습니다' },
+  menu: { lead: '브라우저 메뉴(⋮)에서 ', action: '‘홈 화면에 추가’', tail: '를 누르면 앱처럼 쓸 수 있습니다' },
+  'in-app': { lead: '앱 안에서는 설치할 수 없습니다. 메뉴에서 ', action: '‘다른 브라우저로 열기’', tail: '를 누른 뒤 설치해 주세요' },
 };
 
 // 앱 속 브라우저(웹뷰) 표지. 카카오톡, 네이버 앱, 다음 앱, 인스타그램, 페이스북, 라인, 밴드, 링크드인, 트위터.
@@ -59,7 +59,7 @@ export function installMode(userAgent: string, standalone: boolean, hasPrompt: b
 
 /** 알림 권유 문구의 첫 문장. 설치한 앱으로 열었으면 '앱', 브라우저(PC·휴대폰)로 열었으면 '브라우저'를 닫아도 알려 준다. */
 export function pushLead(standalone: boolean): string {
-  return standalone ? '앱을 닫아도 알림을 보여드려요' : '브라우저를 닫아도 알림을 보여드려요';
+  return standalone ? '앱을 닫아도 알림이 옵니다' : '브라우저를 닫아도 알림이 옵니다';
 }
 
 export function isStandalone(): boolean {

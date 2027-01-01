@@ -51,5 +51,5 @@ test('닫은 횟수가 3번이면 더 띄우지 않고 타이머도 시작하지
 test('첫 설정 직후에는 첫 줄만 바뀐다', () => {
   assert.equal(aiKeySheetTitle(false), AI_KEY_SHEET_TITLE);
   assert.equal(aiKeySheetTitle(true), AI_KEY_SHEET_TITLE_WELCOME);
-  assert.match(AI_KEY_SHEET_TITLE_WELCOME, /^첫 설정을 마쳤어요\. 맞춤 알림은 AI 키를 연결하면 받을 수 있어요$/);
+  assert.match(AI_KEY_SHEET_TITLE_WELCOME, /^첫 설정을 마쳤습니다\. 맞춤 알림은 AI 키를 연결하면 받을 수 있습니다$/);
 });

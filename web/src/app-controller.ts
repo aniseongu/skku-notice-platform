@@ -80,7 +80,7 @@ export type Tab = 'all' | 'intern' | 'coop' | 'club' | 'saved';
 const CLUB_KIND_ORDER: string[] = CLUB_KINDS.map((kind) => kind.category);
 const clubKindOf = (notice: { category: string | null }) => CLUB_KIND_ORDER.includes(notice.category ?? '') ? notice.category! : '동아리';
 export const CLUB_FEDERATION = 'club-federation';
-const CLUB_NOTIFY_FAILED = '알림 설정을 저장하지 못했어요. 다시 시도해 주세요';
+const CLUB_NOTIFY_FAILED = '알림 설정을 저장하지 못했습니다. 다시 시도해 주세요';
 export type View = Tab | 'settings';
 type ReloadScreen = Pick<AppController, 'view' | 'listTab' | 'selectedId' | 'detailOpen' | 'openedId' | 'sharedDetail'
   | 'board' | 'coopKind' | 'clubKind' | 'keyword' | 'query' | 'unreadOnly' | 'graduationOnly' | 'opportunityFilter'
@@ -892,14 +892,14 @@ export class AppController extends Reactive {
         this.authEmail = session?.user.email ?? null;
         this.authCreatedAt = session?.user.created_at ?? null;
         // 구글 로그인 직후에만 접근 토큰이 온다. 캘린더 연결을 누르고 돌아온 경우에만 받아 두고 곧바로 일정을 맞춘다.
-        if (this.calendarDenied && userId) { this.calendarDenied = false; this.calendarError = '구글에서 허용하지 않아 연결하지 못했어요. 다시 연결해 허용해 주세요'; }
+        if (this.calendarDenied && userId) { this.calendarDenied = false; this.calendarError = '구글에서 허용하지 않아 연결하지 못했습니다. 다시 연결해 허용해 주세요'; }
         const providerToken = (session as { provider_token?: string | null } | null)?.provider_token;
         const providerRefresh = (session as { provider_refresh_token?: string | null } | null)?.provider_refresh_token;
         if (providerToken && userId && this.takeCalendarPending()) {
           this.rememberGoogleToken(providerToken);
           // 구글이 준 장기 열쇠는 서버에 맡겨 암호화해 보관한다. 그러면 서버가 30분마다 알아서 맞춘다.
           if (providerRefresh) void this.linkGoogleCalendar(providerRefresh);
-          else this.calendarError = '구글이 자동 연결에 쓸 열쇠를 주지 않았어요. 다시 연결해 주세요';
+          else this.calendarError = '구글이 자동 연결에 쓸 열쇠를 주지 않았습니다. 다시 연결해 주세요';
           setTimeout(() => { void this.syncCalendarNow(); }, 0);
         }
         const meta = (session?.user.user_metadata ?? {}) as Record<string, unknown>;
@@ -1078,7 +1078,7 @@ export class AppController extends Reactive {
       console.error(error);
       reportHandled('refresh', error);
       this.failed = true;
-      if (this.notices.length) this.showToast('새 목록을 받지 못했어요. 잠시 뒤 새로고침해 주세요');
+      if (this.notices.length) this.showToast('새 목록을 받지 못했습니다. 잠시 뒤 새로고침해 주세요');
     } finally {
       if (current()) this.loading = false;
     }
@@ -1263,7 +1263,7 @@ export class AppController extends Reactive {
     } catch (error) {
       // 영어 오류나 제공자 코드는 보이지 않는다. 연결 문제인지만 나눠 알린다.
       const offline = !navigator.onLine || error instanceof TypeError || (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
-      this.authError = offline ? '인터넷 연결을 확인하고 다시 눌러 주세요' : '로그인하지 못했어요. 다시 눌러 주세요';
+      this.authError = offline ? '인터넷 연결을 확인하고 다시 눌러 주세요' : '로그인하지 못했습니다. 다시 눌러 주세요';
       this.authBusy = false;
     }
   }
@@ -1289,7 +1289,7 @@ export class AppController extends Reactive {
       history.replaceState(null, '', location.pathname);
       this.deepId = null; this.deepNotice = null; this.preview = { status: 'idle' };
     } catch {
-      this.authError = '로그아웃을 완료하지 못했어요. 다시 확인해 주세요.';
+      this.authError = '로그아웃을 완료하지 못했습니다. 다시 확인해 주세요.';
     } finally { this.authBusy = false; }
   }
 
@@ -1351,7 +1351,7 @@ export class AppController extends Reactive {
     const shown = this.visible().filter(added).length;
     const tab = this.tab();
     const waiting = tab === 'saved' ? 0 : this.scopeTab(this.filtered(this.decorated(this.notices.filter(added))), tab).filter((n) => this.isWaiting(n)).length;
-    this.showToast(shown ? `새 공지 ${shown}건을 가져왔어요` : waiting ? `새 공지 ${waiting}건은 AI가 확인하고 있어요` : '새 공지가 없어요');
+    this.showToast(shown ? `새 공지 ${shown}건을 가져왔습니다` : waiting ? `새 공지 ${waiting}건은 AI가 확인 중` : '새 공지가 없습니다');
   }
 
   updateRead(ids: string[], read: boolean) {
@@ -1461,7 +1461,7 @@ export class AppController extends Reactive {
     if (!changed.length) return;
     this.updateRead(changed.flatMap((notice) => [notice.id, ...this.mates(notice.id).map((mate) => mate.id)]), read);
     this.closeSelection();
-    this.showToast(`${changed.length}건을 ${read ? '읽음' : '읽지 않음'}으로 표시했어요`);
+    this.showToast(`${changed.length}건을 ${read ? '읽음' : '읽지 않음'}으로 표시했습니다`);
   }
 
   closeSelection() {
@@ -1498,7 +1498,7 @@ export class AppController extends Reactive {
     let next: typeof this.saved | null = this.saved;
     if (savedMembers.length) for (const member of savedMembers) next = toggleSaved(next ?? this.saved, member);
     else next = toggleSaved(this.saved, notice);
-    if (!next) { this.showToast('저장할 수 있는 공지가 가득 찼어요. 안 쓰는 저장을 지워 주세요'); return; }
+    if (!next) { this.showToast('저장할 수 있는 공지가 가득 찼습니다. 안 쓰는 저장을 지워 주세요'); return; }
     const added = !savedMembers.length;
     const counts = new Map(this.saveCounts);
     for (const id of added ? [notice.id] : savedMembers.map((member) => member.id)) {
@@ -1509,7 +1509,7 @@ export class AppController extends Reactive {
     this.saveCounts = counts;
     this.saved = next;
     storeSaved(next);
-    this.showToast(added ? '저장했어요' : '저장을 지웠어요');
+    this.showToast(added ? '저장했습니다' : '저장을 지웠습니다');
     // 다시 저장한 공지는 옛 자리가 아니라 맨 위로 온다(순서에서 뺀다).
     if (added && this.savedOrder.includes(notice.id)) this.setSavedOrder(this.savedOrder.filter((id) => id !== notice.id));
     // 저장하면 기회함에 '관심'으로 자동 기록한다(입력 없음). 이미 기록이 있으면 상태를 덮지 않는다.
@@ -1713,23 +1713,23 @@ export class AppController extends Reactive {
       status: mine ? this.teamState.status : 'loading', posts: mine ? this.teamState.posts : [], busy: this.teamBusy,
       canCreate: !notice.deadline || !deadlinePassed(notice.deadline),
       load: () => this.loadTeam(id),
-      create: (draft: TeamDraft) => run((api, guard) => api.create(id, draft, guard), '모집을 올렸어요'),
-      apply: (post, message) => run((api, guard) => api.apply(post.id, message, guard), '신청했어요'),
-      withdraw: (post) => run((api, guard) => api.withdraw(post.id, guard), '신청을 취소했어요'),
-      setClosed: (post, closed) => run((api, guard) => api.setStatus(post.id, closed ? 'closed' : 'open', guard), closed ? '모집을 마감했어요' : '모집을 다시 열었어요'),
-      remove: (post) => run((api, guard) => api.remove(post.id, guard), '모집을 지웠어요'),
+      create: (draft: TeamDraft) => run((api, guard) => api.create(id, draft, guard), '모집을 올렸습니다'),
+      apply: (post, message) => run((api, guard) => api.apply(post.id, message, guard), '신청했습니다'),
+      withdraw: (post) => run((api, guard) => api.withdraw(post.id, guard), '신청을 취소했습니다'),
+      setClosed: (post, closed) => run((api, guard) => api.setStatus(post.id, closed ? 'closed' : 'open', guard), closed ? '모집을 마감했습니다' : '모집을 다시 열었습니다'),
+      remove: (post) => run((api, guard) => api.remove(post.id, guard), '모집을 지웠습니다'),
       applicants: async (post) => { const result = await this.teamRun<TeamApplicant[]>(id, (api, guard) => api.applicants(post.id, guard), null, false); return result.ok ? result.value : null; },
       decide: async (post, applicant, decision, contact) => {
         const result = await this.teamRun(id, async (api, guard) => {
           if (contact) await api.setContact(post.id, contact, guard);
           await api.decide(applicant.id, decision, guard);
-        }, decision === 'approved' ? '승인했어요' : '거절했어요');
+        }, decision === 'approved' ? '승인했습니다' : '거절했습니다');
         return result.ok ? 'ok' : result.code === 'team_contact_required' ? 'contact' : 'error';
       },
       contact: async (post) => { const result = await this.teamRun<string | null>(id, (api, guard) => api.contact(post.id, guard), null, false); return result.ok ? result.value : undefined; },
-      report: (post) => run((api, guard) => api.report(post.id, guard), '신고했어요. 확인할게요'),
-      blockOwner: (post) => run((api, guard) => api.blockOwner(post.id, guard), '이 모집자를 차단했어요'),
-      blockApplicant: (applicant) => run((api, guard) => api.blockApplicant(applicant.id, guard), '이 신청자를 차단했어요'),
+      report: (post) => run((api, guard) => api.report(post.id, guard), '신고했습니다'),
+      blockOwner: (post) => run((api, guard) => api.blockOwner(post.id, guard), '이 모집자를 차단했습니다'),
+      blockApplicant: (applicant) => run((api, guard) => api.blockApplicant(applicant.id, guard), '이 신청자를 차단했습니다'),
     };
   }
 
@@ -1834,11 +1834,11 @@ export class AppController extends Reactive {
       status: mine ? this.qeState.status : 'loading', data: mine ? this.qeState.data : EMPTY_COMMENTS, busy: this.qeBusy,
       load: () => { if (current()) this.loadQuestions(id); },
       // 보내는 중에 한 번 더 누른 등록은 버린다(같은 댓글이 두 번 달리지 않게).
-      write: (body, parentId) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.createComment(id, body, parentId, guard, mine ? this.qeState.data.viewerRole : null), parentId ? '답글을 남겼어요' : '댓글을 남겼어요'),
-      edit: (postId, body) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editComment(postId, body, guard), '수정했어요', false),
-      remove: (postId) => run((api, guard) => api.deletePost(postId, guard), '지웠어요'),
-      report: (postId) => run((api, guard) => api.report(postId, guard), '신고했어요. 확인할게요'),
-      block: (postId) => run(async (api, guard) => { await api.blockAuthor(postId, guard); }, '이 작성자를 차단했어요'),
+      write: (body, parentId) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.createComment(id, body, parentId, guard, mine ? this.qeState.data.viewerRole : null), parentId ? '답글을 남겼습니다' : '댓글을 남겼습니다'),
+      edit: (postId, body) => this.qeBusyCount > 0 ? Promise.resolve(false) : run((api, guard) => api.editComment(postId, body, guard), '수정했습니다', false),
+      remove: (postId) => run((api, guard) => api.deletePost(postId, guard), '지웠습니다'),
+      report: (postId) => run((api, guard) => api.report(postId, guard), '신고했습니다'),
+      block: (postId) => run(async (api, guard) => { await api.blockAuthor(postId, guard); }, '이 작성자를 차단했습니다'),
     };
   }
 
@@ -1855,7 +1855,7 @@ export class AppController extends Reactive {
       },
       unblock: async (blockId: string) => {
         if (!current() || this.qeUnblockPending) return false;
-        const pending = this.qeRun(this.qeState.noticeId ?? '', (api, guard) => api.unblock(blockId, guard), '차단을 해제했어요', true, true).then(({ ok }) => ok);
+        const pending = this.qeRun(this.qeState.noticeId ?? '', (api, guard) => api.unblock(blockId, guard), '차단을 해제했습니다', true, true).then(({ ok }) => ok);
         this.qeUnblockPending = pending;
         try {
           return await pending;
@@ -1904,11 +1904,11 @@ export class AppController extends Reactive {
         this.opportunityWrites.set(notice.id, (this.opportunityWrites.get(notice.id) ?? 0) + 1);
         this.opportunities = new Map(this.opportunities).set(notice.id, saved);
         this.cacheDetail(notice.id, 'opportunity', saved, Date.now());   // 내 쓰기는 쓴 시각으로 남겨 앞선 삭제 표시를 이긴다
-        if (announce && patch.status) this.showToast(`${OPPORTUNITY_LABELS[patch.status]}으로 기록했어요`);
+        if (announce && patch.status) this.showToast(`${OPPORTUNITY_LABELS[patch.status]}으로 기록했습니다`);
         return true;
       } catch (error) {
         if (!this.isCurrentAccount(userId, epoch)) return false;
-        this.showToast(isLimitReached(error) ? '기록이 너무 많아요. 안 쓰는 기록을 지워 주세요' : '기록을 저장하지 못했어요. 다시 눌러 주세요');
+        this.showToast(isLimitReached(error) ? '기록이 너무 많습니다. 안 쓰는 기록을 지워 주세요' : '기록을 저장하지 못했습니다. 다시 눌러 주세요');
         this.requestUpdate();
         return false;
       }
@@ -1926,9 +1926,9 @@ export class AppController extends Reactive {
         this.opportunityWrites.set(notice.id, (this.opportunityWrites.get(notice.id) ?? 0) + 1);
         const next = new Map(this.opportunities); next.delete(notice.id); this.opportunities = next;
         this.cacheDetail(notice.id, 'opportunity', null, Date.now());   // 삭제 표시를 남겨 다른 탭의 늦은 옛 조회가 되살리지 못하게 한다
-        this.showToast('기록을 지웠어요');
+        this.showToast('기록을 지웠습니다');
       } catch {
-        if (epoch === this.subscriptionsEpoch && this.authUserId === userId) this.showToast('기록을 지우지 못했어요. 다시 눌러 주세요');
+        if (epoch === this.subscriptionsEpoch && this.authUserId === userId) this.showToast('기록을 지우지 못했습니다. 다시 눌러 주세요');
       }
     });
   }
@@ -2189,7 +2189,7 @@ export class AppController extends Reactive {
         const newer = !!state.pending && (rev === null || state.pending.rev > rev);
         this.orderCancelled[kind] = Math.max(this.orderCancelled[kind] ?? 0, rev ?? 0, state.pending?.rev ?? 0);
         storeOrderSync(userId, kind, { synced: true, token: result.token, pending: newer ? state.pending : null });
-        if (!newer && this.isCurrentAccount(userId, epoch)) { this.setOrderLocal(kind, result.order); this.showToast('다른 기기에서 바꾼 순서를 따랐어요'); }
+        if (!newer && this.isCurrentAccount(userId, epoch)) { this.setOrderLocal(kind, result.order); this.showToast('다른 기기에서 바꾼 순서를 따랐습니다'); }
         return 'conflict';
       } catch (error) {
         if (!(error instanceof OrderRpcMissing)) throw error;
@@ -2378,7 +2378,7 @@ export class AppController extends Reactive {
         this.recordSetting(userId, epoch, 'keywords', this.keywords);
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) { this.preferencesUnavailable = true; this.preferencesError = '키워드를 불러오지 못했어요. 다시 시도해 주세요.'; }
+      if (epoch === this.subscriptionsEpoch) { this.preferencesUnavailable = true; this.preferencesError = '키워드를 불러오지 못했습니다. 다시 시도해 주세요.'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.preferencesLoading = false;
     }
@@ -2533,7 +2533,7 @@ export class AppController extends Reactive {
     if (!authClient || !this.authUserId) return;
     const client = authClient, userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const guard = async () => epoch === this.subscriptionsEpoch && this.authUserId === userId && await sessionIs(client, userId) && epoch === this.subscriptionsEpoch && this.authUserId === userId;
-    void run(guard).catch(() => true).then((ok) => { if (!ok && epoch === this.subscriptionsEpoch) this.showToast('이 기기에는 저장했지만 계정에 올리지 못했어요. 다음에 다시 맞출게요'); });
+    void run(guard).catch(() => true).then((ok) => { if (!ok && epoch === this.subscriptionsEpoch) this.showToast('이 기기에는 저장했지만 계정에 올리지 못했습니다. 다음에 다시 시도합니다'); });
   }
 
   // 로그인 사용자의 저장·읽음을 서버와 맞춘다. 피드에 없는 저장 공지는 글 정보만 별도로 읽는다.
@@ -2561,14 +2561,14 @@ export class AppController extends Reactive {
             if (this.isCurrentAccount(userId, epoch)) this.exploreSavedStatus = 'failed';
             throw error;
           });
-          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었습니다');
           readComplete = remote.readComplete !== false;
           const known = new Set([...this.notices.map((notice) => notice.id), ...this.saved.map((notice) => notice.id)]);
           const missing = [...remote.savedIds].filter((id) => !known.has(id) && !this.savedTouched.has(id));
           const outsideFeed = missing.length ? await loadSavedNoticeDetails(client, missing, () => this.isCurrentAccount(userId, epoch)).catch(() => null) : [];
-          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었습니다');
           const { tombstones, unchecked } = await this.savedTombstones(client, userId, epoch, remote.savedIds);
-          if (!await same()) throw new Error('계정이 바뀌었어요');
+          if (!await same()) throw new Error('계정이 바뀌었습니다');
           mergedWithNotices = this.notices.length > 0 && outsideFeed !== null;
           const changed = this.savedChangedSince(startCount);
           for (const id of retireConfirmedQueue(userId, queueSnapshot, remote, new Set([...changed, ...this.savedInFlight(userId)]))) if (!changed.has(id)) this.savedTouched.delete(id);
@@ -2586,14 +2586,14 @@ export class AppController extends Reactive {
           const queued = loadSavedQueue(userId);
           const uploads = plan!.uploadSaved.filter((item) => syncable(item.id) && !queued.has(item.id));
           // 올리지 못한 새 저장은 기준선에 넣지 않아 다음에 다시 올라간다. 계정이 바뀌었으면 쓰지 않는다.
-          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었어요');
+          if (!this.isCurrentAccount(userId, epoch)) throw new Error('계정이 바뀌었습니다');
           storeSavedBaseline(userId, plan!.nextBaseline);
-          if (!await pushSaved(client, uploads, same, 'sync')) throw new Error('저장을 올리지 못했어요');
+          if (!await pushSaved(client, uploads, same, 'sync')) throw new Error('저장을 올리지 못했습니다');
           const settled = settleSavedUpload(userId, uploads);
           if (this.isCurrentAccount(userId, epoch)) for (const id of settled) if (!loadSavedQueue(userId).has(id)) this.savedTouched.delete(id);
-          if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했어요');
+          if (!await this.flushSavedQueue(client, userId, epoch)) throw new Error('저장을 올리지 못했습니다');
         },
-        async () => { if (readComplete && !await this.flushReadQueue(client, userId, epoch)) throw new Error('읽음을 올리지 못했어요'); },
+        async () => { if (readComplete && !await this.flushReadQueue(client, userId, epoch)) throw new Error('읽음을 올리지 못했습니다'); },
       ]);
       this.stateChain = { run: async () => { await chain.run(); return mergedWithNotices; }, epoch };
     }
@@ -2696,7 +2696,7 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch) && this.clubOnly && status !== 'loading' && status !== 'error' && !rows.length) this.openClubForm();
     }).finally(() => { this.clubFormAwaited = false; this.requestUpdate(); });
   }
-  /** 첫 설정의 "모집 공고만 올릴래요". */
+  /** 첫 설정의 "모집 공고만 올리기". */
   startClubOnly(): void {
     if (this.authUserId) this.enterClubOnly(this.authUserId, true);
   }
@@ -2753,7 +2753,7 @@ export class AppController extends Reactive {
     };
     this.onboardingBusy = true; this.onboardingError = '';
     try {
-      if (epoch !== this.subscriptionsEpoch || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었어요');
+      if (epoch !== this.subscriptionsEpoch || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었습니다');
       await storeProfile(client, userId, next);
       if (epoch !== this.subscriptionsEpoch) return false;
       this.profile = next;
@@ -2761,7 +2761,7 @@ export class AppController extends Reactive {
       if (close) this.closeOnboarding();
       return true;
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했어요. 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했습니다. 다시 시도해 주세요.';
       return false;
     } finally {
       if (epoch === this.subscriptionsEpoch) this.onboardingBusy = false;
@@ -2797,7 +2797,7 @@ export class AppController extends Reactive {
     const next: UserProfile = { ...this.profile, onboardedAt: this.profile.onboardedAt ?? new Date().toISOString() };
     this.onboardingBusy = true; this.onboardingError = '';
     try {
-      if (epoch !== this.subscriptionsEpoch || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었어요');
+      if (epoch !== this.subscriptionsEpoch || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었습니다');
       await storeProfile(client, userId, next);
       if (epoch !== this.subscriptionsEpoch) return false;
       this.profile = next;
@@ -2806,7 +2806,7 @@ export class AppController extends Reactive {
       rememberOnboarded(userId, true); this.closeOnboarding();
       return true;
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했어요. 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했습니다. 다시 시도해 주세요.';
       return false;
     } finally {
       if (epoch === this.subscriptionsEpoch) this.onboardingBusy = false;
@@ -2831,7 +2831,7 @@ export class AppController extends Reactive {
     const boards = draft.boards.filter((id) => this.sources.some((source) => source.id === id && !source.external && !source.club));
     if (!this.onboardingChain || this.onboardingChain.key !== key) {
       const same = async () => {
-        if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었어요');
+        if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId || !(await sessionIs(client, userId))) throw new Error('계정이 바뀌었습니다');
       };
       const chain = connectionChain([
         async () => { await same(); await storeProfile(client, userId, nextProfile); },
@@ -2855,10 +2855,10 @@ export class AppController extends Reactive {
       void patchListSubscriptions(userId, boards);
       this.recordSetting(userId, epoch, 'keywords', words);
       this.onboardingChain = null;
-      this.showToast('설정을 저장했어요');
+      this.showToast('설정을 저장했습니다');
       return true;
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했어요. 다시 시도하면 이어서 저장해요.';
+      if (epoch === this.subscriptionsEpoch) this.onboardingError = '저장하지 못했습니다. 다시 시도하면 이어서 저장합니다.';
       return false;
     } finally {
       if (epoch === this.subscriptionsEpoch) this.onboardingBusy = false;
@@ -2891,7 +2891,7 @@ export class AppController extends Reactive {
       this.recordAiSettings(userId, epoch);
       await this.refreshByokBackfill(userId, epoch);
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.byokError = '키 정보를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.byokError = '키 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) { this.byokLoading = false; this.aiStateLoaded = true; }
     }
@@ -2931,13 +2931,13 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         const had = this.hasUsableAiKey() === true;
         this.byokStatus = status;
-        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했어요');
+        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했습니다');
         this.recordAiSettings(userId, epoch);
         this.refreshWaitingAfterAiChange(userId, epoch);
       }
       await this.refreshByokBackfill(userId, epoch);
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 저장하지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 저장하지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.byokBusy = false;
     }
@@ -2955,7 +2955,7 @@ export class AppController extends Reactive {
         this.recordCanvasSettings(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.canvasError = error instanceof Error ? error.message : '토큰을 저장하지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.canvasError = error instanceof Error ? error.message : '토큰을 저장하지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.canvasBusy = false;
     }
@@ -2972,7 +2972,7 @@ export class AppController extends Reactive {
         this.recordCanvasSettings(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.canvasError = error instanceof Error ? error.message : '토큰을 지우지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.canvasError = error instanceof Error ? error.message : '토큰을 지우지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.canvasBusy = false;
     }
@@ -3025,7 +3025,7 @@ export class AppController extends Reactive {
         this.recordDevices(userId, epoch);
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.devicesError = '아이캠퍼스 알림을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.devicesError = '아이캠퍼스 알림을 바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3042,7 +3042,7 @@ export class AppController extends Reactive {
     try {
       await saveQuestionRepliesPreference(authClient, userId, enabled);
     } catch {
-      if (this.isCurrentAccount(userId, epoch)) { this.questionReplies = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+      if (this.isCurrentAccount(userId, epoch)) { this.questionReplies = before; this.devicesError = '설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
@@ -3058,7 +3058,7 @@ export class AppController extends Reactive {
     try {
       await saveTeamActivityPreference(authClient, userId, enabled);
     } catch {
-      if (this.isCurrentAccount(userId, epoch)) { this.teamActivity = before; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+      if (this.isCurrentAccount(userId, epoch)) { this.teamActivity = before; this.devicesError = '설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
@@ -3074,7 +3074,7 @@ export class AppController extends Reactive {
     try {
       await saveNotifyKindPreference(authClient, userId, kind, enabled);
     } catch {
-      if (this.isCurrentAccount(userId, epoch) && this.notifyKinds) { this.notifyKinds = { ...this.notifyKinds, [kind]: before }; this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+      if (this.isCurrentAccount(userId, epoch) && this.notifyKinds) { this.notifyKinds = { ...this.notifyKinds, [kind]: before }; this.devicesError = '설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       ++this.notifyPrefRev;
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
@@ -3093,7 +3093,7 @@ export class AppController extends Reactive {
         this.recordDevices(userId, epoch);
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.devicesError = '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.devicesError = '설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3111,7 +3111,7 @@ export class AppController extends Reactive {
       }
       return true;
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.devicesError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '기기 이름을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.devicesError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '기기 이름을 바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요';
       return false;
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
@@ -3131,7 +3131,7 @@ export class AppController extends Reactive {
         this.recordDevices(userId, epoch);
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.devicesError = '기기를 지우지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.devicesError = '기기를 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3155,7 +3155,7 @@ export class AppController extends Reactive {
       this.setCheckedPush(userId, epoch, before === 'on' ? 'off' : before);
       this.recordDevices(userId, epoch);
     } catch {
-      if (isCurrent()) { this.pushStatus = before; this.devicesError = '기기를 지우지 못했어요. 잠시 뒤 다시 눌러 주세요'; }
+      if (isCurrent()) { this.pushStatus = before; this.devicesError = '기기를 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3175,7 +3175,7 @@ export class AppController extends Reactive {
         this.recordDevices(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.devicesError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '요약 시간을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.devicesError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '요약 시간을 바꾸지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.devicesBusy = false;
     }
@@ -3255,7 +3255,7 @@ export class AppController extends Reactive {
       if (auto) { this.calendarAuto = auto; this.calendarKnown = true; }
       this.recordCalendar(userId, epoch);
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.calendarError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '자동으로 반영하는 설정을 저장하지 못했어요. 잠시 뒤 다시 연결해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.calendarError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '자동으로 반영하는 설정을 저장하지 못했습니다. 잠시 뒤 다시 연결해 주세요.';
     }
   }
 
@@ -3272,7 +3272,7 @@ export class AppController extends Reactive {
       if (error) throw error;
     } catch {
       takeCalendarPending(this.pendingStores());
-      this.calendarError = '구글 연결을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      this.calendarError = '구글 연결을 시작하지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     }
   }
 
@@ -3281,7 +3281,7 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId || this.calendarBusy) return;
     const token = this.googleToken();
-    if (!token) { this.calendarMessage = '구글에서 다시 허용하면 바로 반영해요'; await this.connectCalendar(); return; }
+    if (!token) { this.calendarMessage = '구글에서 다시 허용하면 바로 반영합니다'; await this.connectCalendar(); return; }
     this.calendarBusy = true; this.calendarError = ''; this.calendarMessage = '';
     try {
       const notRelevant = new Set(this.saved.filter((item) => this.judgement(item as unknown as Notice)?.ai?.verdict === 'not_relevant').map((item) => item.id));
@@ -3294,10 +3294,10 @@ export class AppController extends Reactive {
       if (epoch !== this.subscriptionsEpoch) return;
       this.calendarId = calendar; this.calendarSyncedAt = syncedAt;
       this.recordCalendar(userId, epoch);
-      this.calendarMessage = events.size ? `마감 ${events.size}개를 캘린더에 반영했어요` : '마감이 남은 저장 공지가 없어요';
+      this.calendarMessage = events.size ? `마감 ${events.size}개를 캘린더에 반영했습니다` : '마감이 남은 저장 공지가 없습니다';
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) {
-        this.calendarError = error instanceof GoogleError ? error.message : '캘린더에 반영하지 못했어요. 잠시 뒤 다시 눌러 주세요';
+        this.calendarError = error instanceof GoogleError ? error.message : '캘린더에 반영하지 못했습니다. 잠시 뒤 다시 눌러 주세요';
         if (error instanceof GoogleError && /만료|허용/.test(error.message)) this.forgetGoogleToken();
       }
     } finally {
@@ -3317,9 +3317,9 @@ export class AppController extends Reactive {
       const { error } = await authClient.from('user_calendar').delete().eq('user_id', userId);
       if (error) throw error;
       this.forgetGoogleToken();
-      if (epoch === this.subscriptionsEpoch) { this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarKnown = true; this.recordCalendar(userId, epoch); this.calendarMessage = '연결을 끊었어요. 구글 캘린더의 "성대 공지"는 직접 지워 주세요'; }
+      if (epoch === this.subscriptionsEpoch) { this.calendarId = null; this.calendarSyncedAt = null; this.calendarAuto = { active: false, error: null, lastRunAt: null }; this.calendarKnown = true; this.recordCalendar(userId, epoch); this.calendarMessage = '연결을 끊었습니다. 구글 캘린더의 "성대 공지"는 직접 지워 주세요'; }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.calendarError = '연결을 끊지 못했어요. 잠시 뒤 다시 눌러 주세요';
+      if (epoch === this.subscriptionsEpoch) this.calendarError = '연결을 끊지 못했습니다. 잠시 뒤 다시 눌러 주세요';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.calendarBusy = false;
     }
@@ -3377,9 +3377,9 @@ export class AppController extends Reactive {
       await authClient.auth.signOut({ scope: 'local' }).catch(() => undefined);
       if (storedSessionUserId() === userId) clearStoredSession();   // 지운 계정의 기록일 때만(다른 탭의 새 로그인은 건드리지 않는다)
       clearLocalFor(userId); rememberOnboarded(userId, false);   // 로그아웃으로 주인이 바뀐 뒤에 지워야 화면이 다시 쓰지 않는다
-      this.showToast('계정을 삭제했어요');
+      this.showToast('계정을 삭제했습니다');
     } catch (error) {
-      this.accountError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+      this.accountError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '계정을 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요.';
     } finally {
       this.accountBusy = false;
     }
@@ -3395,12 +3395,12 @@ export class AppController extends Reactive {
       if (this.isCurrentAccount(userId, epoch)) {
         const had = this.hasUsableAiKey() === true;
         this.aiKeys = keys;
-        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했어요');
+        if (!had && this.hasUsableAiKey() === true) this.showToast('AI 키를 연결했습니다');
         this.recordAiSettings(userId, epoch);
         this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 저장하지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 저장하지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.aiBusy = false;
     }
@@ -3418,7 +3418,7 @@ export class AppController extends Reactive {
         this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 지우지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : '키를 지우지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.aiBusy = false;
     }
@@ -3436,7 +3436,7 @@ export class AppController extends Reactive {
         this.refreshWaitingAfterAiChange(userId, epoch);
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : 'AI 설정을 저장하지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.aiError = error instanceof Error ? error.message : 'AI 설정을 저장하지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.aiBusy = false;
     }
@@ -3451,7 +3451,7 @@ export class AppController extends Reactive {
       if (epoch === this.subscriptionsEpoch) { this.byokStatus = null; this.byokBackfill = 0; this.recordAiSettings(userId, epoch); this.refreshWaitingAfterAiChange(userId, epoch); }
       this.stopByokPoll();
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 지우지 못했어요.';
+      if (epoch === this.subscriptionsEpoch) this.byokError = error instanceof Error ? error.message : '키를 지우지 못했습니다.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.byokBusy = false;
     }
@@ -3463,9 +3463,9 @@ export class AppController extends Reactive {
     this.profileSaving = true; this.profileMessage = ''; this.profileError = '';
     try {
       await storeProfile(authClient, userId, profile);
-      if (epoch === this.subscriptionsEpoch) { this.profile = profile; this.recordSetting(userId, epoch, 'profile', profile); this.profileMessage = '저장했어요.'; }
+      if (epoch === this.subscriptionsEpoch) { this.profile = profile; this.recordSetting(userId, epoch, 'profile', profile); this.profileMessage = '저장했습니다.'; }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) this.profileError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.profileError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.profileSaving = false;
     }
@@ -3517,7 +3517,7 @@ export class AppController extends Reactive {
       if (isCurrent()) {
         reportHandled('refreshPush', error);
         this.pushStatus = Notification.permission === 'denied' ? 'denied' : 'off';
-        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림 상태를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
       }
     }
   }
@@ -3527,7 +3527,7 @@ export class AppController extends Reactive {
   async enablePush(): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch, registration = this.pushRegistration;
     if (!authClient || !userId || this.pushStatus !== 'off') return;
-    if (!registration || !this.pushVapidKey) { this.pushError = '알림 설정을 아직 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.'; return; }
+    if (!registration || !this.pushVapidKey) { this.pushError = '알림 설정을 아직 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; return; }
     const isCurrent = () => this.isCurrentAccount(userId, epoch);
     if (!this.pushChain || this.pushChain.userId !== userId || this.pushChain.epoch !== epoch) {
       this.pushChain = { chain: createEnableChain(authClient, userId, registration, localStorage, this.pushVapidKey,
@@ -3547,7 +3547,7 @@ export class AppController extends Reactive {
         this.pushStatus = denied ? 'denied' : 'off';
         this.pushRetry = !denied;
         if (denied && this.pushChain === current) { this.pushChain = null; void current.chain.discard(); }
-        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림을 켜지 못했어요';
+        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림을 켜지 못했습니다';
         if (!denied) this.watchPermission(userId, epoch);
         pushNote(`failed ${error instanceof Error ? `${error.name}:${error.message.slice(0, 40)}` : String(error)}`);
       }
@@ -3558,7 +3558,7 @@ export class AppController extends Reactive {
   async recheckPush(): Promise<void> {
     const userId = this.authUserId;
     if (!userId || typeof Notification === 'undefined') return;
-    if (Notification.permission === 'denied') { this.pushError = '아직 허용되지 않았어요. 브라우저 설정에서 알림을 허용해 주세요.'; return; }
+    if (Notification.permission === 'denied') { this.pushError = '아직 허용되지 않았습니다. 브라우저 설정에서 알림을 허용해 주세요.'; return; }
     this.pushError = '';
     const epoch = this.subscriptionsEpoch;
     await this.refreshPush(userId, epoch);
@@ -3572,7 +3572,7 @@ export class AppController extends Reactive {
     const registration = this.pushRegistration ?? await navigator.serviceWorker?.getRegistration().catch(() => undefined) ?? null;
     const body = await pushReport(registration, __APP_VERSION__);
     const result = await sendFeedback(authClient, 'bug', body, '');
-    this.showToast(result === 'ok' ? '진단 정보를 보냈어요' : result === 'limit' ? '오늘은 더 보낼 수 없어요' : '보내지 못했어요. 잠시 뒤 다시 눌러 주세요');
+    this.showToast(result === 'ok' ? '진단 정보를 보냈습니다' : result === 'limit' ? '오늘은 더 보낼 수 없습니다' : '보내지 못했습니다. 잠시 뒤 다시 눌러 주세요');
   }
 
   // 허용 창을 늦게 누르거나(조용한 요청), 브라우저 사이트 설정에서 허용하면 권한이 나중에 바뀐다. 그때 누르기를 다시 요구하지 않고 이어서 켠다.
@@ -3599,12 +3599,12 @@ export class AppController extends Reactive {
       if (epoch === this.subscriptionsEpoch) {
         this.setCheckedPush(userId, epoch, 'off');
         remember('push-off', '1');   // 스스로 끈 기기에는 알림을 다시 권하지 않는다(동아리 탭의 묻기 창)
-        if (!cleaned) this.pushError = '이 기기의 알림은 껐지만 서버 정리는 끝나지 않았어요. 다시 확인해 주세요.';
+        if (!cleaned) this.pushError = '이 기기의 알림은 껐지만 서버 정리는 끝나지 않았습니다. 다시 확인해 주세요.';
       }
     } catch (error) {
       if (epoch === this.subscriptionsEpoch) {
         this.pushStatus = 'on';
-        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림을 끄지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        this.pushError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '알림을 끄지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
       }
     }
   }
@@ -3626,7 +3626,7 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!authClient || !userId) { this.keywordNote = ''; return; }
     const client = authClient;
-    this.keywordNote = '저장하고 있어요';
+    this.keywordNote = '저장 중';
     this.keywordWrite = this.keywordWrite.then(async () => {
       if (epoch !== this.subscriptionsEpoch || this.authUserId !== userId || !(await sessionIs(client, userId))) return;
       try {
@@ -3634,11 +3634,11 @@ export class AppController extends Reactive {
         const words = this.keywords;
         await saveKeywordsPreference(client, userId, words);
         if (this.isCurrentAccount(userId, epoch)) {
-          this.keywordNote = '계정에 저장했어요';
+          this.keywordNote = '계정에 저장했습니다';
           this.recordSetting(userId, epoch, 'keywords', words);
         }
       } catch {
-        if (epoch === this.subscriptionsEpoch) this.keywordNote = '저장하지 못했어요. 다시 바꾸면 또 저장해요';
+        if (epoch === this.subscriptionsEpoch) this.keywordNote = '저장하지 못했습니다. 다시 바꾸면 또 저장합니다';
       }
     });
   }
@@ -3659,10 +3659,10 @@ export class AppController extends Reactive {
         remember('keywords', JSON.stringify(keywords));
         if (this.keyword && !keywords.includes(this.keyword)) this.keyword = null;
         this.recordSetting(userId, epoch, 'keywords', keywords);
-        this.showToast('키워드를 저장했어요');
+        this.showToast('키워드를 저장했습니다');
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.preferencesError = '키워드를 저장하지 못했어요. 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.preferencesError = '키워드를 저장하지 못했습니다. 다시 시도해 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.preferencesLoading = false;
     }
@@ -3678,7 +3678,7 @@ export class AppController extends Reactive {
         if (sources.some((id) => id.startsWith('club-'))) void this.refreshClubNotify(userId, epoch);
       }
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.subscriptionsError = '구독을 불러오지 못했어요. 다시 시도해 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.subscriptionsError = '구독을 불러오지 못했습니다. 다시 시도해 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.subscriptionsLoading = false;
     }
@@ -3814,7 +3814,7 @@ export class AppController extends Reactive {
     if (!this.isCurrentAccount(userId, epoch)) return;
     patch(results, false);
     if (failed.length) this.showToast(clubOpError(failed[0] as { message?: string }));
-    else if (next && (this.pushStatus === 'off' || this.pushStatus === 'denied' || this.pushStatus === 'unsupported')) this.showToast('이 기기 알림이 꺼져 있어요');
+    else if (next && (this.pushStatus === 'off' || this.pushStatus === 'denied' || this.pushStatus === 'unsupported')) this.showToast('이 기기 알림 꺼짐');
   }
   /** 설정 › 알림의 "알림 받을 동아리" 줄에 보일 개수. 동아리 화면을 연 적이 있으면 그 목록을 쓰고 아니면 내 등록 행만 읽는다. */
   clubFollowCount: number | null = null;   // null은 아직 못 읽음
@@ -3857,7 +3857,7 @@ export class AppController extends Reactive {
     if (!this.notices.some((item) => item.id === noticeId)) {
       const [notice] = await loadSavedNoticeDetails(authClient, [noticeId], () => this.isCurrentAccount(userId, epoch)).catch(() => []);
       if (!this.isCurrentAccount(userId, epoch)) return;
-      if (!notice) { this.showToast('글을 불러오지 못했어요'); return; }
+      if (!notice) { this.showToast('글을 불러오지 못했습니다'); return; }
       this.notices = [notice, ...this.notices];
     }
     this.openClubNotice(noticeId);
@@ -3900,11 +3900,11 @@ export class AppController extends Reactive {
   }
   async requestClubOperator(clubId: number | null, newName: string | null, message: string): Promise<{ ok: true } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있습니다' };
     try {
       await this.clubApi.requestOperator(clubId, newName, message.trim());
     } catch (error) { return { ok: false, message: clubOpError(error as { message?: string }) }; }
-    if (this.isCurrentAccount(userId, epoch)) { void this.loadClubOperator(true); this.showToast('신청했어요'); }
+    if (this.isCurrentAccount(userId, epoch)) { void this.loadClubOperator(true); this.showToast('신청했습니다'); }
     return { ok: true };
   }
   private patchClubMeta(noticeId: string, patch: Partial<ClubNoticeMeta>): void {
@@ -3917,7 +3917,7 @@ export class AppController extends Reactive {
     try { await this.clubApi.closeRecruitment(noticeId); } catch (error) { if (this.isCurrentAccount(userId, epoch)) this.showToast(clubOpError(error as { message?: string })); return; }
     if (!this.isCurrentAccount(userId, epoch)) return;
     this.patchClubMeta(noticeId, { status: 'closed' as ClubStatus, needsConfirm: false });
-    this.showToast('모집을 마감했어요');
+    this.showToast('모집을 마감했습니다');
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     void this.refresh();
   }
@@ -3928,21 +3928,21 @@ export class AppController extends Reactive {
     const { error } = await client.rpc('club_cancel_edit', { p_notice_id: noticeId });
     if (!this.isCurrentAccount(userId, epoch)) return;
     if (error) { this.showToast(clubOpError(error)); return; }
-    this.showToast('수정을 취소했어요');
+    this.showToast('수정을 취소했습니다');
     void this.loadClubPosts();
   }
   async confirmClubOpen(noticeId: string): Promise<void> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     if (!userId) return;
     try { await this.clubApi.confirmOpen(noticeId); } catch (error) { if (this.isCurrentAccount(userId, epoch)) this.showToast(clubOpError(error as { message?: string })); return; }
-    if (this.isCurrentAccount(userId, epoch)) { this.patchClubMeta(noticeId, { needsConfirm: false }); this.showToast('계속 모집 중으로 표시했어요'); }
+    if (this.isCurrentAccount(userId, epoch)) { this.patchClubMeta(noticeId, { needsConfirm: false }); this.showToast('계속 모집 중으로 표시했습니다'); }
   }
   /** 홍보 문구(틀에 값만 채움)를 복사한다. 클립보드를 못 쓰면 알려 준다. */
   async copyClubPromo(channel: 'everytime' | 'instagram', notice: { title: string; deadline: string | null }, meta: ClubNoticeMeta): Promise<void> {
     let club = this.clubDir.clubs.find((row) => row.id === meta.clubId);
     if (!club && meta.clubId != null) { await this.loadClubDirectory(); club = this.clubDir.clubs.find((row) => row.id === meta.clubId); }
     const text = promoText({ channel, club: club?.name ?? notice.title, deadline: notice.deadline, always: meta.always, applyUrl: meta.apply, pageUrl: `${location.origin}/` });
-    try { await navigator.clipboard.writeText(text); this.showToast('복사했어요'); } catch { this.showToast('복사하지 못했어요. 다시 시도해 주세요'); }
+    try { await navigator.clipboard.writeText(text); this.showToast('복사했습니다'); } catch { this.showToast('복사하지 못했습니다. 다시 시도해 주세요'); }
   }
 
   /** 내가 올린 모집 글 번호(내리기 메뉴를 보일 글). 게시판을 받지 않아도 올릴 수 있어 구독과 상관없이, 동아리 글을 처음 볼 때 한 번 읽는다. */
@@ -4013,7 +4013,7 @@ export class AppController extends Reactive {
   async loadLastClubPost(clubId: number): Promise<Partial<ClubForm> | null> {
     try {
       const last = await this.clubApi.lastPost(clubId);
-      if (!last) { this.showToast('불러올 지난 공고가 없어요'); return null; }
+      if (!last) { this.showToast('불러올 지난 공고가 없습니다'); return null; }
       return { title: last.title ?? null, alwaysOpen: last.always_open === true, applyUrl: last.apply_url ?? '', instagramUrl: last.instagram_url ?? '', body: [last.summary, last.body].filter(Boolean).join('\n\n') };
     } catch (error) { this.showToast(clubOpError(error as { message?: string })); return null; }
   }
@@ -4021,7 +4021,7 @@ export class AppController extends Reactive {
   /** 운영진의 공식 공고(올리기 창). submitClub과 같은 방식으로 돌려준다. */
   async submitOfficialClub(clubId: number, form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    if (!userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있습니다' };
     let noticeId: string;
     try { noticeId = await this.clubApi.postOfficial(clubId, officialInput(form)); } catch (error) { return { ok: false, message: clubOpError(error as { message?: string }) }; }
     if (!this.isCurrentAccount(userId, epoch)) return { ok: true };
@@ -4033,7 +4033,7 @@ export class AppController extends Reactive {
   /** 모집 공고 올리기. 성공하면 목록을 한 번 다시 받는다(따로 폴링하지 않는다). 실패는 창 안에 보일 문구로 돌려준다. */
   async submitClub(form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있습니다' };
     const { data, error } = await authClient.rpc('club_submit_recruitment', {
       p_club_name: form.name.trim(), p_category: form.category,
       p_deadline: form.alwaysOpen ? null : clubDeadlineIso(form.deadline), p_always_open: form.alwaysOpen,
@@ -4054,7 +4054,7 @@ export class AppController extends Reactive {
   /** 내가 올린 글 고치기. 공개 중인 글의 수정본은 확인한 뒤에 바뀐다. */
   async submitClubEdit(post: MyClubPost, form: ClubForm, hasPhotos = false): Promise<{ ok: true; noticeId?: string } | { ok: false; message: string }> {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
-    if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있어요' };
+    if (!authClient || !userId) return { ok: false, message: '로그인한 뒤에 쓸 수 있습니다' };
     // 마감일을 바꾸지 않았으면 저장된 시각을 그대로 보낸다(지난 날짜도 그대로 둘 수 있다).
     const deadline = form.alwaysOpen ? null : form.deadline === deadlineDate(post.deadline) ? post.deadline : clubDeadlineIso(form.deadline);
     const { data, error } = await authClient.rpc('club_edit_post', {
@@ -4077,7 +4077,7 @@ export class AppController extends Reactive {
     if (!noticeId) return;
     this.clubPosted = '';
     const waiting = noticeId.startsWith('review/');
-    this.showToast(!all ? '글은 보냈어요. 사진은 다 올라가지 않았어요' : waiting ? '올렸어요. 확인한 뒤에 보여요' : editing ? '고쳤어요' : '올렸어요');
+    this.showToast(!all ? '글은 보냈습니다. 사진은 다 올라가지 않았습니다' : waiting ? '올렸습니다. 확인한 뒤에 보입니다' : editing ? '수정했습니다' : '올렸습니다');
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     if (waiting || this.clubOnly) return;
     void this.refresh();
@@ -4118,7 +4118,7 @@ export class AppController extends Reactive {
     if (!this.isCurrentAccount(userId, epoch)) return;
     if (error) { this.showToast(clubErrorMessage(error)); return; }
     const next = new Set(this.clubMine); next.delete(noticeId); this.clubMine = next;
-    this.showToast('내렸어요');
+    this.showToast('내렸습니다');
     if (this.clubPosts.status === 'ready') void this.loadClubPosts();
     void this.refresh();
   }
@@ -4128,7 +4128,7 @@ export class AppController extends Reactive {
     if (!authClient || !userId) return;
     const { error } = await authClient.rpc('club_report', { p_notice_id: noticeId });
     if (!this.isCurrentAccount(userId, epoch)) return;
-    this.showToast(error ? clubErrorMessage(error) : '신고했어요');
+    this.showToast(error ? clubErrorMessage(error) : '신고했습니다');
   }
 
   /** 동아리·학회 게시판별 알림 켜짐(club-campus는 기본 꺼짐). 설정 알림 쪽에서만 쓴다. */
@@ -4281,7 +4281,7 @@ export class AppController extends Reactive {
       void patchListSubscriptions(userId, this.subscriptions);
       return true;
     } catch {
-      if (this.isCurrentAccount(userId, epoch)) this.subscriptionsError = '구독을 저장하지 못했어요. 다시 시도해 주세요.';
+      if (this.isCurrentAccount(userId, epoch)) this.subscriptionsError = '구독을 저장하지 못했습니다. 다시 시도해 주세요.';
       return false;
     } finally {
       if (this.isCurrentAccount(userId, epoch)) this.subscriptionsLoading = false;
@@ -4719,7 +4719,7 @@ export class AppController extends Reactive {
   async changeInbox(change: InboxChange): Promise<void> {
     const userId = this.authUserId;
     if (!userId) return;
-    if (!(await changeInbox(userId, change))) { this.showToast('알림함을 바꾸지 못했어요. 다시 눌러 주세요'); return; }
+    if (!(await changeInbox(userId, change))) { this.showToast('알림함을 바꾸지 못했습니다. 다시 눌러 주세요'); return; }
     await this.refreshInbox();
   }
 
@@ -4736,7 +4736,7 @@ export class AppController extends Reactive {
     }
     // 받을 때 검사한 주소라도 저장소 값을 그대로 믿지 않고 같은 규칙으로 다시 확인한다.
     const safe = safeInboxUrl(item.url, location.origin);
-    if (!safe) { this.showToast('이 알림의 주소를 열 수 없어요'); return; }
+    if (!safe) { this.showToast('이 알림의 주소를 열 수 없습니다'); return; }
     if (new URL(safe).origin === location.origin) {
       this.closeInbox();
       if (this.view === 'settings') this.closeSettings();
@@ -4931,12 +4931,12 @@ export class AppController extends Reactive {
       document.body.append(box); box.select();
       const ok = document.execCommand('copy');
       box.remove();
-      if (!ok) { this.showToast('복사하지 못했어요. 주소창의 주소를 직접 복사해 주세요'); return; }
+      if (!ok) { this.showToast('복사하지 못했습니다. 주소창의 주소를 직접 복사해 주세요'); return; }
     }
     this.linkCopied = true;
     clearTimeout(this.copiedTimer);
     this.copiedTimer = window.setTimeout(() => { this.linkCopied = false; }, 2000);
-    this.showToast('링크를 복사했어요');
+    this.showToast('링크를 복사했습니다');
   }
 
   // 기기의 공유 창(카카오톡, 메시지, 에어드롭 등)이 있으면 그것으로 보낸다. 없거나 쓸 수 없으면 링크를 복사한다.
@@ -5160,7 +5160,7 @@ export class AppController extends Reactive {
     try { row = await loadGraduation(authClient, userId, noticeId); }
     catch {
       if (!current()) return;
-      this.graduationError = '졸업요건 결과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.';
+      this.graduationError = '졸업요건 결과를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
       this.requestUpdate();
       return;
     }
@@ -5188,7 +5188,7 @@ export class AppController extends Reactive {
       clearTimeout(this.graduationPolls.get(notice.id));
       this.graduationPolls.set(notice.id, setTimeout(() => { void this.reloadGraduation(notice.id, userId, epoch, 1); }, 20000));
     } catch {
-      if (epoch === this.subscriptionsEpoch) this.graduationError = '확인을 요청하지 못했어요. 잠시 뒤 다시 열어 주세요.';
+      if (epoch === this.subscriptionsEpoch) this.graduationError = '확인을 요청하지 못했습니다. 잠시 뒤 다시 열어 주세요.';
     } finally {
       if (epoch === this.subscriptionsEpoch) this.graduationBusy = null;
     }
@@ -5336,7 +5336,7 @@ export class AppController extends Reactive {
         this.summaryDeadlineWrites.set(notice.id, { request: this.deadlineRequest, deadline });
       }
     } catch (error) {
-      if (epoch === this.subscriptionsEpoch) { this.summaryErrorId = notice.id; this.summaryError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '요약을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.'; }
+      if (epoch === this.subscriptionsEpoch) { this.summaryErrorId = notice.id; this.summaryError = error instanceof Error && /[가-힣]/.test(error.message) ? error.message : '요약을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.'; }
     } finally {
       if (epoch === this.subscriptionsEpoch) this.summarizing = null;
     }

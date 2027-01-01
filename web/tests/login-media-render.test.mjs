@@ -96,9 +96,9 @@ browserTest('notice detail uses signed media, preserves missing links and clears
     assert.match(await page.locator('.file').first().getAttribute('href'), /^https:\/\/storage\.example\//);
     assert.equal(await page.locator('.file').last().getAttribute('href'), 'https://school.example/missing');
     assert.match(await page.locator('img').getAttribute('src'), /^https:\/\/storage\.example\//);
-    assert.equal(await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열려요').count(), 0);
+    assert.equal(await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열립니다').count(), 0);
     await page.evaluate(() => window.logout());
-    await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열려요').waitFor({ timeout: 4000 });
+    await page.getByText('원문과 첨부는 학교 계정으로 로그인해야 열립니다').waitFor({ timeout: 4000 });
     assert.equal(await page.locator('section[aria-labelledby="sec-files"] p').count(), 0);
     assert.equal(await page.locator('.file').first().getAttribute('href'), 'https://school.example/file');
     assert.equal(await page.locator('img').getAttribute('src'), 'https://school.example/image');
@@ -115,7 +115,7 @@ browserTest('club posts never leave an unmapped original image address in the bo
       const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
       const { mediaHtml } = await import(url);
       const input = '<p>글</p><img src="https://cf-ea.everytime.kr/a.jpg">';
-      const note = { className: 'image-missing', text: '없어요' };
+      const note = { className: 'image-missing', text: '없음' };
       return {
         waiting: mediaHtml(input, {}, { pending: true, ...note }),
         missing: mediaHtml(input, {}, { pending: false, ...note }),
@@ -123,7 +123,7 @@ browserTest('club posts never leave an unmapped original image address in the bo
       };
     }, source);
     assert.equal(result.waiting, '<p>글</p>');
-    assert.equal(result.missing, '<p>글</p><span class="image-missing">없어요</span>');
+    assert.equal(result.missing, '<p>글</p><span class="image-missing">없음</span>');
     assert.equal(result.mapped, '<p>글</p><img src="https://storage.example/s">');
   } finally { await browser.close(); }
 });

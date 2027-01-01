@@ -5,7 +5,7 @@ export function connectionChain(steps: Array<() => Promise<void>>) {
   let running = false;
   return {
     async run(): Promise<void> {
-      if (running) throw new Error('이미 연결하고 있어요');
+      if (running) throw new Error('이미 연결하고 있습니다');
       running = true;
       try {
         while (next < steps.length) {

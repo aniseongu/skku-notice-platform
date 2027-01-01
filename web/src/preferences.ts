@@ -78,7 +78,7 @@ export async function syncOrderPreference(client: SupabaseClient, kind: 'board' 
     throw error;
   }
   const row = (Array.isArray(data) ? data[0] : data) as { applied?: unknown; order_value?: unknown; order_updated_at?: unknown } | null;
-  if (!row || typeof row.applied !== 'boolean') throw new Error('순서 저장 응답이 올바르지 않아요');
+  if (!row || typeof row.applied !== 'boolean') throw new Error('순서 저장 응답이 올바르지 않습니다');
   return { applied: row.applied, order: ORDER_PARSE[kind](row.order_value ?? null), token: typeof row.order_updated_at === 'string' ? row.order_updated_at : null };
 }
 

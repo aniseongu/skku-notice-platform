@@ -15,7 +15,7 @@ for (const [label, id] of [['목록에 있는 공지', `${school}/100`], ['목�
     const tHeading = Date.now() - start;
     let tSummary = -1;
     try { await page.getByText(summaryOf('A')).waitFor({ timeout: 8000 }); tSummary = Date.now() - start; } catch { /* 요약 없는 공지 */ }
-    const tJudge = await page.getByText('판정 이유예요.').waitFor({ timeout: 8000 }).then(() => Date.now() - start).catch(() => -1);
+    const tJudge = await page.getByText('판정 이유입니다.').waitFor({ timeout: 8000 }).then(() => Date.now() - start).catch(() => -1);
     console.log(`TIMING ${label}: heading=${tHeading}ms summary=${tSummary}ms judgment=${tJudge}ms`);
     const focused = await page.evaluate(() => document.activeElement?.tagName + '.' + (document.activeElement as HTMLElement)?.className?.toString().slice(0, 40));
     console.log(`FOCUS ${label}: ${focused}`);
@@ -40,7 +40,7 @@ test('notification entry asks for the notice summary and judgment before the oth
     '요약·판정이 오기 전에는 다른 계정 조회를 보내지 않는다').toBe(false);
   release();
   await expect.poll(() => fixture.requests.some((r) => r.endpoint === 'user_source_subscriptions')).toBe(true);
-  await expect(page.getByText('판정 이유예요.')).toBeVisible();
+  await expect(page.getByText('판정 이유입니다.')).toBeVisible();
 });
 
 // PC에서 행을 눌러 상세를 연 뒤 Enter: 행에 포커스가 남아 있어도 상세가 닫히지 않고 원문이 열려야 한다.

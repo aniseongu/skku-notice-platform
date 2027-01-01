@@ -248,7 +248,7 @@ test('a rejected write with no newer edit adopts the server order and says so', 
   await app.refreshBoardOrder('u', 1);
   app.setBoardOrder(['one']); await app.boardOrderChain;
   assert.deepEqual(app.boardOrder, ['server']);
-  assert.deepEqual(run.toasts, ['다른 기기에서 바꾼 순서를 따랐어요']);
+  assert.deepEqual(run.toasts, ['다른 기기에서 바꾼 순서를 따랐습니다']);
 });
 
 test('a late read that started before a successful save does not roll the order or token back', async () => {

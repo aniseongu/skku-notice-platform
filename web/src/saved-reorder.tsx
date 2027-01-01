@@ -46,7 +46,7 @@ export function SavedReorderList({ app, items }: { app: AppController; items: Re
     {shell(<ol className="m-0 flex list-none flex-col gap-[8px] p-0" aria-label="저장한 공지 순서">
       {items.map((item) => <Row key={item.id} item={item} reorder={state} />)}
     </ol>)}
-    {app.savedOrderStatus === 'failed' ? <p className="m-0 mt-[8px] text-[14px] leading-[20px] text-danger" role="alert">저장하지 못했어요. 다시 옮기면 또 저장해요</p> : null}
+    {app.savedOrderStatus === 'failed' ? <p className="m-0 mt-[8px] text-[14px] leading-[20px] text-danger" role="alert">저장하지 못했습니다. 다시 옮기면 또 저장합니다</p> : null}
   </div>;
 }
 

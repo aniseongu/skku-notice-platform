@@ -1,5 +1,6 @@
 // 소프트웨어학과 인턴십 졸업요건과 학교 신3품 인턴십 판정을 읽고 요청한다. 판정은 OCI 워커가 만들고(src/skku_notice/grad_intern_*),
 // 이 모듈은 본인 행만 읽고 "확인 요청"만 쓴다. 결과를 "인정"이라고 말하지 않는다(최종 인증은 학과와 학교가 한다).
+import { formal } from './formal.ts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAllRows } from './paged-rows.ts';
 import { deltaSource } from './delta-sync.ts';
@@ -29,7 +30,7 @@ export interface GraduationAssessment {
 
 /** 수행 후에 확인하는 요건. 공고만으로는 통과로 표시하지 않는다. */
 export const AFTER_COMPLETION: Record<string, string> = {
-  'DEPT-EVALUATION': '수행 기관 평가 60점 이상(60점 미만이면 미수행으로 봐요)',
+  'DEPT-EVALUATION': '수행 기관 평가 60점 이상(60점 미만이면 미수행으로 봅니다)',
   'DEPT-WORK-COMMITTEE': '수행 내용이 IT·SW 분야에 맞는지 졸업평가위원회 심의',
   'DEPT-COMPANY-DOCS': '출근부, 수행 평가표, 주간·종합 보고서, 수행 확인서 제출',
   'DEPT-LAB-DOCS': '출근부, 수행 평가표, 월간·종합 보고서, 수행 확인서(학과장 도장과 책임교수 서명)',
@@ -41,7 +42,7 @@ export const AFTER_COMPLETION: Record<string, string> = {
 
 /** 짧은 이유 한 문장: 앞의 이름 표기와 뒤따르는 규정 설명은 떼고 첫 문장만 남긴다. */
 export function shortReason(text: string): string {
-  return text.replace(/^[^:：]{1,20}[:：]\s*/, '').split(/(?<=[요다])\.\s+/)[0].replace(/\.$/, '').trim();
+  return formal(text.replace(/^[^:：]{1,20}[:：]\s*/, '').split(/(?<=[요다])\.\s+/)[0].replace(/\.$/, '').trim());
 }
 
 function departmentBoardCheck(track: Track): Check | undefined {

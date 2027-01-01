@@ -21,9 +21,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 }
 
 const readSubscription = (registration: ServiceWorkerRegistration) =>
-  withTimeout(registration.pushManager.getSubscription(), CHECK_MS, '이 기기의 알림 상태를 확인하지 못했어요. 브라우저를 다시 열고 시도해 주세요.');
+  withTimeout(registration.pushManager.getSubscription(), CHECK_MS, '이 기기의 알림 상태를 확인하지 못했습니다. 브라우저를 다시 열고 시도해 주세요.');
 const newSubscription = (registration: ServiceWorkerRegistration, key: Uint8Array<ArrayBuffer>) =>
-  withTimeout(registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), SUBSCRIBE_MS, '알림 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  withTimeout(registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), SUBSCRIBE_MS, '알림 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 
 const SAVE_MS = 15_000;
 // 허용 창이 화면에 안 뜨면(설치한 앱에는 주소창이 없어 브라우저가 작은 아이콘으로만 묻는 경우 등) 대답이 오지 않는다.
@@ -33,8 +33,8 @@ export function permissionHelp(userAgent: string = typeof navigator === 'undefin
   // 휴대폰 설정에서 브라우저나 홈 화면에 설치한 앱(크로미움은 설치한 앱을 따로 된 안드로이드 앱으로 둔다)의 알림이 꺼져 있으면
   // 사이트 권한이 "묻기"로 돌아가고 허용 창도 뜨지 않는다.
   return /SamsungBrowser/.test(userAgent)
-    ? '알림 허용 창이 뜨지 않았어요. 다시 누르면 다른 방법으로 물어봐요. 그래도 안 되면 휴대폰 설정 → 애플리케이션에서 삼성 인터넷과 홈 화면에 설치한 앱의 알림을 켜 주세요.'
-    : '알림 허용 창이 뜨지 않았어요. 다시 누르면 다른 방법으로 물어봐요. 그래도 안 되면 기기 설정에서 이 브라우저와 설치한 앱의 알림을 켜 주세요.';
+    ? '알림 허용 창이 뜨지 않았습니다. 다시 누르면 다른 방법으로 물어봅니다. 그래도 안 되면 휴대폰 설정 → 애플리케이션에서 삼성 인터넷과 홈 화면에 설치한 앱의 알림을 켜 주세요.'
+    : '알림 허용 창이 뜨지 않았습니다. 다시 누르면 다른 방법으로 물어봅니다. 그래도 안 되면 기기 설정에서 이 브라우저와 설치한 앱의 알림을 켜 주세요.';
 }
 
 const currentPermission = (): NotificationPermission => typeof Notification === 'undefined' ? 'default' : Notification.permission;
@@ -57,7 +57,7 @@ function forget(storage: Storage): void {
 // 새 주소면 옛 줄의 값을 이어 받는다. 읽지 못하면 등록을 멈춰(옛 줄을 지우지 않는다) 다음 시도에서 이어 받게 한다.
 type DeviceCarry = { exists: boolean; canvas_mode?: string; device_name?: string; alert_all_new?: boolean };
 async function carryOver(client: SupabaseClient, userId: string, previous: string | null, endpoint: string): Promise<DeviceCarry> {
-  const fail = '서버에 이 기기를 등록하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+  const fail = '서버에 이 기기를 등록하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.';
   const exists = await withTimeout(Promise.resolve(client.from('user_push_subscriptions').select('id').eq('user_id', userId).eq('endpoint', endpoint).maybeSingle()), SAVE_MS, fail);
   if (exists.error) throw exists.error;
   if (exists.data) return { exists: true };
@@ -81,7 +81,7 @@ async function saveDevice(client: SupabaseClient, userId: string, subscription: 
   isCurrent: () => boolean): Promise<boolean> {
   if (!isCurrent()) return false;
   const data = subscription.toJSON();
-  if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('알림 기기 정보를 확인하지 못했어요.');
+  if (!data.endpoint || !data.keys?.p256dh || !data.keys.auth) throw new Error('알림 기기 정보를 확인하지 못했습니다.');
   // 주소가 바뀐 기기는 새 줄이 기본값(요약과 마감)으로 만들어지고 옛 줄이 지워져 아이캠퍼스 알림 설정과 바꾼 이름이 사라졌다.
   const carried = await carryOver(client, userId, previous, data.endpoint);
   if (!isCurrent()) return false;
@@ -93,7 +93,7 @@ async function saveDevice(client: SupabaseClient, userId: string, subscription: 
     ...(carried.canvas_mode ? { canvas_mode: carried.canvas_mode } : {}),
     ...(carried.alert_all_new !== undefined ? { alert_all_new: carried.alert_all_new } : {}),
     updated_at: new Date().toISOString(),
-  }, { onConflict: 'endpoint' })), SAVE_MS, '서버에 이 기기를 등록하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+  }, { onConflict: 'endpoint' })), SAVE_MS, '서버에 이 기기를 등록하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.');
   if (!isCurrent()) return false;
   if (error) throw error;
   storage.setItem(OWNER_KEY, userId);
@@ -110,12 +110,12 @@ async function saveDevice(client: SupabaseClient, userId: string, subscription: 
 function decodeVapid(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4));
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  if (bytes.length !== 65 || bytes[0] !== 4) throw new Error('알림 설정을 불러오지 못했어요.');
+  if (bytes.length !== 65 || bytes[0] !== 4) throw new Error('알림 설정을 불러오지 못했습니다.');
   return bytes;
 }
 
 function owner(storage: Storage): string | null {
-  try { return storage.getItem(OWNER_KEY); } catch { throw new Error('이 브라우저에서 알림 설정을 저장할 수 없어요.'); }
+  try { return storage.getItem(OWNER_KEY); } catch { throw new Error('이 브라우저에서 알림 설정을 저장할 수 없습니다.'); }
 }
 
 async function dropForeign(subscription: PushSubscription | null, userId: string, storage: Storage, isCurrent: () => boolean): Promise<PushSubscription | null> {
@@ -127,14 +127,14 @@ async function dropForeign(subscription: PushSubscription | null, userId: string
   const unsubscribed = await withTimeout(subscription.unsubscribe(), CHECK_MS, NO_ANSWER)
     .catch((error: unknown) => { if (error instanceof Error && error.message === NO_ANSWER) return true; throw error; });
   if (!isCurrent()) return null;
-  if (!unsubscribed) throw new Error('이 기기의 이전 알림을 끄지 못했어요.');
+  if (!unsubscribed) throw new Error('이 기기의 이전 알림을 끄지 못했습니다.');
   if (owner(storage) === previousOwner && storage.getItem(ENDPOINT_KEY) === previousEndpoint) forget(storage);
   return null;
 }
 
 async function registered(client: SupabaseClient, userId: string, endpoint: string): Promise<boolean> {
   const { data, error } = await withTimeout(Promise.resolve(client.from('user_push_subscriptions').select('id')
-    .eq('user_id', userId).eq('endpoint', endpoint).maybeSingle()), CHECK_MS, '알림 상태를 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+    .eq('user_id', userId).eq('endpoint', endpoint).maybeSingle()), CHECK_MS, '알림 상태를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
   if (error) throw error;
   return !!data;
 }
@@ -201,7 +201,7 @@ export function createEnableChain(client: SupabaseClient, userId: string, regist
       const result = await withTimeout(asking, PERMISSION_MS, permissionHelp());
       if (result === 'granted') return;
       // 'default'는 고르지 않고 닫았거나 조용한 요청이 끝난 것이다(크롬 개발자 블로그: 결정 없음으로 다룬다).
-      throw new Error(result === 'denied' ? DECLINED : '알림 허용을 고르지 않았어요. 다시 눌러 허용해 주세요.');
+      throw new Error(result === 'denied' ? DECLINED : '알림 허용을 고르지 않았습니다. 다시 눌러 허용해 주세요.');
     },
     async () => {
       if (!isCurrent()) return;
@@ -258,7 +258,7 @@ export async function disableDevicePush(client: SupabaseClient, userId: string, 
   storage: Storage, isCurrent = alwaysCurrent): Promise<boolean> {
   const subscription = await readSubscription(registration);
   if (!isCurrent()) return false;
-  if (subscription && !await subscription.unsubscribe()) throw new Error('이 기기의 알림을 끄지 못했어요.');
+  if (subscription && !await subscription.unsubscribe()) throw new Error('이 기기의 알림을 끄지 못했습니다.');
   if (!isCurrent()) return false;
   forget(storage);
   await setInboxOwner(userId, null, { isCurrent });
@@ -300,6 +300,6 @@ export async function releaseDevicePush(userId: string, registration: ServiceWor
   if (!stillOwned()) return;
   const subscription = await readSubscription(registration);
   if (!stillOwned()) return;
-  if (subscription && !await subscription.unsubscribe()) throw new Error('이 기기의 알림을 끄지 못했어요.');
+  if (subscription && !await subscription.unsubscribe()) throw new Error('이 기기의 알림을 끄지 못했습니다.');
   if (stillOwned()) forget(storage);
 }

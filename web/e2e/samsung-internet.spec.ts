@@ -26,7 +26,7 @@ const settings = async (page: Page) => {
   await page.locator('platform-settings-screen').waitFor();
   await page.waitForLoadState('networkidle');
   const banner = page.getByRole('region', { name: '앱 설치' });
-  if (await banner.isVisible()) await banner.getByRole('button', { name: '확인했어요' }).click();
+  if (await banner.isVisible()) await banner.getByRole('button', { name: '확인', exact: true }).click();
   await page.locator('platform-settings-screen').getByRole('link', { name: /알림/ }).first().click();
 };
 

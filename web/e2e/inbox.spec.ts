@@ -55,7 +55,7 @@ test('the bell shows an unread dot, opens the inbox in one tap and lists only th
   await expect(rows.nth(1)).toContainText('알림 1');
   await expect(rows.nth(2)).toContainText('알림 4');
   await expect(rows.nth(0)).toContainText('5분 전');
-  await expect(page.getByText('이 기기에서 받은 알림을 30일 동안 보관해요')).toBeVisible();
+  await expect(page.getByText('이 기기에서 받은 알림을 30일 동안 보관합니다')).toBeVisible();
   const open = await rows.nth(0).locator('.inbox-open').boundingBox();
   expect(open!.height).toBeGreaterThanOrEqual(44);
   expect(page.url()).toBe(url);
@@ -115,21 +115,21 @@ test('clear-all asks once before deleting', async ({ page }) => {
   await clear.click();
   await expect(page.locator('.inbox-row')).toHaveCount(2);                 // 첫 누름은 확인만
   const confirmation = page.getByRole('group', { name: '모두 지우기' });
-  await expect(confirmation.getByText('모두 지울까요? 되돌릴 수 없어요')).toBeVisible();
+  await expect(confirmation.getByText('모두 지울까요? 되돌릴 수 없습니다')).toBeVisible();
   await confirmation.getByRole('button', { name: '취소' }).click();
   await expect(page.locator('.inbox-row')).toHaveCount(2);
   await clear.click();
   await confirmation.getByRole('button', { name: '모두 지우기' }).click();
-  await expect(page.getByText('받은 알림이 없어요')).toBeVisible();
+  await expect(page.getByText('받은 알림이 없습니다')).toBeVisible();
 });
 
 test('empty states: alerts on and alerts off with a way to turn them on', async ({ page }) => {
   await setup(page, [], { pushOn: true });
   await bell(page).click();
-  await expect(page.getByText('받은 알림이 없어요')).toBeVisible();
-  await expect(page.getByText('새 공지 알림을 놓쳐도 여기서 다시 볼 수 있어요')).toBeVisible();
+  await expect(page.getByText('받은 알림이 없습니다')).toBeVisible();
+  await expect(page.getByText('새 공지 알림을 놓쳐도 여기서 다시 볼 수 있습니다')).toBeVisible();
   await page.evaluate(() => { (document.querySelector('notice-app') as unknown as App).pushStatus = 'off'; });
-  await expect(page.getByText('알림이 꺼져 있어요')).toBeVisible();
+  await expect(page.getByText('알림이 꺼져 있습니다')).toBeVisible();
   await page.getByRole('button', { name: '알림 켜기' }).click();
   await expect(page.getByRole('dialog', { name: '알림함', exact: true })).toHaveCount(0);
   await expect(page).toHaveURL(/view=settings&section=notifications/);
@@ -186,7 +186,7 @@ test('a stored alert with an unsafe address is not opened', async ({ page }) => 
   const popups: string[] = [];
   page.on('popup', (popup) => popups.push(popup.url()));
   await page.locator('.inbox-row').first().locator('.inbox-open').click();
-  await expect(page.getByText('이 알림의 주소를 열 수 없어요')).toBeVisible();
+  await expect(page.getByText('이 알림의 주소를 열 수 없습니다')).toBeVisible();
   expect(popups).toEqual([]);
 });
 

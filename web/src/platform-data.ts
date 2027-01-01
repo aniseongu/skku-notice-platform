@@ -73,7 +73,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
 export async function loadSavedNoticeDetails(client: SupabaseClient, ids: readonly string[], current: () => boolean): Promise<Notice[]> {
   const notices: Notice[] = [];
   for (let offset = 0; offset < ids.length; offset += 50) {
-    if (!current()) throw new Error('계정이 바뀌었어요');
+    if (!current()) throw new Error('계정이 바뀌었습니다');
     const { data, error } = await client.from('platform_notices').select(`${NOTICE_COLUMNS},expires_at`)
       .in('id', ids.slice(offset, offset + 50));
     if (error) throw error;

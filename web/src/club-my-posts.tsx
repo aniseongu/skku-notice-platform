@@ -19,7 +19,7 @@ function Row({ app, post, onOpen }: { app: AppController; post: MyClubPost; onOp
   return <li className="border-b border-line py-[4px] last:border-b-0">
     {id ? <button type="button" className={`${ROW} [@media(hover:hover)]:hover:bg-hover active:bg-hover cursor-pointer rounded-sm border-0 bg-transparent px-0`} onClick={() => { if (onOpen) onOpen(post); else void app.openMyClubPost(id); }}>{title}</button>
       : <div className={ROW}>{title}</div>}
-    {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{id ? '. 앞 내용은 그대로 보여요' : ''}</p> : null}
+    {reason ? <p className="m-0 text-[13px] leading-[19px] text-ink-2">{reason}{id ? '. 앞 내용은 그대로 보입니다' : ''}</p> : null}
     <div className="flex items-center gap-[8px] py-[4px]">
       {post.state === 'closed' ? null : <button type="button" className={GHOST_BUTTON} onClick={() => app.openClubForm(post)}>고치기</button>}
       <MoreMenu actions={[
@@ -36,11 +36,11 @@ export function MyClubPosts({ app, onOpen }: { app: AppController; onOpen?: (pos
   useEffect(() => { void app.loadClubPosts(); }, [app.authUserId]);   // eslint-disable-line react-hooks/exhaustive-deps
   const posts = app.clubPosts;
   if (posts.status === 'error') return <div className="flex flex-col items-start pb-[12px]">
-    <p className="field-note error m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했어요</p>
+    <p className="field-note error m-0 pt-[16px] pb-[12px] text-[14px] leading-[20px] text-danger" role="alert">내가 올린 글을 불러오지 못했습니다</p>
     <button type="button" className={GHOST_BUTTON} onClick={() => { void app.loadClubPosts(); }}>다시 불러오기</button>
   </div>;
-  if (posts.status !== 'ready') return <p className={SECTION_NOTE} role="status">불러오고 있어요</p>;
+  if (posts.status !== 'ready') return <p className={SECTION_NOTE} role="status">불러오는 중</p>;
   // 빈 상태는 위의 선과 아래에서 같은 만큼 띄운다.
-  if (!posts.rows.length) return <p className="settings-lead m-0 border-t border-line py-[20px] text-[14px] leading-[20px] text-ink-2">아직 올린 글이 없어요</p>;
+  if (!posts.rows.length) return <p className="settings-lead m-0 border-t border-line py-[20px] text-[14px] leading-[20px] text-ink-2">아직 올린 글이 없습니다</p>;
   return <ul className="rule-list m-0 grid list-none border-t border-line p-0">{posts.rows.map((post) => <Row key={post.ref} app={app} post={post} onOpen={onOpen} />)}</ul>;
 }

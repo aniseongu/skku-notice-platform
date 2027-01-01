@@ -10,7 +10,7 @@ async function mockAuth(page: Page, user: string | null, long = false, fresh = f
       return q;
     };
     const row = { id: 'skku-notice01/777', source_id: 'skku-notice01', source_name: ${external ? "'외부 게시판'" : "'성대 공지'"}, external: ${external}, title: '공유받은 장학 안내', category: '장학', url: 'https://www.skku.edu/a', posted_on: '2026-11-18', deadline: null, body: '공유 본문입니다', body_html: '<p>공유 본문입니다</p>' };
-    if (${long}) row.body_html = Array.from({ length: 40 }, (_, i) => '<p>긴 본문 ' + i + '번째 줄이에요</p>').join('') + '<p>마지막 줄이에요</p>';
+    if (${long}) row.body_html = Array.from({ length: 40 }, (_, i) => '<p>긴 본문 ' + i + '번째 줄입니다</p>').join('') + '<p>마지막 줄입니다</p>';
     window.__rpc = []; window.__oauth = []; window.__byokChecks = 0;
     export const authClient = { auth: {
       onAuthStateChange(cb) {
@@ -97,7 +97,7 @@ test('a malformed id falls back to the plain login screen without any request', 
 test('a missing signed-out notice opens Empty and returns to the normal login screen', async ({ page }) => {
   await mockAuth(page, null);
   await open(page, '&notice=skku-notice01%2F999');
-  await expect(page.getByRole('heading', { name: '공지를 찾을 수 없어요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '공지를 찾을 수 없습니다' })).toBeVisible();
   await expect(page.getByRole('region', { name: '로그인 안내' })).toBeVisible();
   await page.getByRole('button', { name: '로그인하고 다른 공지 보기' }).click();
   await expect(login(page)).toBeVisible();
@@ -124,7 +124,7 @@ test('a signed-in user opens the shared notice directly: in the list, and when i
 test('a signed-in user sees a note, not a crash, when the shared notice is gone', async ({ page }) => {
   await mockAuth(page, 'a');
   await open(page, '&notice=skku-notice01%2F999');
-  await expect(page.getByRole('heading', { name: '공지를 찾을 수 없어요' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '공지를 찾을 수 없습니다' })).toBeVisible();
   await page.getByRole('button', { name: '목록으로 돌아가기' }).click();
   await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
 });
@@ -160,7 +160,7 @@ test('a missing push notice reports the result even when the feed never returns'
   });
   try {
     await open(page, '&notice=skku-notice01%2F999&push=1');
-    await expect(page.getByRole('heading', { name: '공지를 찾을 수 없어요' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '공지를 찾을 수 없습니다' })).toBeVisible();
     expect(new URL(page.url()).searchParams.has('notice')).toBe(false);
   } finally { release(); }
 });
@@ -201,7 +201,7 @@ test('the final public body line can scroll into view without the signup area co
   await open(page, '&notice=skku-notice01%2F777');
   const panel = page.getByRole('region', { name: '로그인 안내' });
   await expect(panel).toBeVisible();
-  const last = page.getByText('마지막 줄이에요');
+  const last = page.getByText('마지막 줄입니다');
   await last.scrollIntoViewIfNeeded();
   const body = (await last.boundingBox())!;
   const signup = (await panel.boundingBox())!;

@@ -37,7 +37,7 @@ export function parseOpportunity(row: unknown): Opportunity | null {
 }
 
 async function ensureSame(guard: AccountGuard): Promise<void> {
-  if (!await guard()) throw new Error('계정이 바뀌었어요');
+  if (!await guard()) throw new Error('계정이 바뀌었습니다');
 }
 
 /** 계정이 바뀐 뒤 늦게 도착한 응답은 버리고 오류로 알린다. */
@@ -50,11 +50,11 @@ export async function loadOpportunities(client: SupabaseClient, userId: string, 
 }
 
 function validate(draft: OpportunityDraft): void {
-  if (!draft.notice_id || !draft.title.trim()) throw new Error('제목이 없어요');
-  if (draft.title.length > TITLE_MAX) throw new Error('제목이 너무 길어요');
-  if (draft.url && (draft.url.length > URL_MAX || !/^https?:\/\//i.test(draft.url))) throw new Error('링크가 올바르지 않아요');
-  if (draft.note && draft.note.length > NOTE_MAX) throw new Error(`메모는 ${NOTE_MAX}자까지 쓸 수 있어요`);
-  if (draft.status !== undefined && !isStatus(draft.status)) throw new Error('상태가 올바르지 않아요');
+  if (!draft.notice_id || !draft.title.trim()) throw new Error('제목이 없습니다');
+  if (draft.title.length > TITLE_MAX) throw new Error('제목이 너무 깁니다');
+  if (draft.url && (draft.url.length > URL_MAX || !/^https?:\/\//i.test(draft.url))) throw new Error('링크가 올바르지 않습니다');
+  if (draft.note && draft.note.length > NOTE_MAX) throw new Error(`메모는 ${NOTE_MAX}자까지 쓸 수 있습니다`);
+  if (draft.status !== undefined && !isStatus(draft.status)) throw new Error('상태가 올바르지 않습니다');
 }
 
 /** 상태·메모 저장(upsert). 지정하지 않은 필드는 보내지 않아 기존 값을 덮지 않는다.
@@ -75,7 +75,7 @@ export async function saveOpportunity(client: SupabaseClient, userId: string, dr
   await ensureSame(guard);
   if (result.error) throw result.error;
   const parsed = parseOpportunity(result.data);
-  if (!parsed) throw new Error('저장 결과를 읽지 못했어요');
+  if (!parsed) throw new Error('저장 결과를 읽지 못했습니다');
   return parsed;
 }
 

@@ -1,5 +1,6 @@
 // 목록 줄과 상세가 같이 쓰는 판정 문구("관심 인턴", "졸업요건 충족", "확인 필요" 등).
 // 읽은 글(read)은 색을 바꾸지 않고 연하게만 한다(회색으로 바뀌면 무슨 판정이었는지 알 수 없다).
+import { formal } from './formal.ts';
 import { VERDICT_LABEL, type Verdict } from './data';
 import type { GradPart } from './graduation-assessment';
 
@@ -22,9 +23,10 @@ function GradParts({ parts, read }: { parts: GradPart[]; read: boolean }) {
     {part.name} {part.met ? '충족' : '미달'}{index < parts.length - 1 ? ',' : ''}</b>)}</>;
 }
 
-export function Reason({ interests, ai, rule, read = false, grad = [], pending = false }: {
+export function Reason({ interests, ai: judged, rule, read = false, grad = [], pending = false }: {
   interests: string[]; ai: { verdict: Verdict; reason: string } | null; rule: string | null; read?: boolean; grad?: GradPart[]; pending?: boolean;
 }) {
+  const ai = judged && { verdict: judged.verdict, reason: formal(judged.reason) };
   const parts = grad.length ? <GradParts parts={grad} read={read} /> : null;
   const sentence = ai && ai.verdict !== 'not_relevant' ? ai.reason : '';
   if (interests.length) {
@@ -39,6 +41,6 @@ export function Reason({ interests, ai, rule, read = false, grad = [], pending =
     return <span className={`reason ${ai.verdict}`}><b className={strong(read, tone)}>{VERDICT_LABEL[ai.verdict]}</b><Dot show={!!ai.reason} />{ai.reason}</span>;
   }
   // 판정 전: 해당 없음과 같은 연한 회색으로, 판단이 아니라 상태임을 분명히 한다.
-  if (pending && !rule) return <span className="reason pending text-ink-3"><b className={`${LABEL} font-normal`}>AI가 확인하고 있어요</b></span>;
+  if (pending && !rule) return <span className="reason pending text-ink-3"><b className={`${LABEL} font-normal`}>AI 확인 중</b></span>;
   return rule ? <span className="reason rule"><b className={strong(read, 'text-ink-2')}>기준</b><Dot show={!!rule} />{rule}</span> : null;
 }

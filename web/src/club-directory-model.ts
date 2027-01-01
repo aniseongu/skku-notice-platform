@@ -111,13 +111,13 @@ export function mergeSameName(clubs: ClubRow[], follows: readonly number[], open
 
 export function clubOpError(error: { message?: string } | null | undefined): string {
   const text = error?.message ?? '';
-  if (text.includes('club_follow_limit')) return '알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요';
+  if (text.includes('club_follow_limit')) return '알림은 동아리 100곳까지 받을 수 있습니다. 다른 동아리를 꺼 주세요';
   if (text.includes('club_rate_limited')) return '잠시 뒤에 다시 시도해 주세요';
-  if (text.includes('club_already_operator')) return '이미 운영진으로 등록된 동아리예요';
-  if (text.includes('club_operator_only')) return '운영진만 쓸 수 있어요';
+  if (text.includes('club_already_operator')) return '이미 운영진으로 등록된 동아리입니다';
+  if (text.includes('club_operator_only')) return '운영진만 쓸 수 있습니다';
   if (text.includes('club_invalid_input')) return '입력한 내용을 다시 확인해 주세요';
-  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있어요';
-  if (text.includes('club_not_available')) return '이미 처리됐거나 없는 항목이에요';
+  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있습니다';
+  if (text.includes('club_not_available')) return '이미 처리됐거나 없는 항목입니다';
   return '잠시 뒤 다시 시도해 주세요';
 }
 
@@ -126,7 +126,7 @@ const fmtDay = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); 
 /** 에브리타임·인스타그램에 붙여 넣을 홍보 문구. 틀에 값만 채우고 AI·개인 정보는 쓰지 않는다. */
 export function promoText(input: { channel: 'everytime' | 'instagram'; club: string; deadline: string | null; always: boolean; applyUrl: string | null; pageUrl: string }): string {
   const when = input.always ? '상시 모집' : input.deadline ? `~ ${fmtDay(input.deadline)}까지` : '';
-  const lines = [`[${input.club}] 신입 부원을 모집해요`];
+  const lines = [`[${input.club}] 신입 부원을 모집합니다`];
   if (when) lines.push(`모집 기간: ${when}`);
   if (input.applyUrl) lines.push(`지원 링크: ${input.applyUrl}`);
   lines.push(input.channel === 'everytime' ? `성공 앱에서 알림 받기: ${input.pageUrl}` : `성공 앱에서 알림 받기 (프로필 링크 확인): ${input.pageUrl}`);

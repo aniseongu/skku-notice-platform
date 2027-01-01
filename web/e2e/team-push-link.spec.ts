@@ -14,7 +14,7 @@ async function setup(page: Page) {
     const w = window as unknown as { lists: number };
     w.lists = 0;
     app.controller.teamApiOverride = {
-      list: async () => { w.lists++; return [{ id: 'p1', role: '디자이너', capacity: 3, approved: 0, intro: '같이 해요', state: 'open', closesAt: 'x', mine: false, hidden: false, myStatus: null }]; },
+      list: async () => { w.lists++; return [{ id: 'p1', role: '디자이너', capacity: 3, approved: 0, intro: '같이 합니다', state: 'open', closesAt: 'x', mine: false, hidden: false, myStatus: null }]; },
       create: async () => {}, apply: async () => {}, withdraw: async () => {}, setStatus: async () => {}, remove: async () => {},
       applicants: async () => [], decide: async () => {}, setContact: async () => {}, contact: async () => null,
       report: async () => {}, blockOwner: async () => {}, blockApplicant: async () => {},

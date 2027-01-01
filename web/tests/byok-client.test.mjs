@@ -104,12 +104,12 @@ function summaryClient(tables) {
 test('my notice info merges what I asked for with the judgment, and always filters by my user', async () => {
   const asked = summaryClient({
     user_notice_summaries: { summary: '눌러서 만든 요약', deadline: '2026-11-10T05:00:00Z', deadline_kind: '마감' },
-    user_notice_judgments: { summary: '판정 요약', verdict: 'relevant', reason: '대상이에요', model: 'm', deadline: null, deadline_kind: null },
+    user_notice_judgments: { summary: '판정 요약', verdict: 'relevant', reason: '대상입니다', model: 'm', deadline: null, deadline_kind: null },
   });
   const info = await loadMyNoticeInfo(asked, 'user-a', 'a/1');
-  assert.deepEqual(info, { summary: '눌러서 만든 요약', deadline: '2026-11-10T05:00:00Z', deadlineKind: '마감', ai: { verdict: 'relevant', reason: '대상이에요', model: 'm' } });
+  assert.deepEqual(info, { summary: '눌러서 만든 요약', deadline: '2026-11-10T05:00:00Z', deadlineKind: '마감', ai: { verdict: 'relevant', reason: '대상입니다', model: 'm' } });
   assert.deepEqual(asked.queries.map((q) => q.eq), [{ user_id: 'user-a', notice_id: 'a/1' }, { user_id: 'user-a', notice_id: 'a/1' }]);
-  const judged = summaryClient({ user_notice_judgments: { summary: '판정 요약', verdict: 'maybe', reason: '확인이 필요해요', model: 'm', deadline: '2026-12-01T00:00:00Z', deadline_kind: '일정' } });
+  const judged = summaryClient({ user_notice_judgments: { summary: '판정 요약', verdict: 'maybe', reason: '확인이 필요합니다', model: 'm', deadline: '2026-12-01T00:00:00Z', deadline_kind: '일정' } });
   const fromJudgment = await loadMyNoticeInfo(judged, 'user-a', 'a/1');
   assert.equal(fromJudgment.summary, '판정 요약');
   assert.equal(fromJudgment.deadlineKind, '일정');
@@ -126,7 +126,7 @@ test('my notice info merges what I asked for with the judgment, and always filte
 import { backfillNote, loadByokBackfillCount } from '../src/byok.ts';
 
 test('backfill note appears only while notices are waiting and the key works', () => {
-  assert.equal(backfillNote(12, false), '공지 12건을 내 기준으로 다시 보고 있어요');
+  assert.equal(backfillNote(12, false), '공지 12건을 내 기준으로 다시 확인하는 중');
   assert.equal(backfillNote(0, false), null);
   assert.equal(backfillNote(5, true), null);
 });

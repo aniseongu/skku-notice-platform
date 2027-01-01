@@ -118,7 +118,7 @@ export function workerHistory(info: WorkerInfo | undefined, now: number, worker:
     // 주기가 없는 API 서버는 시작 시각이 성공·종료 시각으로도 기록된다.
     worker === 'api' ? null : info.last_success_at ? `마지막 정상 종료 ${ago(info.last_success_at, now)}` : '정상 종료 기록 없음',
     failure ? `${failure.at ? ago(failure.at, now) + ' ' : ''}${previous ? '이전 실패' : '실패'} · ${failureText(failure)}` : null,
-    info.overdue ? '정해진 시간에 실행되지 않았어요' : null,
+    info.overdue ? '정해진 시간에 실행되지 않았습니다' : null,
   ].filter(Boolean).join('\n');
 }
 

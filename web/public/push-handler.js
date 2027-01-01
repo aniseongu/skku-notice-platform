@@ -171,7 +171,7 @@ self.addEventListener('push', (event) => {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed;
   } catch { /* 비어 있으면 앱으로 연다 */ }
   const title = typeof payload.title === 'string' ? payload.title : '성공';
-  const body = typeof payload.body === 'string' ? payload.body : '새 공지가 도착했어요';
+  const body = typeof payload.body === 'string' ? payload.body : '새 공지가 도착했습니다';
   const target = checkedTarget(payload.url);
   const tag = typeof payload.tag === 'string' ? payload.tag : GENERIC_TAG;
   const question = questionTarget(tag, payload.url);

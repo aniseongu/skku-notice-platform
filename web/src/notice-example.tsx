@@ -11,8 +11,8 @@ export function NoticeExample({ idPrefix }: { idPrefix: string }) {
         <span className="ml-auto text-ink-2">지금</span>
       </div>
       <div id={`${idPrefix}-note-text`}><p className="m-0 mt-[8px] text-[15px] leading-[22px] font-semibold text-ink">[소프트웨어학과] 겨울방학 소프트웨어 인턴 모집 안내</p>
-      <p className="m-0 mt-[2px] text-[14px] leading-[20px] font-medium text-ink break-keep">소프트웨어학과 학생이 지원할 수 있는 개발 인턴이에요</p>
-      <p className="m-0 text-[14px] leading-[20px] text-ink-2">관심 키워드 인턴, <span className="whitespace-nowrap">12월 5일(토) 마감이에요</span></p></div>
+      <p className="m-0 mt-[2px] text-[14px] leading-[20px] font-medium text-ink break-keep">소프트웨어학과 학생이 지원할 수 있는 개발 인턴입니다</p>
+      <p className="m-0 text-[14px] leading-[20px] text-ink-2">관심 키워드 인턴, <span className="whitespace-nowrap">12월 5일(토) 마감입니다</span></p></div>
     </div>
   </div>;
 }

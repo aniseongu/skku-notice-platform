@@ -25,14 +25,14 @@ const STEP_LABELS = ['주전공', '복수전공', '학교 정보', '인턴십', 
 const YEARS = [1, 2, 3, 4, 5].map((year) => ({ value: year, label: year === 5 ? '5학년~' : `${year}학년` }));
 const STATUS = ENROLLMENT.map((value) => ({ value, label: value }));
 const ADMISSION = [...ADMISSION_YEARS, OLD_ADMISSION_YEAR].map((value) => ({ value, label: value === OLD_ADMISSION_YEAR ? '2016 이전' : `${value}` }));
-const THREE_P = [{ value: 'done', label: '채웠어요' }, { value: 'todo', label: '아직이에요' }, { value: 'no', label: '안 해요' }];
-const DEPT_DONE = [{ value: 'yes', label: '마쳤어요' }, { value: 'no', label: '아직이에요' }];
+const THREE_P = [{ value: 'done', label: '완료' }, { value: 'todo', label: '미완료' }, { value: 'no', label: '선택 안 함' }];
+const DEPT_DONE = [{ value: 'yes', label: '완료' }, { value: 'no', label: '미완료' }];
 const SERVICE = MILITARY.map((value) => ({ value, label: value }));
 
 /** 전공 고르기: 대학을 먼저 고르고 그 대학의 학과를 고른다(주전공, 복수전공 모두). 대학 줄은 학과 목록으로 들어가는 이동 줄이고, 학과는 고르기만 한다(확정은 호출한 쪽이 한다).
  * 학과 목록 맨 위에 고른 단과대와 "다른 단과대 고르기"를 둬서, 되돌아갈 때 긴 목록 아래까지 내려가지 않는다. */
 function RequiredHint({ text }: { text: string }) {
-  return <p className="m-0 text-center text-[14px] text-ink-2" role="status"><span className="font-semibold text-ink">필수 선택이에요</span><br /><span>{text}</span></p>;
+  return <p className="m-0 text-center text-[14px] text-ink-2" role="status"><span className="font-semibold text-ink">필수 항목</span><br /><span>{text}</span></p>;
 }
 
 export function ProgramPicker({ onPick, current, listClass = '', lead = true }: {
@@ -62,7 +62,7 @@ export function ProgramPicker({ onPick, current, listClass = '', lead = true }: 
           ? <ChoiceList label="학과 검색 결과" selected={selectedId}
             items={results.map((item) => ({ id: `${item.college}/${item.department ?? ''}`, label: item.department ?? item.college, note: item.department ? item.college : undefined }))}
             onSelect={(id) => { const hit = results.find((item) => `${item.college}/${item.department ?? ''}` === id); if (hit) onPick(hit); }} />
-          : <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">'{query}'에 맞는 학과가 없어요. 다른 단어로 찾아보세요.</p>}
+          : <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">'{query}'에 맞는 학과가 없습니다. 다른 단어로 찾아보세요.</p>}
       </div>
     </div>;
   }
@@ -125,7 +125,7 @@ function MoreBoards<T extends { id: string; name: string }>({ sources, on, rende
     {needle
       ? found.length
         ? <div className={list} role="group" aria-label="검색 결과">{found.map(render)}</div>
-        : <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">'{query}'에 맞는 게시판이 없어요. 다른 단어로 찾아보세요.</p>
+        : <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">'{query}'에 맞는 게시판이 없습니다. 다른 단어로 찾아보세요.</p>
       : current
         ? <>
           {only ? null : <BackToGroups current={current} noun={order.includes(current) ? '단과대' : '묶음'} onBack={() => setGroup(null)} />}
@@ -229,7 +229,7 @@ export function Onboarding({ app }: { app: AppController }) {
 
   let title = '', lead = '', body: React.ReactNode = null, foot: React.ReactNode = null;
   if (step === 'primary') {
-    title = '주전공이 어디예요?';
+    title = '주전공 선택';
     body = changingPrimary || !primary
       ? <ProgramPicker current={primary} onPick={setPrimary} />
       : <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
@@ -238,8 +238,8 @@ export function Onboarding({ app }: { app: AppController }) {
       </div>;
     foot = <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={!canContinue('primary', draft)} onClick={() => { setChangingPrimary(false); go('double'); }}>다음</button>;
   } else if (step === 'double') {
-    title = '복수전공이 있나요?';
-    lead = addingDouble ? '' : '있으면 그 학과 공지도 함께 받아요';
+    title = '복수전공 여부';
+    lead = addingDouble ? '' : '있으면 그 학과 공지도 함께 받습니다';
     body = addingDouble
       ? <ProgramPicker current={pendingDouble} onPick={setPendingDouble} />
       : <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
@@ -254,20 +254,20 @@ export function Onboarding({ app }: { app: AppController }) {
           ? doubles.length
             ? <ChoiceList nav label="복수전공 추가" items={[{ id: 'add', label: '복수전공 더 추가하기' }]} onSelect={() => setAddingDouble(true)} />
             : <ChoiceList label="복수전공 선택" selected={doubleAnswer}
-              items={[{ id: 'yes', label: '있어요' }, { id: 'no', label: '없어요' }]}
+              items={[{ id: 'yes', label: '있음' }, { id: 'no', label: '없음' }]}
               onSelect={(id) => { if (id === 'no') { setDoubleAnswer('no'); go('status'); } else { setDoubleAnswer('yes'); setAddingDouble(true); } }} /> : null}
       </div>;
     foot = addingDouble
       ? <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={!pendingDouble} onClick={() => { if (pendingDouble) { addDouble(pendingDouble); go('status'); } }}>다음</button>
       : <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={!canContinue('double', draft, doubleAnswer)} onClick={() => go('status')}>다음</button>;
   } else if (step === 'status') {
-    title = '학교 정보를 알려 주세요';
+    title = '학교 정보';
     body = <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
       <h2>학년</h2>
       <Segmented label="학년" options={YEARS} columns={3} value={draft.year} onChange={(year) => setDraft({ ...draft, year })} />
       <h2>재학 상태</h2>
       <Segmented label="재학 상태" options={STATUS} columns={4} value={draft.enrollmentStatus} onChange={(enrollmentStatus) => setDraft({ ...draft, enrollmentStatus })} />
-      <p className="card-note m-0 text-[14px] text-ink-2">졸업예정은 이번 학기에 졸업하는 경우예요</p>
+      <p className="card-note m-0 text-[14px] text-ink-2">졸업예정은 이번 학기에 졸업하는 경우입니다</p>
       <h2>병역 (선택)</h2>
       <Segmented label="병역" options={SERVICE} columns={3} value={draft.militaryService} onChange={(militaryService) => setDraft({ ...draft, militaryService })} />
     </div>;
@@ -275,19 +275,19 @@ export function Onboarding({ app }: { app: AppController }) {
   } else if (step === 'internship') {
     const software = isSoftwareOriginal({ programs: draft.programs });
     // 질문이 하나뿐이면 제목이 곧 질문이다(제목, 부제, 질문 세 겹으로 쓰지 않는다).
-    title = software ? '인턴십 진행 상황을 알려 주세요' : '3품 인턴십 영역을 채웠나요?';
-    lead = '이미 채운 요건은 인턴 공고에서 빼 드려요';
+    title = software ? '인턴십 진행 상황' : '3품 인턴십 영역';
+    lead = '이미 채운 요건은 인턴 공고에 표시하지 않습니다';
     body = <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
       {software ? <>
-        <h2>입학 연도가 언제예요?</h2>
-        <p className="card-note m-0 text-[14px] text-ink-2">입학 연도마다 졸업요건이 달라요. 입학 연도만 저장해요</p>
+        <h2>입학 연도</h2>
+        <p className="card-note m-0 text-[14px] text-ink-2">입학 연도마다 졸업요건이 다릅니다. 입학 연도만 저장합니다</p>
         <Segmented label="입학 연도" options={ADMISSION} columns={4} value={draft.admissionYear} onChange={(admissionYear) => setDraft({ ...draft, admissionYear })} />
       </> : null}
-      {software ? <h2>3품 인턴십 영역을 채웠나요?</h2> : null}
+      {software ? <h2>3품 인턴십 영역</h2> : null}
       <Segmented label="3품 인턴십" options={THREE_P} columns={3} value={threePAnswer(draft)}
         onChange={(value) => setDraft({ ...draft, ...threePFields(value as ThreePAnswer) })} />
       {software ? <>
-        <h2>솦 인턴십을 마쳤나요?</h2>
+        <h2>솦 인턴십</h2>
         <Segmented label="솦 인턴십" options={DEPT_DONE} columns={2}
           value={draft.deptInternshipDone === null ? null : draft.deptInternshipDone ? 'yes' : 'no'}
           onChange={(value) => setDraft({ ...draft, deptInternshipDone: value === 'yes' })} />
@@ -295,13 +295,13 @@ export function Onboarding({ app }: { app: AppController }) {
     </div>;
     foot = <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={!canContinue('internship', draft)} onClick={() => go('boards')}>다음</button>;
   } else if (step === 'boards') {
-    title = '어떤 공지를 받을까요?';
+    title = '받을 공지 선택';
     // 서버 이름을 받기 전에도 내부 id가 보이지 않게 목록의 한글 이름으로 채운다.
     const nameOf = (id: string) => sources.find((source) => source.id === id)?.name ?? BOARD_CATALOG.find((board) => board.id === id)?.name ?? OTHER_BOARDS.find((board) => board.id === id)?.name ?? id;
     body = <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
       <h2>게시판</h2>
       {/* 설명은 구역 제목 아래 한 줄, 화면에 한 번만(제목 아래 부제와 기타 게시판 설명에서 같은 말을 되풀이하지 않는다). */}
-      {draft.programs.length ? <p className="card-note m-0 text-[14px] text-ink-2">내 전공에 맞는 게시판은 미리 켜 뒀어요</p> : null}
+      {draft.programs.length ? <p className="card-note m-0 text-[14px] text-ink-2">내 전공에 맞는 게시판은 미리 켜 두었습니다</p> : null}
       <div className="box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:border-t min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:p-0" role="group" aria-label="게시판">
         {mainSources.filter((source) => shownBoards.has(source.id) || inlineRest).map(boardSwitch)}
         {/* "더 보기"는 같은 카드의 마지막 줄이다. 카드 밖에 따로 떠 있으면 구역 제목처럼 읽힌다(독립 평가). 펼친 목록은 카드 바로 아래에 둔다. */}
@@ -310,11 +310,11 @@ export function Onboarding({ app }: { app: AppController }) {
           {moreOpen ? '게시판 접기' : `학과·단과대 게시판 ${moreSources.length}개 더 보기`}
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`text-ink-3 transition-transform ${moreOpen ? 'rotate-180' : ''}`}><path d="M6 9l6 6 6-6" /></svg>
         </button> : null}
-        {orderedSources.length === 0 ? <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">게시판 목록을 불러오지 못했어요. 잠시 뒤 설정에서 다시 골라 주세요.</p> : null}
+        {orderedSources.length === 0 ? <p className="hint rounded-md bg-sunken px-[12px] py-[10px] text-[14px] text-ink-2" role="status">게시판 목록을 불러오지 못했습니다. 잠시 뒤 설정에서 다시 골라 주세요.</p> : null}
       </div>
       {moreSources.length && moreOpen ? <div id="more-boards" ref={moreRef}><MoreBoards sources={moreSources} on={draft.boards} render={boardSwitch} /></div> : null}
       <h2>기타 게시판</h2>
-      <p className="card-note m-0 text-[14px] text-ink-2">필요한 게시판만 켜요</p>
+      <p className="card-note m-0 text-[14px] text-ink-2">필요한 게시판만 켜세요</p>
       <div className="box rounded-lg bg-surface px-[var(--gutter)] min-[720px]:rounded-none min-[720px]:border-t min-[720px]:border-line min-[720px]:bg-transparent min-[720px]:p-0" role="group" aria-label="기타 게시판">
         {[...new Set(OTHER_BOARDS.map((board) => board.group))]
           .sort((a, b) => Number(OTHER_BOARDS.some((board) => board.group === b && recommended.includes(board.id))) - Number(OTHER_BOARDS.some((board) => board.group === a && recommended.includes(board.id))))   // 추천이 든 묶음을 위로
@@ -333,12 +333,12 @@ export function Onboarding({ app }: { app: AppController }) {
           onAdded={(sourceId) => setDraft((current) => current.boards.includes(sourceId) ? current : { ...current, boards: [...current.boards, sourceId], boardsTouched: true })} />
       </div>
       <h2>관심 키워드</h2>
-      <p className="card-note m-0 text-[14px] text-ink-2">고르지 않으면 켠 게시판의 공지를 모두 받아요</p>
+      <p className="card-note m-0 text-[14px] text-ink-2">고르지 않으면 켠 게시판의 공지를 모두 받습니다</p>
       <ChipGroup label="관심 키워드" options={keywordOptions} selected={draft.keywords} onToggle={(word) => setDraft({ ...draft, keywords: toggleValue(draft.keywords, word) })} />
       {app.onboardingError ? <p className="error-text text-[14px] text-danger" role="alert">{app.onboardingError}</p> : null}
     </div>;
     foot = <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60" disabled={app.onboardingBusy} onClick={() => { void save(); }}>
-      {app.onboardingBusy ? '저장하고 있어요' : app.onboardingError ? '다시 시도하기' : '다음'}</button>;
+      {app.onboardingBusy ? '저장 중' : app.onboardingError ? '다시 시도하기' : '다음'}</button>;
   } else {
     // 알림은 권하되 필수가 아니다(사용자 결정 2026-12-23, 앱 스토어 기준과도 같다). 미룬 기기에는 알림 패널이 나중에 다시 권한다.
     const SOLID = 'solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none] disabled:border disabled:border-line disabled:bg-transparent disabled:text-ink-3 disabled:opacity-60';
@@ -349,33 +349,33 @@ export function Onboarding({ app }: { app: AppController }) {
     const waiting = status === 'checking' || status === 'busy';
     const mode = installMode(navigator.userAgent, isStandalone(), !!app.install);
     const iosHint = mode === 'ios' || mode === 'ios-browser' || mode === 'ios-open-safari' ? MANUAL_INSTALL_HINT[mode] : null;
-    title = '새 공지를 알림으로 받을까요?';
-    lead = '내 전공에 맞는 새 공지가 올라오면 이렇게 바로 알려 드려요';
+    title = '새 공지 알림';
+    lead = '내 전공에 맞는 새 공지가 올라오면 이렇게 바로 알려 드립니다';
     body = <div className="onb-group grid gap-[8px] [&>h2]:mt-[16px] [&>h2]:text-[15px] [&>h2]:leading-[22px] [&>h2]:font-semibold [&>h2]:text-ink [&>h2:first-child]:mt-0 [&>h2:not(:first-child)]:mt-[24px]">
       <NoticeExample idPrefix="onb" />
       {status === 'denied' || status === 'unsupported' || failed ? <div className="grid gap-[2px]">
-        {status === 'denied' ? <p className={HINT}><AlertIcon />브라우저가 알림을 막아 두었어요. 주소창 옆 자물쇠에서 알림을 허용한 뒤 아래 단추를 눌러 주세요</p>
+        {status === 'denied' ? <p className={HINT}><AlertIcon />브라우저가 알림을 막아 두었습니다. 주소창 옆 자물쇠에서 알림을 허용한 뒤 아래 단추를 눌러 주세요</p>
           : status === 'unsupported' ? (iosHint
-            ? <p className={HINT}><AlertIcon />홈 화면에 추가한 앱에서만 알림을 켤 수 있어요.<br />{mode === 'ios' ? <>공유 버튼에서 <b className="font-semibold text-ink">‘홈 화면에 추가’</b>를 눌러 주세요.</> : <>{iosHint.lead.replace(/\([^)]*\)/g, '')}<b className="font-semibold text-ink">{iosHint.action}</b>{iosHint.tail.replace(/\([^)]*\)/g, '')}.</>}</p>
-            : <p className={HINT}><AlertIcon />이 브라우저는 알림을 지원하지 않아요. 크롬 같은 다른 브라우저에서 열면 켤 수 있어요.</p>)
-          : <p className={HINT} role="alert"><AlertIcon />알림을 켜지 못했어요<br />다시 시도해도 안 되면 문제 알려 주기를 눌러 주세요</p>}
+            ? <p className={HINT}><AlertIcon />홈 화면에 추가한 앱에서만 알림을 켤 수 있습니다.<br />{mode === 'ios' ? <>공유 버튼에서 <b className="font-semibold text-ink">‘홈 화면에 추가’</b>를 눌러 주세요.</> : <>{iosHint.lead.replace(/\([^)]*\)/g, '')}<b className="font-semibold text-ink">{iosHint.action}</b>{iosHint.tail.replace(/\([^)]*\)/g, '')}.</>}</p>
+            : <p className={HINT}><AlertIcon />이 브라우저는 알림을 지원하지 않습니다. 크롬 같은 다른 브라우저에서 열면 켤 수 있습니다.</p>)
+          : <p className={HINT} role="alert"><AlertIcon />알림을 켜지 못했습니다<br />다시 시도해도 안 되면 문제 알려 주기를 눌러 주세요</p>}
         {failed && app.sendPushReport ? <button type="button" className="text-button [@media(hover:hover)]:hover:bg-hover active:bg-hover -mx-[8px] inline-flex min-h-[44px] w-fit items-center rounded-sm border-0 bg-transparent px-[8px] py-0 text-[14px] font-semibold text-accent" onClick={() => { void app.sendPushReport(); }}>문제 알려 주기</button> : null}
       </div> : null}
     </div>;
-    const skip = <button type="button" className={GHOST} onClick={() => { snoozePushSheet(); afterNotify(); }}>다음에 할게요</button>;
+    const skip = <button type="button" className={GHOST} onClick={() => { snoozePushSheet(); afterNotify(); }}>나중에</button>;
     foot = <>
-      {status === 'off' && !failed || waiting ? <p className="m-0 text-center text-[14px] text-ink-2 break-keep text-pretty">설정에서 언제든 켜고 끌 수 있어요</p> : null}
+      {status === 'off' && !failed || waiting ? <p className="m-0 text-center text-[14px] text-ink-2 break-keep text-pretty">설정에서 언제든 켜고 끌 수 있습니다</p> : null}
       {status === 'on' || status === 'unsupported'
         ? <button type="button" className={SOLID} onClick={afterNotify}>{status === 'unsupported' ? '계속하기' : '끝내기'}</button>
         : status === 'denied'
           ? <button type="button" className={SOLID} onClick={() => { void app.recheckPush(); }}>다시 확인하기</button>
           : <button type="button" className={SOLID} disabled={waiting} onClick={() => { void app.enablePush(); }}>
-            {waiting ? '확인하고 있어요' : app.pushRetry ? '다시 시도하기' : '알림 받기'}</button>}
+            {waiting ? '확인 중' : app.pushRetry ? '다시 시도하기' : '알림 받기'}</button>}
       {status === 'on' || status === 'unsupported' ? null : skip}
     </>;
   }
 
-  if (fillMode) lead = index === 0 ? '새로 필요한 정보가 생겼어요. 이것만 고르면 바로 쓸 수 있어요' : '';
+  if (fillMode) lead = index === 0 ? '새로 필요한 정보가 생겼습니다. 이것만 고르면 바로 쓸 수 있습니다' : '';
   const showBack = fillMode ? index > 0 || addingDouble || (step === 'primary' && !changingPrimary) : index > 0 || addingDouble || (step === 'primary' && !changingPrimary);
   return <div className="onb fixed inset-0 z-[60] grid grid-cols-[minmax(0,1fr)] bg-bg text-ink min-[900px]:grid-cols-[minmax(320px,5fr)_minmax(0,7fr)] [&_.seg_button]:rounded-pill [&_.chip]:min-h-[44px] [&_.chip]:before:inset-0 [&_.text-button]:min-h-[44px] [&_.choice:focus-visible]:[outline-offset:-2px]" role="dialog" aria-modal="true" aria-labelledby="onb-title">
     {app.toast ? <div className="toast fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-1/2 z-[70] w-max max-w-[calc(100%-32px)] [transform:translateX(-50%)] rounded-lg bg-toast px-[20px] py-[14px] text-[15px] leading-[22px] font-medium text-on-toast [box-shadow:var(--shadow-pop)]" role="status">{app.toast}</div> : null}
@@ -383,8 +383,8 @@ export function Onboarding({ app }: { app: AppController }) {
     <aside className="onb-brand hidden min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-between min-[900px]:gap-[32px] min-[900px]:border-r min-[900px]:border-line min-[900px]:bg-[color-mix(in_oklch,var(--accent)_8%,var(--bg))] min-[900px]:pt-[40px] min-[900px]:pr-[44px] min-[900px]:pb-[48px] min-[900px]:pl-[44px]" aria-hidden="true">
       <div className="onb-brand-lockup flex items-center"><BrandLockup symbolClass="size-[32px]" wordmarkClass="h-[19.5px] w-[35.7px]" /></div>
       <div className="onb-brand-copy grid gap-[10px]">
-        <h2 className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em]">내 전공에 맞는 공지만<br />골라서 받아요</h2>
-        <p className="m-0 text-[15px] text-ink-2">{step === 'notify' ? '알림을 켜면 새 공지를 바로 받아 볼 수 있어요.' : '몇 가지만 고르면 필요한 게시판과 알림을 맞춰 드려요.'}</p>
+        <h2 className="m-0 text-[22px] leading-[30px] font-bold tracking-[-0.02em]">내 전공에 맞는 공지만<br />골라서 받기</h2>
+        <p className="m-0 text-[15px] text-ink-2">{step === 'notify' ? '알림을 켜면 새 공지를 바로 받아 볼 수 있습니다.' : '몇 가지만 고르면 필요한 게시판과 알림을 맞춰 드립니다.'}</p>
       </div>
       <ol className="onb-steplist m-0 grid list-none gap-[14px] p-0">{STEP_LABELS.map((label, i) =>
         <li className="flex items-center gap-[12px] text-[15px] text-ink-3 data-[state=current]:font-bold data-[state=current]:text-ink data-[state=done]:text-ink-2 data-[state=current]:[&_.num]:border-accent data-[state=current]:[&_.num]:bg-accent data-[state=current]:[&_.num]:text-on-accent data-[state=done]:[&_.num]:border-accent data-[state=done]:[&_.num]:text-accent" key={label} data-state={i < stepIndex(step) ? 'done' : i === stepIndex(step) ? 'current' : 'todo'}><span className="num inline-grid size-[28px] flex-none place-items-center rounded-[50%] border-[1.5px] border-line bg-surface text-[13px] font-bold">{i < stepIndex(step) ? '✓' : i + 1}</span>{label}</li>)}</ol>
@@ -412,12 +412,12 @@ export function Onboarding({ app }: { app: AppController }) {
       </div>
       {foot ? <div className="onb-foot sticky bottom-0 z-[2] border-t border-line bg-bg pt-[12px] [&_.solid-button]:w-full [&_.ghost-button]:w-full [&_.solid-button:disabled]:border-line [&_.solid-button:disabled]:bg-sunken [&_.solid-button:disabled]:text-ink-2 [&_.solid-button:disabled]:opacity-100"><div className="onb-foot-inner mx-auto grid w-[min(100%,36rem)] gap-[8px] px-[16px] pt-0 pb-[calc(12px+env(safe-area-inset-bottom))]">
         {blocked ? <>
-          <p className="m-0 text-center text-[14px] text-ink-2" role="alert"><span className="font-semibold text-ink">필수 선택이 남았어요</span><br /><span>{STEP_LABEL[blocked]}에서 골라 주세요</span></p>
+          <p className="m-0 text-center text-[14px] text-ink-2" role="alert"><span className="font-semibold text-ink">필수 선택이 남았습니다</span><br /><span>{STEP_LABEL[blocked]}에서 골라 주세요</span></p>
           <button type="button" className="solid-button [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--accent)_88%,var(--text))] inline-flex items-center justify-center min-h-[44px] px-[16px] py-0 rounded-md border-0 bg-accent text-on-accent text-[15px] font-semibold no-underline whitespace-nowrap select-none [-webkit-user-select:none]" onClick={() => go(blocked)}>{STEP_LABEL[blocked]}(으)로 돌아가기</button>
         </> : <>
           {addingDouble ? (!pendingDouble ? <RequiredHint text="학과를 골라 주세요" /> : null) : missingHint(step, draft, doubleAnswer) ? <RequiredHint text={missingHint(step, draft, doubleAnswer)} /> : null}
           {foot}
-          {step === 'primary' && !isFill ? <button type="button" className={`${TEXT_BUTTON} justify-self-center`} onClick={() => app.startClubOnly()}>모집 공고만 올릴래요</button> : null}
+          {step === 'primary' && !isFill ? <button type="button" className={`${TEXT_BUTTON} justify-self-center`} onClick={() => app.startClubOnly()}>모집 공고만 올리기</button> : null}
         </>}</div></div> : null}
     </div>
   </div>;

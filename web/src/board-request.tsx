@@ -84,18 +84,18 @@ export function BoardRequest({ toast, userId, listRequests, submitRequest, onAdd
       if (result.status === 'ok') {
         requestStatuses.current.set(result.id, 'pending');
         setName(''); setAddress(''); setOpen(false);
-        toast(hasAddress ? '요청을 받았어요. 확인되면 받을 게시판에 추가할게요' : '요청을 개발자에게 보냈어요');
+        toast(hasAddress ? '요청을 받았습니다. 확인되면 받을 게시판에 추가합니다' : '요청을 개발자에게 보냈습니다');
         const epoch = ++refreshEpoch.current;
         try {
           const rows = await listRequests(owner);
           if (ownerRef.current === owner && epoch === refreshEpoch.current && rows) applyRows(owner, rows);
         } catch { /* 상태 조회는 다음 자동 조회에서 다시 시도한다. */ }
-      } else setError(result.status === 'limit' ? '오늘은 5번까지 보낼 수 있어요. 내일 다시 보내 주세요' : '보내지 못했어요. 잠시 뒤 다시 시도해 주세요');
-    } catch { setError('보내지 못했어요. 잠시 뒤 다시 시도해 주세요'); }
+      } else setError(result.status === 'limit' ? '오늘은 5번까지 보낼 수 있습니다. 내일 다시 보내 주세요' : '보내지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+    } catch { setError('보내지 못했습니다. 잠시 뒤 다시 시도해 주세요'); }
     finally { if (ownerRef.current === owner) setBusy(false); }
   };
   return <div className="border-t border-line">
-    <Setting name="찾는 게시판이 없나요?" help="학교 게시판 주소를 적으면 바로 확인해요" inline={!open}
+    <Setting name="찾는 게시판이 없나요?" help="학교 게시판 주소를 적으면 바로 확인합니다" inline={!open}
       className={open ? '' : 'min-[720px]:grid min-[720px]:grid-cols-[minmax(0,1fr)_auto] min-[720px]:[align-items:start] min-[720px]:gap-[24px] min-[720px]:[&>.setting-control]:w-auto min-[720px]:[&>.setting-control>.ghost-button]:self-end'}>
       {open ? <div ref={formRef} className="flex flex-col gap-[8px]">
         <input className={`${SETTINGS_INPUT} w-full font-normal`} aria-label="게시판 이름" placeholder="게시판 이름" value={name} maxLength={60} required disabled={busy} onChange={(e) => setName(e.currentTarget.value)} />
@@ -105,7 +105,7 @@ export function BoardRequest({ toast, userId, listRequests, submitRequest, onAdd
         {!name.trim() ? <p className="field-note m-0 text-left text-[14px] leading-[20px] text-ink-2" role="status">게시판 이름을 적어 주세요</p> : null}
         <div className="flex gap-[8px] min-[720px]:justify-end">
           <button type="button" disabled={busy} onClick={() => setOpen(false)} className={GHOST_BUTTON}>취소</button>
-          <button type="button" disabled={busy || !name.trim() || invalid} onClick={() => { void submit(); }} className={SOLID_BUTTON}>{busy ? '보내고 있어요' : '요청 보내기'}</button>
+          <button type="button" disabled={busy || !name.trim() || invalid} onClick={() => { void submit(); }} className={SOLID_BUTTON}>{busy ? '보내는 중' : '요청 보내기'}</button>
         </div>
       </div> : null}
       {open ? null : <button type="button" aria-expanded={false} disabled={busy} onClick={() => setOpen(true)} className={GHOST_BUTTON}>추가 요청</button>}

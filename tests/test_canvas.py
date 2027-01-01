@@ -176,7 +176,7 @@ def test_quiz_resource_availability_controls_summary_count(monkeypatch, blocked)
     assert ("아직 못 하는 퀴즈" in [item.title for item in items]) == (blocked == "unavailable")
     assert "지금 할 수 있는 퀴즈" in [item.title for item in items]
     alerts, _ = plan_alerts(items, CanvasState(initialized=True), NOW, [], time(18))
-    assert len(alerts) == 1 and alerts[0].title == f"내일까지 마감 {count}개가 있어요"
+    assert len(alerts) == 1 and alerts[0].title == f"내일까지 마감 {count}개가 있습니다"
     assert len(requests) == 3
     assert all(request.method == "GET" and request.url.path.startswith("/api/v1/") for request in requests)
 
@@ -238,7 +238,7 @@ def test_daily_summary_is_sent_even_when_no_tasks():
     now = NOW.replace(hour=18, minute=0)
     alerts, _ = plan_alerts([], CanvasState(initialized=True), now, [], time(18))
     assert len(alerts) == 1
-    assert alerts[0].title == "내일까지 마감이 없어요"
+    assert alerts[0].title == "내일까지 마감이 없습니다"
     assert alerts[0].summary_day == now.date().isoformat()
     state = mark_sent(CanvasState(initialized=True), alerts[0], now)
     assert plan_alerts([], state, now + timedelta(minutes=1), [], time(18))[0] == []
@@ -266,7 +266,7 @@ def test_problem_alert_is_made_once_for_a_rejected_token():
 
     assert problem_alert(CanvasState()) is None
     alert = problem_alert(CanvasState(problem={"kind": "rejected"}))
-    assert alert is not None and "연결이 끊겼어요" in alert.title and alert.priority == "high"
+    assert alert is not None and "연결이 끊겼습니다" in alert.title and alert.priority == "high"
     assert problem_alert(CanvasState(problem={"kind": "rejected", "notifiedProblem": True})) is None
 
 

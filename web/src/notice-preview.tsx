@@ -12,13 +12,13 @@ import { BOTTOM_SHEET, BOTTOM_SHEET_MOTION, BOTTOM_SHEET_PADDING, HEADER_ICON_BU
 import { Brand, DESKTOP_GRID, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, THREE_COLUMNS, TOPBAR } from './notice-layout';
 
 const dismissKey = 'platform:shared-login-dismissed';
-const benefits = '마감 3일 전과 하루 전에 알려 드리고, 관심 게시판의 새 공지도 바로 알려 드려요';
+const benefits = '마감 3일 전과 하루 전, 관심 게시판에 새 공지가 올라올 때 알림을 보내 드립니다';
 const reasons = {
-  all: '로그인하면 내 게시판 공지를 모아 볼 수 있어요',
-  intern: '로그인하면 인턴 공고를 한곳에서 볼 수 있어요',
-  coop: '로그인하면 모집 중인 현장실습을 볼 수 있어요',
-  club: '로그인하면 모집 중인 동아리·학회를 볼 수 있어요',
-  saved: '로그인하면 저장한 공지를 모아 볼 수 있어요',
+  all: '로그인하면 내 게시판 공지를 모아 볼 수 있습니다',
+  intern: '로그인하면 인턴 공고를 한곳에서 볼 수 있습니다',
+  coop: '로그인하면 모집 중인 현장실습을 볼 수 있습니다',
+  club: '로그인하면 모집 중인 동아리·학회를 볼 수 있습니다',
+  saved: '로그인하면 저장한 공지를 모아 볼 수 있습니다',
 };
 
 function signInDismissed(): boolean {
@@ -38,7 +38,7 @@ function SignInAction({ app, focusTarget }: { app: AppController; focusTarget: R
     <button ref={(node) => { focusTarget.current = node; }} type="button" className={actionClass} disabled={app.authBusy}
       aria-expanded={inApp ? help : undefined} aria-busy={app.authBusy}
       onClick={() => { if (inApp) setHelp((open) => !open); else void app.signIn(); }}>
-      {inApp ? '브라우저에서 열기' : app.authBusy ? 'Google로 이동하고 있어요' : 'Google로 계속하기'}
+      {inApp ? '브라우저에서 열기' : app.authBusy ? 'Google로 이동 중' : 'Google로 계속하기'}
     </button>
     {inApp && help ? <p className={`${NOTE_TEXT} mt-[8px]`} role="status">앱 메뉴에서 ‘다른 브라우저로 열기’를 눌러 주세요.</p> : null}
     {app.authError ? <p className="m-0 mt-[8px] text-[14px] text-danger" role="alert">{app.authError}</p> : null}
@@ -113,12 +113,12 @@ export function NoticePreview({ app }: { app: AppController }) {
       <div className="flex items-start gap-[12px]">
         <img src="icon-192.png" alt="" className="size-[48px] flex-none rounded-md border border-line" />
         <div className="min-w-0 flex-1 pt-[2px]">
-          <p className="m-0 text-[18px] leading-[25px] font-bold text-ink">{data ? '로그인하고 이 공지를 저장해요' : '로그인하고 다른 공지를 봐요'}</p>
+          <p className="m-0 text-[18px] leading-[25px] font-bold text-ink">{data ? '로그인하고 이 공지 저장하기' : '로그인하고 다른 공지 보기'}</p>
           <p className="m-0 mt-[4px] text-[15px] leading-[22px] text-ink-2 break-keep">{benefits}</p>
         </div>
       </div>
       <SignInAction app={app} focusTarget={primary} />
-      <button type="button" className={SHEET_GHOST_BUTTON} onClick={close}>다음에 할게요</button>
+      <button type="button" className={SHEET_GHOST_BUTTON} onClick={close}>나중에</button>
     </section> : <div className={`login-bar z-[4] ${BOTTOM_SHEET} flex items-center justify-end px-[20px] pb-[env(safe-area-inset-bottom)]`}>
       <button ref={reopen} type="button" className={`${SETTINGS_ACTION} underline underline-offset-4`} onClick={askSignIn}>로그인</button>
     </div>}

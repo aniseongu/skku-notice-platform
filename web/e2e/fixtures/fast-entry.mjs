@@ -3,8 +3,8 @@ export const school = 'skku-notice01';
 export const shared = 'unsubscribed';
 export const sharedId = `${shared}/777`;
 export const sharedTitle = '공유받은 장학 공지';
-export const sharedBody = '공유받은 공지의 본문이에요.';
-export const summaryOf = (user) => `${user} 계정에 저장된 요약이에요.`;
+export const sharedBody = '공유받은 공지의 본문입니다.';
+export const summaryOf = (user) => `${user} 계정에 저장된 요약입니다.`;
 export const deepLink = (id = sharedId) => `/?notice=${encodeURIComponent(id)}&push=1`;
 const url = 'https://www.skku.edu/example';
 const sessionKey = 'sb-127-auth-token';
@@ -105,7 +105,7 @@ export async function fastEntryFixture(page, options = {}) {
         break;
       }
       case 'get_notice_body': {
-        const body = arguments_.p_id === first.id ? '목록 공지 본문이에요.' : sharedBody;
+        const body = arguments_.p_id === first.id ? '목록 공지 본문입니다.' : sharedBody;
         result = [{ id: arguments_.p_id, body, body_html: `<p>${body}</p>`, attachments: [], images: [], fetched_at: new Date().toISOString(), body_private: false }];
         break;
       }
@@ -152,18 +152,18 @@ export async function fastEntryFixture(page, options = {}) {
         if (id && settings.infoGate) await settings.infoGate(owner);
         if (!id && columns === 'notice_id,deadline,deadline_kind' && settings.deadlinesGate) await settings.deadlinesGate;
         if (settings.unrelatedId && columns.includes('verdict') && (!id || id === settings.unrelatedId)) {
-          result = [{ notice_id: settings.unrelatedId, verdict: 'not_relevant', reason: '내 조건에 맞지 않아요.', model: 'fixture' }];
-        } else result = id && settings.judgmentOnly ? [{ verdict: 'maybe', reason: '판정 이유예요.', model: 'fixture' }] : [];
+          result = [{ notice_id: settings.unrelatedId, verdict: 'not_relevant', reason: '내 조건에 맞지 않습니다.', model: 'fixture' }];
+        } else result = id && settings.judgmentOnly ? [{ verdict: 'maybe', reason: '판정 이유입니다.', model: 'fixture' }] : [];
         break;
       }
       case 'user_notice_translations': {
         if (!id && settings.translationTitlesGate) await settings.translationTitlesGate;
-        if (settings.english) result = [{ notice_id: sharedId, title: '장학금 신청 안내', body: '저장된 번역 본문이에요.', model: 'fixture' }];
+        if (settings.english) result = [{ notice_id: sharedId, title: '장학금 신청 안내', body: '저장된 번역 본문입니다.', model: 'fixture' }];
         break;
       }
       case 'user_notice_graduation_assessments': {
         if (id && settings.graduationGate) await settings.graduationGate;
-        if (id && settings.graduation) result = [{ status: 'READY', ai_status: 'used', department: { status: 'NOT_APPLICABLE' }, university_3p: { status: 'LIKELY', label: '인턴십 요건 근거예요.' } }];
+        if (id && settings.graduation) result = [{ status: 'READY', ai_status: 'used', department: { status: 'NOT_APPLICABLE' }, university_3p: { status: 'LIKELY', label: '인턴십 요건 근거입니다.' } }];
         break;
       }
       case 'user_opportunities': {
@@ -197,7 +197,7 @@ export async function fastEntryFixture(page, options = {}) {
       }
       case 'byok': {
         if (arguments_?.action === 'summarize') {
-          const summary = '이번에 만든 요약이에요.';
+          const summary = '이번에 만든 요약입니다.';
           summaries.set(arguments_.noticeId, summary);
           result = { summary };
         }

@@ -1,3 +1,4 @@
+import { formal } from './formal.ts';
 import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js';
 
 export interface ByokStatus {
@@ -29,14 +30,14 @@ export async function loadCanvasStatus(client: SupabaseClient, userId: string): 
 }
 
 export async function registerCanvasToken(client: SupabaseClient, token: string): Promise<void> {
-  if (!looksLikeCanvasToken(token)) throw new Error('아이캠퍼스 토큰 형식이 맞지 않아요.');
+  if (!looksLikeCanvasToken(token)) throw new Error('아이캠퍼스 토큰 형식이 맞지 않습니다.');
   const { error } = await client.functions.invoke('byok', { method: 'POST', body: { provider: 'canvas', token } });
-  if (error) throw await failure(error, '토큰을 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '토큰을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 export async function removeCanvasToken(client: SupabaseClient): Promise<void> {
   const { error } = await client.functions.invoke('byok?provider=canvas', { method: 'DELETE' });
-  if (error) throw await failure(error, '토큰을 지우지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '토큰을 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 /** 내 Gemini 키로 만든 공지 정보: 요약, 본문에서 읽은 마감, 판정(맞는지와 이유). 본인 행만 읽힌다. */
@@ -120,13 +121,13 @@ export async function loadMyNoticeInfo(client: SupabaseClient, userId: string, n
 /** 내 계정과 거기 딸린 모든 정보(구독, 키워드, 저장·읽음, 프로필, 암호화한 키와 토큰, 알림 기기)를 지운다. 되돌릴 수 없다. */
 export async function deleteMyAccount(client: SupabaseClient): Promise<void> {
   const { error } = await client.functions.invoke('byok', { method: 'POST', body: { action: 'delete-account' } });
-  if (error) throw await failure(error, '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+  if (error) throw await failure(error, '계정을 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
 }
 
 /** 구글 갱신 열쇠를 서버에 맡겨 암호화해 보관하게 한다. 서버가 이 열쇠로 캘린더를 자동으로 맞춘다. */
 export async function linkGoogleCalendar(client: SupabaseClient, refreshToken: string): Promise<void> {
   const { error } = await client.functions.invoke('byok', { method: 'POST', body: { action: 'google-calendar-link', refreshToken } });
-  if (error) throw await failure(error, '자동으로 반영하는 설정을 저장하지 못했어요. 잠시 뒤 다시 연결해 주세요.');
+  if (error) throw await failure(error, '자동으로 반영하는 설정을 저장하지 못했습니다. 잠시 뒤 다시 연결해 주세요.');
 }
 
 export interface GoogleAutoStatus { active: boolean; error: string | null; lastRunAt: string | null }
@@ -142,10 +143,10 @@ export async function loadGoogleAutoStatus(client: SupabaseClient, userId: strin
 /** 공지 한 건의 요약과 마감을 내 키로 지금 만든다. 서버가 키를 풀어 Gemini에 보내고 결과를 저장한다. */
 export async function requestNoticeSummary(client: SupabaseClient, noticeId: string): Promise<Pick<MyNoticeInfo, 'summary' | 'deadline' | 'deadlineKind'>> {
   const { data, error } = await client.functions.invoke('byok', { method: 'POST', body: { action: 'summarize', noticeId } });
-  if (error) throw await failure(error, '요약을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+  if (error) throw await failure(error, '요약을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
   const body = data as { summary?: unknown; deadline?: unknown; deadlineKind?: unknown } | null;
   const summary = clean(body?.summary);
-  if (!summary) throw new Error('요약을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+  if (!summary) throw new Error('요약을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요.');
   const deadline = clean(body?.deadline);
   return { summary, deadline, deadlineKind: deadline ? kindOf(body?.deadlineKind) : null };
 }
@@ -171,14 +172,14 @@ export async function loadByokBackfillCount(client: SupabaseClient): Promise<num
 
 /** 키 상태 아래에 보일 안내. 키가 꺼져 있거나 남은 공지가 없으면 null. */
 export function backfillNote(count: number, disabled: boolean): string | null {
-  return count > 0 && !disabled ? `공지 ${count}건을 내 기준으로 다시 보고 있어요` : null;
+  return count > 0 && !disabled ? `공지 ${count}건을 내 기준으로 다시 확인하는 중` : null;
 }
 
 async function failure(error: unknown, fallback: string): Promise<Error> {
   if (error instanceof FunctionsHttpError) {
     try {
       const body = await error.context.json() as { error?: unknown };
-      if (typeof body.error === 'string' && /[가-힣]/.test(body.error)) return new Error(body.error);
+      if (typeof body.error === 'string' && /[가-힣]/.test(body.error)) return new Error(formal(body.error));
     } catch { /* 본문이 없으면 기본 문구를 쓴다 */ }
   }
   return new Error(fallback);
@@ -187,15 +188,15 @@ async function failure(error: unknown, fallback: string): Promise<Error> {
 export async function registerByokKey(client: SupabaseClient, apiKey: string): Promise<string> {
   if (!looksLikeGeminiKey(apiKey)) throw new Error('키를 끝까지 복사해 공백 없이 붙여 넣어 주세요.');
   const { data, error } = await client.functions.invoke('byok', { method: 'POST', body: { apiKey } });
-  if (error) throw await failure(error, '키를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '키를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
   const hint = (data as { keyHint?: unknown } | null)?.keyHint;
-  if (typeof hint !== 'string') throw new Error('키를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (typeof hint !== 'string') throw new Error('키를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
   return hint;
 }
 
 export async function removeByokKey(client: SupabaseClient): Promise<void> {
   const { error } = await client.functions.invoke('byok', { method: 'DELETE' });
-  if (error) throw await failure(error, '키를 지우지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '키를 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 /** 키 등록 기능이 이 환경에 배포돼 있는지 확인한다. 없으면 설정 화면에 입력란을 보이지 않는다. */

@@ -13,11 +13,11 @@ export const DEFAULT_AI_PREFERENCES: AiPreferences = { aiEnabled: true };
 export const PROVIDER_GUIDE: Record<AiProvider, { name: string; url: string; blurb: string; steps: string[]; placeholder: string }> = {
   groq: {
     name: 'Groq', url: 'https://console.groq.com/keys', placeholder: '키 붙여 넣기',
-    blurb: '빠르게 답해요. 무료로 시작할 수 있어요',
-    steps: ['Groq 키 만들기 화면을 열고 로그인해요. 처음이면 가입부터 해요',
-      '"Create API Key"를 누르고 이름을 아무거나 적어요 (예: 성공)',
-      '만들어진 키를 복사해요. 키는 이때 한 번만 보여요',
-      '여기로 돌아와 키를 붙여 넣고 "연결하기"를 눌러요'],
+    blurb: '응답이 빠르고 무료로 시작할 수 있습니다',
+    steps: ['Groq 키 만들기 화면을 열고 로그인합니다. 처음이면 가입부터 합니다',
+      '"Create API Key"를 누르고 이름을 아무거나 적습니다 (예: 성공)',
+      '만들어진 키를 복사합니다. 키는 이때 한 번만 보입니다',
+      '여기로 돌아와 키를 붙여 넣고 "연결하기"를 누릅니다'],
   },
 };
 
@@ -50,12 +50,12 @@ export async function loadAiKeyStatuses(client: SupabaseClient, userId: string, 
 export async function registerAiKey(client: SupabaseClient, provider: AiProvider, apiKey: string, model?: string): Promise<void> {
   if (!looksLikeAiKey(apiKey)) throw new Error('키를 끝까지 복사해 공백 없이 붙여 넣어 주세요.');
   const { error } = await client.functions.invoke('byok', { method: 'POST', body: { provider, apiKey, ...(model ? { model } : {}) } });
-  if (error) throw await failure(error, '키를 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '키를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 export async function removeAiKey(client: SupabaseClient, provider: AiProvider): Promise<void> {
   const { error } = await client.functions.invoke(`byok?provider=${provider}`, { method: 'DELETE' });
-  if (error) throw await failure(error, '키를 지우지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw await failure(error, '키를 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 export async function loadAiPreferences(client: SupabaseClient, userId: string, requireFresh = false): Promise<AiPreferences> {
@@ -72,12 +72,12 @@ export function preferencesRow(userId: string, prefs: AiPreferences, now = new D
 
 export async function saveAiPreferences(client: SupabaseClient, userId: string, prefs: AiPreferences): Promise<void> {
   const { error } = await client.from('user_ai_preferences').upsert(preferencesRow(userId, prefs), { onConflict: 'user_id' });
-  if (error) throw new Error('AI 설정을 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');
+  if (error) throw new Error('AI 설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
 }
 
 /** 키 개수에 따른 한 줄 상태. 키가 없어도 기본 분석은 계속 쓰는 상태다. */
 export function aiModeLabel(connected: number, prefs: AiPreferences): string {
   if (!prefs.aiEnabled) return 'AI 꺼짐 · 기본 방식으로 분석 중';
   if (connected === 0) return 'AI 미연결 · 기본 방식으로 분석 중';
-  return connected > 1 ? `AI ${connected}곳 연결 · 알아서 골라 써요` : 'AI 1곳 연결';
+  return connected > 1 ? `AI ${connected}곳 연결 · 자동 선택` : 'AI 1곳 연결';
 }

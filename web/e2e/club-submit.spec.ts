@@ -22,7 +22,7 @@ async function setup(page: Page) {
     data.notices.push(...NOTICES);
     await route.fulfill({ response: res, json: data });
   });
-  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집해요', body_html: '<p>모집해요</p>', attachments: [] } }));
+  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집합니다', body_html: '<p>모집합니다</p>', attachments: [] } }));
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(({ school, template }) => {
@@ -87,7 +87,7 @@ test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기
   // 허용하지 않은 링크는 거절한다.
   await sheet.getByLabel('지원 링크 (선택)').fill('https://naver.me/abc');
   await sheet.getByLabel('인스타그램 게시물 링크 (선택)').fill('https://instagram.com/p/Cabc123/');
-  await sheet.getByRole('textbox', { name: /^본문/ }).fill('함께 공부해요');
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('함께 공부합니다');
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect(sheet.getByRole('alert').filter({ hasText: '폼' })).toBeVisible();
   await expect(sheet.getByRole('alert').filter({ hasText: 'instagram.com/p' })).toBeVisible();
@@ -96,11 +96,11 @@ test('모집 공고 올리기: 탭 → 올리기 단추 → 입력 → 올리기
   await sheet.getByLabel('지원 링크 (선택)').fill('https://forms.gle/abc123');
   await sheet.getByLabel('인스타그램 게시물 링크 (선택)').fill('https://www.instagram.com/p/Cabc123/');
   await sheet.getByRole('button', { name: '올리기' }).click();
-  await expect(page.locator('.toast')).toContainText('올렸어요');
+  await expect(page.locator('.toast')).toContainText('올렸습니다');
   await expect(sheet).toHaveCount(0);
   await expect(page.locator('notice-detail-screen h1, notice-detail-screen h2').filter({ hasText: '함께할 봄 신입 모집' }).locator('visible=true').first()).toBeVisible();
   expect(await calls(page)).toEqual([['submit', { title: '함께할 봄 신입 모집', name: '시험동아리2', category: 'academic', deadline: DEADLINE, alwaysOpen: false,
-    applyUrl: 'https://forms.gle/abc123', instagramUrl: 'https://www.instagram.com/p/Cabc123/', body: '함께 공부해요' }]]);
+    applyUrl: 'https://forms.gle/abc123', instagramUrl: 'https://www.instagram.com/p/Cabc123/', body: '함께 공부합니다' }]]);
 });
 
 test('키보드로 올리고, 선택 모드에서는 단추가 없고, 목록이 비어도 올릴 수 있다', async ({ page }) => {
@@ -120,7 +120,7 @@ test('키보드로 올리고, 선택 모드에서는 단추가 없고, 목록이
     app.controller.notices = app.controller.notices.filter((n) => n.source_id !== 'club-campus');
     app.controller.requestUpdate();
   });
-  const empty = page.locator('.empty').filter({ hasText: '지금 모집 중인 동아리·학회가 없어요' });
+  const empty = page.locator('.empty').filter({ hasText: '지금 모집 중인 동아리·학회가 없습니다' });
   await empty.getByRole('button', { name: '모집 공고 올리기' }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet).toBeVisible();
@@ -129,7 +129,7 @@ test('키보드로 올리고, 선택 모드에서는 단추가 없고, 목록이
   await sheet.getByRole('switch', { name: '상시 모집' }).focus();
   await page.keyboard.press('Space');
   await sheet.getByRole('textbox', { name: /^본문/ }).focus();
-  await page.keyboard.type('모여요');
+  await page.keyboard.type('모입니다');
   await sheet.getByRole('button', { name: '올리기' }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet).toHaveCount(0);
@@ -155,10 +155,10 @@ test('승인된 운영진: 같은 단추에서 자기 동아리가 미리 골라
   await expect(sheet.getByLabel('동아리 이름')).toBeVisible();
   await sheet.getByRole('radio', { name: '코딩동아리' }).click();
   await sheet.getByLabel('마감일').fill(DEADLINE);
-  await sheet.getByRole('textbox', { name: /^본문/ }).fill('운영진이 올려요');
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('운영진이 올립니다');
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect(sheet).toHaveCount(0);
-  expect(await calls(page)).toMatchObject([['official', 7, { title: null, body: '운영진이 올려요' }]]);
+  expect(await calls(page)).toMatchObject([['official', 7, { title: null, body: '운영진이 올립니다' }]]);
 });
 
 test('상시 모집을 켜면 마감일 칸이 사라지고 마감 없이 올릴 수 있다', async ({ page }) => {
@@ -168,9 +168,9 @@ test('상시 모집을 켜면 마감일 칸이 사라지고 마감 없이 올릴
   await sheet.getByLabel('동아리 이름').fill('시험동아리');
   await sheet.getByRole('switch', { name: '상시 모집' }).click();
   await expect(sheet.getByLabel('마감일')).toHaveCount(0);
-  await sheet.getByRole('textbox', { name: /^본문/ }).fill('언제든 환영해요');
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('언제든 환영합니다');
   await sheet.getByRole('button', { name: '올리기' }).click();
-  await expect(page.locator('.toast')).toContainText('올렸어요');
+  await expect(page.locator('.toast')).toContainText('올렸습니다');
   expect(((await calls(page))[0] as unknown[])[1]).toMatchObject({ alwaysOpen: true, deadline: '' });
 });
 
@@ -240,12 +240,12 @@ test('사진을 고르고 올리면 글은 한 번만 올라가고, 실패한 �
   await sheet.getByRole('textbox', { name: /^본문/ }).fill('첫 줄\n둘째 줄');
   await expect(sheet.getByRole('button', { name: '올리기' })).toBeInViewport({ ratio: 1 });
   await sheet.getByRole('button', { name: '올리기' }).click();
-  await expect(sheet.getByRole('alert')).toContainText('글은 올렸어요. 사진 1장은 올리지 못했어요');
+  await expect(sheet.getByRole('alert')).toContainText('글은 올렸습니다. 사진 1장은 올리지 못했습니다');
   await expect(sheet.getByLabel('동아리 이름')).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as { sizes: number[] }).sizes)).toEqual([1280, 1]);
   await sheet.getByRole('button', { name: '사진 다시 올리기' }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page.locator('.toast')).toContainText('올렸어요');
+  await expect(page.locator('.toast')).toContainText('올렸습니다');
   expect(await calls(page)).toEqual([['submit', true], ['photos', 'club-campus/9400', 2], ['photos', 'club-campus/9400', 1]]);
 });
 
@@ -264,11 +264,11 @@ test('동아리 글의 그림은 저장해 둔 주소가 없으면 원본 사이
   const requested: string[] = [];
   page.on('request', (request) => { if (request.url().includes('cf-ea.everytime.kr')) requested.push(request.url()); });
   await setup(page);
-  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집해요',
-    body_html: '<p>모집해요</p><img src="https://cf-ea.everytime.kr/attach/1.jpg">', images: ['https://cf-ea.everytime.kr/attach/2.jpg'], attachments: [] } }));
+  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집합니다',
+    body_html: '<p>모집합니다</p><img src="https://cf-ea.everytime.kr/attach/1.jpg">', images: ['https://cf-ea.everytime.kr/attach/2.jpg'], attachments: [] } }));
   await page.locator('notice-rows-screen a.row', { hasText: '남이 올린' }).click();
   const detail = page.locator('notice-detail-screen').first();
-  await expect(detail).toContainText('그림을 불러오지 못했어요');
+  await expect(detail).toContainText('그림을 불러오지 못했습니다');
   expect(requested).toEqual([]);
 });
 
@@ -291,8 +291,8 @@ test('내 동아리 목록이 늦게 와도 쓰던 학생 올리기 양식은 �
   await setup(page);
   await openForm(page);
   const sheet = page.getByRole('dialog', { name: '모집 공고 올리기' });
-  await expect(sheet.getByText('관리자가 확인한 뒤에 다른 학생에게도 보여요')).toBeVisible();
-  await sheet.getByRole('textbox', { name: /^본문/ }).fill('함께 공부해요');
+  await expect(sheet.getByText('관리자가 확인한 뒤에 다른 학생에게도 보입니다')).toBeVisible();
+  await sheet.getByRole('textbox', { name: /^본문/ }).fill('함께 공부합니다');
   await page.evaluate(() => Object.assign(document.querySelector('notice-app') as unknown as object, { clubOwn: [{ id: 1, name: '공식동아리' }] }));
   await expect(sheet.getByRole('radio', { name: '다른 동아리' })).toHaveAttribute('aria-checked', 'true');
   await expect(sheet.getByLabel('동아리 이름')).toBeVisible();
@@ -308,7 +308,7 @@ test('내 글 고치기: 저장된 값이 채워지고 바꾼 값이 간다. 공
       category: 'central', deadline: `${deadline}T14:59:00+00:00`, alwaysOpen: false, applyUrl: '', instagramUrl: '', body: '앞 글', editTitle: '내 모집' });
   }, DEADLINE);
   const sheet = page.getByRole('dialog', { name: '모집 공고 고치기' });
-  await expect(sheet.getByText('확인할 때까지는 지금 글이 보여요')).toBeVisible();
+  await expect(sheet.getByText('확인할 때까지는 지금 글이 보입니다')).toBeVisible();
   await expect(sheet.getByLabel('동아리 이름')).toHaveCount(0);
   await expect(sheet.getByRole('textbox', { name: /^제목/ })).toHaveValue('내 모집');
   await expect(sheet.getByLabel('마감일')).toHaveValue(DEADLINE);

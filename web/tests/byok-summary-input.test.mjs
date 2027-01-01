@@ -10,7 +10,7 @@ import { encryptApiKey, importMasterKey } from '../../supabase/functions/byok/cr
 
 const dir = new URL('../../supabase/functions/byok/', import.meta.url);
 const MASTER = 'a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s';
-const BODY = 'PRIVBODY 백엔드 인턴을 뽑아요.\nPRIVOCR 그림에서 읽은 지원 자격';
+const BODY = 'PRIVBODY 백엔드 인턴을 뽑습니다.\nPRIVOCR 그림에서 읽은 지원 자격';
 
 test('summarize sends the private body and picture text to Gemini and to Groq', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'byok-'));
@@ -48,7 +48,7 @@ test('summarize sends the private body and picture text to Gemini and to Groq', 
       const sent = [];
       globalThis.fetch = async (url, init) => {
         sent.push([new URL(url).host, init.body]);
-        const text = JSON.stringify({ summary: '회사가 인턴을 뽑아요\n재학생이 지원해요\n채용 사이트에서 신청해요', deadline_kind: '없음', deadline_at: '' });
+        const text = JSON.stringify({ summary: '회사가 인턴을 뽑습니다\n재학생이 지원합니다\n채용 사이트에서 신청합니다', deadline_kind: '없음', deadline_at: '' });
         return Response.json(provider === 'groq' ? { choices: [{ message: { content: text } }] } : { candidates: [{ content: { parts: [{ text }] } }] });
       };
       const scope = provider === 'groq' ? 'user-a:groq' : 'user-a';

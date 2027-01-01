@@ -6,16 +6,16 @@ export const POLICY = {
   effective: '2027-01-01',
   /** 공개 당일에 가입한 계정까지 안내하고 다음 날(KST)부터 제외한다. */
   released: '2027-01-02',
-  change: '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요해요. 이미 가입한 계정은 그대로 써요',
+  change: '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요합니다. 이미 가입한 계정은 그대로 씁니다',
 } as const;
 
 const DECEMBER_POLICY = {
   version: '2026-12-28',
   released: '2026-12-29',
   changes: [
-    '권리침해를 신고하는 방법과 처리 절차가 생겼어요',
-    '만 14세 이상만 가입하고 쓸 수 있어요',
-    '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내해요',
+    '권리침해를 신고하는 방법과 처리 절차가 생겼습니다',
+    '만 14세 이상만 가입하고 쓸 수 있습니다',
+    '맞춤 판정과 요약을 함께 요청할 때 AI 업체에 보내는 정보를 안내합니다',
   ],
 } as const;
 
@@ -26,9 +26,9 @@ export const GATEWAY = {
   /** 안내 공개 전 가입자를 빠뜨리지 않도록 변경 당일에 가입한 계정까지 알린다. */
   released: '2026-12-28',
   changes: [
-    '아이캠퍼스 정보 처리 변경일을 12월 28일에서 12월 27일 안내 공개 시점으로 앞당겼어요',
-    '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 AWS를 거쳐요',
-    '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 돼요',
+    '아이캠퍼스 정보 처리 변경일을 12월 28일에서 12월 27일 안내 공개 시점으로 앞당겼습니다',
+    '학교에 직접 연결이 안 되면 아이캠퍼스 토큰과 과제 마감 같은 아이캠퍼스 정보가 AWS를 거칩니다',
+    '원하지 않으면 설정의 아이캠퍼스에서 연결을 끊으면 됩니다',
   ],
 } as const;
 
@@ -78,5 +78,5 @@ export function policyContent({ main, gateway }: PolicyShowing) {
     ...(main ? [POLICY.change] : []),
     ...(main?.includeDecember ? DECEMBER_POLICY.changes : []),
   ];
-  return { title: `${subject}이 ${phase === 'upcoming' ? '바뀌어요' : '바뀌었어요'}`, items, showTerms, showPrivacy };
+  return { title: `${subject}이 ${phase === 'upcoming' ? '바뀝니다' : '바뀌었습니다'}`, items, showTerms, showPrivacy };
 }

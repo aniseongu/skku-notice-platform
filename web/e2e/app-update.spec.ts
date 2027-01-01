@@ -104,7 +104,7 @@ test('the update bar leaves the first row in place even near the phone list end 
   await expect(page.locator('.push-sheet')).toBeVisible();
   await expect(page.locator('.update-bar')).toBeHidden();
   expect((await row.boundingBox())!.y).toBe(before);
-  await page.getByRole('button', { name: '다음에 할게요' }).click();
+  await page.getByRole('button', { name: '나중에' }).click();
   await expect(page.locator('.push-sheet')).toHaveCount(0);
   await expect(page.locator('.update-bar')).toBeVisible();
   // 시트가 닫히면 시트용 아래 여백이 줄어 목록 끝에서는 스크롤이 당겨질 수 있어 행 위치는 비교하지 않는다.

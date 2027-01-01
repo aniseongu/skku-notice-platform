@@ -16,7 +16,7 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
     data.notices.push(NOTICE);
     await route.fulfill({ json: data });
   });
-  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집해요', body_html: '<p>모집해요</p>', attachments: [] } }));
+  await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: { version: 1, id: 'club', summary: null, body: '모집합니다', body_html: '<p>모집합니다</p>', attachments: [] } }));
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(({ school, operator, fail }) => {
@@ -26,7 +26,7 @@ async function setup(page: Page, opts: { operator?: boolean; fail?: string[] } =
     const rec = (name: string, ...args: unknown[]) => { w.calls.push([name, ...args]); };
     const clubs = [
       { id: 1, name: '코딩 동아리', kind: 'central', campus: '자과', org: null, summary: '알고리즘 스터디', links: [{ type: 'instagram', url: 'https://www.instagram.com/coding_club/' }], op_summary: null, op_links: [] },
-      { id: 2, name: '독서 학회', kind: 'academic', campus: '인사', org: null, summary: '', links: [], op_summary: '매주 한 권을 읽어요', op_links: [] },
+      { id: 2, name: '독서 학회', kind: 'academic', campus: '인사', org: null, summary: '', links: [], op_summary: '매주 한 권을 읽습니다', op_links: [] },
     ];
     let requests: unknown[] = [];
     app.clubApi = {
@@ -107,7 +107,7 @@ test('동아리 고르기: 처음은 묶음 제목만 → 펼치기 → 스위�
   await expect(page.getByRole('switch', { name: '독서 학회 알림 받기' })).toBeVisible();
   await expect(page.getByRole('list', { name: CENTRAL })).toHaveCount(0);
   await page.getByRole('searchbox', { name: '동아리 검색' }).first().fill('없는 이름');
-  await expect(page.getByText(/에 맞는 동아리가 없어요/)).toBeVisible();
+  await expect(page.getByText(/에 맞는 동아리가 없습니다/)).toBeVisible();
 });
 
 test('알림 받는 동아리는 처음부터 펼쳐 있고, 끈 줄은 남아 되돌리며, 아래에서 켜면 바로 위에 더해진다', async ({ page }) => {
@@ -154,11 +154,11 @@ test('관심이 100개를 넘으면 스위치가 되돌아가고 이유를 알�
   await openGroup(page, '학회');
   const sw = page.getByRole('switch', { name: '독서 학회 알림 받기' });
   await sw.click();
-  await expect(page.locator('.toast')).toContainText('알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요');
+  await expect(page.locator('.toast')).toContainText('알림은 동아리 100곳까지 받을 수 있습니다. 다른 동아리를 꺼 주세요');
   await expect(sw).toHaveAttribute('aria-checked', 'false');
 });
 
-test('운영진 신청: 상세 → 운영진이에요 → 메시지 → 신청 → 신청했어요', async ({ page }) => {
+test('운영진 신청: 상세 → 운영진입니다 → 메시지 → 신청 → 신청했습니다', async ({ page }) => {
   await setup(page);
   await toDirectory(page);
   await openGroup(page);
@@ -167,13 +167,13 @@ test('운영진 신청: 상세 → 운영진이에요 → 메시지 → 신청 �
   await expect(sheet.getByRole('link', { name: '인스타그램' })).toHaveAttribute('href', 'https://www.instagram.com/coding_club/');
   await expect(sheet.getByRole('button', { name: /코딩동아리\] 공식/ })).toBeVisible();   // 모집 글 목록
   await expect(sheet.getByRole('heading', { name: '운영진' })).toHaveCount(0);
-  await sheet.getByRole('button', { name: '이 동아리 운영진이에요' }).click();
+  await sheet.getByRole('button', { name: '이 동아리 운영진 신청하기' }).click();
   await sheet.getByRole('button', { name: '신청하기' }).click();
   await expect(sheet.getByRole('alert')).toContainText('한 줄');
-  await sheet.getByLabel('운영진 확인 메시지').fill('이번 학기 회장이에요');
+  await sheet.getByLabel('운영진 확인 메시지').fill('이번 학기 회장입니다');
   await sheet.getByRole('button', { name: '신청하기' }).click();
-  await expect(sheet.getByRole('status')).toContainText('신청했어요');
-  expect(await calls(page)).toEqual([['request', 1, '이번 학기 회장이에요']]);
+  await expect(sheet.getByRole('status')).toContainText('신청했습니다');
+  expect(await calls(page)).toEqual([['request', 1, '이번 학기 회장입니다']]);
 });
 
 test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인원', async ({ page }) => {
@@ -182,7 +182,7 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await openGroup(page);
   await page.getByRole('button', { name: /코딩 동아리/ }).first().click();
   const sheet = page.getByRole('dialog', { name: '코딩 동아리' });
-  await expect(sheet.getByRole('button', { name: '이 동아리 운영진이에요' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: '이 동아리 운영진 신청하기' })).toHaveCount(0);
   await sheet.getByRole('button', { name: '공식 공고 올리기' }).click();
   await sheet.getByRole('button', { name: '지난 공고 불러오기' }).click();
   await expect(sheet.getByLabel('지원 링크 (선택)')).toHaveValue('https://forms.gle/last1');
@@ -192,7 +192,7 @@ test('운영진: 지난 공고 불러오기 → 올리기 → 알림 받을 인�
   await expect(sheet.getByRole('alert').filter({ hasText: '마감일' })).toBeVisible();
   await sheet.getByRole('switch', { name: '상시 모집' }).click();
   await sheet.getByRole('button', { name: '올리기' }).click();
-  await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 가요');
+  await expect(sheet.getByRole('status')).toContainText('관심 등록한 3명에게 알림이 갑니다');
   const [[name, id, input]] = await calls(page) as [string, number, Record<string, unknown>][];
   expect([name, id]).toEqual(['post', 1]);
   expect(input).toMatchObject({ always: true, deadline: null, applyUrl: 'https://forms.gle/last1', summary: null, body: '지난번 소개\n\n지난번 모집 글' });
@@ -218,7 +218,7 @@ test('운영진: 사진을 넣어 공식 공고를 올리면 같은 사진 올�
   await expect(sheet.getByRole('img', { name: '고른 사진 1' })).toBeVisible();
   await sheet.getByRole('switch', { name: '상시 모집' }).click();
   await sheet.getByRole('button', { name: '올리기' }).click();
-  await expect(sheet.getByRole('status')).toContainText('올렸어요');
+  await expect(sheet.getByRole('status')).toContainText('올렸습니다');
   expect((await calls(page)).map((call) => call.slice(0, 2))).toEqual([['post', 1], ['photos', 'club-campus/9400']]);
 });
 
@@ -234,7 +234,7 @@ test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중
   // 인턴 공고처럼 제목 위에 따로 붙이는 표지는 없다.
   await expect(detail.getByText('공식', { exact: true })).toHaveCount(0);
   await expect(detail.getByText('모집 중', { exact: true })).toHaveCount(0);
-  await detail.getByRole('button', { name: '모집 중이에요' }).click();
+  await detail.getByRole('button', { name: '계속 모집' }).click();
   await expect(detail.getByText('아직 모집 중인가요?')).toHaveCount(0);
   // 인스타그램은 본문 밑 단추가 아니라 제목 옆 ⋯ 메뉴에 있고, 새 창으로 연다.
   await expect(detail.locator('a[href*="instagram.com"]')).toHaveCount(0);
@@ -244,13 +244,13 @@ test('운영진의 공식 글: 공식 배지·인스타그램 링크, 모집 중
   await expect(page.locator('body')).toHaveAttribute('data-opened', 'https://www.instagram.com/p/Cabc123/');
   await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
   await page.getByRole('button', { name: '에브리타임 홍보 문구 복사' }).click();
-  await expect(page.locator('.toast')).toContainText('복사했어요');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\[코딩 동아리\] 신입 부원을 모집해요[\s\S]*상시 모집/);
+  await expect(page.locator('.toast')).toContainText('복사했습니다');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\[코딩 동아리\] 신입 부원을 모집합니다[\s\S]*상시 모집/);
   await detail.getByRole('button', { name: '더 보기 메뉴' }).first().click();
   await page.getByRole('button', { name: '모집 마감하기' }).click();
   await page.getByRole('group', { name: /마감/ }).getByRole('button', { name: '마감하기' }).click();
   expect((await calls(page)).map((c) => c[0])).toEqual(['confirm', 'close']);
-  await expect(page.locator('.toast')).toContainText('마감했어요');
+  await expect(page.locator('.toast')).toContainText('마감했습니다');
 });
 
 test('일반 사용자의 공식 아닌 글에는 운영진 메뉴가 없다', async ({ page }) => {
@@ -303,7 +303,7 @@ test('운영진: 사진 올리는 중에 창을 닫아도 올렸다고 알린다
   await sheet.getByRole('button', { name: '올리기' }).click();
   await expect.poll(async () => (await calls(page)).length).toBe(2);
   await sheet.getByRole('button', { name: '닫기' }).first().click();
-  await expect(page.locator('.toast')).toContainText('글은 올렸어요. 사진은 다 올라가지 않았어요');
+  await expect(page.locator('.toast')).toContainText('글은 올렸습니다. 사진은 다 올라가지 않았습니다');
 });
 
 // 여러 곳이 있는 목록: 중앙(자과) 3곳, 단과대 3곳(학과 둘), 학회 1곳.
@@ -407,11 +407,11 @@ test('이 기기 알림이 꺼져 있으면 켤 때 알려 주고 위 묶음 제
     app.enablePush = async () => { app.pushStatus = 'on'; };
     app.pushStatus = 'off';
   });
-  const line = directory(page).getByRole('status').filter({ hasText: '꺼져 있어요' });
+  const line = directory(page).getByRole('status').filter({ hasText: '꺼짐' });
   await expect(line).toHaveCount(0);   // 켠 곳이 없으면 말하지 않는다
   await openGroup(page);
   await toggle(page, CENTRAL, '누리').click();
-  await expect(page.locator('.toast').filter({ hasText: '이 기기 알림이 꺼져 있어요' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: '이 기기 알림 꺼짐' })).toBeVisible();
   await expect(line).toHaveCount(1);
   // 떠 있는 막대가 아니라 '알림 받는 동아리' 제목과 그 목록 사이에 있다.
   // 묶음 제목은 스크롤하면 위에 붙어 있으므로 맨 위에서 잰다.
@@ -530,7 +530,7 @@ test('PC는 줄에 올리면 스위치까지 한 줄로 칠하고, 운영진 신
     await expect(item).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   }
   await item.getByRole('button').first().click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: '이 동아리 운영진이에요' })).toHaveClass(/ghost-button/);
+  await expect(page.getByRole('dialog').getByRole('button', { name: '이 동아리 운영진 신청하기' })).toHaveClass(/ghost-button/);
 });
 
 test('키보드 Space로 켜고 꺼도 초점이 스위치에 남고, 저장 중에는 한 번만 보낸다', async ({ page }) => {

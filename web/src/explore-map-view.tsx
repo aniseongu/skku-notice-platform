@@ -30,11 +30,11 @@ function AreaCard({ label, status, count }: { label: string; status: string; cou
 
 export function ExploreMapPage({ model }: { model: ExploreModel }) {
   if (model.status === 'loading') {
-    return <p className={`${GUTTER} m-0 pt-[8px] text-[14px] leading-[20px] text-ink-2`} role="status">활동 기록을 불러오고 있어요</p>;
+    return <p className={`${GUTTER} m-0 pt-[8px] text-[14px] leading-[20px] text-ink-2`} role="status">활동 기록을 불러오는 중</p>;
   }
   if (model.status === 'failed') {
     return <div className={`${GUTTER} grid justify-items-start gap-[8px] pt-[8px]`}>
-      <p className="m-0 text-[14px] leading-[20px] text-danger" role="alert">활동 기록을 불러오지 못했어요</p>
+      <p className="m-0 text-[14px] leading-[20px] text-danger" role="alert">활동 기록을 불러오지 못했습니다</p>
       <button type="button" className={GHOST_BUTTON} onClick={model.retry}>다시 불러오기</button>
     </div>;
   }
@@ -46,7 +46,7 @@ export function ExploreMapPage({ model }: { model: ExploreModel }) {
   return <div className="explore-map pb-[calc(var(--tabbar-h)+32px)] min-[720px]:pb-[48px]">
     <div className={`pt-[16px] pb-[12px] ${GUTTER}`}>
       <p className="explore-total m-0 text-[15px] leading-[22px] font-medium text-ink">기록한 활동 {summary.total}개</p>
-      <p className={NOTE_TEXT}>공고 제목과 게시판 정보로 영역을 나눴어요</p>
+      <p className={NOTE_TEXT}>공고 제목과 게시판 정보로 영역을 나눴습니다</p>
     </div>
     {summary.total > 0 ? <div className={GUTTER}>
       <ul className="m-0 grid list-none grid-cols-1 gap-[8px] p-0 min-[720px]:grid-cols-2 min-[720px]:gap-[12px]" role="list" aria-label="영역별 기록">

@@ -52,7 +52,7 @@ test('delta source: corrupt cache means full resync, late response after clear i
 test('judgments: second load asks only for changes since the cursor (not the whole table)', async () => {
   await clearAccountQueries('jd-user');
   const asked = [];
-  const data = [{ notice_id: 'n1', verdict: 'relevant', reason: '맞아요', model: 'm', deadline: null, deadline_kind: null, updated_at: '2026-12-17T01:00:00+00:00' }];
+  const data = [{ notice_id: 'n1', verdict: 'relevant', reason: '맞습니다', model: 'm', deadline: null, deadline_kind: null, updated_at: '2026-12-17T01:00:00+00:00' }];
   const client = { from: () => { const q = {}; const c = { select: () => c, eq: () => c, gt: (k, v) => { q.gt = v; return c; }, order: () => c,
     range: async () => { asked.push(q.gt ?? null); return { data: q.gt ? [] : data, error: null }; } }; return c; } };
   const a = await loadMyJudgments(client, 'jd-user');
@@ -154,7 +154,7 @@ test('feed memo: unchanged notice signature skips the notice query for 15 minute
 test('judgments: full fetch pages by notice_id only; delta pages by updated_at; a tombstone removes the cached row', async () => {
   await clearAccountQueries('tb-user');
   const orders = [];
-  const row = { notice_id: 'n1', verdict: 'relevant', reason: '맞아요', model: 'm', deadline: null, deadline_kind: null, updated_at: '2026-12-17T01:00:00+00:00' };
+  const row = { notice_id: 'n1', verdict: 'relevant', reason: '맞습니다', model: 'm', deadline: null, deadline_kind: null, updated_at: '2026-12-17T01:00:00+00:00' };
   const client = { from: (table) => { const q = { table, orders: [], gt: null }; const c = { select: () => c, eq: () => c, gt: (k, v) => { q.gt = [k, v]; return c; }, order: (k) => { q.orders.push(k); return c; },
     range: async () => { orders.push([table, q.gt ? 'delta' : 'full', ...q.orders]);
       if (table === 'user_notice_ai_tombstones') return { data: [{ notice_id: 'n1', deleted_at: '2026-12-17T02:00:00+00:00' }], error: null };

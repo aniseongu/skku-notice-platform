@@ -44,7 +44,7 @@ test('saved notice: one tap sets the status, the memo can be edited, and the men
   expect(await interested.evaluate((el) => getComputedStyle(el).boxShadow)).not.toMatch(/inset/);
   expect(await interested.evaluate((el) => getComputedStyle(el).backgroundColor !== getComputedStyle(el.parentElement!).backgroundColor)).toBe(true);
   await expect(section.getByRole('textbox', { name: '메모' })).toHaveCount(0);   // 메모는 접혀 있다
-  await expect(section.getByText('저장을 해제해도 상태와 메모는 남아요')).toHaveCount(0);
+  await expect(section.getByText('저장을 해제해도 상태와 메모는 남습니다')).toHaveCount(0);
   const prepare = section.getByRole('radio', { name: '준비 중' });
   const box = await prepare.boundingBox();
   expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -192,7 +192,7 @@ test('the status section stays one even while the summary and body loading state
   const section = page.getByRole('region', { name: '내 진행 상태' });
   await expect(section).toHaveCount(1);
   // 요약 불러오는 중·본문 불러오는 중 표시가 같은 자리에 들어왔다 나가도 진행 상태 구역은 늘어나지 않는다(형제 key가 겹치던 버그).
-  const bodyLoading = page.getByText('본문을 불러오고 있어요');
+  const bodyLoading = page.getByText('본문을 불러오는 중');
   const bodyLoaded = page.getByText('시험용 본문');
   for (let i = 0; i < 4; i++) {
     const loading = i % 2 === 0;
@@ -247,7 +247,7 @@ test('default statuses stay off saved rows but count in the filter menu', async 
   expect(await rowStatuses(page)).toEqual(['지원함']);
   // 그 공지가 관심으로 돌아가 0건이 돼도 트리거는 남아 전체로 돌아갈 수 있다.
   await page.evaluate(() => { const app = document.querySelector('notice-app') as unknown as App; app.opportunities = new Map(); });
-  await expect(page.getByText('이 상태의 공지가 없어요')).toBeVisible();
+  await expect(page.getByText('이 상태의 공지가 없습니다')).toBeVisible();
   await page.getByRole('button', { name: '전체 보기' }).click();
   await expect(page.locator('notice-rows-screen a.row')).toHaveCount(3);
   await expect(page.getByRole('button', { name: '진행 상태: 전체' })).toHaveCount(0);        // 다시 한 종류뿐이라 거르기가 사라진다
@@ -357,7 +357,7 @@ test('reorder mode: keyboard pick-move-drop saves once, a mouse drag saves once,
   // 필터가 걸려 있으면 막히고 이유가 보인다.
   await page.getByRole('button', { name: /^진행 상태: 전체/ }).click();
   await page.getByRole('group', { name: '진행 상태 선택' }).getByRole('button', { name: /지원함/ }).click();
-  await expect(page.getByText('전체 보기에서 순서를 바꿀 수 있어요')).toBeVisible();
+  await expect(page.getByText('전체 보기에서 순서를 바꿀 수 있습니다')).toBeVisible();
   await page.getByRole('button', { name: /^정렬:/ }).click();
   await expect(page.getByRole('button', { name: '순서 바꾸기' })).toBeDisabled();
   await page.keyboard.press('Escape');

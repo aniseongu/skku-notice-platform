@@ -45,7 +45,7 @@ test('묶음 칸은 중앙(캠퍼스별)·단과대(학과는 그 단과대로)�
 
 test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다', () => {
   const text = promoText({ channel: 'everytime', club: '코딩 동아리', deadline: '2026-12-31T14:59:00+00:00', always: false, applyUrl: 'https://forms.gle/abc', pageUrl: 'https://skku-notice-platform.pages.dev/' });
-  assert.match(text, /^\[코딩 동아리\] 신입 부원을 모집해요/);
+  assert.match(text, /^\[코딩 동아리\] 신입 부원을 모집합니다/);
   assert.match(text, /모집 기간: ~ 12월 31일까지/);
   assert.match(text, /지원 링크: https:\/\/forms\.gle\/abc/);
   assert.match(text, /성공 앱에서 알림 받기: https:\/\/skku-notice-platform\.pages\.dev\//);
@@ -57,7 +57,7 @@ test('홍보 문구는 틀에 값만 채우고 개인 정보를 넣지 않는다
 });
 
 test('서버 오류는 고칠 방법이 보이는 문구로 바뀐다', () => {
-  assert.equal(clubOpError({ message: 'club_follow_limit' }), '알림은 동아리 100곳까지 받을 수 있어요. 다른 동아리를 꺼 주세요');
+  assert.equal(clubOpError({ message: 'club_follow_limit' }), '알림은 동아리 100곳까지 받을 수 있습니다. 다른 동아리를 꺼 주세요');
   assert.match(clubOpError({ message: 'club_already_operator' }), /이미 운영진/);
   assert.match(clubOpError({ message: 'boom' }), /잠시 뒤/);
 });

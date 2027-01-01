@@ -1,3 +1,4 @@
+import { formal } from './formal.ts';
 import { SegmentedChoice } from './segmented-choice';
 import { Reason } from './reason';
 import { createRoot, type Root } from 'react-dom/client';
@@ -103,7 +104,7 @@ function OpportunitySection({ model }: { model: OpportunityModel }) {
     <SegmentedChoice label="내 진행 상태" options={OPPORTUNITY_OPTIONS} value={model.status} onPick={model.onStatus} grid touchHeight noWrap />
     <div className="mt-[6px]">
       {editingMemo
-        ? <textarea autoFocus rows={Math.max(2, Math.min(4, model.note.split('\n').length))} className={`${SETTINGS_INPUT} block w-full resize-y leading-[22px]`} aria-label="메모" placeholder="메모를 남겨요" maxLength={NOTE_MAX} defaultValue={model.note}
+        ? <textarea autoFocus rows={Math.max(2, Math.min(4, model.note.split('\n').length))} className={`${SETTINGS_INPUT} block w-full resize-y leading-[22px]`} aria-label="메모" placeholder="메모 입력" maxLength={NOTE_MAX} defaultValue={model.note}
           readOnly={savingMemo} aria-busy={savingMemo}
           onBlur={(event) => { void saveMemo(event.currentTarget); }}
           onKeyDown={(event) => {
@@ -166,7 +167,7 @@ function Body({ body: rawBody, heading = '본문', media = {}, hold }: { body: N
   const body: NoticeBody = empty ? { ...rawBody, body: '', body_html: null } : rawBody;
   if (!body.body && !body.body_html && !body.images?.length && body.body_status !== 'ready') {
     const status = body.body_status ?? (body.fetched_at ? 'ready' : 'pending');
-    const messages = { pending: '본문을 준비하고 있어요. 원문은 바로 열 수 있어요', retrying: '본문을 다시 가져올게요. 원문은 바로 열 수 있어요', unavailable: '본문을 가져오지 못했어요. 나중에 다시 확인할게요. 원문은 바로 열 수 있어요', ready: '본문에 내용이 없어요. 원문에서 확인해 주세요' };
+    const messages = { pending: '본문을 준비하고 있습니다. 원문은 바로 열 수 있습니다', retrying: '본문을 다시 가져옵니다. 원문은 바로 열 수 있습니다', unavailable: '본문을 가져오지 못했습니다. 나중에 다시 확인합니다. 원문은 바로 열 수 있습니다', ready: '본문에 내용이 없습니다. 원문에서 확인해 주세요' };
     return <p className={NOTE} role="status">{messages[status]}</p>;
   }
   if (body.body_html && !body.body_from_image) return <section className={`${DETAIL_SECTION} body-text`} aria-label={heading}>
@@ -175,11 +176,11 @@ function Body({ body: rawBody, heading = '본문', media = {}, hold }: { body: N
   const paragraphs = (body.body ?? '').split(/\n+/).filter(Boolean);
   // hold(동아리 글): 서명 주소가 있는 그림만 요청한다. 매핑이 없으면 원본 주소 대신 빈 자리('')를 둔다.
   const images = (body.images ?? []).filter((url) => !embeddedImageRef(url)).map((url) => media[url] ? safeUrl(media[url]) : hold ? '' : safeUrl(url)).filter((url) => url !== '#');
-  if (!paragraphs.length && !images.length) return <p className={NOTE}>본문에 글자가 없어요. '원문 열기'에서 확인해 주세요</p>;
+  if (!paragraphs.length && !images.length) return <p className={NOTE}>본문에 글자가 없습니다. '원문 열기'에서 확인해 주세요</p>;
   // 글자가 없고 그림만 있으면 빈 "본문" 제목을 달지 않고 그림만 보여 준다.
   return <section className={`${DETAIL_SECTION} body-text`} aria-label={paragraphs.length ? '본문' : '본문 그림'}>
     {paragraphs.length ? <h3 className={SECTION_TITLE}>{body.body_from_image ? `${heading} (그림에서 읽은 글)` : heading}</h3> : null}
-    {body.body_from_image && paragraphs.length > 0 ? <p className={NOTE_BODY}>그림 속 글자를 자동으로 읽어서 틀릴 수 있어요. 아래 그림과 원문이 정확해요</p> : null}
+    {body.body_from_image && paragraphs.length > 0 ? <p className={NOTE_BODY}>그림 속 글자를 자동으로 읽어서 틀릴 수 있습니다. 아래 그림과 원문이 정확합니다</p> : null}
     {paragraphs.map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}
     {images.map((src, index) => src ? <BodyImage key={`${src}-${index}`} src={src} alt={imageAlt(index, body)} />
       : hold === 'loading' ? null : <span key={index} className={IMAGE_MISSING_CLASS}>{IMAGE_MISSING}</span>)}
@@ -189,7 +190,7 @@ function Body({ body: rawBody, heading = '본문', media = {}, hold }: { body: N
 /** 본문을 기다리는 자리. 0.3초 안에 오면 아무것도 그리지 않고, 길어지면 움직이지 않는 막대만 둔다. 낭독용 상태 글은 처음부터 있다. */
 function BodyLoading() {
   const shown = useDelayed();
-  return <div role="status" className={DETAIL_SECTION}><span className="visually-hidden">본문을 불러오고 있어요</span>
+  return <div role="status" className={DETAIL_SECTION}><span className="visually-hidden">본문을 불러오는 중</span>
     {shown ? <h3 className={SECTION_TITLE} aria-hidden="true">본문</h3> : null}
     {shown ? <div className="grid gap-[12px]" aria-hidden="true"><span className={`${SKELETON_BAR} w-full`}></span><span className={`${SKELETON_BAR} w-[92%]`}></span><span className={`${SKELETON_BAR} w-full`}></span><span className={`${SKELETON_BAR} w-[64%]`}></span></div> : null}</div>;
 }
@@ -197,7 +198,7 @@ function BodyLoading() {
 /** 요약을 만드는 동안의 자리. 요약 세 줄(24px)과 같은 높이라 도착해도 아래 글이 밀리지 않는다. */
 function SummaryLoading() {
   const shown = useDelayed();
-  return <section className={DETAIL_SECTION} aria-labelledby="sec-summary"><h3 id="sec-summary" className={`${SECTION_TITLE} ${shown ? '' : 'invisible'}`}>요약</h3><span className="visually-hidden" role="status">요약을 만들고 있어요</span>
+  return <section className={DETAIL_SECTION} aria-labelledby="sec-summary"><h3 id="sec-summary" className={`${SECTION_TITLE} ${shown ? '' : 'invisible'}`}>요약</h3><span className="visually-hidden" role="status">요약을 만드는 중</span>
     <div className={`grid gap-[16px] py-[5px] ${shown ? '' : 'invisible'}`} aria-hidden="true"><span className={`${SKELETON_BAR} w-full`}></span><span className={`${SKELETON_BAR} w-[88%]`}></span><span className={`${SKELETON_BAR} w-[56%]`}></span></div></section>;
 }
 
@@ -237,46 +238,46 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
   const hasReason = interests.length > 0 || !!ai || !!model.rule || !!model.pending;
   return <div className="detail min-[720px]:max-[1079px]:px-[16px] min-[720px]:max-[1079px]:py-[16px] min-[1080px]:px-[32px] min-[1080px]:py-[24px]">
     {subscription ? <div className="share-subscription mb-[6px] flex items-center justify-between gap-[4px] rounded-md bg-sunken px-[8px]">
-      <p className={NOTE_TEXT}>구독하지 않은 게시판이에요</p>
+      <p className={NOTE_TEXT}>구독하지 않은 게시판입니다</p>
       <button type="button" className={`${TEXT_BUTTON} shrink-0 font-semibold text-accent! underline underline-offset-4`} disabled={subscription.pending} onClick={subscription.onSubscribe}>이 게시판도 받기</button>
     </div> : null}
     <div className="flex items-start gap-[4px]">
-      <p className="meta flex min-w-0 flex-wrap gap-[6px] mb-[6px] min-w-0 flex-1 [&>span+span]:before:mr-[6px] [&>span+span]:before:content-['·'] text-[13px] leading-[18px] font-medium text-ink-3"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.source}</span>{guest ? <span><time dateTime={notice.posted_on}>{koreanDate(notice.posted_on)}</time></span> : null}{(model.category === undefined ? notice.category : model.category) ? <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.category === undefined ? notice.category : model.category}</span> : null}{model.saveCount ? <span>{model.saveCount}명이 저장했어요</span> : null}</p>
+      <p className="meta flex min-w-0 flex-wrap gap-[6px] mb-[6px] min-w-0 flex-1 [&>span+span]:before:mr-[6px] [&>span+span]:before:content-['·'] text-[13px] leading-[18px] font-medium text-ink-3"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.source}</span>{guest ? <span><time dateTime={notice.posted_on}>{koreanDate(notice.posted_on)}</time></span> : null}{(model.category === undefined ? notice.category : model.category) ? <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{model.category === undefined ? notice.category : model.category}</span> : null}{model.saveCount ? <span>{model.saveCount}명이 저장했습니다</span> : null}</p>
     {model.club && (model.club.menu || model.club.instagram) ? <MoreMenu className="-my-[10px] -mr-[8px]" actions={[...(model.club.instagram ? [{ label: '인스타그램에서 보기', run: () => { window.open(model.club!.instagram!, '_blank', 'noopener,noreferrer'); } }] : []),
         ...(!model.club.menu ? [] : model.club.operator
       ? [
-        ...(model.club.status === 'closed' ? [] : [{ label: '모집 마감하기', confirm: { question: '이 모집을 마감할까요? 되돌릴 수 없어요', label: '마감하기' }, run: model.club.operator.onClose }]),
+        ...(model.club.status === 'closed' ? [] : [{ label: '모집 마감하기', confirm: { question: '이 모집을 마감할까요? 되돌릴 수 없습니다', label: '마감하기' }, run: model.club.operator.onClose }]),
         { label: '에브리타임 홍보 문구 복사', run: () => model.club?.operator?.onCopy('everytime') },
         { label: '인스타그램 홍보 문구 복사', run: () => model.club?.operator?.onCopy('instagram') },
       ]
       : model.club.menu.mine
       ? [{ label: '내리기', confirm: { question: '이 모집 공고를 내릴까요?', label: '내리기' }, run: model.club.menu.onWithdraw }]
-      : [{ label: '신고하기', confirm: { question: '이 글을 신고할까요? 신고가 모이면 숨겨져요', label: '신고하기' }, run: model.club.menu.onReport }])]} /> : null}
+      : [{ label: '신고하기', confirm: { question: '이 글을 신고할까요? 신고가 모이면 숨겨집니다', label: '신고하기' }, run: model.club.menu.onReport }])]} /> : null}
     </div>
     <h2 className="detail-title text-[20px] leading-[28px] font-bold tracking-[-0.02em]" title={title}>{title}</h2>
     {notice.title_ko ? <p className="detail-original mt-[4px] text-[13px] leading-[19px] text-ink-3" lang="en">{cleanTitle(notice.title)}</p> : null}
     {hasReason ? <p className="detail-reason mt-[10px] text-[14px] leading-[21px] text-ink-2"><Reason interests={interests} ai={ai} rule={model.rule} pending={model.pending} /></p> : null}
     {closed ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold text-ink-3">마감</p> : notice.deadline ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold tabular-nums">{notice.deadline_kind ?? '마감'} {deadlineDetail(notice.deadline)} <span className={`dday ${urgent ? 'urgent' : ''} ${passed ? 'ended' : ''} ml-[6px] text-[14px] leading-[18px] tabular-nums ${passed ? 'font-medium' : 'font-bold'} ${urgent ? 'text-danger' : passed ? 'text-ink-3' : ''}`}>{deadlineText(notice.deadline, model.today)}</span></p> : model.club?.alwaysOpen ? <p className="detail-deadline mt-[6px] text-[14px] leading-[21px] font-semibold">상시 모집</p> : null}
-    {notice.changed_at ? <p className="detail-change mt-[4px] text-[13px] leading-[19px] text-ink-2">{koreanDate(notice.changed_at.slice(0, 10))}에 원문 {notice.change_kind === '제목' ? '제목이' : '본문이'} 바뀌었어요</p> : null}
+    {notice.changed_at ? <p className="detail-change mt-[4px] text-[13px] leading-[19px] text-ink-2">{koreanDate(notice.changed_at.slice(0, 10))}에 원문 {notice.change_kind === '제목' ? '제목이' : '본문이'} 바뀌었습니다</p> : null}
     {model.club?.operator?.needsConfirm ? <div className="mt-[8px] flex flex-wrap items-center gap-[8px] rounded-md bg-sunken px-[12px] py-[4px]" role="group" aria-label="모집 확인">
       <p className="m-0 min-w-0 flex-1 text-[14px] font-medium">아직 모집 중인가요?</p>
-      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onConfirmOpen}>모집 중이에요</button>
-      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onClose}>마감할게요</button>
+      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onConfirmOpen}>계속 모집</button>
+      <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onClose}>마감하기</button>
     </div> : null}
-    {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있어요</LockedDetailLine>
-      : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
+    {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있습니다</LockedDetailLine>
+      : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map(formal).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
       : model.summarizing ? <SummaryLoading key={`summary-${notice.id}`} />
-      : model.aiHint ? <AiConnectHint key={`aihint-${notice.id}`} text="AI 키를 연결하면 세 줄로 요약해 줘요" connect={model.aiHint.connect} />
+      : model.aiHint ? <AiConnectHint key={`aihint-${notice.id}`} text="AI 키를 연결하면 세 줄로 요약해 줍니다" connect={model.aiHint.connect} />
       : null}
     {guest?.graduation ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 인턴십 요건 확인하기</LockedDetailLine> : null}
     {model.graduation ? <GraduationSection key={`grad-${notice.id}`} title={title} model={model.graduation} /> : null}
     {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 내 진행 상태 기록하기</LockedDetailLine> : null}
     {model.opportunity ? <OpportunitySection key={`opportunity-${notice.id}`} model={model.opportunity} /> : null}
     {model.team ? <TeamSection key={`team-${notice.id}`} model={model.team} /> : null}
-    {body === 'loading' ? <BodyLoading key={`body-${notice.id}`} /> : !loaded ? <><p className={NOTE} role="status">본문을 불러오지 못했어요. 다시 불러오거나 원문을 확인해 주세요</p><button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" onClick={model.retry}>본문 다시 불러오기</button></>
-      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역이에요. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} hold={hold} /></div></> : <Body body={loaded} media={media} hold={hold} />}
-    {model.coop ? <p className={NOTE}>신청은 톨게이트에 학교 계정으로 로그인한 뒤 할 수 있어요</p> : null}
-    {model.loginOnly && !hasMedia ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열려요</p> : null}
+    {body === 'loading' ? <BodyLoading key={`body-${notice.id}`} /> : !loaded ? <><p className={NOTE} role="status">본문을 불러오지 못했습니다. 다시 불러오거나 원문을 확인해 주세요</p><button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" onClick={model.retry}>본문 다시 불러오기</button></>
+      : loaded.translation?.body ? <><section className={`${DETAIL_SECTION} body-text`} aria-label="한국어로 옮긴 본문"><h3 className={SECTION_TITLE}>본문 (한국어로 옮긴 글)</h3><p className={NOTE_BODY}>Gemini 번역입니다. 정확한 내용은 아래 영어 원문을 확인해 주세요</p>{loaded.translation.body.split(/\n+/).filter(Boolean).map((para, index) => <p className={BODY_P} key={index}>{para}</p>)}</section><div className="original-body" lang="en"><Body body={loaded} heading="영어 원문" media={media} hold={hold} /></div></> : <Body body={loaded} media={media} hold={hold} />}
+    {model.coop ? <p className={NOTE}>신청은 톨게이트에 학교 계정으로 로그인한 뒤 할 수 있습니다</p> : null}
+    {model.loginOnly && !hasMedia ? <p className={NOTE}>원문과 첨부는 학교 계정으로 로그인해야 열립니다</p> : null}
     {/* 그림에서 읽은 글은 판정에만 쓰고 화면에는 보이지 않는다(틀린 글자가 섞여 있고 그림이 더 정확하다). */}
     {loaded?.attachments?.length ? <section className={DETAIL_SECTION} aria-labelledby="sec-files">
       <h3 id="sec-files" className={SECTION_TITLE}>첨부 {loaded.attachments.length}개</h3>
@@ -300,7 +301,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
     {guest ? <a className={`${SOLID_BUTTON} mt-[16px]`} href={safeUrl(notice.url)} target="_blank" rel="noopener noreferrer">원문 보기</a>
       : <dl className="facts m-0 mt-[24px] border-t border-line pt-[4px]" aria-label="글 정보"><div className={FACT}><dt className={FACT_DT}>게시일</dt><dd className="m-0">{koreanDate(notice.posted_on)}</dd></div>
       {notice.previous_title ? <div className={FACT}><dt className={FACT_DT}>이전 제목</dt><dd className="m-0">{cleanTitle(notice.previous_title)}</dd></div> : null}
-      {model.notified ? <div className={FACT}><dt className={FACT_DT}>알림</dt><dd className="m-0">알림을 보냈어요</dd></div> : null}</dl>}
+      {model.notified ? <div className={FACT}><dt className={FACT_DT}>알림</dt><dd className="m-0">보냄</dd></div> : null}</dl>}
     {model.graduation ? <GraduationNotes model={model.graduation} /> : null}
   </div>;
 }

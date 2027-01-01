@@ -55,9 +55,9 @@ export function isTeamNotice(notice: { title: string; category: string | null; t
 export function validateTeamDraft(draft: TeamDraft): string | null {
   const role = draft.role.trim(), intro = draft.intro.trim();
   if (!role) return '맡을 역할을 적어 주세요';
-  if (role.length > ROLE_MAX) return `역할은 ${ROLE_MAX}자까지 쓸 수 있어요`;
+  if (role.length > ROLE_MAX) return `역할은 ${ROLE_MAX}자까지 쓸 수 있습니다`;
   if (!intro) return '한 줄 소개를 적어 주세요';
-  if (intro.length > INTRO_MAX) return `소개는 ${INTRO_MAX}자까지 쓸 수 있어요`;
+  if (intro.length > INTRO_MAX) return `소개는 ${INTRO_MAX}자까지 쓸 수 있습니다`;
   if (!Number.isInteger(draft.capacity) || draft.capacity < 1 || draft.capacity > 10) return '인원을 다시 골라 주세요';
   return null;
 }
@@ -66,10 +66,10 @@ export function validateTeamDraft(draft: TeamDraft): string | null {
 export function validateContact(raw: string): string | null {
   const value = raw.trim();
   if (!value) return '연락처를 적어 주세요';
-  if (value.length > CONTACT_MAX) return `연락처는 ${CONTACT_MAX}자까지 쓸 수 있어요`;
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) return '연락처에 쓸 수 없는 글자가 있어요';
+  if (value.length > CONTACT_MAX) return `연락처는 ${CONTACT_MAX}자까지 쓸 수 있습니다`;
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) return '연락처에 쓸 수 없는 글자가 있습니다';
   if (/^https?:\/\/\S+$/i.test(value)) return contactHref(value) ? null : '링크 모양을 확인해 주세요';
-  if (value.includes(':')) return '링크는 https://로 시작해야 해요';
+  if (value.includes(':')) return '링크는 https://로 시작해야 합니다';
   return null;
 }
 
@@ -82,19 +82,19 @@ export function contactHref(contact: string): string | null {
 
 const MESSAGES: Record<string, string> = {
   team_invalid_input: '입력한 내용을 다시 확인해 주세요',
-  team_not_available: '지금은 신청할 수 없는 모집이에요',
-  team_hidden_recently: '이 공고에서는 잠시 새 모집을 올릴 수 없어요',
+  team_not_available: '지금은 신청할 수 없는 모집입니다',
+  team_hidden_recently: '이 공고에서는 잠시 새 모집을 올릴 수 없습니다',
   team_contact_required: '승인하려면 연락처를 먼저 알려 주세요',
-  team_full: '자리가 모두 찼어요',
-  team_already_applied: '이미 신청했어요',
-  team_already_posted: '이 공고에는 이미 모집을 올렸어요',
-  team_limit_reached: '진행 중인 모집이나 신청이 너무 많아요. 끝난 것을 정리해 주세요',
-  team_rate_limited: '너무 빨라요. 잠시 뒤에 다시 해 주세요',
-  team_rejected: '이 모집에는 다시 신청할 수 없어요',
-  team_not_found: '찾을 수 없는 모집이에요. 새로 고쳐 주세요',
-  team_not_pending: '이미 처리된 신청이에요',
-  team_own_post: '내가 올린 모집에는 신청할 수 없어요',
-  team_notice_not_found: '이 공고로는 아직 모집을 올릴 수 없어요',
+  team_full: '자리가 모두 찼습니다',
+  team_already_applied: '이미 신청했습니다',
+  team_already_posted: '이 공고에는 이미 모집을 올렸습니다',
+  team_limit_reached: '진행 중인 모집이나 신청이 너무 많습니다. 끝난 것을 정리해 주세요',
+  team_rate_limited: '요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요',
+  team_rejected: '이 모집에는 다시 신청할 수 없습니다',
+  team_not_found: '찾을 수 없는 모집입니다. 새로 고쳐 주세요',
+  team_not_pending: '이미 처리된 신청입니다',
+  team_own_post: '내가 올린 모집에는 신청할 수 없습니다',
+  team_notice_not_found: '이 공고로는 아직 모집을 올릴 수 없습니다',
   team_unauthenticated: '로그인한 뒤에 다시 해 주세요',
 };
 const FALLBACK_MESSAGE = '잠시 뒤에 다시 시도해 주세요';
@@ -117,7 +117,7 @@ export function isTeamUnavailable(error: unknown): boolean {
   return typeof e?.message === 'string' && /team_[a-z_]+/.test(e.message) && /(could not find the function|does not exist|schema cache)/i.test(e.message);
 }
 
-export class AccountChanged extends Error { constructor() { super('계정이 바뀌었어요'); } }
+export class AccountChanged extends Error { constructor() { super('계정이 바뀌었습니다'); } }
 
 async function same(guard: AccountGuard): Promise<void> { if (!await guard()) throw new AccountChanged(); }
 

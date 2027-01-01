@@ -122,13 +122,13 @@ test('external postings notify only for relevant judgments made with the user ke
         ('ext/3','ext','3','[회사] 확인 필요 인턴','https://linkareer.com/activity/3',current_date,now()-interval '1 hour',null,null,null),
         ('ext/4','ext','4','[회사] 키 등록 전 인턴','https://linkareer.com/activity/4',current_date,now()-interval '2 days',null,null,null);
       insert into user_notice_judgments(user_id,notice_id,verdict,reason,model) values
-        ('${user}','ext/1','relevant','서버 개발 직무예요','m'), ('${user}','ext/2','not_relevant','비개발 직무예요','m'),
-        ('${user}','ext/3','maybe','자격을 확인해 주세요','m'), ('${user}','ext/4','relevant','오래된 공고예요','m'),
+        ('${user}','ext/1','relevant','서버 개발 직무입니다','m'), ('${user}','ext/2','not_relevant','비개발 직무입니다','m'),
+        ('${user}','ext/3','maybe','자격을 확인해 주세요','m'), ('${user}','ext/4','relevant','오래된 공고입니다','m'),
         ('${other}','ext/1','relevant','다른 사람 판정','m');
       set role service_role;`);
     let rows = (await db.query('select * from public.list_notice_push_candidates(20)')).rows;
     assert.deepEqual(rows.map((r) => [r.user_id, r.notice_id, r.kind, r.silent, r.ai_reason]),
-      [[user, 'ext/1', 'new_notice', false, '서버 개발 직무예요']], 'no key, no alert for the other user; no changed alert for external');
+      [[user, 'ext/1', 'new_notice', false, '서버 개발 직무입니다']], 'no key, no alert for the other user; no changed alert for external');
     assert.equal(rows[0].source_name, '링커리어');
     assert.ok(rows[0].deadline);
     await db.exec("reset role; update user_byok_keys set disabled_at = now(); set role service_role");

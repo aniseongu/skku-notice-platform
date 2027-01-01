@@ -12,7 +12,7 @@ const wide = (page: Page) => page.viewportSize()!.width >= 720;
 const closeDetail = (page: Page) => page.getByRole('button', { name: wide(page) ? '상세 칸 닫기' : '목록으로', exact: true }).click();
 const mobileUA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 KAKAOTALK/11.0.0';
 const filteredBoard = 'platform:user:A:board';
-const noticeHook = (page: Page) => page.getByRole('button', { name: '로그인하면 이 공지의 세 줄 요약을 볼 수 있어요' });
+const noticeHook = (page: Page) => page.getByRole('button', { name: '로그인하면 이 공지의 세 줄 요약을 볼 수 있습니다' });
 
 test.beforeEach(async ({ page }, info) => {
   await page.setViewportSize(info.project.name === 'mobile' ? { width: 412, height: 892 } : { width: 1440, height: 900 });
@@ -40,10 +40,10 @@ test('guest sharing shows only public data and connects locked actions to the ri
     await expect(page.locator('.notice-preview > .detail-pane')).toBeVisible();
     await expect(page.locator('.login-sheet')).toHaveCount(0);
     await page.getByRole('button', { name: '저장', exact: true }).click();
-    await expect(loginPanel(page)).toContainText('로그인하면 저장한 공지를 모아 볼 수 있어요');
+    await expect(loginPanel(page)).toContainText('로그인하면 저장한 공지를 모아 볼 수 있습니다');
     await expect(page.getByRole('heading', { name: sharedTitle })).toBeVisible();
   } else {
-    const dismiss = () => page.getByRole('button', { name: '다음에 할게요' }).click();
+    const dismiss = () => page.getByRole('button', { name: '나중에' }).click();
     const bar = page.locator('.login-bar').getByRole('button', { name: '로그인', exact: true });
     await dismiss();
     await expect(bar).toBeFocused();
@@ -99,7 +99,7 @@ test('an unsubscribed school notice joins the regular list with one subscription
   await expect(page.getByRole('heading', { name: sharedTitle })).toBeVisible();
   await expect(tab(page)).toContainText('성대 공지');
   await expect(slot(page)).toBeEnabled();
-  await expect(page.locator('.share-subscription')).toHaveText('구독하지 않은 게시판이에요이 게시판도 받기');
+  await expect(page.locator('.share-subscription')).toHaveText('구독하지 않은 게시판입니다이 게시판도 받기');
   await expect(row(page, sharedId)).toHaveCount(0);
   await expect(row(page, `${shared}/101`)).toHaveCount(0);
   await slot(page).click();
@@ -141,7 +141,7 @@ test('a school internship uses the school-board subscription path and shows a re
   await expect(page.getByRole('heading', { name: '학생인재개발팀 인턴 게시판 공고' })).toBeVisible();
   await expect(tab(page)).toContainText('성대 공지');
   await slot(page).click();
-  await expect(page.locator('.toast')).toContainText('구독을 저장하지 못했어요');
+  await expect(page.locator('.toast')).toContainText('구독을 저장하지 못했습니다');
   await expect(slot(page)).toBeEnabled();
   expect(fixture.subscriptions.get('A').has('skku-career-intern')).toBe(false);
   await closeDetail(page);
@@ -179,7 +179,7 @@ for (const filtered of [false, true]) {
     if (filtered) await page.addInitScript(({ key }) => localStorage.setItem(key, 'linkareer'), { key: filteredBoard });
     await page.goto(deepLink(id) + '&tab=saved');
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
-    await expect(page.locator('notice-detail-screen').getByText('내 조건에 맞지 않아요.')).toBeVisible();
+    await expect(page.locator('notice-detail-screen').getByText('내 조건에 맞지 않습니다.')).toBeVisible();
     await expect(tab(page)).toContainText('인턴 공고');
     await expect(slot(page)).toHaveCount(0);
     if (filtered) {
@@ -226,8 +226,8 @@ for (const guest of [false, true]) {
     await fastEntryFixture(page, { user: guest ? null : 'A', missingIds: [sharedId] });
     await page.goto(deepLink());
     const empty = page.getByRole('region', { name: '공유 공지' });
-    await expect(empty.getByRole('heading', { name: '공지를 찾을 수 없어요' })).toBeVisible();
-    await expect(empty).toContainText('공지가 삭제됐거나 마감됐을 수 있어요');
+    await expect(empty.getByRole('heading', { name: '공지를 찾을 수 없습니다' })).toBeVisible();
+    await expect(empty).toContainText('공지가 삭제됐거나 마감됐을 수 있습니다');
     if (guest) await expect(loginPanel(page)).toBeVisible();
     await empty.getByRole('button', { name: guest ? '로그인하고 다른 공지 보기' : '목록으로 돌아가기' }).click();
     await expect(empty).toHaveCount(0);

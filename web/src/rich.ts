@@ -54,7 +54,7 @@ export function fileType(name: string, type?: string): string {
 
 // 학교가 글을 고치며 그림을 바꾸면 옛 주소는 지워져 깨진 그림과 alt 글자만 남는다.
 // 깨진 그림 자리에 짧은 안내를 두고, 연달아 깨지면 안내는 한 번만 보인다.
-export const IMAGE_MISSING = '그림을 불러오지 못했어요. 원문에서 확인해 주세요';
+export const IMAGE_MISSING = '그림을 불러오지 못했습니다. 원문에서 확인해 주세요';
 
 export function replaceBrokenImage(event: Event): void {
   const image = event.target;

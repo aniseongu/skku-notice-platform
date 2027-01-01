@@ -20,7 +20,7 @@ from skku_notice.scheduled_collection import NoticeStore, StoreError
 
 MAX_USERS_PER_RUN = 50
 MIN_GAP = timedelta(minutes=25)
-RECONNECT = "구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요."
+RECONNECT = "구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요."
 
 
 class GcalStore(NoticeStore):
@@ -97,7 +97,7 @@ def process_user(store, master_key: str, client_id: str, secret: str, row: dict,
     try:
         refresh = decrypt_api_key(master_key, f"{user_id}:gcal", row["ciphertext"])
     except ByokCryptoError:
-        store.update(user_id, {"disabled_at": stamp, "last_error": "저장된 구글 열쇠를 읽지 못했어요. 다시 연결해 주세요."})
+        store.update(user_id, {"disabled_at": stamp, "last_error": "저장된 구글 열쇠를 읽지 못했습니다. 다시 연결해 주세요."})
         return "error"
     calendar = store.calendar_id(user_id)
     if not calendar:
@@ -109,13 +109,13 @@ def process_user(store, master_key: str, client_id: str, secret: str, row: dict,
             client.headers["Authorization"] = f"Bearer {token}"
             added, changed, removed = sync(client, calendar, desired)
     except CalendarError as exc:
-        reconnect = "끊겼어요" in str(exc)
+        reconnect = "끊겼습니다" in str(exc)
         message = RECONNECT if reconnect else str(exc)[:180]
         store.update(user_id, {"last_run_at": stamp, "last_error": message, **({"disabled_at": stamp} if reconnect else {})})
         print(f"gcal {user_id[:8]}: {'연결 끊김' if reconnect else '실패'}", flush=True)
         return "error"
     except httpx.HTTPError as exc:
-        store.update(user_id, {"last_run_at": stamp, "last_error": f"구글에 연결하지 못했어요({type(exc).__name__}). 다시 시도해요."})
+        store.update(user_id, {"last_run_at": stamp, "last_error": f"구글에 연결하지 못했습니다({type(exc).__name__}). 다시 시도합니다."})
         return "error"
     store.update(user_id, {"last_run_at": stamp, "last_error": None})
     store.synced(user_id, stamp)

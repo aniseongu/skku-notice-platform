@@ -100,7 +100,7 @@ export function SaveButton({ app, notice, onSave }: { app: AppController; notice
 }
 
 export function SharedNoticeEmpty({ failed, guest, onAction }: { failed?: boolean; guest?: boolean; onAction: () => void }) {
-  return <Empty sectionLabel="공유 공지" title={failed ? '공지를 불러오지 못했어요' : '공지를 찾을 수 없어요'}
-    body={failed ? '연결을 확인하고 다시 시도해 주세요' : '공지가 삭제됐거나 마감됐을 수 있어요'}
+  return <Empty sectionLabel="공유 공지" title={failed ? '공지를 불러오지 못했습니다' : '공지를 찾을 수 없습니다'}
+    body={failed ? '연결을 확인하고 다시 시도해 주세요' : '공지가 삭제됐거나 마감됐을 수 있습니다'}
     action={guest ? failed ? '다시 불러오기' : '로그인하고 다른 공지 보기' : '목록으로 돌아가기'} onAction={onAction} />;
 }

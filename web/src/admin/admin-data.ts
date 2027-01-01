@@ -27,7 +27,7 @@ function fail(error: { message?: string; code?: string } | null): never {
 }
 
 export function adminDataProvider(client: SupabaseClient): DataProvider {
-  const unsupported = async (): Promise<never> => { throw new AdminError('읽기 전용이에요', 405); };
+  const unsupported = async (): Promise<never> => { throw new AdminError('읽기 전용입니다', 405); };
   return {
     getApiUrl: () => '',
     getList: async ({ resource, pagination, filters }) => {

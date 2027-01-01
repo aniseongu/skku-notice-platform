@@ -50,7 +50,7 @@ test('write, reply, edit and delete with one input and a 등록 button', async (
   await expect(section.getByRole('textbox')).toHaveCount(1);
   await expect(section.getByRole('textbox')).not.toBeFocused();
   await expect(section.getByRole('textbox')).toHaveCSS('font-size', '16px');
-  await expect(section.getByText(/후기|질문|별점|운영진|표시돼요/)).toHaveCount(0);
+  await expect(section.getByText(/후기|질문|별점|운영진|표시됩니다/)).toHaveCount(0);
   const form = section.getByRole('form', { name: '댓글 남기기' });
   await expect(form.getByRole('textbox')).toHaveAttribute('placeholder', '익명으로 댓글을 남겨 보세요');
   await expect(form.getByRole('button', { name: '등록' })).toBeDisabled();
@@ -63,24 +63,24 @@ test('write, reply, edit and delete with one input and a 등록 button', async (
 
   const item = section.getByRole('listitem').filter({ hasText: '서류는' });
   await item.getByRole('button', { name: '답글 달기' }).click();
-  await item.getByRole('textbox', { name: '답글' }).fill('금요일까지예요');
+  await item.getByRole('textbox', { name: '답글' }).fill('금요일까지입니다');
   await item.getByRole('form', { name: '답글 남기기' }).getByRole('button', { name: '등록' }).click();
-  await expect(section.getByText('금요일까지예요')).toBeVisible();
+  await expect(section.getByText('금요일까지입니다')).toBeVisible();
   await expect(head).toHaveText('댓글 2');
 
   const reply = section.getByRole('list', { name: '답글' }).getByRole('listitem').filter({ hasText: '금요일' });
   await reply.getByRole('button', { name: '더 보기 메뉴' }).click();
   await reply.getByRole('button', { name: '고치기' }).click();
-  await section.getByRole('textbox', { name: '답글 수정' }).fill('목요일까지예요');
+  await section.getByRole('textbox', { name: '답글 수정' }).fill('목요일까지입니다');
   await section.getByRole('button', { name: '수정 완료' }).click();
-  await expect(section.getByText('목요일까지예요')).toBeVisible();
+  await expect(section.getByText('목요일까지입니다')).toBeVisible();
 
   const edited = section.getByRole('list', { name: '답글' }).getByRole('listitem').filter({ hasText: '목요일' });
   await edited.getByRole('button', { name: '더 보기 메뉴' }).click();
   await edited.getByRole('button', { name: '지우기' }).click();
   await expect(edited.getByText('이 답글을 지울까요?')).toBeVisible();
   await edited.getByRole('group', { name: '지우기' }).getByRole('button', { name: '지우기' }).click();
-  await expect(section.getByText('목요일까지예요')).toHaveCount(0);
+  await expect(section.getByText('목요일까지입니다')).toHaveCount(0);
   await expect(head).toHaveText('댓글 1');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -99,14 +99,14 @@ test('nothing overflows at 360px, even with a long unbroken comment', async ({ p
 test('club posts tell the writer how they appear, and mention operators only when there are some', async ({ page }) => {
   await setup(page, { viewerRole: 'writer', hasOperator: true });
   const section = sectionOf(page);
-  await expect(section.getByText('댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있어요')).toBeVisible();
+  await expect(section.getByText('댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있습니다')).toBeVisible();
   const form = section.getByRole('form', { name: '댓글 남기기' });
-  await expect(form.getByText('글쓴이로 표시돼요')).toBeVisible();   // 쓰기 전에 알린다
-  await post(section, '제가 올렸어요');
-  const item = section.getByRole('listitem').filter({ hasText: '제가 올렸어요' });
+  await expect(form.getByText('글쓴이로 표시됩니다')).toBeVisible();   // 쓰기 전에 알린다
+  await post(section, '제가 올렸습니다');
+  const item = section.getByRole('listitem').filter({ hasText: '제가 올렸습니다' });
   await expect(item).toContainText('글쓴이');
   await item.getByRole('button', { name: '답글 달기' }).click();
-  await expect(item.getByRole('form', { name: '답글 남기기' }).getByText('글쓴이로 표시돼요')).toBeVisible();
+  await expect(item.getByRole('form', { name: '답글 남기기' }).getByText('글쓴이로 표시됩니다')).toBeVisible();
 });
 
 test('report takes three clicks from the card menu and block hides the author', async ({ page }) => {
@@ -140,7 +140,7 @@ test('a failed post keeps what was typed', async ({ page }) => {
     app.qeApiOverride.createComment = async () => { throw new Error('qe_rate_limited'); };
   });
   await post(section, '세 번째 댓글');
-  await expect(page.getByText('너무 빨라요. 잠시 뒤에 다시 해 주세요')).toBeVisible();
+  await expect(page.getByText('요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요')).toBeVisible();
   await expect(section.getByRole('textbox', { name: '댓글' })).toHaveValue('세 번째 댓글');
 });
 
@@ -170,8 +170,8 @@ test('blocked authors can be listed and unblocked from settings', async ({ page 
     expect(Math.abs(buttonBox.x - nameBox.x)).toBeLessThanOrEqual(1);
   }
   await unblock.click();
-  await expect(pageBody.getByText('차단한 작성자가 없어요')).toBeVisible();
-  await expect(pageBody.getByText('차단은 그 공지에서만, 운영진은 그 동아리에서만 적용돼요')).toHaveCount(0);
+  await expect(pageBody.getByText('차단한 작성자가 없습니다')).toBeVisible();
+  await expect(pageBody.getByText('차단은 그 공지에서만, 운영진은 그 동아리에서만 적용됩니다')).toHaveCount(0);
 });
 
 test('reopening settings waits for an in-flight unblock', async ({ page }) => {
@@ -191,9 +191,9 @@ test('reopening settings waits for an in-flight unblock', async ({ page }) => {
   await settings.getByRole('button', { name: '차단 해제' }).click();
   await page.getByRole('button', { name: '설정으로 돌아가기' }).click();
   await manageLink.click();
-  await expect(settings.getByText('불러오고 있어요')).toBeVisible();
+  await expect(settings.getByText('불러오는 중')).toBeVisible();
   await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).controller.finishUnblock());
-  await expect(settings.getByText('차단한 작성자가 없어요')).toBeVisible();
+  await expect(settings.getByText('차단한 작성자가 없습니다')).toBeVisible();
 });
 
 test('a failed edit preserves the input and can be retried', async ({ page }) => {
@@ -237,14 +237,14 @@ test('a late block list from the previous account is discarded', async ({ page }
     };
     app.openSettings('blocks');
   });
-  await expect(page.locator('platform-settings-screen').getByText('불러오고 있어요')).toBeVisible();
+  await expect(page.locator('platform-settings-screen').getByText('불러오는 중')).toBeVisible();
   await page.evaluate(() => {
     const app = (document.querySelector('notice-app') as unknown as App).controller;
     app.advanceAccountEpoch(); app.authUserId = 'account-b';
     app.qeApiOverride.listBlocks = async () => [];
     app.requestUpdate();
   });
-  await expect(page.locator('platform-settings-screen').getByText('차단한 작성자가 없어요')).toBeVisible();
+  await expect(page.locator('platform-settings-screen').getByText('차단한 작성자가 없습니다')).toBeVisible();
   await page.waitForTimeout(900);
   await expect(page.locator('platform-settings-screen').getByText('차단한 작성자 1')).toHaveCount(0);
 });
@@ -338,7 +338,7 @@ test('a detached reply appears below the unavailable-comment message and has no 
   });
   const replies = section.getByRole('list', { name: '답글' });
   await expect(replies).toContainText('남아 있는 답글');
-  await expect(replies.locator('xpath=preceding-sibling::p')).toHaveText('원래 댓글을 볼 수 없어요');
+  await expect(replies.locator('xpath=preceding-sibling::p')).toHaveText('원래 댓글을 볼 수 없습니다');
   await expect(section.getByRole('button', { name: '답글 달기' })).toHaveCount(0);
 });
 
@@ -420,10 +420,10 @@ test('a label that appeared meanwhile is announced first, and the same text goes
     };
     api.listComments = async () => ({ ...await list(), viewerRole: shown.length ? 'operator' : null });
   });
-  await post(section, '모임은 수요일이에요');
+  await post(section, '모임은 수요일입니다');
   const form = section.getByRole('form', { name: '댓글 남기기' });
-  await expect(form.getByText('운영진으로 표시돼요')).toBeVisible();
-  await expect(form.getByRole('textbox')).toHaveValue('모임은 수요일이에요');
+  await expect(form.getByText('운영진으로 표시됩니다')).toBeVisible();
+  await expect(form.getByRole('textbox')).toHaveValue('모임은 수요일입니다');
   await form.getByRole('button', { name: '등록' }).click();
   await expect(form.getByRole('textbox')).toHaveValue('');
   expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as App).controller.shownRoles)).toEqual([null, 'operator']);
@@ -441,7 +441,7 @@ test('a removed comment leaves a nameless place above other replies', async ({ p
   });
   const section = sectionOf(page);
   await expect(section.getByRole('heading', { name: '댓글 1', exact: true })).toBeVisible();
-  await expect(section.getByText('지운 댓글이에요')).toBeVisible();
+  await expect(section.getByText('지운 댓글입니다')).toBeVisible();
   await expect(section.getByRole('list', { name: '답글' })).toContainText('남의 답글');
   await expect(section.getByText(/익명 1/)).toHaveCount(0);
   await expect(section.getByRole('button', { name: '답글 달기' })).toHaveCount(0);

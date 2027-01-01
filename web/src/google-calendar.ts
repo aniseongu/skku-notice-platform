@@ -70,12 +70,12 @@ async function call(fetcher: Fetcher, token: string, path: string, init: Request
   const response = await fetcher(`${API}${path}`, {
     ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
   });
-  if (response.status === 401) throw new GoogleError('구글 연결이 만료됐어요. 다시 연결해 주세요');
-  if (response.status === 403) throw new GoogleError('구글이 이 일을 허용하지 않았어요. 캘린더 권한을 허용하고 다시 연결해 주세요');
+  if (response.status === 401) throw new GoogleError('구글 연결이 만료됐습니다. 다시 연결해 주세요');
+  if (response.status === 403) throw new GoogleError('구글이 이 일을 허용하지 않았습니다. 캘린더 권한을 허용하고 다시 연결해 주세요');
   return response;
 }
 
-const fail = (what: string, response: Response) => new GoogleError(`${what}하지 못했어요(구글 오류 ${response.status}). 잠시 뒤 다시 눌러 주세요`);
+const fail = (what: string, response: Response) => new GoogleError(`${what}하지 못했습니다(구글 오류 ${response.status}). 잠시 뒤 다시 눌러 주세요`);
 
 /** 이미 만든 캘린더가 있으면 그것을 쓰고, 없거나 지워졌으면 새로 만든다. 연결 오류를 삭제로 오인하지 않는다. */
 export async function ensureCalendar(token: string, calendarId: string | null, fetcher: Fetcher = fetch): Promise<string> {
@@ -87,7 +87,7 @@ export async function ensureCalendar(token: string, calendarId: string | null, f
   const created = await call(fetcher, token, '/calendars', { method: 'POST', body: JSON.stringify({ summary: CALENDAR_NAME, timeZone: 'Asia/Seoul' }) });
   if (!created.ok) throw fail('캘린더를 만들지', created);
   const id = ((await created.json()) as { id?: unknown }).id;
-  if (typeof id !== 'string' || !id) throw new GoogleError('캘린더를 만들었는데 확인하지 못했어요. 구글 캘린더를 확인해 주세요');
+  if (typeof id !== 'string' || !id) throw new GoogleError('캘린더를 만들었는데 확인하지 못했습니다. 구글 캘린더를 확인해 주세요');
   return id;
 }
 

@@ -44,10 +44,10 @@ export function useBoardRequestNotice(app: AppController, userId: string | null)
 
 export function BoardRequestNotice({ rows, onClose }: { rows: BoardRequestState[]; onClose: () => void }) {
   const descriptionId = useId();
-  return <OverlaySheet title="요청한 게시판이 추가됐어요" descriptionId={descriptionId} onClose={onClose}>
+  return <OverlaySheet title="요청한 게시판이 추가됐습니다" descriptionId={descriptionId} onClose={onClose}>
     <div id={descriptionId} className="mt-[4px] text-[15px] leading-[22px] text-ink-2 break-keep wrap-anywhere">
       {/* 여러 개여도 한 문장으로 읽히게 첫 이름과 개수만 쓴다. */}
-      <p>{rows.length === 1 ? `‘${rows[0].name}’ 공지를 이제 받아요` : `‘${rows[0].name}’ 외 ${rows.length - 1}개 게시판 공지를 이제 받아요`}</p>
+      <p>{rows.length === 1 ? `‘${rows[0].name}’ 공지를 이제 받습니다` : `‘${rows[0].name}’ 외 ${rows.length - 1}개 게시판 공지를 이제 받습니다`}</p>
     </div>
     <button type="button" className={`${SOLID_BUTTON} mt-[16px] w-full`} onClick={onClose}>확인</button>
   </OverlaySheet>;

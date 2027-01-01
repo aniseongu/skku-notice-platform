@@ -73,7 +73,7 @@ export async function loadSummaryTime(client: SupabaseClient, userId: string): P
 }
 
 export async function saveSummaryTime(client: SupabaseClient, userId: string, time: string): Promise<void> {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('시간 형식이 맞지 않아요.');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('시간 형식이 맞지 않습니다.');
   const { data, error } = await client.from('user_canvas_tokens').update({ summary_time: time }).eq('user_id', userId).select('user_id');
   if (error) throw error;
   if (!data?.length) throw new Error('아이캠퍼스 토큰을 먼저 저장해 주세요.');

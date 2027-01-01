@@ -53,22 +53,22 @@ export const authorName = (comment: Pick<Comment, 'role' | 'anonNo'>): string =>
 export function validateCommentBody(raw: string): string | null {
   const body = raw.replace(/\r\n?/g, '\n').trim();
   if (!body) return '댓글을 적어 주세요';
-  if (body.length > BODY_MAX) return `${BODY_MAX}자까지 쓸 수 있어요`;
+  if (body.length > BODY_MAX) return `${BODY_MAX}자까지 쓸 수 있습니다`;
   return null;
 }
 
 const MESSAGES: Record<string, string> = {
   qe_invalid_input: '입력한 내용을 다시 확인해 주세요',
-  qe_unsafe_text: '연락처나 링크처럼 쓸 수 없는 내용이 있어요',
-  qe_notice_not_found: '이 글에는 댓글을 남길 수 없어요',
-  qe_parent_unavailable: '답글을 달 수 없는 댓글이에요',
-  qe_not_found: '찾을 수 없는 댓글이에요. 새로 고쳐 주세요',
-  qe_not_available: '지금은 할 수 없는 일이에요',
-  qe_hidden_recently: '잠시 동안은 댓글을 쓸 수 없어요',
-  qe_role_ended: '운영진이 아니어서 고칠 수 없어요. 지울 수는 있어요',
-  qe_role_changed: '표시되는 이름이 바뀌었어요. 확인하고 다시 눌러 주세요',
-  qe_limit_reached: '더 이상 댓글을 쓸 수 없어요',
-  qe_rate_limited: '너무 빨라요. 잠시 뒤에 다시 해 주세요',
+  qe_unsafe_text: '연락처나 링크처럼 쓸 수 없는 내용이 있습니다',
+  qe_notice_not_found: '이 글에는 댓글을 남길 수 없습니다',
+  qe_parent_unavailable: '답글을 달 수 없는 댓글입니다',
+  qe_not_found: '찾을 수 없는 댓글입니다. 새로 고쳐 주세요',
+  qe_not_available: '지금은 할 수 없는 일입니다',
+  qe_hidden_recently: '잠시 동안은 댓글을 쓸 수 없습니다',
+  qe_role_ended: '운영진이 아니어서 고칠 수 없습니다. 지울 수는 있습니다',
+  qe_role_changed: '표시되는 이름이 바뀌었습니다. 확인하고 다시 눌러 주세요',
+  qe_limit_reached: '더 이상 댓글을 쓸 수 없습니다',
+  qe_rate_limited: '요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요',
   qe_unauthenticated: '로그인한 뒤에 다시 해 주세요',
 };
 const FALLBACK_MESSAGE = '잠시 뒤에 다시 시도해 주세요';

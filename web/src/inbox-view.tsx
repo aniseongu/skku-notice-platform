@@ -22,12 +22,12 @@ export function InboxPage({ model, overlay }: { model: InboxModel; overlay?: boo
   const hasUnread = items.some((item) => !item.read);
   return <div className={`inbox ${overlay ? 'pb-[20px]' : 'pb-[calc(var(--tabbar-h)+32px)] min-[720px]:pb-[48px]'}`}>
     {items.length === 0 ? <Empty sectionLabel="알림함"
-      title={model.pushOn ? '받은 알림이 없어요' : '알림이 꺼져 있어요'}
-      body={model.pushOn ? '새 공지 알림을 놓쳐도 여기서 다시 볼 수 있어요' : '알림을 켜면 놓친 공지를 여기서 볼 수 있어요'}
+      title={model.pushOn ? '받은 알림이 없습니다' : '알림이 꺼져 있습니다'}
+      body={model.pushOn ? '새 공지 알림을 놓쳐도 여기서 다시 볼 수 있습니다' : '알림을 켜면 놓친 공지를 여기서 볼 수 있습니다'}
       action={model.pushOn ? undefined : '알림 켜기'} onAction={model.goNotifications} /> : <section aria-label="받은 알림">
       <div className={`inbox-actions flex min-h-[48px] flex-wrap items-center justify-between gap-x-[4px] ${GUTTER}`}>
         <button type="button" className={`${TEXT_BUTTON} -ml-[8px]`} disabled={!hasUnread} onClick={model.readAll}>모두 읽음으로 표시</button>
-        <div className="-mr-[8px] ml-auto"><Confirm label="모두 지우기" question="모두 지울까요? 되돌릴 수 없어요" onConfirm={model.clear} /></div>
+        <div className="-mr-[8px] ml-auto"><Confirm label="모두 지우기" question="모두 지울까요? 되돌릴 수 없습니다" onConfirm={model.clear} /></div>
       </div>
       <div role="list">
         {items.map((item) => <div className={`inbox-row flex items-stretch border-t border-line ${item.read ? 'bg-read' : 'bg-surface'}`} role="listitem" key={item.id} data-read={item.read}>
@@ -43,6 +43,6 @@ export function InboxPage({ model, overlay }: { model: InboxModel; overlay?: boo
         </div>)}
       </div>
     </section>}
-    <p className={`${NOTE_TEXT} ${items.length ? `mt-[12px] ${GUTTER}` : 'px-[24px] text-center'}`}>이 기기에서 받은 알림을 30일 동안 보관해요</p>
+    <p className={`${NOTE_TEXT} ${items.length ? `mt-[12px] ${GUTTER}` : 'px-[24px] text-center'}`}>이 기기에서 받은 알림을 30일 동안 보관합니다</p>
   </div>;
 }

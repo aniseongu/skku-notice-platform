@@ -148,7 +148,7 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
   const hours = Math.round(span / 3600) + 1;
   const summary = values.length
     ? `${title}: ${headline === 'sum' ? `${hours}시간 합계 ${format(sum)}` : `지금 ${format(latest!)}`}, 가장 높을 때 ${format(Math.max(...values))}, 가장 낮을 때 ${format(Math.min(...values))}`
-    : `${title}: 아직 기록이 없어요`;
+    : `${title}: 아직 기록이 없습니다`;
   return <figure className="m-0 min-h-[226px] min-w-0 rounded-lg bg-surface px-[16px] pt-[14px] pb-[8px] min-[720px]:border min-[720px]:border-line">
     <figcaption className="flex flex-col gap-[2px]">
       <span className="text-[13px] leading-[18px] text-ink-2">{title}</span>
@@ -159,7 +159,7 @@ export function Chart({ title, x, y, kind, format, max, height = 150, headline =
     </figcaption>
     <div className="relative mt-[6px]" role="img" aria-label={summary}>
       <div ref={box} className="w-full" style={{ height }} />
-      {values.length === 0 ? <p className="absolute inset-0 m-0 grid place-items-center text-[13px] text-ink-2">아직 기록이 없어요</p> : null}
+      {values.length === 0 ? <p className="absolute inset-0 m-0 grid place-items-center text-[13px] text-ink-2">아직 기록이 없습니다</p> : null}
     </div>
   </figure>;
 }

@@ -47,11 +47,11 @@ test('empty state, make a team, apply, approve with contact once, then see the c
   const section = page.getByRole('region', { name: '팀원 모집' });
   const head = section.getByRole('button', { name: /^팀원 모집(\s|$)/ });
   await expect(head).toHaveAttribute('aria-expanded', 'false');          // 기본은 접힌 한 줄
-  await expect(head).toContainText('모집 중인 팀이 없어요');
+  await expect(head).toContainText('모집 중인 팀이 없습니다');
   expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await head.press('Enter');
   await expect(head).toHaveText('팀원 모집');
-  const empty = section.getByText('모집 중인 팀이 없어요', { exact: true });
+  const empty = section.getByText('모집 중인 팀이 없습니다', { exact: true });
   await expect(empty).toBeVisible();
   const create = section.getByRole('button', { name: '팀원 모집하기' });
   await expect(create).toHaveClass(/\bghost-button\b/);
@@ -69,19 +69,19 @@ test('empty state, make a team, apply, approve with contact once, then see the c
   await expect(section.getByLabel('역할')).toBeFocused();
   await expect(section.getByRole('button', { name: '모집 올리기' })).toBeDisabled();   // 역할·소개가 있어야 한다
   await section.getByLabel('역할').fill('백엔드 개발');
-  await section.getByLabel('한 줄 소개').fill('같이 만들어 봐요');
+  await section.getByLabel('한 줄 소개').fill('같이 만들어 봅니다');
   await section.getByRole('button', { name: '모집 올리기' }).click();
   await expect(section.getByRole('heading', { name: '백엔드 개발' })).toBeVisible();
   await expect(section.getByText('내 모집')).toBeVisible();
-  const recordNote = section.getByText('팀 참가는 학교 실적으로 인정되지 않아요');
+  const recordNote = section.getByText('팀 참가는 학교 실적으로 인정되지 않습니다');
   await expect(recordNote).toBeVisible();
   await expect(create).toBeVisible();
   const recordBox = (await recordNote.boundingBox())!;
   expect(recordBox.y + recordBox.height).toBeLessThan((await create.boundingBox())!.y);
   // 신청자: 탭 한 번
   await as(page, 'b');
-  await section.getByRole('button', { name: '신청할래요' }).click();
-  await expect(section.getByText('신청했어요')).toBeVisible();
+  await section.getByRole('button', { name: '신청하기' }).click();
+  await expect(section.getByText('신청했습니다')).toBeVisible();
   // 모집자: 승인 → 연락처 한 번 → 승인
   await as(page, 'a');
   await section.getByRole('button', { name: '신청자 보기' }).click();
@@ -92,7 +92,7 @@ test('empty state, make a team, apply, approve with contact once, then see the c
   await expect(section.getByText('승인함')).toBeVisible();
   // 승인된 사람만 연락처를 본다
   await as(page, 'b');
-  await expect(section.getByText('승인됐어요')).toBeVisible();
+  await expect(section.getByText('승인됐습니다')).toBeVisible();
   await expect(section.locator('a')).toHaveCount(0);                      // 누르기 전에는 연락처가 없다
   await section.getByRole('button', { name: '연락처 보기' }).click();
   const link = section.getByRole('link', { name: 'https://open.kakao.com/o/abc' });
@@ -140,7 +140,7 @@ for (const viewport of [{ width: 412, height: 900 }, { width: 1440, height: 900 
     void heights;
     const section = page.locator('section.team');
     await section.getByRole('button', { name: /^팀원 모집/ }).click();
-    await expect(section.getByText('팀을 불러오고 있어요')).toHaveCount(1);
+    await expect(section.getByText('팀을 불러오는 중')).toHaveCount(1);
     const loading = await section.boundingBox();
     const head = await section.getByRole('button', { name: /^팀원 모집/ }).boundingBox();
     await page.evaluate(() => (window as unknown as { releaseList: () => void }).releaseList());
@@ -169,7 +169,7 @@ for (const viewport of [{ width: 412, height: 900 }, { width: 1440, height: 900 
     await expect(section.getByText('불러오는 중')).toHaveCount(0);   // 닫힌 줄에는 '불러오는 중' 글을 쓰지 않는다
     const loading = await section.boundingBox();
     await page.evaluate(() => (window as unknown as { releaseList: () => void }).releaseList());
-    await expect(section).toContainText('모집 중인 팀이 없어요');
+    await expect(section).toContainText('모집 중인 팀이 없습니다');
     const ready = await section.boundingBox();
     expect(Math.abs(ready!.height - loading!.height)).toBeLessThanOrEqual(1);
   });

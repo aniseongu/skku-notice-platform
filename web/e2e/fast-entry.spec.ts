@@ -12,8 +12,8 @@ test('an unlisted, unsubscribed notice uses the full detail, can be saved, and k
   await page.goto(deepLink());
   await expect(page.getByRole('heading', { name: sharedTitle })).toBeVisible();
   await expect(page.getByText(sharedBody)).toBeVisible();
-  await expect(page.getByText('이번에 만든 요약이에요.')).toBeVisible();
-  await expect(page.getByText('판정 이유예요.')).toBeVisible();
+  await expect(page.getByText('이번에 만든 요약입니다.')).toBeVisible();
+  await expect(page.getByText('판정 이유입니다.')).toBeVisible();
   await page.getByRole('button', { name: '저장하기' }).click();
   await page.getByRole('radio', { name: '준비 중' }).click();
   await expect(page.getByRole('radio', { name: '준비 중' })).toBeChecked();
@@ -84,7 +84,7 @@ test('a failed summary read cannot trigger generation even with an active AI key
     const app = document.querySelector('notice-app') as unknown as { hasUsableAiKey(): boolean };
     return app.hasUsableAiKey();
   })).toBe(true);
-  await expect(page.getByText('이번에 만든 요약이에요.')).toHaveCount(0);
+  await expect(page.getByText('이번에 만든 요약입니다.')).toHaveCount(0);
   expect(fixture.requests.filter((request) => request.args?.action === 'summarize')).toHaveLength(0);
 });
 
@@ -104,7 +104,7 @@ test('an English deep link reads the translated body while translated titles are
   const fixture = await fastEntryFixture(page, { english: true, translationTitlesGate: titles.gate });
   try {
     await page.goto(deepLink());
-    await expect(page.getByText('저장된 번역 본문이에요.')).toBeVisible();
+    await expect(page.getByText('저장된 번역 본문입니다.')).toBeVisible();
     expect(fixture.requests.some((request) => request.endpoint === 'user_notice_translations' && request.id === sharedId)).toBe(true);
   } finally { titles.release(); }
 });
@@ -148,7 +148,7 @@ for (const delayed of [false, true]) {
       const row = page.locator('notice-rows-screen .row').filter({ hasText: '목록 첫 번째 공지' });
       const line = page.locator('.updated:not(.waiting)').first();
       await page.waitForFunction(() => document.querySelector('notice-app')?.controller?.cacheReady);
-      await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+      await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
       await expect(row).toHaveCount(0);
       await expect(line).toHaveCount(0);
       feed.release();
@@ -182,7 +182,7 @@ test('a late list snapshot fills pending fields without replacing the live feed 
   try {
     await page.goto('/');
     const row = page.locator('notice-rows-screen .row').filter({ hasText: '목록 첫 번째 공지' });
-    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
     snapshot.release();
     await expect(row).toHaveCount(0);
     deadlines.release();
@@ -199,9 +199,9 @@ test('a late list snapshot fills pending fields without replacing the live feed 
 test('saved graduation results and progress stay visible while their refresh is pending', async ({ page }) => {
   const fixture = await fastEntryFixture(page, { graduation: true });
   const id = 'external-intern/777';
-  fixture.opportunities.set(id, { notice_id: id, title: '외부 인턴 공고', status: 'applied', note: '지원서를 보냈어요.' });
+  fixture.opportunities.set(id, { notice_id: id, title: '외부 인턴 공고', status: 'applied', note: '지원서를 보냈습니다.' });
   const progress = page.getByRole('radio', { name: '지원함' });
-  const reason = page.getByText(/인턴십 요건 근거예요/);
+  const reason = page.getByText(/인턴십 요건 근거입니다/);
   await page.goto(deepLink(id));
   await expect(progress).toBeChecked();
   await expect(reason).toBeVisible();
@@ -236,7 +236,7 @@ test('subscription changes survive a reload before the server returns subscripti
   });
   try {
     await page.reload();
-    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
     await expect(added).toHaveCount(0);
   } finally { held.release(); }
   await expect(added).toBeVisible();
@@ -275,5 +275,5 @@ test('software majors see the department-board rule in the internship criteria',
   await page.goto(deepLink('external-intern/777'));
   const criteria = page.getByRole('button', { name: '판정 근거 보기' });
   await criteria.click();
-  await expect(page.getByText('소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봐요.', { exact: false })).toBeVisible();
+  await expect(page.getByText('소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봅니다.', { exact: false })).toBeVisible();
 });

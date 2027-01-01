@@ -28,7 +28,7 @@ test('원문 주소는 인스타그램 게시물과 네이버 블로그·티스�
 });
 
 const future = (days) => new Date(Date.now() + days * 86_400_000 + 9 * 3600_000).toISOString().slice(0, 10);
-const form = (patch = {}) => ({ ...EMPTY_CLUB_FORM, name: '시험동아리', deadline: future(7), body: '함께해요', ...patch });
+const form = (patch = {}) => ({ ...EMPTY_CLUB_FORM, name: '시험동아리', deadline: future(7), body: '함께합니다', ...patch });
 
 test('올리기 입력 검사는 서버 허용 목록과 같은 기준으로 거절한다', () => {
   assert.deepEqual(validateClubForm(form()), {});

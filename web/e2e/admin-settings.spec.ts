@@ -19,17 +19,17 @@ interface Pages { total: number; offsets: number[]; failOffset?: number; delay?:
 interface PendingRow { ref: string; notice_id: string | null; version: number; club_name: string; category: string; official: boolean; flagged: boolean; updated_at: string; next: Record<string, unknown>; prev: Record<string, unknown> | null; photos?: number; hidden?: boolean }
 const post = (n: number, title: string, more: Partial<PendingRow> = {}, next: Record<string, unknown> = {}): PendingRow => ({
   ref: `review/${n}`, notice_id: null, version: 1, club_name: `가상 동아리 ${n}`, category: '중앙동아리', official: false, flagged: false, updated_at: ago(n * 60_000), prev: null, ...more,
-  next: { title, body: '함께할 부원을 찾아요.', deadline: null, always_open: true, apply_url: null, instagram_url: null, ...next },
+  next: { title, body: '함께할 부원을 찾습니다.', deadline: null, always_open: true, apply_url: null, instagram_url: null, ...next },
 });
 const PHOTO = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#4a8c6f"/><circle cx="300" cy="300" r="160" fill="#f2d27a"/></svg>';
-const LONG_BODY = Array.from({ length: 8 }, (_, i) => `${i + 1}. 매주 수요일 저녁에 모여 로봇을 만들어요. 처음이어도 선배가 옆에서 알려 줘요. 문의는 가상 연락처 010-0000-0000으로 해 주세요.`).join('\n');
+const LONG_BODY = Array.from({ length: 8 }, (_, i) => `${i + 1}. 매주 수요일 저녁에 모여 로봇을 만듭니다. 처음이어도 선배가 옆에서 알려 줍니다. 문의는 가상 연락처 010-0000-0000으로 해 주세요.`).join('\n');
 const LONG_NAME = '아주긴이름을가진가상의융합창업로봇인공지능연구학술동아리와친구들';
 function dummyQueue(): PendingRow[] {
-  const before = { title: '독서 부원 모집', body: '책을 읽어요.', deadline: '2027-03-02T14:59:00Z', always_open: false, apply_url: null, instagram_url: null };
+  const before = { title: '독서 부원 모집', body: '책을 읽습니다.', deadline: '2027-03-02T14:59:00Z', always_open: false, apply_url: null, instagram_url: null };
   return [
     post(1, '로봇 동아리 부원 모집', { photos: 3 }, { body: LONG_BODY, apply_url: 'https://forms.gle/example', instagram_url: 'https://www.instagram.com/p/Cexample/' }),
     post(2, '산책 모임'),
-    post(3, '독서 부원 추가 모집', { notice_id: 'club-campus/3', version: 4, category: '학회', prev: before, photos: 1 }, { title: '독서 부원 추가 모집', body: '책을 읽고 이야기해요.\n신입도 좋아요.', deadline: '2027-03-09T14:59:00Z', always_open: false }),
+    post(3, '독서 부원 추가 모집', { notice_id: 'club-campus/3', version: 4, category: '학회', prev: before, photos: 1 }, { title: '독서 부원 추가 모집', body: '책을 읽고 이야기합니다.\n신입도 좋습니다.', deadline: '2027-03-09T14:59:00Z', always_open: false }),
     post(4, '말씀 읽기 모임', { flagged: true, category: '연합 동아리' }),
     post(5, '밴드 새 공연 팀', { official: true }),
     post(6, `${LONG_NAME} 2027년 1학기 신입 부원 및 운영진 통합 모집 안내`, { club_name: LONG_NAME }),
@@ -60,12 +60,12 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     { notice_id: 'club-flagged/4', title: '숨긴 글', club_name: null, official: false, origin: 'share', report_count: 3, needs_review: false, hidden: true, restorable: true },
   ];
   const clubPending = [
-    { id: 11, club_id: 1, club_name: '코딩 동아리', new_club_name: null, user_id: 'u1', email: 'chair@example.com', message: '이번 학기 회장이에요', status: 'pending' },
-    { id: 12, club_id: null, club_name: null, new_club_name: '새 동아리', user_id: 'u2', email: 'new@example.com', message: '새로 만들었어요', status: 'pending' },
+    { id: 11, club_id: 1, club_name: '코딩 동아리', new_club_name: null, user_id: 'u1', email: 'chair@example.com', message: '이번 학기 회장입니다', status: 'pending' },
+    { id: 12, club_id: null, club_name: null, new_club_name: '새 동아리', user_id: 'u2', email: 'new@example.com', message: '새로 만들었습니다', status: 'pending' },
   ];
   const FEEDBACK = [
-    { id: 'f1', kind: 'bug', body: '알림이 두 번 와요', reply_email: null, created_at: ago(3600_000), user_email: 'a@example.com' },
-    { id: 'f2', kind: 'idea', body: '다크 모드에서 글자가 흐려요', reply_email: 'b@example.com', created_at: ago(7200_000), user_email: 'b@example.com' },
+    { id: 'f1', kind: 'bug', body: '알림이 두 번 옵니다', reply_email: null, created_at: ago(3600_000), user_email: 'a@example.com' },
+    { id: 'f2', kind: 'idea', body: '다크 모드에서 글자가 흐립니다', reply_email: 'b@example.com', created_at: ago(7200_000), user_email: 'b@example.com' },
   ];
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
@@ -106,7 +106,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
       if (options.errors === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
       return json([
         { kind: 'error', message: "TypeError: Cannot read properties of undefined (reading 'x')", stack: "TypeError: boom\n    at render (app.js:1:1)\n    at run (app.js:2:2)", route: 'settings:notifications', version: 'abc1234', ua_family: 'Samsung 모바일', count: 12, first_seen: ago(5 * 3600_000), last_seen: ago(600_000) },
-        { kind: 'handled', message: 'refreshPush: Error: timeout ' + '아주 긴 메시지가 한 줄을 넘어가도 잘려서 한 줄만 보여야 해요 '.repeat(4), stack: null, route: 'home', version: 'abc1234', ua_family: 'Chrome', count: 3, first_seen: ago(2 * 86400_000), last_seen: ago(3600_000) },
+        { kind: 'handled', message: 'refreshPush: Error: timeout ' + '아주 긴 메시지가 한 줄을 넘어가도 잘려서 한 줄만 보여야 합니다 '.repeat(4), stack: null, route: 'home', version: 'abc1234', ua_family: 'Chrome', count: 3, first_seen: ago(2 * 86400_000), last_seen: ago(3600_000) },
       ]);
     }
     if (rpc === 'admin_ops_more' && options.more === 'missing') return json({ code: 'PGRST202', message: 'function not found' }, 404);
@@ -119,7 +119,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
       return json(body.p_resolved ? at : null);
     }
     if (rpc === 'my_feedback' && options.mine) return json([
-      { id: 'm1', kind: 'question', body: '푸시가 안 와요. ' + '아주 긴 문의 내용이 두 줄을 넘어가면 말줄임표로 잘려야 해요. '.repeat(8), created_at: '2026-12-05T01:00:00Z', resolved_at: '2026-12-06T01:00:00Z' },
+      { id: 'm1', kind: 'question', body: '푸시가 안 옵니다. ' + '아주 긴 문의 내용이 두 줄을 넘어가면 말줄임표로 잘려야 합니다. '.repeat(8), created_at: '2026-12-05T01:00:00Z', resolved_at: '2026-12-06T01:00:00Z' },
       { id: 'm2', kind: 'idea', body: '저장 목록 정렬을 바꿔 주세요', created_at: '2026-12-04T01:00:00Z', resolved_at: null },
     ]);
     if (rpc === 'admin_overview') return json({ ...(options.feedback ? { feedback_open: FEEDBACK.length - resolved.size } : {}), users_total: 42, users_new_7d: 3, active_1d: 5, active_7d: 12, active_30d: 20, onboarded: 30, push_users: 9, push_devices: 11, ai_key_users: 4, reported_posts: options.crowded || options.todo ? 2 : 0, board_requests_open: options.crowded ? 1 : 0, feedback_7d: options.crowded ? 3 : 0 });
@@ -156,7 +156,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     if (rpc === 'admin_list_users') return json([{ user_id: 'u1', email: 'a@example.com', name: '김성대', created_at: '2026-01-01T00:00:00Z', last_sign_in_at: null, last_active_at: null, onboarded: true, department: '소프트웨어학과', subscriptions: 2, devices: 1, saved: 3, ai_providers: ['gemini', 'groq'], ai_key_error: true, total: 1 }]);
     if (rpc === 'admin_list_operator_requests' && options.clubReq) return json(clubPending.map((row) => ({ ...row, created_at: ago(3600_000) })));
     if (rpc === 'admin_list_new_club_posts') return json(options.newClubs ? [
-      { notice_id: 'club-campus/8', title: '로봇 부원 모집', club_name: '로봇동아리', category: '중앙동아리', body: '같이 만들어요', flagged: false, hidden: false, official: false, created_at: ago(600_000) },
+      { notice_id: 'club-campus/8', title: '로봇 부원 모집', club_name: '로봇동아리', category: '중앙동아리', body: '같이 만듭니다', flagged: false, hidden: false, official: false, created_at: ago(600_000) },
       { notice_id: 'club-flagged/9', title: '성경읽기 모임', club_name: '성경읽기', category: '연합 동아리', body: '성경 공부', flagged: true, hidden: true, restorable: true, official: false, created_at: ago(1200_000) },
     ] : []);
     if (options.queue) {
@@ -169,7 +169,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
         const fail = queue.fail; queue.fail = undefined;
         if (fail === 'offline') return route.abort('internetdisconnected');
         if (fail === 'changed') {
-          queue.rows = queue.rows.map((row) => row.ref === body.p_ref ? { ...row, version: row.version + 1, next: { ...row.next, body: '올린 사람이 방금 고친 글이에요.' } } : row);
+          queue.rows = queue.rows.map((row) => row.ref === body.p_ref ? { ...row, version: row.version + 1, next: { ...row.next, body: '올린 사람이 방금 고친 글입니다.' } } : row);
           return json({ code: 'P0001', message: 'club_changed' }, 400);
         }
         queue.rows = queue.rows.filter((row) => row.ref !== body.p_ref);
@@ -187,7 +187,7 @@ async function mock(page: Page, admin: boolean, delay = 0, options: MockOptions 
     }
     if (rpc === 'admin_list_club_pending' && options.pendingClubs) {
       const done = new Set((options.clubCalls ?? []).filter(([name]) => name === 'approve' || name === 'reject').map(([, b]) => (b as { p_ref: string }).p_ref));
-      const next = { title: '로봇 부원 모집', body: '같이 만들어요', deadline: null, always_open: true, apply_url: null, instagram_url: null };
+      const next = { title: '로봇 부원 모집', body: '같이 만듭니다', deadline: null, always_open: true, apply_url: null, instagram_url: null };
       return json([
         { ref: 'review/11', notice_id: null, version: 1, club_name: '로봇동아리', category: '중앙동아리', official: false, flagged: false, updated_at: ago(600_000), next, prev: null },
         { ref: 'review/12', notice_id: 'club-campus/3', version: 4, club_name: '독서모임', category: '학회', official: false, flagged: false, updated_at: ago(900_000), next: { ...next, title: '독서 부원 모집', body: '바뀐 글' }, prev: { ...next, title: '독서 부원 모집', body: '앞 글' } },
@@ -244,7 +244,7 @@ async function settled(page: Page) { await expect(page.getByRole('heading', { na
 // 그래프는 접혀 있어서 보려면 한 번 펼친다.
 const openCharts = async (_page: Page) => { /* 그래프는 처음부터 보인다 */ };
 /* 정상 구역(워커·알림·늦은 게시판·실패 게시판)은 접힌 한 줄 카드 안에 있다. 있으면 펼친다. */
-const unfold = async (page: Page) => { const fold = page.getByRole('button', { name: /이상 없어요 · / }); await expect(fold).toBeVisible(); if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click(); };
+const unfold = async (page: Page) => { const fold = page.getByRole('button', { name: /이상 없음 · / }); await expect(fold).toBeVisible(); if ((await fold.getAttribute('aria-expanded')) === 'false') await fold.click(); };
 const row = (page: Page) => page.getByRole('link', { name: /^관리자/ });
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -340,9 +340,9 @@ test('admin console: entering and switching tabs does not move the screen (layou
   await expect(page.getByText('김성대')).toBeVisible();
   await page.waitForTimeout(600);
   await page.getByRole('radio', { name: '신고' }).click();
-  await expect(page.getByText('신고된 글이 없어요')).toBeVisible();
+  await expect(page.getByText('신고된 글이 없습니다')).toBeVisible();
   await page.getByRole('radio', { name: '요청·문의' }).click();
-  await expect(page.getByText('받은 문의가 없어요')).toBeVisible();
+  await expect(page.getByText('받은 문의가 없습니다')).toBeVisible();
   await page.waitForTimeout(600);
   const tabs = await readShift(page);
   console.log(`[${test.info().project.name}] CLS entry=${entry.toFixed(4)} tabs=${tabs.toFixed(4)}`);
@@ -378,7 +378,7 @@ test('admin entry waits for search terms and errors without moving visible secti
     else await page.reload();
     await requested;
     const server = page.locator('#admin-sec-server');
-    const waiting = page.getByText('불러오고 있어요', { exact: true });
+    const waiting = page.getByText('불러오는 중', { exact: true });
     try {
       await expect(server).not.toBeVisible({ timeout: 750 });
       await expect(waiting).toBeVisible();
@@ -459,7 +459,7 @@ test('admin console: cached numbers wait for live checks, and another account ne
   // 캐시가 있어도 오류와 검색어를 받기 전에는 이전 배치를 잠깐 보여 주지 않는다.
   await page.reload();
   await expect(page.getByRole('dialog', { name: '불러오는 중' })).toBeVisible({ timeout: 15000 });
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
   await expect(page.getByRole('radio', { name: '운영' })).toHaveCount(0);
   await expect(page.getByText('전체 가입')).not.toBeVisible();
   await expect(page.getByText('전체 가입')).toBeVisible({ timeout: 10000 });
@@ -557,7 +557,7 @@ test('admin console: a permission-denied answer from the server closes the scree
 test('admin console: status strip says everything is fine, and the old "확인할 일" section is gone', async ({ page }) => {
   await open(page, 'admin-strip-ok', true);
   await row(page).click();
-  await expect(page.getByText('모두 정상이에요')).toBeVisible();
+  await expect(page.getByText('모두 정상')).toBeVisible();
   await expect(page.getByRole('region', { name: '확인할 일' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '화면 전체 새로고침' })).toBeVisible();
   // 서버 구역 제목 줄에 기록 시각과 켜진 지, 정상이면 서버 → 처리 대기 → 저장 공간 → 워커 → 사용자 → 그래프(숫자 현황이 먼저, 한 줄 요약이 뒤)
@@ -567,7 +567,7 @@ test('admin console: status strip says everything is fine, and the old "확인�
   expect(order.indexOf('서버')).toBeLessThan(order.indexOf('처리 대기'));
   // 정상 구역(워커·알림·늦은 게시판·실패 게시판)은 접힌 한 줄 카드 하나로 합쳐져 있고, 펼치면 구역들이 나온다.
   expect(order).not.toContain('워커');
-  const fold = page.getByRole('button', { name: /이상 없어요 · 오류 0, 워커 \d+, 알림 0/ });
+  const fold = page.getByRole('button', { name: /이상 없음 · 오류 0, 워커 \d+, 알림 0/ });
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
   await fold.click();
   await expect(page.getByRole('region', { name: '워커', exact: true })).toBeVisible();
@@ -650,7 +650,7 @@ test('admin console: without admin_ops_more the rest is normal and only that par
   await open(page, 'admin-no-more', true, '/?api=sample/api/v1&view=settings', 0, { more: 'missing' });
   await row(page).click();
   await expect(page.getByText('전체 가입')).toBeVisible();
-  await expect(page.getByText('모두 정상이에요')).toBeVisible();
+  await expect(page.getByText('모두 정상')).toBeVisible();
   await expect(page.getByRole('region', { name: '저장 공간·AI 한도' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: /수집에 실패한 게시판/ })).toHaveCount(0);
   await unfold(page);
@@ -729,7 +729,7 @@ test('admin console: marking a feedback as handled moves it down, lowers the tab
   const tab = page.getByRole('radio', { name: /요청·문의/ });
   await expect(tab).toHaveAccessibleName(/, 대기 2건$/);
   await tab.click();
-  const first = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
+  const first = page.getByText('알림이 두 번 옵니다').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
   await first.getByRole('button', { name: '반영함', exact: true }).click();
   await expect(page.getByText('반영함 1건')).toBeVisible();
   await expect(first.getByText(/^반영함 · \d+월 \d+일$/)).toBeVisible();
@@ -744,9 +744,9 @@ test('admin console: a failed save restores the feedback row and shows a short e
   await open(page, 'admin-feedback-fail', true, '/?api=sample/api/v1&view=settings', 0, { feedback: 'fail' });
   await row(page).click();
   await page.getByRole('radio', { name: /요청·문의/ }).click();
-  const item = page.getByText('알림이 두 번 와요').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
+  const item = page.getByText('알림이 두 번 옵니다').locator('xpath=ancestor::div[contains(concat(" ",normalize-space(@class)," ")," setting ")][1]');
   await item.getByRole('button', { name: '반영함', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: '바꾸지 못했어요' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '바꾸지 못했습니다' })).toBeVisible();
   await expect(item.getByRole('button', { name: '반영함', exact: true })).toBeVisible();
   await expect(page.getByText(/^반영함 \d+건$/)).toHaveCount(0);
 });
@@ -756,15 +756,15 @@ test('settings feedback: my past feedback shows kind, two-line body, date and st
   await page.getByRole('link', { name: /^문의하기/ }).click();
   const section = page.getByRole('region', { name: '내가 남긴 문의' });
   await expect(section).toBeVisible();
-  await expect(section).toContainText('반영했어요 · 12월 6일');
-  await expect(section).toContainText('확인하고 있어요');
+  await expect(section).toContainText('반영했습니다 · 12월 6일');
+  await expect(section).toContainText('확인 중');
   await expect(section).toContainText('문의 · 12월 5일');
-  const body = section.getByText(/^푸시가 안 와요/);
+  const body = section.getByText(/^푸시가 안 옵니다/);
   expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);      // 두 줄로 잘린다
   await noOverflow(page);
-  await page.getByRole('textbox', { name: '내용' }).fill('새 문의예요');
+  await page.getByRole('textbox', { name: '내용' }).fill('새 문의입니다');
   await page.getByRole('button', { name: '보내기' }).click();
-  await expect(page.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
+  await expect(page.getByText('보냈습니다. 감사합니다')).toBeVisible();
 });
 
 test('settings feedback: my_feedback is requested once per open and once per send, not on every shell re-render', async ({ page }) => {
@@ -779,9 +779,9 @@ test('settings feedback: my_feedback is requested once per open and once per sen
   await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')); });
   await page.waitForTimeout(1500);
   expect(calls).toBe(opened);
-  await page.getByRole('textbox', { name: '내용' }).fill('새 문의예요');
+  await page.getByRole('textbox', { name: '내용' }).fill('새 문의입니다');
   await page.getByRole('button', { name: '보내기' }).click();
-  await expect(page.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
+  await expect(page.getByText('보냈습니다. 감사합니다')).toBeVisible();
   await expect.poll(() => calls).toBe(opened + 1);
 });
 
@@ -797,9 +797,9 @@ test('admin console: when only the status call fails, real failures from the rec
   await row(page).click();
   await expect(page.getByRole('button', { name: /^확인 필요 \d+건/ })).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('button', { name: /^확인 필요 \d+건 · .*워커 \d+/ })).toBeVisible();
-  await expect(page.getByText('모두 정상이에요')).toHaveCount(0);
+  await expect(page.getByText('모두 정상')).toHaveCount(0);
   const workers = page.getByRole('region', { name: '워커', exact: true });
-  await expect(workers).toContainText('불러오지 못했어요');
+  await expect(workers).toContainText('불러오지 못했습니다');
   await expect(workers).toContainText('최근 실행 실패');
   await expect(page.getByText(/서버·워커 상태을 불러오지 못해서|서버·워커 상태를 불러오지 못해서/)).toBeVisible();
 });
@@ -807,8 +807,8 @@ test('admin console: when only the status call fails, real failures from the rec
 test('admin console: nothing loaded is never shown as "all normal"', async ({ page }) => {
   await open(page, 'admin-status-gap', true, '/?api=sample/api/v1&view=settings', 0, { statusFail: true, more: 'missing' });
   await row(page).click();
-  await expect(page.getByText(/을 불러오지 못해서 확인하지 못했어요|를 불러오지 못해서 확인하지 못했어요/).first()).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText('모두 정상이에요')).toHaveCount(0);
+  await expect(page.getByText(/을 불러오지 못해서 확인하지 못했습니다|를 불러오지 못해서 확인하지 못했습니다/).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('모두 정상')).toHaveCount(0);
 });
 
 test('admin console: first load, manual refresh and the 1-minute refresh all go status, overview, more, charts one at a time', async ({ page }) => {
@@ -876,7 +876,7 @@ test('admin users: dormant and sanction badges, filters send p_filter and reset 
   await expect(page.getByText('이휴면')).toHaveCount(0);
   expect(users.calls.at(-1)).toMatchObject({ filter: 'sanctioned' });
   await page.getByRole('searchbox').fill('없는사람');
-  await expect(page.getByText('찾는 사용자가 없어요')).toBeVisible();
+  await expect(page.getByText('찾는 사용자가 없습니다')).toBeVisible();
   await page.getByRole('searchbox').fill('');
   await page.getByRole('radio', { name: '전체', exact: true }).click();
   await expect(page.getByText('김성대')).toBeVisible();
@@ -889,7 +889,7 @@ test('admin users: empty filter result shows a one-line notice', async ({ page }
   await openUsers(page, users);
   await page.getByRole('radio', { name: '휴면', exact: true }).click();
   await page.getByRole('searchbox').fill('성대');       // 휴면 사용자 중 이름에 '성대'가 있는 사람은 없다
-  await expect(page.getByText('찾는 사용자가 없어요')).toBeVisible();
+  await expect(page.getByText('찾는 사용자가 없습니다')).toBeVisible();
   await page.getByRole('searchbox').fill('');
   await expect(page.getByText('이휴면')).toBeVisible();
 });
@@ -981,7 +981,7 @@ async function recordOps(page: Page, user: string, options: MockOptions, delay =
     (window as unknown as { __ops: string[] }).__ops = frames;
     const kinds = (): string => {
       const text = document.body?.innerText ?? '';
-      const strip = /확인 필요 \d+건/.test(text) ? 'warn' : /못해서 확인하지 못했어요/.test(text) ? 'gap' : /모두 정상이에요/.test(text) ? 'ok' : 'load';
+      const strip = /확인 필요 \d+건/.test(text) ? 'warn' : /못해서 확인하지 못했습니다/.test(text) ? 'gap' : /모두 정상/.test(text) ? 'ok' : 'load';
       const failed = [...document.querySelectorAll('[role="alert"]')].filter((el) => /불러오지 못/.test(el.textContent ?? '') && el.getClientRects().length > 0).length;
       const flags = [...document.querySelectorAll('h2')].filter((el) => /확인 필요/.test(el.textContent ?? '')).length;
       return `strip:${strip} failed:${failed} flags:${flags}`;
@@ -989,7 +989,7 @@ async function recordOps(page: Page, user: string, options: MockOptions, delay =
     setInterval(() => { if (location.search.includes('section=admin')) frames.push(kinds()); }, 25);
   });
   await page.goto('/?api=sample/api/v1&view=settings&section=admin');
-  await expect(page.getByText(/모두 정상이에요|확인 필요 \d+건|불러오지 못/).first()).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/모두 정상|확인 필요 \d+건|불러오지 못/).first()).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(600);
   const frames = await page.evaluate(() => (window as unknown as { __ops: string[] }).__ops);
   const seq: string[] = [];
@@ -1095,17 +1095,17 @@ test('admin errors: with recent errors the section comes first, strip counts it,
 test('admin errors: no errors folds into the normal group with the empty message', async ({ page }) => {
   await open(page, 'admin-err-none', true, '/?api=sample/api/v1&view=settings', 0, { errors: undefined });
   await row(page).click();
-  await expect(page.getByText('모두 정상이에요')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('모두 정상')).toBeVisible({ timeout: 15000 });
   await expect(errorsRegion(page)).toHaveCount(0);
   await unfold(page);
-  await expect(errorsRegion(page)).toContainText('최근 3일 오류가 없어요');
+  await expect(errorsRegion(page)).toContainText('최근 3일 오류가 없습니다');
 });
 
 test('admin errors: a failure retries once silently and never flashes the failure message', async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __bad: number };
     w.__bad = 0;
-    new MutationObserver(() => { if (document.body?.textContent?.includes('불러오지 못했어요')) w.__bad += 1; }).observe(document, { subtree: true, childList: true, characterData: true });
+    new MutationObserver(() => { if (document.body?.textContent?.includes('불러오지 못했습니다')) w.__bad += 1; }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const errorCalls = { n: 0 };
   await open(page, 'admin-err-once', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'failOnce', errorCalls });
@@ -1126,7 +1126,7 @@ test('admin errors: a persistent failure shows retry inside the section only', a
 test('admin errors: a missing function hides the section and the rest stays normal', async ({ page }) => {
   await open(page, 'admin-err-missing', true, '/?api=sample/api/v1&view=settings', 0, { errors: 'missing' });
   await row(page).click();
-  await expect(page.getByText('모두 정상이에요')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('모두 정상')).toBeVisible({ timeout: 20000 });
   await expect(errorsRegion(page)).toHaveCount(0);
 });
 
@@ -1197,7 +1197,7 @@ test('applying the update on settings > admin reopens the same admin screen with
       const h1 = Array.from(document.querySelectorAll('h1')).map((el) => (el.textContent ?? '').trim()).join('|');
       const home = text.includes('내 설정');
       const blank = h1.includes('관리자') && !document.querySelector('[role=radio],[aria-busy=true]');
-      const err = text.includes('확인하지 못했어요');
+      const err = text.includes('확인하지 못했습니다');
       w.__frames.push(`${location.search}#${h1}#${home ? 'home' : blank ? 'blank' : err ? 'error' : ''}`);
       setTimeout(tick, 25);
     };
@@ -1259,7 +1259,7 @@ test('admin console: operator requests - approve existing, approve new with a cl
   await section.getByRole('button', { name: /^연결할 동아리:/ }).click();
   await section.getByRole('button', { name: '독서 학회 (학회)' }).click();
   await section.getByRole('button', { name: '승인하기' }).click();
-  await expect(section).toContainText('대기 중인 신청이 없어요');
+  await expect(section).toContainText('대기 중인 신청이 없습니다');
   expect(clubCalls.map(([name, body]) => [name, (body as Record<string, unknown>).p_id, (body as Record<string, unknown>).p_approve, (body as Record<string, unknown>).p_club_id])).toEqual([['decide', 11, true, null], ['decide', 12, true, 2]]);
 });
 
@@ -1270,10 +1270,10 @@ test('admin console: rejecting an operator request sends the reason, and quick r
   await page.getByRole('radio', { name: /요청·문의/ }).click();
   const section = page.getByRole('region', { name: '동아리 운영진 신청' });
   await section.getByRole('button', { name: '거절' }).first().click();
-  await section.getByLabel('거절 이유 (선택)').fill('확인이 안 돼요');
+  await section.getByLabel('거절 이유 (선택)').fill('확인이 안 됩니다');
   await section.getByRole('button', { name: '거절하기' }).click();
   await expect(section.getByText('chair@example.com')).toHaveCount(0);
-  expect((clubCalls[0][1] as Record<string, unknown>)).toMatchObject({ p_id: 11, p_approve: false, p_reason: '확인이 안 돼요' });
+  expect((clubCalls[0][1] as Record<string, unknown>)).toMatchObject({ p_id: 11, p_approve: false, p_reason: '확인이 안 됩니다' });
   const quick = page.getByRole('region', { name: '동아리 빠른 등록' });
   await quick.getByRole('button', { name: '올리기' }).click();
   await expect(quick.getByRole('alert')).toContainText('동아리를 골라');
@@ -1285,7 +1285,7 @@ test('admin console: rejecting an operator request sends the reason, and quick r
   await quick.getByLabel('인스타그램 게시물 주소').fill('https://www.instagram.com/p/Cabc123/');
   await quick.getByRole('switch', { name: '상시 모집' }).click();
   await quick.getByRole('button', { name: '올리기' }).click();
-  await expect(quick.getByRole('status')).toContainText('제보로 올렸어요');
+  await expect(quick.getByRole('status')).toContainText('제보로 올렸습니다');
   expect(clubCalls[1][1]).toMatchObject({ p_club_name: '코딩 동아리', p_category: 'central', p_always_open: true, p_deadline: null, p_instagram_url: 'https://www.instagram.com/p/Cabc123/' });
 });
 
@@ -1321,7 +1321,7 @@ test('admin console: reported club posts - problem first, dismiss/close/hide eac
   await expect(section.getByText('숨긴 글')).toBeVisible();
   await section.getByRole('button', { name: '다시 보이기 · 외부 연합 동아리' }).click();
   await section.getByRole('button', { name: '다시 보이기 · 외부 연합 동아리' }).last().click();
-  await expect(section).toContainText('신고된 동아리 공고가 없어요');
+  await expect(section).toContainText('신고된 동아리 공고가 없습니다');
   expect(clubCalls.map(([, b]) => [(b as Record<string, string>).p_notice_id, (b as Record<string, string>).p_action ?? (b as Record<string, string>).p_source_id])).toEqual([['club-campus/2', 'dismiss'], ['club-campus/3', 'close'], ['club-campus/1', 'hide']].concat([['club-flagged/4', 'club-federation']] as never));
 });
 
@@ -1335,11 +1335,11 @@ test('admin console: reported post photos - shows swapped ones, tells failure fr
   await expect(page.getByRole('img', { name: '올린 사진 1' })).toBeAttached();
   await expect(page.getByText('올린 뒤 바뀜')).toBeVisible();
   await item('조용한 글').getByRole('button', { name: '사진 보기' }).click();
-  await expect(page.getByText('올린 사진이 없어요')).toHaveCount(1);
+  await expect(page.getByText('올린 사진이 없습니다')).toHaveCount(1);
   await item('세 번째 글').getByRole('button', { name: '사진 보기' }).click();
-  await expect(page.getByText('사진을 불러오지 못했어요')).toBeVisible();
+  await expect(page.getByText('사진을 불러오지 못했습니다')).toBeVisible();
   await page.getByRole('button', { name: '다시 시도' }).click();
-  await expect(page.getByText('올린 사진이 없어요')).toHaveCount(2);
+  await expect(page.getByText('올린 사진이 없습니다')).toHaveCount(2);
 });
 
 test('admin console: the push link opens new club posts, flagged ones readable, hide and restore ask first', async ({ page }) => {
@@ -1374,11 +1374,11 @@ test('admin console: a waiting club post is approved in one confirm, an edit sho
   await expect(section.getByText('전: 앞 글')).toBeVisible();
   await edited.getByRole('button', { name: '돌려보내기' }).click();   // 이유 고르기를 펼친다
   await expect(edited.getByRole('button', { name: '돌려보내기' })).toBeDisabled();
-  await expect(edited.getByText('이유를 고르면 돌려보낼 수 있어요')).toBeVisible();
-  await edited.getByRole('radio', { name: '광고·홍보성 글이에요' }).click();
+  await expect(edited.getByText('이유를 고르면 돌려보낼 수 있습니다')).toBeVisible();
+  await edited.getByRole('radio', { name: '광고·홍보성 글입니다' }).click();
   await edited.getByRole('button', { name: '돌려보내기' }).click();
   await expect.poll(() => clubCalls.filter(([name]) => name === 'reject')).toEqual([['reject', { p_ref: 'review/12', p_version: 4, p_reason: 'ad' }]]);
-  await expect(section.getByText('확인할 모집 글이 없어요')).toBeVisible();
+  await expect(section.getByText('확인할 모집 글이 없습니다')).toBeVisible();
 });
 
 /* ── 동아리 모집 글 승인(더미 데이터) ── */
@@ -1410,7 +1410,7 @@ test('approval queue: from the alert link, photos open large and approving takes
   await opened.close();
   await first.getByRole('button', { name: '올리기', exact: true }).click();
   await first.getByRole('button', { name: '올리기', exact: true }).click();
-  await expect(section.getByRole('status').filter({ hasText: '글을 올렸어요' })).toBeVisible();
+  await expect(section.getByRole('status').filter({ hasText: '글을 올렸습니다' })).toBeVisible();
   await expect(first).toHaveCount(0);
   await expect(section.getByText('11건')).toBeVisible();
   expect(queue.calls).toEqual([['approve', { p_ref: 'review/1', p_version: 1 }]]);
@@ -1424,11 +1424,11 @@ test('approval queue: rejecting needs a reason, and the keyboard can do both act
   await walk.getByRole('button', { name: '돌려보내기' }).focus();
   await page.keyboard.press('Enter');
   await expect(walk.getByRole('group', { name: '돌려보내기' })).toBeFocused();
-  await expect(walk.getByText('이유를 고르면 돌려보낼 수 있어요')).toBeVisible();
+  await expect(walk.getByText('이유를 고르면 돌려보낼 수 있습니다')).toBeVisible();
   await expect(walk.getByRole('button', { name: '돌려보내기', exact: true })).toBeDisabled();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
-  await expect(walk.getByRole('radio', { name: '내용이 부족해요' })).toBeChecked();
+  await expect(walk.getByRole('radio', { name: '내용이 부족합니다' })).toBeChecked();
   await walk.getByRole('button', { name: '돌려보내기', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(walk).toHaveCount(0);
@@ -1452,12 +1452,12 @@ test('approval queue: a changed post says so on its row, a network failure can b
     await walk.getByRole('button', { name: '올리기', exact: true }).click();
   };
   await approve();
-  await expect(walk.getByRole('alert')).toHaveText('그사이 내용이 바뀌었어요. 다시 확인해 주세요');
-  await expect(walk.getByText('올린 사람이 방금 고친 글이에요.')).toBeVisible();
+  await expect(walk.getByRole('alert')).toHaveText('그사이 내용이 바뀌었습니다. 다시 확인해 주세요');
+  await expect(walk.getByText('올린 사람이 방금 고친 글입니다.')).toBeVisible();
   await expect(walk).toBeFocused();   // 카드 처음부터 다시 본다
   queue.fail = 'offline';
   await approve();
-  await expect(walk.getByRole('alert')).toHaveText('처리하지 못했어요. 다시 시도해 주세요');
+  await expect(walk.getByRole('alert')).toHaveText('처리하지 못했습니다. 다시 시도해 주세요');
   queue.delay = 400;
   await walk.getByRole('button', { name: '올리기', exact: true }).click();
   await walk.getByRole('button', { name: '올리기', exact: true }).dblclick();
@@ -1467,7 +1467,7 @@ test('approval queue: a changed post says so on its row, a network failure can b
 
 test('approval queue: nothing waiting is said in words', async ({ page }) => {
   const section = await openQueue(page, { rows: [], calls: [] });
-  await expect(section.getByText('확인할 모집 글이 없어요')).toBeVisible();
+  await expect(section.getByText('확인할 모집 글이 없습니다')).toBeVisible();
 });
 
 test('approval queue: photos must load before approving, a flagged post says why, errors are red and buttons sit under the content', async ({ page }) => {
@@ -1480,7 +1480,7 @@ test('approval queue: photos must load before approving, a flagged post says why
   const section = page.getByRole('region', { name: '확인할 모집 글' });
   const first = item(section, '로봇 동아리 부원 모집');
   const approve = first.getByRole('button', { name: '올리기', exact: true });
-  const why = first.getByText('사진을 불러오지 못했어요. 다시 불러와야 올릴 수 있어요');
+  const why = first.getByText('사진을 불러오지 못했습니다. 다시 불러와야 올릴 수 있습니다');
   await expect(why).toBeVisible();
   await expect(first.locator('p').filter({ hasText: '불러' })).toHaveCount(1);   // 같은 뜻의 안내는 한 줄
   await expect(approve).toBeDisabled();
@@ -1491,7 +1491,7 @@ test('approval queue: photos must load before approving, a flagged post says why
   expect((await approve.boundingBox())!.y).toBeGreaterThan((await first.getByRole('img').last().boundingBox())!.y);
   const flagged = item(section, '말씀 읽기 모임');
   await flagged.getByRole('button', { name: '올리기', exact: true }).click();
-  await expect(flagged.getByText('종교·정치 내용일 수 있어요. 그래도 올릴까요?')).toBeVisible();
+  await expect(flagged.getByText('종교·정치 내용일 수 있습니다. 그래도 올릴까요?')).toBeVisible();
   await expect(flagged.getByText('가상 동아리 4', { exact: true })).toBeVisible();
   await noOverflow(page);
 });
@@ -1549,7 +1549,7 @@ test('approval queue: buttons stay together and 44px tall, the question fits on 
   expect(queue.calls).toEqual([]);
   await ask.getByRole('button', { name: '취소' }).click();
   await reject.click();
-  await walk.getByRole('radio', { name: '내용이 부족해요' }).click();
+  await walk.getByRole('radio', { name: '내용이 부족합니다' }).click();
   await walk.getByRole('button', { name: '취소' }).click();
   await reject.click();
   await expect(walk.getByRole('radio', { checked: true })).toHaveCount(0);   // 다시 열면 아무것도 골라져 있지 않다
@@ -1648,7 +1648,7 @@ test('admin pager: when a page fails to load the pager stays and goes back', asy
   await openPages(page, pager);
   const nav = pagerOf(page);
   await nav.getByRole('button', { name: '다음 쪽' }).click();
-  await expect(page.getByText('불러오지 못했어요.')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('불러오지 못했습니다.')).toBeVisible({ timeout: 15000 });
   await expect(nav.getByRole('status')).toHaveText('3쪽 중 2쪽');
   await nav.getByRole('button', { name: '이전 쪽' }).click();
   await expect(first(page, 1)).toBeVisible();
@@ -1709,7 +1709,7 @@ async function openComments(page: Page, total: number, calls: { list: Record<str
     calls.list.push(body);
     const rows = Array.from({ length: Math.max(0, Math.min(body.p_limit, total - body.p_offset)) }, (_, i) => {
       const n = body.p_offset + i + 1;
-      return { post_id: `c${n}`, kind: n === 2 ? 'answer' : 'question', body: n === 1 ? '언제 모여요?\n' + '긴 댓글도 모두 보여요. '.repeat(12) : `댓글 ${n}`,
+      return { post_id: `c${n}`, kind: n === 2 ? 'answer' : 'question', body: n === 1 ? '언제 모여요?\n' + '긴 댓글도 모두 보입니다. '.repeat(12) : `댓글 ${n}`,
         notice_title: '로봇 동아리 부원 모집', role: n === 2 ? 'writer' : null, anon_no: n === 2 ? null : n, reports: n === 3 ? 1 : 0, created_at: ago(n * 60_000), hidden_at: hidden.has(`c${n}`) ? ago(1000) : null, total };
     });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
@@ -1753,7 +1753,7 @@ test('admin comments: recent comments with anonymous labels, hide asks once and 
   calls.fail = true;
   await first.getByRole('button', { name: '숨기기' }).click();
   await first.getByRole('group', { name: '숨기기' }).getByRole('button', { name: '숨기기' }).click();
-  await expect(section.getByRole('alert')).toHaveText('바꾸지 못했어요. 다시 시도해 주세요.');
+  await expect(section.getByRole('alert')).toHaveText('바꾸지 못했습니다. 다시 시도해 주세요.');
   await section.getByRole('navigation', { name: '새 댓글 쪽' }).getByRole('button', { name: '다음 쪽' }).click();
   await expect(section.getByText('댓글 21', { exact: true })).toBeVisible();
   expect(calls.list.at(-1)).toEqual({ p_limit: 20, p_offset: 20 });
@@ -1761,7 +1761,7 @@ test('admin comments: recent comments with anonymous labels, hide asks once and 
 
 test('admin comments: nothing written yet is said in words and there is no pager', async ({ page }) => {
   const section = await openComments(page, 0, { list: [], set: [] });
-  await expect(section).toContainText('아직 댓글이 없어요');
+  await expect(section).toContainText('아직 댓글이 없습니다');
   await expect(section.getByRole('navigation')).toHaveCount(0);
 });
 
@@ -1777,14 +1777,14 @@ for (const name of ['admin_ops_status', 'admin_ops_more']) {
     });
     await row(page).click();
     const refresh = page.getByRole('button', { name: '화면 전체 새로고침' });
-    const healthy = page.getByText('모두 정상이에요');
+    const healthy = page.getByText('모두 정상');
     await expect(healthy).toBeVisible();
     await expect(refresh).toBeEnabled();
     broken = true;
     await refresh.click();
     await expect(page.getByText(/새로 받지 못해서/)).toBeVisible({ timeout: 15000 });
     await expect(healthy).toHaveCount(0);
-    await expect(page.getByText(/불러오지 못해서 확인하지 못했어요/)).toBeVisible();
+    await expect(page.getByText(/불러오지 못해서 확인하지 못했습니다/)).toBeVisible();
     broken = false;
     await refresh.click();
     await expect(healthy).toBeVisible();

@@ -32,7 +32,7 @@ test('cached first paint already hides AI-waiting notices (no late row removal)'
   const settled = await rows.count();
   await page.evaluate(() => localStorage.setItem('rpc-delay', '2200'));
   await page.reload();
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
   await page.waitForTimeout(1600);
   await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
@@ -62,7 +62,7 @@ test('a live feed that beats the slow device cache does not flash AI-waiting not
   await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
   await page.evaluate(() => { localStorage.setItem('rpc-delay', '2200'); localStorage.setItem('idb-delay', '200'); });
   await page.reload();
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
   await page.waitForTimeout(1600);
   await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();
@@ -88,7 +88,7 @@ test('cached reopen on a phone does not shift the layout after the header line s
   await page.waitForFunction(async () => { const { loadListCache } = await import('/src/list-cache.ts'); return !!(await loadListCache('a'))?.aiWaiting; });
   await page.evaluate(() => localStorage.setItem('rpc-delay', '2200'));
   await page.reload();
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
   await page.waitForTimeout(1600);
   await expect(rows).toHaveCount(0);
   await expect(rows.first()).toBeVisible();

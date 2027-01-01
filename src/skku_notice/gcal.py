@@ -81,7 +81,7 @@ def access_token(client: httpx.Client, client_id: str, secret: str, refresh: str
         "refresh_token": refresh, "grant_type": "refresh_token",
     })
     if response.status_code == 400 and "invalid_grant" in response.text:
-        raise CalendarError("구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요")
+        raise CalendarError("구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요")
     return _check(response, "구글 토큰 갱신").json()["access_token"]
 
 

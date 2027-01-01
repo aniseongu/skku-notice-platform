@@ -26,7 +26,7 @@ export interface CommentsModel {
 const CARD = 'qe-post grid gap-[8px] rounded-md border border-line bg-surface p-[12px]';
 // 16px보다 작으면 iOS가 입력칸을 누를 때 화면을 확대한다.
 const AREA = `${SETTINGS_INPUT} !text-[16px] min-h-[88px] w-full resize-y leading-[22px]`;
-const ROLE_NOTE = { writer: `${ROLE_LABEL.writer}로 표시돼요`, operator: `${ROLE_LABEL.operator}으로 표시돼요` };
+const ROLE_NOTE = { writer: `${ROLE_LABEL.writer}로 표시됩니다`, operator: `${ROLE_LABEL.operator}으로 표시됩니다` };
 const BODY = 'm-0 text-[14px] leading-[21px] text-ink whitespace-pre-wrap [overflow-wrap:anywhere]';
 
 /** 새 댓글, 답글, 고치기가 같은 입력칸을 쓴다. 맨 아래 새 댓글 칸만 닫기 단추가 없다. */
@@ -85,7 +85,7 @@ function Reply({ model, reply }: { model: CommentsModel; reply: Comment }) {
     <div className="flex min-h-[28px] items-center gap-[6px]"><Head comment={reply} />
       <Actions model={model} comment={reply} onEdit={() => setEditing(true)} /></div>
     {editing ? <CommentForm model={model} post={reply} onDone={() => setEditing(false)} /> : <p className={BODY}>{reply.body}</p>}
-    {reply.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않아요</p> : null}
+    {reply.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않습니다</p> : null}
   </li>;
 }
 
@@ -93,7 +93,7 @@ function Replies({ model, replies }: { model: CommentsModel; replies: Comment[] 
   return <ul className="m-0 grid list-none gap-[6px] p-0" aria-label="답글">{replies.map((reply) => <Reply key={reply.id} model={model} reply={reply} />)}</ul>;
 }
 
-const REMOVED_TEXT = { deleted: '지운 댓글이에요', hidden: '숨긴 댓글이에요' };
+const REMOVED_TEXT = { deleted: '지운 댓글입니다', hidden: '숨긴 댓글입니다' };
 
 function CommentItem({ model, comment, replies }: { model: CommentsModel; comment: Comment; replies: Comment[] }) {
   const [replying, setReplying] = useState(false);
@@ -103,7 +103,7 @@ function CommentItem({ model, comment, replies }: { model: CommentsModel; commen
     <div className="flex min-h-[28px] items-center gap-[6px]"><Head comment={comment} />
       <Actions model={model} comment={comment} onEdit={replying || editing ? undefined : () => setEditing(true)} /></div>
     {editing ? <CommentForm model={model} post={comment} onDone={() => setEditing(false)} /> : <p className={BODY}>{comment.body}</p>}
-    {comment.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않아요</p> : null}
+    {comment.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않습니다</p> : null}
     {replies.length ? <Replies model={model} replies={replies} /> : null}
     {replying ? <CommentForm model={model} parentId={comment.id} onDone={() => setReplying(false)} />
       : !comment.hidden && !editing ? <div className="-ml-[8px]"><button type="button" className={TEXT_BUTTON} onClick={() => setReplying(true)}>답글 달기</button></div> : null}
@@ -131,15 +131,15 @@ export function QuestionsSection({ model }: { model: CommentsModel }) {
   return <section ref={sectionRef} className={`${DETAIL_SECTION} qe`} aria-labelledby="sec-qe">
     <h3 id="sec-qe" className={SECTION_TITLE}>{model.status === 'ready' ? `댓글 ${comments.filter((c) => !c.removed).length}` : '댓글'}</h3>
     <div className="grid gap-[8px]">
-      {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">불러오고 있어요</p> : null}
-      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">댓글을 불러오지 못했어요</p><div><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button></div></> : null}
+      {model.status === 'loading' ? <p className={NOTE_TEXT} role="status">불러오는 중</p> : null}
+      {model.status === 'failed' ? <><p className={NOTE_TEXT} role="status">댓글을 불러오지 못했습니다</p><div><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button></div></> : null}
       {model.status === 'ready' ? <>
         {top.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{top.map((c) => <CommentItem key={c.id} model={model} comment={c} replies={repliesOf(c.id)} />)}</ul> : null}
         {detached.length ? <div className="grid gap-[6px]">
-          <p className={NOTE_TEXT}>원래 댓글을 볼 수 없어요</p>
+          <p className={NOTE_TEXT}>원래 댓글을 볼 수 없습니다</p>
           <Replies model={model} replies={detached} />
         </div> : null}
-        {hasOperator ? <p className={NOTE_TEXT}>댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있어요</p> : null}
+        {hasOperator ? <p className={NOTE_TEXT}>댓글은 로그인한 사람 모두와 앱 관리자가 볼 수 있습니다</p> : null}
         <CommentForm model={model} />
       </> : null}
     </div>

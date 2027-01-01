@@ -28,8 +28,8 @@ export function shouldAskClubAlert(state: ClubAlertState): boolean {
 
 /** [알림 받기]를 누른 뒤 보일 말. */
 export function clubAlertMessage(pushStatus: string, pushError: string): string {
-  if (pushStatus === 'denied') return '브라우저가 알림을 막아 두었어요. 브라우저 설정에서 허용해 주세요';
-  if (pushStatus === 'unsupported') return '알림 설정을 켰어요. 이 브라우저에서는 알림을 받을 수 없어요';
-  if (pushStatus === 'off') return pushError || '이 기기 알림은 켜지 못했어요. 설정 › 알림에서 다시 켤 수 있어요';
-  return '동아리 모집 알림을 켰어요';
+  if (pushStatus === 'denied') return '브라우저가 알림을 막아 두었습니다. 브라우저 설정에서 허용해 주세요';
+  if (pushStatus === 'unsupported') return '알림 설정을 켰습니다. 이 브라우저에서는 알림을 받을 수 없습니다';
+  if (pushStatus === 'off') return pushError || '이 기기 알림은 켜지 못했습니다. 설정 › 알림에서 다시 켤 수 있습니다';
+  return '동아리 모집 알림을 켰습니다';
 }

@@ -110,9 +110,9 @@ export function ClubDirectory({ app }: { app: AppController }) {
     });
   };
   return <div ref={place.root} className="club-directory min-w-0 [overflow-anchor:none]">
-    {dir.status === 'error' ? <Empty title="동아리를 불러오지 못했어요" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
+    {dir.status === 'error' ? <Empty title="동아리를 불러오지 못했습니다" body="잠시 뒤 다시 시도해 주세요" action="다시 불러오기" onAction={() => { void app.loadClubDirectory(true); }} />
       : dir.status !== 'ready' && !dir.clubs.length ? <Loading />
-      : !dir.clubs.length ? <Empty title="아직 동아리가 없어요" body="동아리가 등록되면 여기에 보여요" />
+      : !dir.clubs.length ? <Empty title="아직 동아리가 없습니다" body="동아리가 등록되면 여기에 표시됩니다" />
       : <div className="mx-[var(--gutter)] pb-[24px] min-[720px]:mx-[24px]">
         {mine.length ? <section className="club-group border-b border-line">
           <h2 className={`m-0 ${mineOpen ? GROUP_STICKY : ''}`}>
@@ -136,7 +136,7 @@ export function ClubDirectory({ app }: { app: AppController }) {
               onChange={(event) => search(event.currentTarget.value)} />
             {query ? <button type="button" className={`${HEADER_ICON_BUTTON} -mr-[14px] size-[44px]!`} aria-label="검색어 지우기" onClick={() => { search(''); input.current?.focus(); }}><Icon name="close" /></button> : null}</label>
           {searching
-            ? found.length ? list('검색 결과', found, false) : <Empty title={`'${query.trim()}'에 맞는 동아리가 없어요`} body="다른 단어로 찾아보세요" />
+            ? found.length ? list('검색 결과', found, false) : <Empty title={`'${query.trim()}'에 맞는 동아리가 없습니다`} body="다른 단어로 찾아보세요" />
             : current
               ? <div>
                 <BackToGroups current={current.label} noun="묶음" onBack={() => app.closeClubGroup()} />
@@ -154,8 +154,8 @@ function DevicePush({ app }: { app: AppController }) {
   const status = app.pushStatus;
   if (status === 'on' || status === 'checking') return null;
   return <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-[12px] gap-y-[4px] border-t border-line py-[8px]" role="status">
-    <p className="m-0 text-[14px] leading-[20px] text-ink-2 break-keep">{status === 'denied' ? '브라우저 설정에서 알림을 허용하면 받을 수 있어요'
-      : status === 'unsupported' ? '이 브라우저는 알림을 지원하지 않아요' : '이 기기 알림이 꺼져 있어요'}</p>
+    <p className="m-0 text-[14px] leading-[20px] text-ink-2 break-keep">{status === 'denied' ? '브라우저 설정에서 알림을 허용하면 받을 수 있습니다'
+      : status === 'unsupported' ? '이 브라우저는 알림을 지원하지 않습니다' : '이 기기 알림 꺼짐'}</p>
     {status === 'off' || status === 'busy' ? <button type="button" className={GHOST_BUTTON} disabled={status === 'busy'} onClick={() => { void app.enablePush(); }}>알림 켜기</button> : null}
     {app.pushError ? <p className={`${ERROR_TEXT} w-full`} role="alert">{app.pushError}</p> : null}
   </div>;
@@ -218,7 +218,7 @@ export function ClubDetailSheet({ app }: { app: AppController }) {
   </OverlaySheet>;
 }
 
-const REQUEST_TEXT: Record<string, string> = { pending: '확인 중이에요', approved: '운영진으로 등록됐어요', rejected: '이번에는 승인하지 못했어요' };
+const REQUEST_TEXT: Record<string, string> = { pending: '확인 중', approved: '운영진으로 등록됐습니다', rejected: '이번에는 승인하지 못했습니다' };
 
 /** 일반 사용자: "이 동아리 운영진이에요" → 한 줄 메시지 → 신청. 신청한 뒤에는 상태와 거절 이유를 보여 준다. */
 function OperatorRequest({ app, row }: { app: AppController; row: ClubRow }) {
@@ -235,19 +235,19 @@ function OperatorRequest({ app, row }: { app: AppController; row: ClubRow }) {
     setBusy(false);
     if (result.ok) setOpenForm(false); else setError(result.message);
   };
-  if (mine && mine.status === 'pending') return <p className={`${NOTE_TEXT} mt-[16px]`} role="status">신청했어요 · {REQUEST_TEXT.pending}</p>;
+  if (mine && mine.status === 'pending') return <p className={`${NOTE_TEXT} mt-[16px]`} role="status">신청했습니다 · {REQUEST_TEXT.pending}</p>;
   return <div className="mt-[12px]">
     {mine ? <p className={`${NOTE_TEXT} mb-[4px]`} role="status">{REQUEST_TEXT[mine.status] ?? mine.status}{mine.status === 'rejected' && mine.reject_reason ? ` · ${mine.reject_reason}` : ''}</p> : null}
     {openForm ? <form className="grid gap-[12px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <label className={CLUB_LABEL}>운영진 확인 메시지
-        <textarea className={`${SETTINGS_INPUT} ${AREA}`} rows={3} maxLength={MESSAGE_MAX} value={message} placeholder="예: 이번 학기 회장이에요" onChange={(event) => { setMessage(event.currentTarget.value); setError(''); }} />
+        <textarea className={`${SETTINGS_INPUT} ${AREA}`} rows={3} maxLength={MESSAGE_MAX} value={message} placeholder="예: 이번 학기 회장입니다" onChange={(event) => { setMessage(event.currentTarget.value); setError(''); }} />
       </label>
       {error ? <p role="alert" className={CLUB_ERROR}>{error}</p> : null}
       <div className={FORM_ACTIONS}>
         <button type="button" className={GHOST_BUTTON} onClick={() => setOpenForm(false)}>닫기</button>
         <button type="submit" className={SOLID_BUTTON} disabled={busy} aria-busy={busy}>신청하기</button>
       </div>
-    </form> : <button type="button" className={GHOST_BUTTON} onClick={() => setOpenForm(true)}>이 동아리 운영진이에요</button>}
+    </form> : <button type="button" className={GHOST_BUTTON} onClick={() => setOpenForm(true)}>이 동아리 운영진 신청하기</button>}
   </div>;
 }
 
@@ -278,7 +278,7 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
   const submit = async () => {
     if (busy) return;
     const next: Record<string, string> = {};
-    if (summary.trim().length > 200) next.summary = '소개는 200자까지 쓸 수 있어요';
+    if (summary.trim().length > 200) next.summary = '소개는 200자까지 쓸 수 있습니다';
     for (const type of LINK_TYPES) if (urls[type].trim() && !safeClubLink(type, urls[type].trim())) next[type] = `${LINK_LABEL[type]} 주소를 다시 확인해 주세요`;
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -286,7 +286,7 @@ function ProfileForm({ app, row, onDone }: { app: AppController; row: ClubRow; o
     try {
       await app.clubApi.updateProfile(row.id, summary.trim(), LINK_TYPES.filter((type) => urls[type].trim()).map((type) => ({ type, url: urls[type].trim() })));
       await app.loadClubDirectory(true);
-      app.showToast('저장했어요');
+      app.showToast('저장했습니다');
       onDone();
     } catch (error) { setErrors({ form: clubOpError(error as { message?: string }) }); } finally { setBusy(false); }
   };
@@ -329,7 +329,7 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
   const account = useRef(app.authUserId);
   const announce = () => {
     if (!unannounced.current || app.authUserId !== account.current) return;
-    app.showToast(store.left() ? '글은 올렸어요. 사진은 다 올라가지 않았어요' : '올렸어요');
+    app.showToast(store.left() ? '글은 올렸습니다. 사진은 다 올라가지 않았습니다' : '올렸습니다');
     finish();
   };
   const announceOnClose = useRef(announce);
@@ -362,11 +362,11 @@ function PostForm({ app, row, onDone }: { app: AppController; row: ClubRow; onDo
     } catch (error) { setServerError(clubOpError(error as { message?: string })); } finally { setBusy(false); }
   };
   if (waiting) return <div className="grid gap-[12px]">
-    <p className="m-0 text-[15px] leading-[23px]" role="status">올렸어요. 확인한 뒤에 보여요</p>
+    <p className="m-0 text-[15px] leading-[23px]" role="status">올렸습니다. 확인한 뒤에 보입니다</p>
     <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>
   </div>;
   if (followers !== null) return <div className="grid gap-[12px]">
-    <p className="m-0 text-[15px] leading-[23px]" role="status">올렸어요. 관심 등록한 {followers}명에게 알림이 가요</p>
+    <p className="m-0 text-[15px] leading-[23px]" role="status">올렸습니다. 관심 등록한 {followers}명에게 알림이 갑니다</p>
     <button type="button" className={GHOST_BUTTON} onClick={onDone}>확인</button>
   </div>;
   return <form lang="ko" className="grid gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>

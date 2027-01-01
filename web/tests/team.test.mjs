@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AccountChanged, contactHref, createTeamApi, isTeamNotice, isTeamUnavailable, parseApplicant, parseTeamPost, teamErrorMessage, validateContact, validateTeamDraft } from '../src/team.ts';
 
-const row = (o = {}) => ({ id: 'p1', role: '백엔드', capacity: 3, approved_count: 1, intro: '같이 해요', state: 'open', closes_at: 'x', mine: false, hidden: false, my_status: null, my_application_id: 'a', owner_id: 'LEAK', ...o });
+const row = (o = {}) => ({ id: 'p1', role: '백엔드', capacity: 3, approved_count: 1, intro: '같이 합니다', state: 'open', closes_at: 'x', mine: false, hidden: false, my_status: null, my_application_id: 'a', owner_id: 'LEAK', ...o });
 
 test('parse keeps only known fields and drops bad rows', () => {
   const post = parseTeamPost(row());
@@ -76,5 +76,5 @@ test('rpc wrapper: uses user-less args and discards a response after account swi
 
 test('rpc error is thrown so the code can be mapped', async () => {
   const api = createTeamApi({ rpc: async () => ({ data: null, error: { message: 'team_full', code: 'P0001' } }) });
-  await assert.rejects(api.apply('p', '', () => true), (e) => teamErrorMessage(e) === '자리가 모두 찼어요');
+  await assert.rejects(api.apply('p', '', () => true), (e) => teamErrorMessage(e) === '자리가 모두 찼습니다');
 });

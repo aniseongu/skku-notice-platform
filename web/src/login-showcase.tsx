@@ -17,9 +17,9 @@ const METAL = {
 };
 
 const SCENES: { name: string; lines: [string, string] }[] = [
-  { name: '모아보기', lines: ['학과·장학·동아리', '공지를 한곳에서 봐요'] },
-  { name: '맞춤 확인', lines: ['내 학과·학년에 맞는지', 'AI가 이유와 함께 알려 줘요'] },
-  { name: '마감 알림', lines: ['저장한 공지는 마감\u00a0전에', '알림으로 알려 줘요'] },
+  { name: '모아보기', lines: ['학과·장학·동아리', '공지를 한곳에서'] },
+  { name: '맞춤 확인', lines: ['내 학과·학년에 맞는지', 'AI가 이유와 함께 확인'] },
+  { name: '마감 알림', lines: ['저장한 공지는', '마감\u00a0전에 알림'] },
 ];
 const TITLE = '겨울방학 소프트웨어 인턴 모집 안내';
 
@@ -76,7 +76,7 @@ function Push({ className }: { className: string }) {
     <img src="icon-192.png" alt="" width="192" height="192" className="size-[2.9em] flex-none rounded-[0.65em] border border-line" />
     <div className="min-w-0 flex-1">
       <p className="m-0 flex items-start gap-[0.5em] font-bold text-ink break-keep"><span className="min-w-0 flex-1">{TITLE}</span><span className="flex-none text-[0.85em] font-normal text-ink-2">지금</span></p>
-      <p className="m-0 text-ink break-keep">마감까지 3일 남았어요</p>
+      <p className="m-0 text-ink break-keep">마감까지 3일 남았습니다</p>
       <p className="m-0 text-ink-2 break-keep">소프트웨어학과 공지</p>
     </div>
   </div>;

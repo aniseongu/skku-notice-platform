@@ -7,7 +7,7 @@
   <title>성공</title>
   <meta name="application-name" content="성공">
   <meta name="apple-mobile-web-app-title" content="성공">
-  <meta name="description" content="성균관대 본교와 학과의 공지, 장학 소식을 한곳에서 확인해요. 인턴·현장실습 공고와 동아리·학회 모집 글도 함께 보고, 저장한 공지의 마감이 다가오면 알림을 받아요.">
+  <meta name="description" content="성균관대 본교와 학과의 공지, 장학 소식을 한곳에서 확인하세요. 인턴·현장실습 공고와 동아리·학회 모집 글도 함께 볼 수 있고, 저장한 공지는 마감 전에 알림을 보내 드립니다.">
   <!-- 설치 앱의 상태 표시줄과 제목 표시줄 색. --bg 토큰과 같은 값(docs/design/platforms.md). -->
   <meta name="theme-color" content="#f3f7f5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0d100f" media="(prefers-color-scheme: dark)">
@@ -27,7 +27,7 @@
     window.addEventListener('appinstalled', () => { window.__skkuInstallPrompt = null; });
   </script>
   <!-- 앱 코드가 오기 전 첫 페인트부터 앱의 불러오기 화면과 같은 문구를 놓는다. -->
-  <script>var s=document.createElement('style');s.textContent='body:is(:has(#app:empty),:has(notice-app:empty),:has(notice-app>[data-ssr]:only-child))::before{content:"불러오고 있어요";position:fixed;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163));font-size:15px;line-height:22px;color:var(--text-2,light-dark(oklch(0.45 0.014 163),oklch(0.78 0.01 163)))}';document.head.appendChild(s)</script>
+  <script>var s=document.createElement('style');s.textContent='body:is(:has(#app:empty),:has(notice-app:empty),:has(notice-app>[data-ssr]:only-child))::before{content:"불러오는 중";position:fixed;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;background:light-dark(oklch(0.996 0.002 163),oklch(0.215 0.008 163));font-size:15px;line-height:22px;color:var(--text-2,light-dark(oklch(0.45 0.014 163),oklch(0.78 0.01 163)))}';document.head.appendChild(s)</script>
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>

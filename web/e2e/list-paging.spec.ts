@@ -148,7 +148,7 @@ test('a toast never covers the more button at the end of the list', async ({ pag
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const place = () => more(page).evaluate((el) => el.getBoundingClientRect().top);
     const before = await place();
-    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인하고 있어요. 확인이 끝나면 보여 드려요', null, '', 60000));
+    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인 중. 확인이 끝나면 보여 드립니다', null, '', 60000));
     const toast = (await page.locator('.toast').boundingBox())!;
     const button = (await more(page).boundingBox())!;
     expect(button.y + button.height).toBeLessThanOrEqual(toast.y);
@@ -315,7 +315,7 @@ test('interns start with the ones that fit, the tool row button shows everything
 test('when nothing fits, the empty list leads to everything', async ({ page }) => {
   await open(page, 3, 40, '&tab=intern');
   await judge(page, () => 'not_relevant');
-  await expect(page.getByText('안 맞는 공고만 있어요')).toBeVisible();
+  await expect(page.getByText('맞는 공고가 없습니다')).toBeVisible();
   await expect(scope(page)).toHaveCount(0);
   await page.getByRole('button', { name: '전체 보기' }).click();
   await expect(rows(page)).toHaveCount(30);
@@ -455,7 +455,7 @@ test('at the very end a toast leaves the note links free', async ({ page }) => {
   for (const width of widths(page)) {
     await page.setViewportSize({ width, height: 780 });
     await open(page);
-    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인하고 있어요. 확인이 끝나면 보여 드려요', null, '', 60000));
+    await page.evaluate(() => (document.querySelector('notice-app') as any).showToast('새 공지 12건은 AI가 확인 중. 확인이 끝나면 보여 드립니다', null, '', 60000));
     await page.evaluate(() => { const el = innerWidth < 720 ? document.scrollingElement! : document.querySelector('.list-pane')!; el.scrollTop = el.scrollHeight; });
     const toast = (await page.locator('.toast').boundingBox())!;
     for (const link of await note(page).locator('a').all()) {
@@ -471,7 +471,7 @@ test('with nothing saved the sifting tools are gone, and other tabs keep them', 
   await open(page);
   const tools = () => Promise.all([search(page).count(), page.locator('.view-options').count(), page.locator('.chip-add:visible').count(), page.locator('.board-picker:visible').count()]);
   await tabButton(page, '저장').click();
-  await expect(page.getByText('저장한 공지가 없어요')).toBeVisible();
+  await expect(page.getByText('저장한 공지가 없습니다')).toBeVisible();
   await expect.poll(tools).toEqual([0, 0, 0, 0]);
   await tabButton(page, '성대 공지').click();
   await expect(search(page)).toHaveCount(1);

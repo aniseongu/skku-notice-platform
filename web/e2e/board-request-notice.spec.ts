@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fastEntryFixture, switchAccount } from './fixtures/fast-entry.mjs';
 
-const title = '요청한 게시판이 추가됐어요';
+const title = '요청한 게시판이 추가됐습니다';
 const dialog = (page: Page) => page.getByRole('dialog', { name: title });
 const entry = '/?api=sample/api/v1';
 const panels = '.push-sheet, .install-banner, .update-bar';
@@ -55,12 +55,12 @@ test('an added board is acknowledged once, with focus and entry panel priority',
     initial.release();
 
     const sheet = dialog(page);
-    await expect(sheet.getByText('‘장학 게시판’ 공지를 이제 받아요')).toBeVisible();
-    await expect(sheet).toHaveAccessibleDescription('‘장학 게시판’ 공지를 이제 받아요');
+    await expect(sheet.getByText('‘장학 게시판’ 공지를 이제 받습니다')).toBeVisible();
+    await expect(sheet).toHaveAccessibleDescription('‘장학 게시판’ 공지를 이제 받습니다');
     const confirm = sheet.getByRole('button', { name: '확인', exact: true });
     await expect(sheet.getByRole('button')).toHaveCount(1);
     // 열면 제목에 포커스가 가고(단추에 굵은 테두리가 바로 생기지 않게), Tab 한 번에 확인 단추다.
-    await expect(sheet.getByRole('heading', { name: '요청한 게시판이 추가됐어요' })).toBeFocused();
+    await expect(sheet.getByRole('heading', { name: '요청한 게시판이 추가됐습니다' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(confirm).toBeFocused();
     await expect(page.locator(panels)).toHaveCount(0);
@@ -96,7 +96,7 @@ test('a late response from the previous account is discarded and seen records st
     await page.goto(entry);
     await expect.poll(() => reads.map(({ owner }) => owner)).toEqual(['A']);
     await switchAccount(page, 'B');
-    await expect(dialog(page).getByText('‘B 계정 게시판’ 공지를 이제 받아요')).toBeVisible();
+    await expect(dialog(page).getByText('‘B 계정 게시판’ 공지를 이제 받습니다')).toBeVisible();
     late.release();
     await expect.poll(() => lateAnswered).toBe(true);
     await expect(dialog(page).getByText('A 계정 게시판', { exact: false })).toHaveCount(0);
@@ -104,14 +104,14 @@ test('a late response from the previous account is discarded and seen records st
     await expect(dialog(page)).toHaveCount(0);
 
     await switchAccount(page, 'A');
-    await expect(dialog(page).getByText('‘A 계정 게시판’ 공지를 이제 받아요')).toBeVisible();
+    await expect(dialog(page).getByText('‘A 계정 게시판’ 공지를 이제 받습니다')).toBeVisible();
     await switchAccount(page, null);
     await expect(page.getByRole('button', { name: 'Google로 계속하기', exact: true })).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('platform:board-request-seen:A:same-request-id'))).toBeNull();
 
     await switchAccount(page, 'A');
-    await expect(dialog(page).getByText('‘A 계정 게시판’ 공지를 이제 받아요')).toBeVisible();
+    await expect(dialog(page).getByText('‘A 계정 게시판’ 공지를 이제 받습니다')).toBeVisible();
     await page.mouse.click(8, 8);
     await expect(dialog(page)).toHaveCount(0);
     expect(await page.evaluate(() => ['A', 'B'].map((owner) => localStorage.getItem(`platform:board-request-seen:${owner}:same-request-id`)))).toEqual(['1', '1']);
@@ -136,7 +136,7 @@ test('an empty entry check runs once, then returning to the app groups newly add
   else await expect(page.locator('.update-bar')).toBeVisible();
   rows = [added('첫 게시판', 'first'), added('둘째 게시판', 'second')];
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(dialog(page).getByText('‘첫 게시판’ 외 1개 게시판 공지를 이제 받아요')).toBeVisible();
+  await expect(dialog(page).getByText('‘첫 게시판’ 외 1개 게시판 공지를 이제 받습니다')).toBeVisible();
   await expect(page.locator(panels)).toHaveCount(0);
   await dialog(page).getByRole('button', { name: '확인', exact: true }).click();
   if (mobile) {
@@ -144,7 +144,7 @@ test('an empty entry check runs once, then returning to the app groups newly add
     await expect(page.locator('.update-bar')).toBeHidden();
     // 닫은 창의 단추 자리를 곧바로 다시 누르면 겹눌림으로 보고 삼킨다. 사람처럼 잠깐 뒤에 누른다.
     await page.waitForTimeout(700);
-    await install.getByRole('button', { name: /다음에 할게요|확인했어요/ }).click();
+    await install.getByRole('button', { name: /나중에|확인했습니다/ }).click();
   } else await expect(install).toHaveCount(0);
   await expect(page.locator('.update-bar')).toBeVisible();
   await page.locator('.update-bar').getByRole('button', { name: '나중에' }).click();
@@ -165,7 +165,7 @@ test('first setup finishes before the notice check starts', async ({ page }) => 
       militaryService: '해당 없음', university3pInternshipSelected: false, university3pInternshipDone: false, onboardedAt: '2026-01-01' };
     app.onboardingOpen = false;
   });
-  await expect(dialog(page).getByText('‘첫 설정 뒤 게시판’ 공지를 이제 받아요')).toBeVisible();
+  await expect(dialog(page).getByText('‘첫 설정 뒤 게시판’ 공지를 이제 받습니다')).toBeVisible();
   await expect(setup).toHaveCount(0);
   expect(reads).toHaveLength(1);
 });

@@ -41,13 +41,13 @@ function Confirm({ account, onClose }: { account: Account; onClose: () => void }
   return <OverlaySheet title="계정을 삭제할까요?" descriptionId={helpId} centered onClose={dismiss}>
     {/* 삭제 중에는 Esc로도 닫히지 않는다. */}
     <div onKeyDown={(event) => { if (event.key === 'Escape' && busy.current) event.preventDefault(); }}>
-      <p id={helpId} className="mt-[8px] mb-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">계정 정보는 지워지고 되돌릴 수 없어요. 공개한 모집 글은 사진 없이 남으니, 지우려면 먼저 내려 주세요</p>
+      <p id={helpId} className="mt-[8px] mb-0 text-[14px] leading-[20px] text-ink-2 [word-break:keep-all] [text-wrap:pretty]">계정 정보는 지워지고 되돌릴 수 없습니다. 공개한 모집 글은 사진 없이 남으니, 지우려면 먼저 내려 주세요</p>
       {account.error ? <p className="field-note error mt-[12px] mb-0 text-[14px] leading-[20px] text-danger" role="alert">{account.error}</p> : null}
       {/* 누르는 동안에도 초점이 창 안에 남게 disabled 대신 aria-disabled를 쓴다. */}
       <div className="mt-[20px] grid grid-cols-2 gap-[8px]">
         <button type="button" ref={closeRef} className={`${GHOST_BUTTON} min-h-[48px] aria-disabled:text-ink-3`} aria-disabled={account.busy} onClick={dismiss}>닫기</button>
         <button type="button" className="solid-button danger inline-flex min-h-[48px] items-center justify-center whitespace-nowrap rounded-md border-0 bg-danger-fill px-[16px] text-[15px] font-semibold text-[oklch(0.99_0.005_25)] select-none aria-disabled:opacity-60 [@media(hover:hover)]:hover:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))] active:bg-[color-mix(in_oklch,var(--danger-fill)_88%,var(--text))]"
-          aria-disabled={account.busy} onClick={() => { if (!busy.current) account.remove(); }}>{account.busy ? '삭제하고 있어요' : '삭제하기'}</button>
+          aria-disabled={account.busy} onClick={() => { if (!busy.current) account.remove(); }}>{account.busy ? '삭제 중' : '삭제하기'}</button>
       </div>
     </div>
   </OverlaySheet>;

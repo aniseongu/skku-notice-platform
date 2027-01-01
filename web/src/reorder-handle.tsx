@@ -48,27 +48,27 @@ export function useReorder({ ids, labelOf, position, onCommit, active = true, pi
       event.preventDefault();
       if (!current) {
         updatePicked({ id, ids });
-        setAnnouncement(`${labelOf(id)}을 집었어요. 지금 ${position(id, ids)}예요${pickHint}`);
+        setAnnouncement(`${labelOf(id)}을 집었습니다. 지금 ${position(id, ids)}입니다${pickHint}`);
       } else if (current.id === id) {
         updatePicked(null);
         if (current.ids.some((value, index) => value !== ids[index])) latest.current.onCommit(current.ids);
-        setAnnouncement(`${labelOf(id)}을 ${position(id, current.ids)}로 옮겼어요`);
+        setAnnouncement(`${labelOf(id)}을 ${position(id, current.ids)}로 옮겼습니다`);
       }
     } else if (current?.id === id && event.code === 'Escape') {
       event.preventDefault(); event.stopPropagation();
       updatePicked(null);
-      setAnnouncement(`${labelOf(id)} 옮기기를 취소했어요`);
+      setAnnouncement(`${labelOf(id)} 옮기기를 취소했습니다`);
     } else if (current?.id === id && (event.code === 'ArrowUp' || event.code === 'ArrowDown')) {
       event.preventDefault();
       const from = current.ids.indexOf(id);
       const to = Math.max(0, Math.min(current.ids.length - 1, from + (event.code === 'ArrowDown' ? 1 : -1)));
       const next = arrayMove(current.ids, from, to);
       updatePicked({ id, ids: next });
-      setAnnouncement(`${labelOf(id)}이 ${position(id, next)} 자리예요`);
+      setAnnouncement(`${labelOf(id)}이 ${position(id, next)} 자리입니다`);
     }
   };
   const onKeyboardBlur = (id: string) => {
-    if (pickedRef.current?.id === id) { updatePicked(null); setAnnouncement(`${labelOf(id)} 옮기기를 취소했어요`); }
+    if (pickedRef.current?.id === id) { updatePicked(null); setAnnouncement(`${labelOf(id)} 옮기기를 취소했습니다`); }
   };
   const state: ReorderState = { keyboardIndexOf: (id) => (picked ? picked.ids.indexOf(id) : undefined), onKeyboard, onKeyboardBlur };
   const shell = (children: ReactNode) => <>
@@ -76,12 +76,12 @@ export function useReorder({ ids, labelOf, position, onCommit, active = true, pi
     <DndContext measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis, restrictToParentElement]}
       onDragEnd={onDragEnd}
       accessibility={{
-        screenReaderInstructions: { draggable: '순서를 바꾸려면 Space를 눌러 집고, 위아래 방향키로 옮긴 뒤 Space로 놓으세요. 취소는 Esc예요.' },
+        screenReaderInstructions: { draggable: '순서를 바꾸려면 Space를 눌러 집고, 위아래 방향키로 옮긴 뒤 Space로 놓으세요. 취소는 Esc입니다.' },
         announcements: {
-          onDragStart: ({ active: a }) => `${labelOf(a.id)}을 집었어요. 지금 ${position(a.id, ids)}예요`,
-          onDragOver: ({ active: a, over }) => (over ? `${labelOf(a.id)}이 ${position(over.id, ids)} 자리 위에 있어요` : undefined),
-          onDragEnd: ({ active: a, over }) => (over ? `${labelOf(a.id)}을 ${position(over.id, ids)}로 옮겼어요` : `${labelOf(a.id)}을 제자리에 놓았어요`),
-          onDragCancel: ({ active: a }) => `${labelOf(a.id)} 옮기기를 취소했어요`,
+          onDragStart: ({ active: a }) => `${labelOf(a.id)}을 집었습니다. 지금 ${position(a.id, ids)}입니다`,
+          onDragOver: ({ active: a, over }) => (over ? `${labelOf(a.id)}이 ${position(over.id, ids)} 자리 위에 있습니다` : undefined),
+          onDragEnd: ({ active: a, over }) => (over ? `${labelOf(a.id)}을 ${position(over.id, ids)}로 옮겼습니다` : `${labelOf(a.id)}을 제자리에 놓았습니다`),
+          onDragCancel: ({ active: a }) => `${labelOf(a.id)} 옮기기를 취소했습니다`,
         },
       }}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>{children}</SortableContext>

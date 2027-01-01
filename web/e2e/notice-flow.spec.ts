@@ -83,8 +83,8 @@ test('pasted data images show in the body but other data addresses are removed',
   const detail = page.locator('#data-image-check');
   await expect(detail.locator('.rich img[src^="data:image/png;base64,"]')).toHaveCount(1);
   await expect(detail.locator('img[src*="svg"], a[href^="data:"], img[src*="embedded-image"]')).toHaveCount(0);
-  await expect(detail).not.toContainText('본문을 불러오지 못했어요');
-  await expect(detail).not.toContainText('본문에 내용이 없어요');
+  await expect(detail).not.toContainText('본문을 불러오지 못했습니다');
+  await expect(detail).not.toContainText('본문에 내용이 없습니다');
 });
 
 test('detail shows my Gemini summary first in the plain original style and describes pictures by their text', async ({ page }) => {
@@ -99,7 +99,7 @@ test('detail shows my Gemini summary first in the plain original style and descr
     document.body.append(el);
     el.model = { notice: { id: 'a/2', source_id: 'a', article_no: '2', title: '졸업요건 안내', category: null, url: 'https://www.skku.edu/x', posted_on: '2026-11-01', pinned: false, deadline: null, first_seen: null },
       source: '학교', today: '2026-11-08', interests: [], ai: null, rule: null, notified: false, retry: () => {},
-      mySummary: '재학생이 졸업요건을 확인해요.\n12월 5일까지 제출해요.',
+      mySummary: '재학생이 졸업요건을 확인합니다.\n12월 5일까지 제출합니다.',
       body: { body: '본문', body_html: null, images: ['https://www.skku.edu/a.png'], ocr_text: ['졸업 요건 안내', '제출 기한 12월 5일'], attachments: [], fetched_at: 'x', body_from_image: false } };
   });
   const detail = page.locator('#summary-check');
@@ -108,7 +108,7 @@ test('detail shows my Gemini summary first in the plain original style and descr
   const style = await summary.evaluate((el) => { const st = getComputedStyle(el); return { left: st.borderLeftWidth, radius: st.borderTopLeftRadius }; });
   expect(style.left).toBe('0px');                                              // 왼쪽 굵은 줄이 없다
   expect(style.radius).toBe('0px');
-  await expect(summary).toContainText('12월 5일까지 제출해요.');
+  await expect(summary).toContainText('12월 5일까지 제출합니다.');
   // 요약이 본문보다 앞에 있다.
   const order = await detail.evaluate((root) => [...root.querySelectorAll('section')].map((n) => n.id || n.getAttribute('aria-labelledby') || n.className));
   expect(order[0]).toContain('summary');
@@ -188,7 +188,7 @@ test('board request in board settings', async ({ page }) => {
   await settingsAt(page, '&section=boards');
   await withApp(page, { authUserId: 'account-a' });
   await checkBoardRequest(page, page.locator('platform-settings-screen'));
-  await expect(page.locator('.toast')).toContainText(/요청을 받았어요|요청을 개발자에게 보냈어요/);
+  await expect(page.locator('.toast')).toContainText(/요청을 받았습니다|요청을 개발자에게 보냈습니다/);
 });
 
 test('settings hub opens each page in the app, back works and the theme can be changed', async ({ page }) => {
@@ -217,10 +217,10 @@ test('settings hub opens each page in the app, back works and the theme can be c
 test('keyword help says how matching works and only a bare 인턴 keyword gets the internship note under its own row', async ({ page }) => {
   await settingsAt(page, '&section=keywords');
   const screen = page.locator('platform-settings-screen');
-  await expect(screen.getByText('학교 공지에 낱말이 모두 들어 있으면 관심으로 표시하고 소리로 알려요')).toBeVisible();
+  await expect(screen.getByText('학교 공지에 낱말이 모두 들어 있으면 관심으로 표시하고 소리로 알립니다')).toBeVisible();
   const input = screen.getByRole('textbox', { name: '새 키워드' });
   for (const word of ['겨울방학 인턴', '인턴']) { await input.fill(word); await input.press('Enter'); }
-  const note = '인턴 공고에는 표시하지 않아요. 겨울방학 인턴처럼 좁혀 보세요';
+  const note = '인턴 공고에는 표시하지 않습니다. 겨울방학 인턴처럼 좁혀 보세요';
   const rows = screen.locator('.keyword-list li');
   await expect(rows.filter({ hasText: note })).toHaveCount(1);
   await expect(rows.filter({ hasText: note })).toContainText(/^인턴/);
@@ -249,7 +249,7 @@ test('keywords work like the original: Enter or the button adds, duplicates are 
     return { top: br.top - lr.top, bottom: lr.bottom - br.bottom, h: br.height };
   }));
   for (const f of fits) { expect(f.top).toBeGreaterThanOrEqual(4); expect(f.bottom).toBeGreaterThanOrEqual(4); expect(f.h).toBeGreaterThanOrEqual(44); }
-  await expect(screen.getByText('로그인하면 다른 기기와 같은 키워드를 써요')).toBeVisible();
+  await expect(screen.getByText('로그인하면 다른 기기와 같은 키워드를 씁니다')).toBeVisible();
   await screen.getByRole('button', { name: '장학 삭제' }).click();
   await expect(items).toHaveText(['겨울방학 인턴삭제']);
   await page.reload();
@@ -260,26 +260,26 @@ test('keywords work like the original: Enter or the button adds, duplicates are 
 test('notification settings show each device state and call the right actions', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
-  await expect(screen.getByText('로그인하면 이 기기로 알림을 받을 수 있어요')).toBeVisible();
+  await expect(screen.getByText('로그인하면 이 기기로 알림을 받을 수 있습니다')).toBeVisible();
   await withApp(page, { authUserId: 'account-a', pushStatus: 'off', subscriptions: [], enablePush: 'fn:enable', disablePush: 'fn:disable' });
-  await expect(screen.getByText('꺼져 있어요', { exact: false }).first()).toContainText('꺼져 있어요');
+  await expect(screen.getByText('꺼짐', { exact: false }).first()).toContainText('꺼짐');
   const sw = screen.getByRole('switch', { name: /이 기기 알림/ });
   await sw.click();
   expect(await calls(page)).toEqual([['enable']]);
   await withApp(page, { pushStatus: 'on' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');
-  await expect(sw).toContainText('켜져 있어요');
+  await expect(sw).toContainText('켜짐');
   await expect(screen.getByRole('button', { name: /테스트 알림/ })).toHaveCount(0);
   await sw.click();
   expect(await calls(page)).toEqual([['disable']]);
   await withApp(page, { pushStatus: 'checking' });
   await expect(sw).toBeDisabled();
-  await expect(sw).toContainText('확인하고 있어요');
+  await expect(sw).toContainText('확인 중');
   await withApp(page, { pushStatus: 'denied' });
   await expect(sw).toBeDisabled();
-  await expect(sw).toContainText('브라우저 설정에서 알림을 허용하면 켤 수 있어요');
-  await withApp(page, { pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했어요' });
-  await expect(screen.getByRole('alert')).toContainText('알림을 켜지 못했어요');
+  await expect(sw).toContainText('브라우저 설정에서 알림을 허용하면 켤 수 있습니다');
+  await withApp(page, { pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했습니다' });
+  await expect(screen.getByRole('alert')).toContainText('알림을 켜지 못했습니다');
   await sw.click();
   expect(await calls(page)).toEqual([['enable']]);
 });
@@ -301,7 +301,7 @@ test('board subscriptions: my boards are switches, and more boards are added col
   // 검색하면 단과대를 거치지 않고 이름이 맞는 게시판이 바로 나온다.
   const search = screen.getByRole('searchbox', { name: '게시판 검색' });
   await search.fill('없는게시판이름');
-  await expect(screen.getByText("'없는게시판이름'에 맞는 게시판이 없어요")).toBeVisible();
+  await expect(screen.getByText("'없는게시판이름'에 맞는 게시판이 없습니다")).toBeVisible();
   await search.fill('');
   // 단과대를 고르면 그 단과대의 게시판이 나오고, 맨 위의 "다른 단과대 고르기"로 같은 자리에서 돌아간다.
   const name = (await colleges.first().innerText()).trim();
@@ -322,15 +322,15 @@ test('profile page edits year and status in place and can reopen the first-run s
   const screen = page.locator('platform-settings-screen');
   // CI에는 Supabase 환경 변수가 없다. 설정된 환경에서는 로그인 버튼, 없는 환경에서는 안내가 보인다.
   await expect(screen.getByRole('button', { name: 'Google 계정으로 계속하기' }).or(
-    screen.getByText('지금은 로그인할 수 없어요. 잠시 뒤 다시 열어 주세요'))).toBeVisible();
+    screen.getByText('지금은 로그인할 수 없습니다. 잠시 뒤 다시 열어 주세요'))).toBeVisible();
   const profile = { programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }, { college: '경영대학', department: '경영학과' }],
     year: 3, semester: null, enrollmentStatus: '재학', militaryService: null, onboardedAt: '2026-11-07T00:00:00Z', admissionYear: 2024, deptInternshipDone: true, university3pInternshipSelected: true, university3pInternshipDone: false, };
   await withApp(page, { authUserId: 'account-a', profile, profileStatus: 'ready', saveProfile: 'fn:save', openOnboarding: 'fn:open' });
   await expect(screen.getByText('소프트웨어학과 (소프트웨어융합대학)')).toBeVisible();
   await withApp(page, { profileStatus: 'unavailable' });
   await expect(screen.getByRole('radio', { name: '4학년' })).toBeDisabled();
-  await expect(screen.getByText('지금은 프로필을 불러올 수 없어요. 잠시 뒤 다시 열어 주세요')).toBeVisible();
-  await withApp(page, { profileStatus: 'ready', profileError: '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.' });
+  await expect(screen.getByText('지금은 프로필을 불러올 수 없습니다. 잠시 뒤 다시 열어 주세요')).toBeVisible();
+  await withApp(page, { profileStatus: 'ready', profileError: '저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
   await expect(screen.getByRole('alert')).toContainText('다시 시도');
   await withApp(page, { profileError: '', saveProfile: 'fn:save', openOnboarding: 'fn:open' });
   await expect(screen.getByText('경영학과 (경영대학)', { exact: true })).toBeVisible();
@@ -356,7 +356,7 @@ test('connection keys page follows the original rows: Gemini key and iCampus tok
   await withApp(page, { authUserId: 'account-a', byokOn: false, registerKey: 'fn:register', removeKey: 'fn:remove', registerCanvas: 'fn:registerCanvas', removeCanvas: 'fn:removeCanvas', profileStatus: 'ready', onboardingDismissed: true });
   // 서버 기능이 아직 없을 때도 줄은 보이고 이유를 알려 준다.
   await expect(page.getByRole('heading', { name: 'AI 연결', level: 1 })).toBeVisible();
-  await expect(screen.getByText('지금은 키를 연결할 수 없어요')).toBeVisible();
+  await expect(screen.getByText('지금은 키를 연결할 수 없습니다')).toBeVisible();
   await expect(screen.getByText('아이캠퍼스')).toHaveCount(0);   // 아이캠퍼스는 알림 쪽에서 켠다
   await expect(screen.getByLabel('Gemini 키', { exact: true })).toHaveCount(0);
   // 학기·병역 같은 프로필은 프로필 설정에서 바꾼다. 연결 키 쪽에는 두지 않는다.
@@ -381,11 +381,11 @@ test('connection keys page follows the original rows: Gemini key and iCampus tok
   await expect(input).toHaveAttribute('type', 'text');
   await row.getByRole('button', { name: '숨기기' }).click();
   // 받는 방법은 키마다 두지 않고 맨 아래에 하나만 있다.
-  await expect(screen.getByText('키는 어디서 받나요?')).toHaveCount(1);
+  await expect(screen.getByText('키 받는 방법')).toHaveCount(1);
   // 맨 위 '무료 키 받는 곳'(키가 없을 때만)과 같은 이름이라, 아래 접힌 안내의 링크는 그 바깥에서만 찾는다.
   const guideLink = (name: string) => screen.locator('.setting, section, div').filter({ hasNotText: '무료 키 받는 곳' }).getByRole('link', { name, exact: true }).last();
   await expect(guideLink('Gemini')).toBeHidden();
-  await screen.getByText('키는 어디서 받나요?').click();
+  await screen.getByText('키 받는 방법').click();
   await expect(guideLink('Gemini')).toHaveAttribute('href', 'https://aistudio.google.com/apikey');
   await expect(guideLink('Groq')).toHaveAttribute('href', 'https://console.groq.com/keys');
   await expect(screen.getByRole('link', { name: 'OpenRouter' })).toHaveCount(0);
@@ -395,7 +395,7 @@ test('connection keys page follows the original rows: Gemini key and iCampus tok
   await expect(screen.getByText('연결됨 ····DDDD')).toBeVisible();
   expect(await screen.innerText()).not.toContain(key);
   await expect(screen.getByLabel('Gemini 키', { exact: true })).toHaveCount(0);
-  await withApp(page, { byokStatus: { keyHint: 'DDDD', model: 'm', disabled: true, lastError: 'Gemini가 이 키를 받아 주지 않아요. 키를 다시 등록해 주세요.', usedToday: 0 } });
+  await withApp(page, { byokStatus: { keyHint: 'DDDD', model: 'm', disabled: true, lastError: 'Gemini가 이 키를 받아 주지 않습니다. 키를 다시 등록해 주세요.', usedToday: 0 } });
   await expect(screen.locator('[data-provider], .setting', { hasText: 'Gemini 키' }).first().getByText('키를 확인해 주세요')).toBeVisible();
   await screen.getByRole('button', { name: 'Gemini 키 연결 끊기', exact: true }).click();
   expect(await calls(page)).toEqual([]);  // 한 번 더 확인한다
@@ -464,14 +464,14 @@ test('first-run setup: choices only, department list follows the college, double
   });
   const dialog = page.getByRole('dialog');
   await expect(page.locator('.app')).toHaveAttribute('inert', '');
-  await expect(dialog.getByRole('heading', { name: '주전공이 어디예요?' })).toBeFocused();
-  await expect(dialog.getByRole('heading', { name: '주전공이 어디예요?' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '주전공 선택' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '주전공 선택' })).toBeVisible();
   await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
   const barWidth1 = (await dialog.getByRole('progressbar').boundingBox())!.width;
   // 단과대 → 학과: 고른 단과대의 학과만 보인다.
   await dialog.getByRole('button', { name: '소프트웨어융합대학', exact: true }).click();
   // 질문 제목이 접히지 않고 보여야 한다(전역 h1 규칙이 제목 높이를 0으로 만들던 결함의 재발 방지).
-  const title = dialog.getByRole('heading', { name: '주전공이 어디예요?' });
+  const title = dialog.getByRole('heading', { name: '주전공 선택' });
   expect((await title.boundingBox())!.height).toBeGreaterThan(20);
   await expect(dialog.getByRole('radio', { name: '소프트웨어학과', exact: true })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: '국어국문학과', exact: true })).toHaveCount(0);
@@ -492,37 +492,37 @@ test('first-run setup: choices only, department list follows the college, double
   // 학과는 고르기만 하고 아래 다음이 확정한다(자동으로 넘어가지 않는다).
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await dialog.getByRole('radio', { name: '소프트웨어학과', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: '주전공이 어디예요?' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '주전공 선택' })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: '소프트웨어학과', exact: true })).toHaveAttribute('aria-checked', 'true');
   await dialog.getByRole('button', { name: '다음' }).click();
   // 복수전공은 선택이다.
-  await expect(dialog.getByRole('heading', { name: '복수전공이 있나요?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '복수전공 여부' })).toBeFocused();
   await expect(dialog.getByRole('radiogroup', { name: '복수전공 선택' }).getByRole('radio')).toHaveCount(2);
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await expect(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '6단계 중 2단계');
   expect(Math.abs((await dialog.getByRole('progressbar').boundingBox())!.width - barWidth1)).toBeLessThanOrEqual(0.5);
-  await dialog.getByRole('radio', { name: '있어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '있음', exact: true }).click();
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
   // 학교 정보: 재학이 미리 골라져 있고 학년을 골라야 넘어간다. 막힌 이유를 한 줄로 알려 준다.
-  await expect(dialog.getByRole('heading', { name: '학교 정보를 알려 주세요' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '학교 정보' })).toBeFocused();
   await expect(dialog.getByRole('button', { name: '재학', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await expect(dialog.getByText('학년을 골라 주세요')).toBeVisible();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
   // 인턴십: 소프트웨어학과 원전공은 입학 연도를 골라야 넘어간다.
-  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황을 알려 주세요' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await expect(dialog.getByText('입학 연도를 골라 주세요')).toBeVisible();
   await dialog.getByRole('button', { name: '2022', exact: true }).click();
-  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '채웠어요' }).click();
-  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '마쳤어요' }).click();
+  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '완료', exact: true }).click();
+  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '완료', exact: true }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
   // 게시판·키워드: 내 전공에 맞춰 추천이 켜져 있다.
-  await expect(dialog.getByRole('heading', { name: '어떤 공지를 받을까요?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '받을 공지 선택' })).toBeFocused();
   await expect(dialog.getByText('추천', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: /^성균관대 공지/ })).toHaveAttribute('aria-checked', 'true');
   await expect(dialog.getByRole('switch', { name: /^소프트웨어학과 공지/ })).toHaveAttribute('aria-checked', 'true');
@@ -533,7 +533,7 @@ test('first-run setup: choices only, department list follows the college, double
   // 행 전체가 눌리는 영역이다: 스위치가 아니라 이름 글자, 설명 글자, 행의 왼쪽 끝을 눌러도 켜지고 꺼진다. 높이는 44px 이상이다.
   const etc = dialog.getByRole('group', { name: '기타 게시판' });
   await checkBoardRequest(page, etc);
-  await expect(dialog.locator('.toast')).toContainText(/요청을 받았어요|요청을 개발자에게 보냈어요/);
+  await expect(dialog.locator('.toast')).toContainText(/요청을 받았습니다|요청을 개발자에게 보냈습니다/);
   await expect(dialog.getByRole('button', { name: '다음' })).toBeEnabled();
   const fab = etc.getByRole('switch', { name: /^지능형팹테크융합전공 공지/ });
   await etc.scrollIntoViewIfNeeded();
@@ -565,7 +565,7 @@ test('first-run setup: choices only, department list follows the college, double
   await expect(dialog.getByRole('switch', { name: /수강 모집과 행사 안내/ })).toHaveAttribute('aria-checked', 'false');
   await dialog.getByRole('switch', { name: /수강 모집과 행사 안내/ }).click();
   // 참여 여부는 묻지 않는다(사용자 지시 2026-11-12).
-  await expect(dialog.getByRole('switch', { name: /참여 중이에요|하고 있어요/ })).toHaveCount(0);
+  await expect(dialog.getByRole('switch', { name: /참여 중입니다|하고 있습니다/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '다음' }).click();
   const saved = (await calls(page)).find((call) => call[0] === 'finish')![1] as Record<string, unknown>;
   expect(saved).toMatchObject({
@@ -575,9 +575,9 @@ test('first-run setup: choices only, department list follows the college, double
   expect(saved.boards).toEqual(expect.arrayContaining(['skku-notice01', 'cse-notice', 'futurecar-notice', 'aiuniv-notice']));
   expect(saved).not.toHaveProperty('joinedPrograms');
   // 알림은 권하되 미룰 수 있다. 여기서는 알림 받기를 눌러 켜지면 이어지는 길을 본다.
-  await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
-  await expect(dialog.getByText('설정에서 언제든 켜고 끌 수 있어요')).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '새 공지 알림' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeVisible();
+  await expect(dialog.getByText('설정에서 언제든 켜고 끌 수 있습니다')).toBeVisible();
   await dialog.getByRole('button', { name: '알림 받기' }).click();
   expect((await calls(page)).filter((c) => c[0] === 'push')).toHaveLength(1);
   await expect(dialog).toHaveCount(0);
@@ -601,12 +601,12 @@ test('first-run setup ends at the notification step without asking for an AI key
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await expect(dialog.getByRole('heading', { name: '3품 인턴십 영역을 채웠나요?' })).toBeVisible();   // 질문이 하나뿐이라 제목이 곧 질문이다
+  await expect(dialog.getByRole('heading', { name: '3품 인턴십 영역' })).toBeVisible();   // 질문이 하나뿐이라 제목이 곧 질문이다
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
-  await dialog.getByRole('button', { name: '채웠어요' }).click();
+  await dialog.getByRole('button', { name: '완료', exact: true }).click();
   await next();
   await expect(dialog.locator('.onb-steplist li')).toHaveCount(6);   // AI 키 단계는 없다
   await next();     // 받을 공지: 저장. 알림이 이미 켜져 있으면 키와 상관없이 여기서 끝난다.
@@ -641,7 +641,7 @@ test('pressable elements share one hover response: settings switch row and first
   await dialog.getByRole('group', { name: '단과대 선택' }).getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await hoverChanges(dialog.getByRole('button', { name: '3학년' }));
 });
 
@@ -693,12 +693,12 @@ test('first-run "more boards" works like settings: search or pick a college, tog
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await dialog.getByRole('button', { name: '채웠어요' }).click();
+  await dialog.getByRole('button', { name: '완료', exact: true }).click();
   await next();
-  await expect(dialog.getByRole('heading', { name: '어떤 공지를 받을까요?' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '받을 공지 선택' })).toBeVisible();
   await dialog.getByRole('button', { name: /게시판 [0-9]+개 더 보기/ }).click();
   // 한 줄씩 늘어놓은 목록이 아니라 검색 칸과 단과대 격자가 먼저 보인다.
   const grid = dialog.getByRole('group', { name: '단과대 선택' });
@@ -733,10 +733,10 @@ test('first-run boards: when only a few boards are left they sit in the list wit
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await dialog.getByRole('button', { name: '채웠어요' }).click();
+  await dialog.getByRole('button', { name: '완료', exact: true }).click();
   await next();
   const boards = dialog.getByRole('group', { name: '게시판', exact: true });
   for (const name of ['성균관대 공지', '경영대학 공지', '경영학과 공지']) await expect(boards.getByRole('switch', { name })).toBeChecked();
@@ -755,10 +755,10 @@ test('reopening a setup that was saved but not finished resumes at the notificat
     app.profileStatus = 'ready';
   });
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeVisible();   // 클릭 0번으로 남은 단계
+  await expect(dialog.getByRole('heading', { name: '새 공지 알림' })).toBeVisible();   // 클릭 0번으로 남은 단계
   // 뒤로 가면 앞에서 한 답이 그대로 있다(복수전공 '없어요'를 다시 고르지 않아도 된다).
   await dialog.getByRole('button', { name: '이전 단계' }).click();
-  await expect(dialog.getByRole('heading', { name: '어떤 공지를 받을까요?' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '받을 공지 선택' })).toBeVisible();
 });
 
 test('first-run setup finishes without a key even when the key service is unreachable', async ({ page }) => {
@@ -778,12 +778,12 @@ test('first-run setup finishes without a key even when the key service is unreac
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await expect(dialog.getByRole('heading', { name: '3품 인턴십 영역을 채웠나요?' })).toBeVisible();   // 질문이 하나뿐이라 제목이 곧 질문이다
+  await expect(dialog.getByRole('heading', { name: '3품 인턴십 영역' })).toBeVisible();   // 질문이 하나뿐이라 제목이 곧 질문이다
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
-  await dialog.getByRole('button', { name: '채웠어요' }).click();
+  await dialog.getByRole('button', { name: '완료', exact: true }).click();
   await next();
   await next();     // 받을 공지: 저장하고 끝낸다. 키 기능을 확인하지 못해도 막지 않는다.
   expect((await calls(page)).filter((c) => c[0] === 'complete')).toHaveLength(1);
@@ -803,7 +803,7 @@ test('nothing chosen yet (an old skip): no boards and no notices, and no way to 
   // 고른 게시판이 없으면 사이드바에도 게시판이 없고(소프트웨어학과 같은 대체 목록 없음) 공지도 없다.
   if (page.viewportSize()!.width >= 720) await expect(page.locator('.sidebar').getByRole('button', { name: /소프트웨어학과|경영대학|성균관대/ })).toHaveCount(0);
   await expect(page.locator('notice-rows-screen a.row')).toHaveCount(0);
-  await expect(page.getByText('아직 설정을 안 했어요')).toBeVisible();
+  await expect(page.getByText('아직 설정하지 않았습니다')).toBeVisible();
   // 첫 설정은 처음에만 열린다. 목록과 설정 어디에도 다시 여는 입구가 없다.
   await expect(page.getByRole('button', { name: '설정 시작하기' })).toHaveCount(0);
   await page.evaluate(() => (document.querySelector('notice-app') as unknown as { openSettings: (s: null) => void }).openSettings(null));
@@ -812,7 +812,7 @@ test('nothing chosen yet (an old skip): no boards and no notices, and no way to 
   await expect(screen.getByRole('heading', { name: '첫 설정' })).toHaveCount(0);
   // 이미 마친 사람이 게시판을 모두 끄면 게시판 고르기로 이어 준다.
   await page.evaluate(() => { const app = document.querySelector('notice-app') as unknown as Record<string, unknown>; app.profile = { ...(app.profile as object), programs: [{ college: '경영대학', department: '경영학과' }], year: 3, enrollmentStatus: '재학', university3pInternshipSelected: true, university3pInternshipDone: false, onboardedAt: 'x' }; (app.setView as (v: string) => void)('all'); });
-  await expect(page.getByText('받을 게시판이 없어요')).toBeVisible();
+  await expect(page.getByText('받을 게시판이 없습니다')).toBeVisible();
   await expect(page.getByRole('button', { name: '게시판 고르기' })).toBeVisible();
 });
 
@@ -861,7 +861,7 @@ test('a notice waiting for AI judgment is hidden from the list and counted in on
     }
     app.authUserId = 'account-a'; app.profileStatus = 'ready'; app.onboardingDismissed = true; app.subscriptions = ['skku-notice01']; app.subscriptionsLoading = false;
     app.byokStatus = null; app.aiKeys = []; app.generatedAt = new Date().toISOString();
-    app.myJudgments = new Map([[list[2], { verdict: 'relevant', reason: '지원할 수 있어요', model: 'm', deadline: null, deadlineKind: null }]]);
+    app.myJudgments = new Map([[list[2], { verdict: 'relevant', reason: '지원할 수 있습니다', model: 'm', deadline: null, deadlineKind: null }]]);
     app.notices = [...app.notices];
   }, ids);
   const row = (id: string) => page.locator(`notice-rows-screen a.row[data-id="${id}"]`);
@@ -876,11 +876,11 @@ test('a notice waiting for AI judgment is hidden from the list and counted in on
   await expect(row(ids[2])).toHaveCount(1);
   await expect(page.locator('p.waiting')).toContainText(/AI 확인 전 \d+건/);
   // 판정이 생기면 보이고 안내 줄에서 빠진다.
-  await set(`app.myJudgments = new Map([...app.myJudgments, ['${ids[0]}', { verdict: 'relevant', reason: '지원할 수 있어요', model: 'm', deadline: null, deadlineKind: null }]]);`);
+  await set(`app.myJudgments = new Map([...app.myJudgments, ['${ids[0]}', { verdict: 'relevant', reason: '지원할 수 있습니다', model: 'm', deadline: null, deadlineKind: null }]]);`);
   await expect(row(ids[0])).toHaveCount(1);
-  await expect(row(ids[0]).locator('.reason')).not.toContainText('확인하고 있어요');
+  await expect(row(ids[0]).locator('.reason')).not.toContainText('확인 중');
   // AI를 끄면 판정 전인 공지도 모두 보인다.
-  await set(`app.myJudgments = new Map([['${ids[2]}', { verdict: 'relevant', reason: '지원할 수 있어요', model: 'm', deadline: null, deadlineKind: null }]]);`);
+  await set(`app.myJudgments = new Map([['${ids[2]}', { verdict: 'relevant', reason: '지원할 수 있습니다', model: 'm', deadline: null, deadlineKind: null }]]);`);
   await expect(row(ids[0])).toHaveCount(0);
   await set('app.aiPrefs = { aiEnabled: false };');
   await expect(row(ids[0])).toHaveCount(1);
@@ -912,10 +912,10 @@ test('initial loading shows only the common full-screen message until the notice
   const requested = page.waitForRequest('**/notices.json');
   await page.goto('/?api=sample/api/v1');
   const button = page.getByRole('button', { name: '공지 다시 가져오기' });
-  const pending = page.getByRole('status').filter({ hasText: '불러오고 있어요' });
+  const pending = page.getByRole('status').filter({ hasText: '불러오는 중' });
   try {
     await requested;
-    await expect(pending).toHaveText('불러오고 있어요');
+    await expect(pending).toHaveText('불러오는 중');
     await expect(pending).toBeVisible();
     await expect(button).toHaveCount(0);
     await expect(page.locator('.list-pane, .sidebar, .tabbar')).toHaveCount(0);
@@ -947,10 +947,10 @@ test('refresh button and R refetch the notice list, lock while loading, and keep
   await button.click();
   await expect.poll(() => hits).toBeGreaterThan(first);
   await expect(rows.first()).toContainText('[새로 가져옴]');           // 새로 받은 내용으로 바뀐다
-  await expect(page.getByText('새 공지가 없어요')).toBeVisible();        // 목록이 그대로여도 끝났다고 알린다
+  await expect(page.getByText('새 공지가 없습니다')).toBeVisible();        // 목록이 그대로여도 끝났다고 알린다
   mode = 'new';
   await button.click();
-  await expect(page.getByText('새 공지 1건을 가져왔어요')).toBeVisible();
+  await expect(page.getByText('새 공지 1건을 가져왔습니다')).toBeVisible();
   await expect(rows.filter({ hasText: '새로 올라온 공지' })).toHaveCount(1);
   mode = 'slow';
   await button.click();
@@ -965,7 +965,7 @@ test('refresh button and R refetch the notice list, lock while loading, and keep
   mode = 'fail';
   const count = await rows.count();
   await button.click();
-  await expect(page.getByText('새 목록을 받지 못했어요')).toBeVisible();
+  await expect(page.getByText('새 목록을 받지 못했습니다')).toBeVisible();
   expect(await rows.count()).toBe(count);                             // 실패해도 지금 목록은 그대로다
 });
 
@@ -1397,13 +1397,13 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByRole('heading', { name: '알아 두세요' })).toHaveCount(0);
   // 단계 안내: 누르면 무슨 일이 생기는지, "확인되지 않은 앱"이 나오면 어떻게 하는지 알려 준다.
   await screen.getByText('연결하는 방법').click();
-  await expect(screen.getByText(/"고급", "계속"을 눌러요/)).toBeVisible();
-  await expect(screen.getByText(/"성대 공지" 캘린더가 생겨요/)).toBeVisible();
+  await expect(screen.getByText(/"고급", "계속"을 누릅니다/)).toBeVisible();
+  await expect(screen.getByText(/"성대 공지" 캘린더가 생깁니다/)).toBeVisible();
   await screen.getByRole('button', { name: '구글 캘린더에 연결하기' }).click();
   expect(await calls(page)).toEqual([['connect']]);
   await withApp(page, { calendarId: 'abc123@group.calendar.google.com', calendarSyncedAt: '2026-11-08T03:00:00Z', calendarAuto: { active: false, error: null, lastRunAt: null } });
   // 예전에 연결해서 서버에 열쇠가 없으면 끊겼다고 한 번만 말하고 다시 연결 단추를 준다(같은 말을 세 번 하지 않는다).
-  await expect(screen.getByText('연결이 끊겼어요')).toBeVisible();
+  await expect(screen.getByText('연결 끊김')).toBeVisible();
   await expect(screen.getByText('자동으로 반영하려면 다시 연결해 주세요')).toHaveCount(0);
   await expect(screen.getByRole('button', { name: '다시 연결하기' })).toBeVisible();
   // 서버에 열쇠가 있으면 자동으로 맞추고 있다고 말하고 다시 연결 단추는 없다.
@@ -1411,22 +1411,22 @@ test('google calendar page: connect first, then sync and disconnect, with plain 
   await expect(screen.getByText(/^마지막 반영 /)).toBeVisible();
   await expect(screen.getByRole('button', { name: '다시 연결하기' })).toHaveCount(0);
   // 멈췄으면 이유와 다음 행동(다시 연결)을 보여 준다.
-  await withApp(page, { calendarAuto: { active: false, error: '구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요.', lastRunAt: null } });
-  await expect(screen.getByText('구글 연결이 끊겼어요. 설정에서 구글 캘린더를 다시 연결해 주세요.')).toBeVisible();
+  await withApp(page, { calendarAuto: { active: false, error: '구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요.', lastRunAt: null } });
+  await expect(screen.getByText('구글 연결이 끊겼습니다. 설정에서 구글 캘린더를 다시 연결해 주세요.')).toBeVisible();
   await expect(screen.getByText('연결됨', { exact: true })).toHaveCount(0);
   await withApp(page, { calendarAuto: { active: true, error: null, lastRunAt: null }, connectCalendar: 'fn:connect', syncCalendarNow: 'fn:sync', disconnectCalendar: 'fn:disconnect' });
   await expect(screen.getByRole('button', { name: '구글 캘린더에 연결하기' })).toHaveCount(0);
   await screen.getByRole('button', { name: '반영하기', exact: true }).click();
   await screen.getByRole('button', { name: '연결 끊기' }).click();
   expect(await calls(page)).toEqual([['sync'], ['disconnect']]);
-  await withApp(page, { calendarError: '구글 연결이 만료됐어요. 다시 연결해 주세요' });
+  await withApp(page, { calendarError: '구글 연결이 만료됐습니다. 다시 연결해 주세요' });
   await expect(screen.getByRole('alert')).toContainText('다시 연결');
 });
 
 test('google calendar page asks to sign in first when signed out', async ({ page }) => {
   await settingsAt(page, '&section=calendar');
   const screen = page.locator('platform-settings-screen');
-  await expect(screen.getByRole('heading', { name: '로그인이 필요해요' }).or(screen.getByText(/로그인/).first())).toBeVisible();
+  await expect(screen.getByRole('heading', { name: '로그인이 필요합니다' }).or(screen.getByText(/로그인/).first())).toBeVisible();
   await expect(screen.getByRole('button', { name: '구글 캘린더에 연결하기' })).toHaveCount(0);
 });
 
@@ -1484,12 +1484,12 @@ test('summary is made automatically: progress text, a retry button on failure, n
   await expect(detail.getByRole('region', { name: '요약' })).toHaveCount(0);   // 키가 없으면 요약 구역도 없다
   await expect(detail.getByRole('button', { name: /요약 만들기/ })).toHaveCount(0);
   await set({ summarizing: true });
-  await expect(detail.getByRole('region', { name: '요약' })).toContainText('요약을 만들고 있어요');
+  await expect(detail.getByRole('region', { name: '요약' })).toContainText('요약을 만드는 중');
   // 자동 요약이 실패해도 "다시 만들기" 단추는 없다(사용자 지시): 요약 칸을 보이지 않는다.
   await set({ summarizing: false });
   await expect(detail.getByRole('region', { name: '요약' })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '다시 만들기' })).toHaveCount(0);
-  await set({ mySummary: '재학생이 12월 5일까지 신청해요.' });
+  await set({ mySummary: '재학생이 12월 5일까지 신청합니다.' });
   await expect(detail.getByRole('button', { name: '다시 만들기' })).toHaveCount(0);
   await expect(detail.getByRole('region', { name: '요약' })).toContainText('12월 5일까지');
 });
@@ -1555,14 +1555,14 @@ test('list rows show "관심 …" or my judgment label with its reason, like the
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.keywords = ['장학'];
     app.myJudgments = new Map([
-      [list[0], { verdict: 'not_relevant', reason: '대학원생을 대상으로 하는 공고예요', model: 'm', deadline: null, deadlineKind: null }],
-      [list[1], { verdict: 'maybe', reason: '자격을 확인해야 해요', model: 'm', deadline: null, deadlineKind: null }],
+      [list[0], { verdict: 'not_relevant', reason: '대학원생을 대상으로 하는 공고입니다', model: 'm', deadline: null, deadlineKind: null }],
+      [list[1], { verdict: 'maybe', reason: '자격을 확인해야 합니다', model: 'm', deadline: null, deadlineKind: null }],
     ]);
     app.myInterests = new Map([[list[2], ['장학']]]);
   }, ids);
   const reason = (id: string) => page.locator(`notice-rows-screen a.row[data-id="${id}"] .reason`);
   await expect(reason(ids[0])).toContainText('해당 없음');
-  await expect(reason(ids[0])).toContainText('대학원생을 대상으로 하는 공고예요');
+  await expect(reason(ids[0])).toContainText('대학원생을 대상으로 하는 공고입니다');
   await expect(reason(ids[1])).toContainText('확인 필요');
   await expect(reason(ids[2])).toContainText('관심 장학');          // 본문에서 서버가 찾은 키워드
 });
@@ -1610,7 +1610,7 @@ test('notifications page: this device and the device list, like the original set
   await expect(mine).toHaveClass(/device-current/);
   await expect(other).not.toHaveClass(/device-current/);
   await mine.getByRole('button', { name: /Windows · Whale 지우기$/ }).click();
-  await expect(mine).toContainText('이 기기를 지우면 이 기기의 알림이 꺼져요');
+  await expect(mine).toContainText('이 기기를 지우면 이 기기의 알림이 꺼집니다');
   await mine.getByRole('button', { name: '취소' }).click();
   const trigger = other.getByRole('button', { name: 'Android · Chrome 지우기' });
   const [rowBox, triggerBox, nameBox] = [(await other.boundingBox())!, (await trigger.boundingBox())!, (await other.locator('.device-name').boundingBox())!];
@@ -1700,7 +1700,7 @@ test('notifications page: 받을 알림 switches are one tap each and there is n
   // 인턴 공고 알림은 AI가 고른 것만 간다. 키가 없으면 켜 두어도 오지 않으니 그렇게 말하고, 아직 모르거나 키가 있으면 원래 설명이다.
   const intern = section.getByRole('switch', { name: /인턴 공고/ });
   await withApp(page, { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] });
-  await expect(intern).toContainText('AI 키를 연결하면 관련 있는 인턴 공고를 골라 알려요');
+  await expect(intern).toContainText('AI 키를 연결하면 관련 있는 인턴 공고를 골라 알립니다');
   await withApp(page, { byokLoading: true });
   await expect(intern.locator('.switch-note')).toHaveCount(0);
   await withApp(page, { byokLoading: false, aiKeys: [{ provider: 'groq', keyHint: '1234', model: null, disabled: false, usedToday: 0 }] });
@@ -1713,7 +1713,7 @@ test('notifications page: 받을 알림 switches are one tap each and there is n
   expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'intern', false]]);
   // 두 종류가 모두 꺼지면 안내 한 줄(저장된 현장실습 값은 상관없다)
   await withApp(page, { notifyKinds: { school: false, coop: true, intern: false } });
-  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었어요');
+  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었습니다');
   await withApp(page, { notifyKinds: { school: false, coop: false, intern: true } });
   await expect(section.locator('.settings-lead')).toHaveCount(0);
   // 현장실습 공지가 0건이어도 같다.
@@ -1734,7 +1734,7 @@ test('notifications page: 받을 알림 dims only when no device of the account 
   const kinds = { school: true, coop: true, intern: true };
   const section = screen.getByRole('region', { name: '받을 알림' });
   const opacity = () => section.getByRole('switch').first().evaluate((el) => Number(getComputedStyle(el.parentElement!).opacity));
-  const note = '알림을 켜면 받을 수 있어요';
+  const note = '알림을 켜면 받을 수 있습니다';
   // 이 기기 알림이 켜져 있다: 기본 모양
   await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices: [device], devicesLoaded: true, thisDeviceId: 'd1', notifyKinds: kinds, refreshDevices: 'fn:refresh', setNotifyKind: 'fn:kind' });
   expect(await opacity()).toBe(1);
@@ -1747,7 +1747,7 @@ test('notifications page: 받을 알림 dims only when no device of the account 
   expect((await calls(page)).filter((c) => c[0] === 'kind')).toEqual([['kind', 'school', false]]);
   // 모두 끔과 겹치면 안내는 한 줄만(모두 끔이 우선)
   await withApp(page, { notifyKinds: { school: false, coop: true, intern: false } });
-  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었어요');
+  await expect(section).toContainText('새 공지 알림을 모두 꺼 두었습니다');
   await expect(section).not.toContainText(note);
   await withApp(page, { notifyKinds: kinds });
   // 이 기기만 꺼지고 다른 기기가 켜져 있다: 기본 모양
@@ -1763,13 +1763,13 @@ test('notifications page: 받을 알림 dims only when no device of the account 
 test('notifications page: a failed device list shows one retry line, and a device save error shows once under 이 기기', async ({ page }) => {
   await settingsAt(page, '&section=notifications');
   const screen = page.locator('platform-settings-screen');
-  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices: [], devicesLoaded: true, devicesLoadFailed: true, thisDeviceId: null, refreshDevices: 'fn:refresh', devicesError: '설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요' });
+  await withApp(page, { authUserId: 'account-a', pushStatus: 'on', devices: [], devicesLoaded: true, devicesLoadFailed: true, thisDeviceId: null, refreshDevices: 'fn:refresh', devicesError: '설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요' });
   const list = screen.getByRole('region', { name: '알림 기기' });
-  await expect(list.getByRole('alert')).toContainText('기기 목록을 불러오지 못했어요');
+  await expect(list.getByRole('alert')).toContainText('기기 목록을 불러오지 못했습니다');
   await list.getByRole('button', { name: '다시 불러오기' }).click();
   expect((await calls(page)).filter((c) => c[0] === 'refresh').length).toBeGreaterThan(0);
-  await expect(screen.getByText('설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요')).toHaveCount(1);
-  await expect(screen.getByRole('region', { name: '이 기기' }).getByText('설정을 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요')).toBeVisible();
+  await expect(screen.getByText('설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요')).toHaveCount(1);
+  await expect(screen.getByRole('region', { name: '이 기기' }).getByText('설정을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요')).toBeVisible();
 });
 
 test('iCampus page: token → switch → summary time, each in its own section, with the fewest clicks', async ({ page }) => {
@@ -1781,7 +1781,7 @@ test('iCampus page: token → switch → summary time, each in its own section, 
   const sw = screen.getByRole('switch', { name: /아이캠퍼스 마감 알림/ });
   // 토큰이 없으면 스위치는 이유와 함께 막혀 있다. 토큰 입력칸이 먼저(위에) 있다.
   await expect(sw).toBeDisabled();
-  await expect(sw).toContainText('토큰을 연결하면 켤 수 있어요');
+  await expect(sw).toContainText('토큰을 연결하면 켤 수 있습니다');
   await expect(screen.getByLabel('아이캠퍼스 토큰', { exact: true })).toBeVisible();
   await expect(screen.getByRole('group', { name: '하루 요약 시간' })).toHaveCount(0);
   expect(await screen.locator('h2.settings-head').allInnerTexts()).toEqual(['연결', '알림']);
@@ -1793,7 +1793,7 @@ test('iCampus page: token → switch → summary time, each in its own section, 
   await expect(screen.getByRole('button', { name: '아이캠퍼스 토큰 연결하기' })).toBeDisabled();
   const token = `1234~${'Z'.repeat(40)}`;
   await input.fill(token);
-  await screen.getByText('토큰은 어디서 받나요?').click();
+  await screen.getByText('토큰 받는 방법').click();
   await expect(screen.getByRole('link', { name: '아이캠퍼스 설정' })).toHaveAttribute('href', 'https://canvas.skku.edu/profile/settings');
   await screen.getByRole('button', { name: '아이캠퍼스 토큰 연결하기' }).click(); clicks += 1;
   expect((await calls(page)).filter((c) => c[0] === 'registerCanvas')).toEqual([['registerCanvas', token]]);
@@ -1908,8 +1908,8 @@ test('on read rows the judgment labels keep their color but are lighter (not gra
     const app = document.querySelector('notice-app') as unknown as Record<string, any>;
     const list = app.notices.slice(0, 2).map((n: { id: string }) => n.id);
     app.myJudgments = new Map([
-      [list[0], { verdict: 'relevant', reason: '대상이에요', model: 'm', deadline: null, deadlineKind: null }],
-      [list[1], { verdict: 'maybe', reason: '확인이 필요해요', model: 'm', deadline: null, deadlineKind: null }],
+      [list[0], { verdict: 'relevant', reason: '대상입니다', model: 'm', deadline: null, deadlineKind: null }],
+      [list[1], { verdict: 'maybe', reason: '확인이 필요합니다', model: 'm', deadline: null, deadlineKind: null }],
     ]);
     app.read = new Set(list);                          // 두 글 모두 읽은 상태
     app.requestUpdate();
@@ -1951,11 +1951,11 @@ test('delete account needs two steps, says what goes away, and shows a failure w
   const screen = page.locator('platform-settings-screen');
   await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, deleteAccount: 'fn:delete' });
   const row = screen.locator('.delete-account');
-  await expect(row).not.toContainText('되돌릴 수 없어요');                            // 평소에는 작은 글자 버튼 하나만 보인다
+  await expect(row).not.toContainText('되돌릴 수 없습니다');                            // 평소에는 작은 글자 버튼 하나만 보인다
   await row.getByRole('button', { name: '계정 삭제' }).click();                      // 1단계: 창에서 결과 설명과 확인 문구가 나온다
   expect(await calls(page)).toEqual([]);
   const confirm = page.getByRole('dialog', { name: '계정을 삭제할까요?' });             // 질문이 제목이고 지워지는 것을 알려 준다
-  await expect(confirm).toContainText('계정 정보는 지워지고 되돌릴 수 없어요');
+  await expect(confirm).toContainText('계정 정보는 지워지고 되돌릴 수 없습니다');
   await expect(confirm).toContainText('공개한 모집 글은 사진 없이 남으니');
   await expect(confirm.getByRole('alert')).toHaveCount(0);                           // 오류가 아니므로 경고로 읽히지 않는다
   await expect(confirm.getByRole('button', { name: '닫기' })).toBeFocused();          // Enter로 바로 지워지지 않게 안전한 단추에 포커스
@@ -1967,7 +1967,7 @@ test('delete account needs two steps, says what goes away, and shows a failure w
   await row.getByRole('button', { name: '계정 삭제' }).click();
   await confirm.getByRole('button', { name: '삭제하기' }).click();                    // 2단계: 실제로 지운다
   expect(await calls(page)).toEqual([['delete']]);
-  await withApp(page, { accountError: '계정을 지우지 못했어요. 잠시 뒤 다시 눌러 주세요.' });
+  await withApp(page, { accountError: '계정을 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요.' });
   await expect(confirm.getByRole('alert')).toContainText('다시 눌러 주세요');            // 실패 문구는 창 안에
 });
 
@@ -1989,7 +1989,7 @@ test('software original major is asked for the admission year and the internship
   await dialog.getByRole('button', { name: '소프트웨어융합대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '소프트웨어학과', exact: true }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();   // 없어요를 누르면 바로 다음 단계로 간다
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();   // 없어요를 누르면 바로 다음 단계로 간다
   await dialog.getByRole('button', { name: '3학년' }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
   await expect(dialog.getByRole('group', { name: '입학 연도' })).toBeVisible();
@@ -1997,9 +1997,9 @@ test('software original major is asked for the admission year and the internship
   await dialog.getByRole('button', { name: '2022', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();   // 3품 인턴십과 솦 인턴십도 답해야 한다
   await expect(dialog.getByText('3품 인턴십을 골라 주세요')).toBeVisible();
-  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '아직이에요' }).click();
+  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '미완료' }).click();
   await expect(dialog.getByText('3품 인턴십을 골라 주세요')).toBeVisible();
-  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '안 해요' }).click();
+  await dialog.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '선택 안 함' }).click();
   await expect(dialog.getByRole('button', { name: '다음' })).toBeEnabled();
   await dialog.getByRole('button', { name: '다음' }).click();
   await dialog.getByRole('button', { name: '다음' }).click();
@@ -2017,7 +2017,7 @@ test('software original major is asked for the admission year and the internship
     app.aiPrefs = { aiEnabled: false };   // 판정을 기다리는 공지는 목록에서 빠지므로 이 시험은 AI를 꺼 둔다
     app.profile = { ...(app.profile as object), programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }], deptInternshipDone: false, university3pInternshipDone: false, university3pInternshipSelected: true };
     app.showsGraduation = () => true;
-    app.graduationFor = () => ({ state: 'ready', aiStatus: 'no_key', department: track('NEEDS_REVIEW', '학과 확인 필요', '담당 업무가 SW와 맞는지 확인하지 못했어요', 'unknown'), university3p: track('NOT_ELIGIBLE', '3품 기준에 못 미쳐요', '최대 240시간이라 280시간에 못 미쳐요', 'fail'), facts: { organizationName: null, workMode: 'unknown', startDate: null, endDate: null, hours: null, taskCategory: 'unknown', missing: ['담당 업무'] } });
+    app.graduationFor = () => ({ state: 'ready', aiStatus: 'no_key', department: track('NEEDS_REVIEW', '학과 확인 필요', '담당 업무가 SW와 맞는지 확인하지 못했습니다', 'unknown'), university3p: track('NOT_ELIGIBLE', '3품 기준에 못 미칩니다', '최대 240시간이라 280시간에 못 미칩니다', 'fail'), facts: { organizationName: null, workMode: 'unknown', startDate: null, endDate: null, hours: null, taskCategory: 'unknown', missing: ['담당 업무'] } });
     app.requestUpdate();
   });
   await page.locator('notice-rows-screen a.row').nth(1).click();
@@ -2029,23 +2029,23 @@ test('software original major is asked for the admission year and the internship
   await expect(notes).not.toContainText('Gemini');   // 업체 이름이 아니라 AI 키라고 쓴다
   // 키가 없다는 안내는 결과 자리(구역) 안에 한 줄 + 밑줄 글자로 둔다. 규칙 판정은 그대로 보인다.
   const gradHint = section.getByRole('region', { name: '인턴십 AI 연결 안내' });
-  await expect(gradHint).toContainText('AI 키를 연결하면 담당 업무까지 확인해 줘요');
+  await expect(gradHint).toContainText('AI 키를 연결하면 담당 업무까지 확인해 줍니다');
   expect((await gradHint.getByRole('button', { name: 'AI 키 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await gradHint.getByRole('button', { name: 'AI 키 연결하기' }).evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('underline');
-  await expect(notes).not.toContainText('AI를 연결하면 담당 업무까지 확인해요');
-  await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인해요')).toHaveCount(0);
+  await expect(notes).not.toContainText('AI를 연결하면 담당 업무까지 확인합니다');
+  await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인합니다')).toHaveCount(0);
   const criteria = notes.getByRole('button', { name: /판정 근거/ });
   expect((await criteria.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await criteria.click();
   await expect(criteria).toHaveAttribute('aria-expanded', 'true');
-  await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인해요')).toBeVisible();
+  await expect(notes.getByText('3품은 근무 시간이 280시간 이상인지 확인합니다')).toBeVisible();
   // AI가 돌지 않았으면 담당 업무를 "공고에 없다"고 하지 않는다(아래 AI 안내가 이유를 말한다, 2026-12-05 사용자 제보).
   await expect(notes.getByText(/확인하지 못한 내용/)).toHaveCount(0);
-  await expect(notes.getByText('소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봐요. 업무 내용과 근무 기간·시간도 확인해요')).toBeVisible();
+  await expect(notes.getByText('소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봅니다. 업무 내용과 근무 기간·시간도 확인합니다')).toBeVisible();
   await expect(section.getByText('솦 인턴십 확인 필요', { exact: true })).toBeVisible();
   const p3 = section.getByText('3품 인턴십 어려움', { exact: true });
   await expect(p3).toBeVisible();
-  await expect(section.getByText('최대 240시간이라 280시간에 못 미쳐요')).toBeVisible();
+  await expect(section.getByText('최대 240시간이라 280시간에 못 미칩니다')).toBeVisible();
   // 안 되는 쪽은 "해당 없음"처럼 굵지 않은 옅은 회색이다(빨강이나 배지가 아니다).
   expect(await p3.evaluate((el) => getComputedStyle(el).fontWeight)).toBe('400');
   expect(await p3.evaluate((el) => getComputedStyle(el).color)).toBe(await page.evaluate(() => { const probe = document.createElement('span'); probe.style.color = 'var(--text-3)'; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; }));
@@ -2126,7 +2126,7 @@ test('selection mode click order: enter → tick → count → action → toast 
   await expect(action).toBeEnabled();
   await action.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText(/1건을 (읽음|읽지 않음)으로 표시했어요/)).toBeVisible();
+  await expect(page.getByText(/1건을 (읽음|읽지 않음)으로 표시했습니다/)).toBeVisible();
   await expect(bar).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
@@ -2206,8 +2206,8 @@ test('board order: edit mode shows drag handles only, the keyboard can lift, mov
   expect((await names())[1]).toBe(before[0]);
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
-  await screen.getByRole('button', { name: '완료' }).focus();
-  await screen.getByRole('button', { name: '완료' }).click();
+  await screen.getByRole('button', { name: '완료', exact: true }).focus();
+  await screen.getByRole('button', { name: '완료', exact: true }).click();
   expect((await names())[1]).toBe(before[0]);                                     // 끝낸 뒤에도 순서가 남는다
   await screen.getByRole('button', { name: '추가 요청', exact: true }).click();
   const requestName = screen.getByRole('textbox', { name: '게시판 이름' });
@@ -2229,15 +2229,15 @@ test('first-run setup keeps answers when going back and forward, and a stored "n
   await dialog.getByRole('button', { name: '소프트웨어융합대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '소프트웨어학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();                         // 없어요를 누르면 바로 학교 정보로 간다
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();                         // 없어요를 누르면 바로 학교 정보로 간다
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await expect(dialog.getByRole('heading', { name: '입학 연도가 언제예요?' })).toBeVisible();   // 질문이 곧 제목이다
+  await expect(dialog.getByRole('heading', { name: '입학 연도' })).toBeVisible();   // 질문이 곧 제목이다
   await dialog.getByRole('button', { name: '2022', exact: true }).click();
   await back();                                                                                  // 학교 정보: 고른 학년이 남아 있다
   await expect(dialog.getByRole('button', { name: '3학년' })).toHaveAttribute('aria-pressed', 'true');
   await back();                                                                                  // 복수전공 단계: 없어요가 남아 있다
-  await expect(dialog.getByRole('radio', { name: '없어요', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByRole('radio', { name: '없음', exact: true })).toHaveAttribute('aria-checked', 'true');
   await next();
   await next();                                                                                  // 인턴십: 입학 연도가 남아 있다
   await expect(dialog.getByRole('button', { name: '2022', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -2357,32 +2357,32 @@ test('contact page: in-app form sends kind, body and optional reply mail, explai
   // 설정 홈: 문의하기는 앱 안 이동, 오픈소스는 새 창으로 나가는 줄이다.
   const open = screen.getByRole('link', { name: /오픈소스/ });
   await expect(open).toHaveAttribute('target', '_blank');
-  await expect(open).toContainText('새 창으로 열려요');
+  await expect(open).toContainText('새 창으로 열립니다');
   await expect(screen.getByRole('link', { name: /문의하기/ })).not.toHaveAttribute('target', '_blank');
   await screen.getByRole('link', { name: /문의하기/ }).click();
   await expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();            // 내용이 없으면 막혀 있고, 이유를 적는다
-  await expect(screen.getByText('내용을 적으면 보낼 수 있어요')).toBeVisible();
-  await screen.getByRole('textbox', { name: '내용' }).fill('로그인이 안 돼요');
+  await expect(screen.getByText('내용을 적으면 보낼 수 있습니다')).toBeVisible();
+  await screen.getByRole('textbox', { name: '내용' }).fill('로그인이 안 됩니다');
   await expect(screen.getByRole('button', { name: '보내기' })).toBeEnabled();
   await screen.getByRole('radio', { name: '버그' }).click();
   await screen.getByRole('textbox', { name: '답장받을 메일' }).fill('not-an-email');
   await screen.getByRole('textbox', { name: '답장받을 메일' }).blur();                 // 입력 중에는 오류를 띄우지 않고 칸을 벗어난 뒤에 보여 준다
   await expect(screen.getByText('메일 주소 형식이 맞는지 확인해 주세요')).toBeVisible();
-  await expect(screen.getByText('메일 주소를 고치면 보낼 수 있어요')).toBeVisible();
+  await expect(screen.getByText('메일 주소를 고치면 보낼 수 있습니다')).toBeVisible();
   await expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
   await screen.getByRole('textbox', { name: '답장받을 메일' }).fill('me@example.com');
   await screen.getByRole('button', { name: '보내기' }).click();
-  await expect(screen.getByText('보냈어요. 남겨 주셔서 고마워요')).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { sent: unknown[][] }).sent)).toEqual([['bug', '로그인이 안 돼요', 'me@example.com']]);
+  await expect(screen.getByText('보냈습니다. 감사합니다')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { sent: unknown[][] }).sent)).toEqual([['bug', '로그인이 안 됩니다', 'me@example.com']]);
   await expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('');           // 보낸 뒤에는 비운다
   await page.evaluate(() => { (window as unknown as { next: string }).next = 'error'; });
-  await screen.getByRole('textbox', { name: '내용' }).fill('또 보내요');
+  await screen.getByRole('textbox', { name: '내용' }).fill('또 보냅니다');
   await screen.getByRole('button', { name: '보내기' }).click();
-  await expect(screen.getByText('보내지 못했어요. 잠시 뒤 다시 시도해 주세요')).toBeVisible();
-  await expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('또 보내요');   // 실패하면 쓴 글을 지우지 않는다
+  await expect(screen.getByText('보내지 못했습니다. 잠시 뒤 다시 시도해 주세요')).toBeVisible();
+  await expect(screen.getByRole('textbox', { name: '내용' })).toHaveValue('또 보냅니다');   // 실패하면 쓴 글을 지우지 않는다
   await page.evaluate(() => { (window as unknown as { next: string }).next = 'limit'; });
   await screen.getByRole('button', { name: '보내기' }).click();
-  await expect(screen.getByText('오늘은 5번까지 보낼 수 있어요. 내일 다시 보내 주세요')).toBeVisible();
+  await expect(screen.getByText('오늘은 5번까지 보낼 수 있습니다. 내일 다시 보내 주세요')).toBeVisible();
   await expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();            // 한도에 걸리면 단추를 막고 이유를 적는다
 });
 
@@ -2413,7 +2413,7 @@ test('share button in the open detail: opens the device share sheet, stays quiet
   await (await open('abort')).click();
   await expect(page.locator('.toast')).not.toContainText('복사');
   await (await open('none')).click();
-  await expect(page.locator('.toast')).toContainText('링크를 복사했어요');
+  await expect(page.locator('.toast')).toContainText('링크를 복사했습니다');
   await expect(page.getByRole('button', { name: '공유하기' }).locator('use')).toHaveAttribute('href', /#check$/);   // 누른 자리에서도 결과가 보인다
   expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toMatch(/^https?:\/\//);
 });
@@ -2480,14 +2480,14 @@ test('an account that has not finished first-run setup goes straight to setup wi
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.authUserId = 'account-a'; app.profileStatus = 'loading';
   });
-  await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+  await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
   await expect(page.locator('notice-rows-screen a.row')).toHaveCount(0);
   await page.evaluate(() => {
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.profile = { programs: [], year: null, semester: null, enrollmentStatus: null, militaryService: null, onboardedAt: null, admissionYear: null, university3pInternshipSelected: null, deptInternshipDone: null, university3pInternshipDone: null };
     app.profileStatus = 'ready';
   });
-  await expect(page.getByRole('heading', { name: '주전공이 어디예요?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '주전공 선택' })).toBeVisible();
 });
 
 test('even an account remembered as finished waits for the profile before showing the list', async ({ page }) => {
@@ -2498,8 +2498,8 @@ test('even an account remembered as finished waits for the profile before showin
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>;
     app.authUserId = 'account-a'; app.profileStatus = 'loading';
   });
-  const pending = page.getByRole('status').filter({ hasText: '불러오고 있어요' });
-  await expect(pending).toHaveText('불러오고 있어요');
+  const pending = page.getByRole('status').filter({ hasText: '불러오는 중' });
+  await expect(pending).toHaveText('불러오는 중');
   await expect(pending).toBeVisible();
   await expect(page.locator('.list-pane, .sidebar, .tabbar')).toHaveCount(0);
   // 다른 계정의 완료 표시는 이 계정의 것이 아니다.
@@ -2653,13 +2653,13 @@ test('install banner: one tap installs on phones, closing keeps it away, PC neve
   });
   expect(movement).toBeGreaterThan(50);
   // 설치 단추와 닫기 단추는 모두 44px 이상이다.
-  for (const name of ['홈 화면에 추가', '다음에 할게요']) {
+  for (const name of ['홈 화면에 추가', '나중에']) {
     const box = await banner.getByRole('button', { name }).boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
     expect(box!.width).toBeGreaterThanOrEqual(44);
   }
   // 닫으면 사라지고 새로 열어도 다시 뜨지 않는다.
-  await banner.getByRole('button', { name: /다음에 할게요|확인했어요/ }).click();
+  await banner.getByRole('button', { name: /나중에|확인했습니다/ }).click();
   await expect(banner).toHaveCount(0);
   await page.getByRole('button', { name: /^인턴 공고/ }).first().click();
   await expect(page.getByRole('heading', { name: '인턴 공고' })).toBeVisible();
@@ -2696,13 +2696,13 @@ test('install banner keeps the last notice and temporary messages accessible', a
     await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     expect(await row.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit); })).toBe(true);
   }
-  await withApp(page, { toast: '알림을 저장했어요' });
-  await expect(page.getByRole('status').filter({ hasText: '알림을 저장했어요' })).toBeVisible();
+  await withApp(page, { toast: '알림을 저장했습니다' });
+  await expect(page.getByRole('status').filter({ hasText: '알림을 저장했습니다' })).toBeVisible();
   await expect(banner).toHaveCount(0);
   await withApp(page, { toast: '' });
   await expect(banner).toBeVisible();
-  await banner.getByRole('button', { name: '다음에 할게요' }).focus();
-  await expect(banner.getByRole('button', { name: '다음에 할게요' })).toBeFocused();
+  await banner.getByRole('button', { name: '나중에' }).focus();
+  await expect(banner.getByRole('button', { name: '나중에' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(banner).toHaveCount(0);
 });
@@ -2722,7 +2722,7 @@ test('install panel is available before login and can be dismissed to sign in', 
   const login = page.getByRole('button', { name: 'Google로 계속하기' });
   await expect(banner).toBeVisible();
   await expect(login).toBeVisible();
-  await banner.getByRole('button', { name: '다음에 할게요' }).click();
+  await banner.getByRole('button', { name: '나중에' }).click();
   await expect(banner).toHaveCount(0);
   await expect(login).toBeVisible();
 });
@@ -2768,7 +2768,7 @@ test('iOS Safari shows manual installation in the panel and honors reduced motio
   await expect(banner).toContainText('공유 버튼');
   await expect(banner).toContainText('홈 화면에 추가');
   expect(await banner.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
-  await banner.getByRole('button', { name: '확인했어요' }).click();
+  await banner.getByRole('button', { name: '확인', exact: true }).click();
   await expect(banner).toHaveCount(0);
   await context.close();
 });
@@ -2786,7 +2786,7 @@ test('opening a notice shows no spinner; a slow body gets quiet skeleton bars an
   await page.waitForLoadState('networkidle');
   const detail = page.locator('notice-detail-screen');
   await rows.nth(1).click();
-  const status = detail.getByRole('status').filter({ hasText: '본문을 불러오고 있어요' });
+  const status = detail.getByRole('status').filter({ hasText: '본문을 불러오는 중' });
   await expect(status).toHaveCount(1);
   await expect(status.locator('[class*="h-[14px]"]')).toHaveCount(4);          // 0.3초 뒤 막대
   await expect(detail.locator('.loading-mark')).toHaveCount(0);
@@ -2804,13 +2804,13 @@ test('a summary saved on one line is shown as three lines', async ({ page }, tes
   test.skip(testInfo.project.name === 'mobile', '두 칸 화면에서 확인한다');
   await page.route(/\/notices\/[\w-]+\/\d+\.json/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
     body: '본문', body_html: null, images: [], attachments: [], fetched_at: 'x', body_from_image: false,
-    summary: '장학생을 모집해요. 대상은 재학생이에요. 12월 5일(금)까지 온라인으로 신청해요' }) }));
+    summary: '장학생을 모집합니다. 대상은 재학생입니다. 12월 5일(금)까지 온라인으로 신청합니다' }) }));
   await page.goto('/?api=sample/api/v1');
   const rows = page.locator('notice-rows-screen a.row');
   await rows.first().waitFor();
   await rows.nth(1).click();
   const lines = page.locator('notice-detail-screen .summary p');
-  await expect(lines).toHaveText(['장학생을 모집해요.', '대상은 재학생이에요.', '12월 5일(금)까지 온라인으로 신청해요']);
+  await expect(lines).toHaveText(['장학생을 모집합니다.', '대상은 재학생입니다.', '12월 5일(금)까지 온라인으로 신청합니다']);
 });
 
 // 필수 정보 채우기: 첫 설정을 끝낸 계정에 빈 필수 항목이 있으면 그 항목만 채워야 앱을 쓸 수 있다.
@@ -2835,7 +2835,7 @@ test('finished account never sees the setup for a key, whatever the key state is
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await withApp(page, { aiKeys: [], byokLoading: true });
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await withApp(page, { byokLoading: false, byokError: '키 정보를 불러오지 못했어요.' });
+  await withApp(page, { byokLoading: false, byokError: '키 정보를 불러오지 못했습니다.' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await withApp(page, { byokError: '', byokOn: false });
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -2844,12 +2844,12 @@ test('finished account never sees the setup for a key, whatever the key state is
 test('software major missing the admission year sees only the internship step, and finishing saves and closes', async ({ page }) => {
   await openFill(page, { aiKeys: [liveKey], profile: { ...doneProfile, programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }] }, saveMissingProfile: 'fn:saveMissing' });
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황을 알려 주세요' })).toBeVisible();
-  await expect(dialog.getByText('새로 필요한 정보가 생겼어요. 이것만 고르면 바로 쓸 수 있어요')).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황' })).toBeVisible();
+  await expect(dialog.getByText('새로 필요한 정보가 생겼습니다. 이것만 고르면 바로 쓸 수 있습니다')).toBeVisible();
   await expect(dialog.locator('.onb-steplist li')).toHaveCount(6);
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await dialog.getByRole('button', { name: '2024', exact: true }).click();
-  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '마쳤어요' }).click();
+  await dialog.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '완료', exact: true }).click();
   await page.evaluate(() => {
     const app = document.querySelector('notice-app') as unknown as Record<string, unknown>; const w = window as unknown as { calls: unknown[][] };
     app.saveMissingProfile = (draft: { admissionYear: number }, close: boolean) => { w.calls.push(['saved', draft.admissionYear, close]); app.profile = { ...(app.profile as object), admissionYear: draft.admissionYear, deptInternshipDone: true }; if (close) (app.closeOnboarding as () => void)(); return Promise.resolve(true); };
@@ -2863,7 +2863,7 @@ test('profile gap alone: only the one step, with no progress bar', async ({ page
   await openFill(page, { profile: { ...doneProfile, programs: [{ college: '소프트웨어융합대학', department: '소프트웨어학과' }] } });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('progressbar')).toHaveCount(0);
-  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황을 알려 주세요' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '인턴십 진행 상황' })).toBeVisible();
 });
 
 test('settings: even the only AI key can be removed because AI keys are optional', async ({ page }) => {
@@ -2926,36 +2926,36 @@ test('first-run notify step: can always be postponed until notifications are on'
   await dialog.getByRole('button', { name: '경영대학', exact: true }).click();
   await dialog.getByRole('radio', { name: '경영학과', exact: true }).click();
   await next();
-  await dialog.getByRole('radio', { name: '없어요', exact: true }).click();
+  await dialog.getByRole('radio', { name: '없음', exact: true }).click();
   await dialog.getByRole('button', { name: '3학년' }).click();
   await next();
-  await dialog.getByRole('button', { name: '채웠어요' }).click();
+  await dialog.getByRole('button', { name: '완료', exact: true }).click();
   await next();
   await next();
-  const heading = dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' });
+  const heading = dialog.getByRole('heading', { name: '새 공지 알림' });
   await expect(heading).toBeVisible();
   const set = (state: Record<string, unknown>) => page.evaluate((patch) => Object.assign(document.querySelector('notice-app') as object, patch), state);
   await expect(dialog.getByRole('button', { name: '알림 받기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
-  await set({ pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했어요' });
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeVisible();
+  await set({ pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했습니다' });
   await expect(dialog.getByRole('button', { name: '다시 시도하기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeVisible();
   await set({ pushStatus: 'denied', pushRetry: false, pushError: '' });
   await expect(dialog.getByRole('button', { name: '다시 확인하기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeVisible();
   await set({ pushStatus: 'unsupported' });
-  await expect(dialog.getByText(/지원하지 않아요|홈 화면에 추가한 앱/)).toBeVisible();
+  await expect(dialog.getByText(/지원하지 않습니다|홈 화면에 추가한 앱/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: '계속하기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '나중에' })).toHaveCount(0);
   await set({ pushStatus: 'checking' });
-  await expect(dialog.getByRole('button', { name: '확인하고 있어요' })).toBeDisabled();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeEnabled();   // 허용 창에 답하지 않아도 갇히지 않는다
+  await expect(dialog.getByRole('button', { name: '확인 중' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeEnabled();   // 허용 창에 답하지 않아도 갇히지 않는다
 });
 
 test('first-run setup: postponing notifications opens the app without asking again right away', async ({ page }) => {
   await openSetup(page, { profile: SAVED_NOT_DONE, pushStatus: 'off' });
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: '다음에 할게요' }).click();
+  await dialog.getByRole('button', { name: '나중에' }).click();
   await expect(dialog).toHaveCount(0);
   expect((await calls(page)).filter((c) => c[0] === 'push')).toHaveLength(0);
   expect(await page.evaluate(() => localStorage.getItem('push-sheet'))).toMatch(/^1:\d+$/);
@@ -2980,11 +2980,11 @@ test('push sheet: asks on a device with notifications off, snoozes with a record
   // 막힌 기기는 설명을 안내로 바꾸고 다시 확인하기를 보인다.
   await withApp(page, { pushStatus: 'denied' });
   await expect(sheet.getByRole('button', { name: '다시 확인하기' })).toBeVisible();
-  await expect(sheet.getByText(/브라우저가 알림을 막아 두었어요/)).toBeVisible();
+  await expect(sheet.getByText(/브라우저가 알림을 막아 두었습니다/)).toBeVisible();
   await withApp(page, { pushStatus: 'off' });
   await sheet.getByRole('button', { name: '알림 받기' }).click();
   expect(await calls(page)).toEqual([['enable']]);
-  await sheet.getByRole('button', { name: '다음에 할게요' }).click();
+  await sheet.getByRole('button', { name: '나중에' }).click();
   await expect(sheet).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('push-sheet'))).toMatch(/^1:\d+$/);
   // 쉬는 동안은 설치 배너가 대신 보인다.
@@ -3048,35 +3048,35 @@ test('first-run click budget: a normal major finishes in 10 clicks, focus follow
     if (gone) await expect(dialog.getByRole('heading', { name: gone })).toHaveCount(0);
     expect(await noOverflow(page)).toBe(true);
   };
-  await step('주전공이 어디예요?');
+  await step('주전공 선택');
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await p(dialog.getByRole('button', { name: '경영대학', exact: true }));
   await p(dialog.getByRole('radio', { name: '경영학과', exact: true }));
   await p(dialog.getByRole('button', { name: '다음' }));
-  await step('복수전공이 있나요?', '주전공이 어디예요?');
+  await step('복수전공 여부', '주전공 선택');
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
-  await p(dialog.getByRole('radio', { name: '없어요', exact: true }));   // 없어요는 고르면 바로 다음 단계로 간다
-  await step('학교 정보를 알려 주세요', '복수전공이 있나요?');
+  await p(dialog.getByRole('radio', { name: '없음', exact: true }));   // 없어요는 고르면 바로 다음 단계로 간다
+  await step('학교 정보', '복수전공 여부');
   // 막힌 단추에는 이유가 보인다.
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
   await expect(dialog.getByText('학년을 골라 주세요')).toBeVisible();
   await p(dialog.getByRole('button', { name: '3학년' }));
   await p(dialog.getByRole('button', { name: '다음' }));
-  await step('3품 인턴십 영역을 채웠나요?', '학교 정보를 알려 주세요');
+  await step('3품 인턴십 영역', '학교 정보');
   await expect(dialog.getByRole('button', { name: '다음' })).toBeDisabled();
-  await p(dialog.getByRole('button', { name: '채웠어요' }));
+  await p(dialog.getByRole('button', { name: '완료', exact: true }));
   // 뒤로 갔다 오면 답이 남아 있다.
   await p(dialog.getByRole('button', { name: '이전 단계' }));
-  await step('학교 정보를 알려 주세요');
+  await step('학교 정보');
   await expect(dialog.getByRole('button', { name: '3학년' })).toHaveAttribute('aria-pressed', 'true');
   await p(dialog.getByRole('button', { name: '다음' }));
-  await expect(dialog.getByRole('button', { name: '채웠어요' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: '완료', exact: true })).toHaveAttribute('aria-pressed', 'true');
   c.clicks -= 2;   // 되돌아갔다 온 이전 단계·다음 2번은 예산에서 뺀다
   await p(dialog.getByRole('button', { name: '다음' }));
-  await step('어떤 공지를 받을까요?', '3품 인턴십 영역을 채웠나요?');
+  await step('받을 공지 선택', '3품 인턴십 영역');
   // 받을 공지는 추천이 켜져 있어 고르지 않고 바로 넘어간다. 마지막 단추는 가려지지 않는다.
   await p(dialog.getByRole('button', { name: '다음' }));
-  await step('새 공지를 알림으로 받을까요?', '어떤 공지를 받을까요?');
+  await step('새 공지 알림', '받을 공지 선택');
   expect((await calls(page)).filter((x) => x[0] === 'finish')).toEqual([['finish', false]]);
   await p(dialog.getByRole('button', { name: '알림 받기' }));
   await expect(dialog).toHaveCount(0);
@@ -3087,19 +3087,19 @@ test('first-run click budget: a normal major finishes in 10 clicks, focus follow
 test('first-run setup resumes at the notify step after a reload', async ({ page }) => {
   await openSetup(page, { profile: SAVED_NOT_DONE, pushStatus: 'off' });
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '새 공지 알림' })).toBeFocused();
   await expect(dialog.getByRole('button', { name: '알림 받기' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '다음에 할게요' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '나중에' })).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   // 이전 단계로 가면 이미 한 답이 남아 있다.
   await dialog.getByRole('button', { name: '이전 단계' }).click();
-  await expect(dialog.getByRole('heading', { name: '어떤 공지를 받을까요?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '받을 공지 선택' })).toBeFocused();
 });
 
 test('first-run notify step is finishable with the keyboard alone and Shift+Tab goes back', async ({ page }) => {
   await openSetup(page, { profile: SAVED_NOT_DONE, pushStatus: 'off' });
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: '새 공지 알림' })).toBeFocused();
   // 제목에서 Tab 몇 번 안에 알림 받기에 닿는다.
   let tabs = 0;
   while (tabs < 6) {
@@ -3123,18 +3123,18 @@ test('first-run notify step: denied shows 다시 확인하기 on top and big eno
   const c = { clicks: 0 };
   await press(page, dialog.getByRole('button', { name: '다시 확인하기' }), c, mobile);
   expect((await calls(page)).filter((x) => x[0] === 'recheck')).toHaveLength(1);
-  // 실패 상태에서도 다시 시도하기와 다음에 할게요가 눌린다.
-  await page.evaluate(() => Object.assign(document.querySelector('notice-app') as object, { pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했어요' }));
+  // 실패 상태에서도 다시 시도하기와 나중에가 눌린다.
+  await page.evaluate(() => Object.assign(document.querySelector('notice-app') as object, { pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했습니다' }));
   await press(page, dialog.getByRole('button', { name: '다시 시도하기' }), c, mobile);
   expect((await calls(page)).filter((x) => x[0] === 'push')).toHaveLength(1);
 });
 
-test('push sheet: 알림 받기, 다시 확인하기 and 다음에 할게요 are on top, tall enough, and the list stays reachable at 412 wide', async ({ page }, info) => {
+test('push sheet: 알림 받기, 다시 확인하기 and 나중에 are on top, tall enough, and the list stays reachable at 412 wide', async ({ page }, info) => {
   const mobile = info.project.name === 'mobile';
   await page.setViewportSize(mobile ? { width: 412, height: 891 } : { width: 1440, height: 900 });
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
-  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했어요', enablePush: 'fn:enable', recheckPush: 'fn:recheck' });
+  await withApp(page, { authUserId: 'account-a', profileStatus: 'ready', onboardingDismissed: true, pushStatus: 'off', pushRetry: true, pushError: '알림을 켜지 못했습니다', enablePush: 'fn:enable', recheckPush: 'fn:recheck' });
   const sheet = page.getByRole('region', { name: '알림 켜기' });
   await expect(sheet).toBeVisible();
   const c = { clicks: 0 };
@@ -3148,7 +3148,7 @@ test('push sheet: 알림 받기, 다시 확인하기 and 다음에 할게요 are
   const box = (await sheet.boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
-  await press(page, sheet.getByRole('button', { name: '다음에 할게요' }), c, true);
+  await press(page, sheet.getByRole('button', { name: '나중에' }), c, true);
   await expect(sheet).toHaveCount(0);
 });
 
@@ -3183,10 +3183,10 @@ test('first-run disabled actions explain each missing choice including a double 
   await p(d.getByRole('radio', { name: '경영학과', exact: true }));
   await p(d.getByRole('button', { name: '다음' }));
   await missing('있는지 없는지 골라 주세요');
-  await p(d.getByRole('radio', { name: '있어요', exact: true }));
+  await p(d.getByRole('radio', { name: '있음', exact: true }));
   await missing('학과를 골라 주세요');
   await p(d.getByRole('button', { name: '이전 단계' }));
-  await p(d.getByRole('radio', { name: '없어요', exact: true }));
+  await p(d.getByRole('radio', { name: '없음', exact: true }));
   await missing('학년을 골라 주세요');
   await p(d.getByRole('button', { name: '3학년' }));
   await p(d.getByRole('button', { name: '다음' }));
@@ -3202,16 +3202,16 @@ test('software original major completes first-run with internship answers in 12 
   await p(d.getByRole('button', { name: '소프트웨어융합대학', exact: true }));
   await p(d.getByRole('radio', { name: '소프트웨어학과', exact: true }));
   await p(d.getByRole('button', { name: '다음' }));
-  await p(d.getByRole('radio', { name: '없어요', exact: true }));
+  await p(d.getByRole('radio', { name: '없음', exact: true }));
   await p(d.getByRole('button', { name: '3학년' }));
   await p(d.getByRole('button', { name: '다음' }));
-  await expect(d.getByRole('heading', { name: '인턴십 진행 상황을 알려 주세요' })).toBeVisible();
+  await expect(d.getByRole('heading', { name: '인턴십 진행 상황' })).toBeVisible();
   await expect(d.getByText('입학 연도를 골라 주세요')).toBeVisible();
   await p(d.getByRole('button', { name: '2020', exact: true }));
   await expect(d.getByText('3품 인턴십을 골라 주세요')).toBeVisible();
-  await p(d.getByRole('button', { name: '채웠어요' }));
+  await p(d.getByRole('group', { name: '3품 인턴십' }).getByRole('button', { name: '완료', exact: true }));
   await expect(d.getByText('솦 인턴십을 골라 주세요')).toBeVisible();
-  await p(d.getByRole('button', { name: '마쳤어요' }));
+  await p(d.getByRole('group', { name: '솦 인턴십' }).getByRole('button', { name: '완료', exact: true }));
   await p(d.getByRole('button', { name: '다음' }));
   await p(d.getByRole('button', { name: '다음' }));
   await p(d.getByRole('button', { name: '알림 받기' }));
@@ -3247,10 +3247,10 @@ test('touch mobile first-run completes in 10 taps', async ({ browser }, info) =>
     await p(d.getByRole('button', { name: '경영대학', exact: true }));
     await p(d.getByRole('radio', { name: '경영학과', exact: true }));
     await p(d.getByRole('button', { name: '다음' }));
-    await p(d.getByRole('radio', { name: '없어요', exact: true }));
+    await p(d.getByRole('radio', { name: '없음', exact: true }));
     await p(d.getByRole('button', { name: '3학년' }));
     await p(d.getByRole('button', { name: '다음' }));
-    await p(d.getByRole('button', { name: '채웠어요' }));
+    await p(d.getByRole('button', { name: '완료', exact: true }));
     await p(d.getByRole('button', { name: '다음' }));
     await p(d.getByRole('button', { name: '다음' }));
     await p(d.getByRole('button', { name: '알림 받기' }));
@@ -3272,14 +3272,14 @@ test('keyboard-only first-run reaches notify and finishes in 10 activations', as
   await activate(d.getByRole('button', { name: '경영대학', exact: true }));
   await activate(d.getByRole('radio', { name: '경영학과', exact: true }), 'Space');
   await activate(d.getByRole('button', { name: '다음' }));
-  await activate(d.getByRole('radio', { name: '없어요', exact: true }), 'Space');
+  await activate(d.getByRole('radio', { name: '없음', exact: true }), 'Space');
   await activate(d.getByRole('button', { name: '3학년' }), 'Space');
   await activate(d.getByRole('button', { name: '다음' }));
-  await activate(d.getByRole('button', { name: '채웠어요' }), 'Space');
+  await activate(d.getByRole('button', { name: '완료', exact: true }), 'Space');
   await activate(d.getByRole('button', { name: '다음' }));
-  await expect(d.getByRole('heading', { name: '어떤 공지를 받을까요?' })).toBeFocused();
+  await expect(d.getByRole('heading', { name: '받을 공지 선택' })).toBeFocused();
   await activate(d.getByRole('button', { name: '다음' }));
-  await expect(d.getByRole('heading', { name: '새 공지를 알림으로 받을까요?' })).toBeFocused();
+  await expect(d.getByRole('heading', { name: '새 공지 알림' })).toBeFocused();
   const notify = d.getByRole('button', { name: '알림 받기' });
   for (let i = 0; i < 10 && !(await notify.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('Tab');
   await expect(notify).toBeFocused();
@@ -3311,7 +3311,7 @@ test('install banner buttons are unobstructed at 412 and dismiss in one click', 
   expect(metrics.height).toBeGreaterThanOrEqual(44);
   expect(metrics.top).toBe(true);
   const c = { clicks: 0 };
-  await press(page, banner.getByRole('button', { name: '다음에 할게요' }), c, true);
+  await press(page, banner.getByRole('button', { name: '나중에' }), c, true);
   await expect(banner).toHaveCount(0);
   expect(c.clicks).toBe(1);
 });
@@ -3326,11 +3326,11 @@ test('detail without an AI key keeps one connect line (no dismiss), never a wait
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await page.evaluate(sheetSeen('account-a'));   // 아래 시트는 따로 시험한다
   await withApp(page, hintState);
-  await expect(page.getByText('AI가 확인하고 있어요')).toHaveCount(0);   // 키가 없으면 대기 표시가 없다
+  await expect(page.getByText('AI 확인 중')).toHaveCount(0);   // 키가 없으면 대기 표시가 없다
   await page.locator('notice-rows-screen a.row').nth(1).click();
   const hint = page.getByRole('region', { name: 'AI 연결 안내' });
   await expect(hint).toBeVisible();
-  await expect(hint).toContainText('AI 키를 연결하면 세 줄로 요약해 줘요');
+  await expect(hint).toContainText('AI 키를 연결하면 세 줄로 요약해 줍니다');
   expect((await hint.getByRole('button', { name: 'AI 키 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(hint.getByRole('button', { name: 'AI 안내 닫기' })).toHaveCount(0);
   await withApp(page, { aiKeys: [liveKey] });
@@ -3352,9 +3352,9 @@ test('AI key sheet: opens on an empty-summary notice, leads to the key page and 
   const title = (await row.locator('.title').first().innerText().catch(() => ''))?.trim();
   await row.click();
   await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요');
-  await expect(sheet).toContainText('요약, 번역, 인턴십 판정도 내 AI 키로 처리돼요.');
-  await expect(sheet).toContainText('무료로 만들 수 있어요');
+  await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줍니다');
+  await expect(sheet).toContainText('요약, 번역, 인턴십 판정도 내 AI 키로 처리됩니다.');
+  await expect(sheet).toContainText('무료로 만들 수 있습니다');
   expect((await sheet.getByRole('button', { name: '설정에서 연결하기' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
   await expect(page).toHaveURL(/keys=1/);
@@ -3423,7 +3423,7 @@ test('AI key sheet right after first setup uses the welcome line; three dismissa
   const sheet = page.getByRole('region', { name: 'AI 키 연결 안내' });
   await withApp(page, { ...hintState, pushStatus: 'on', aiWelcomeUserId: 'account-a' });
   await expect(sheet).toBeVisible();
-  await expect(sheet).toContainText('첫 설정을 마쳤어요. 맞춤 알림은 AI 키를 연결하면 받을 수 있어요');
+  await expect(sheet).toContainText('첫 설정을 마쳤습니다. 맞춤 알림은 AI 키를 연결하면 받을 수 있습니다');
   // 설정으로 가기는 닫은 횟수에 세지 않는다.
   await sheet.getByRole('button', { name: '설정에서 연결하기' }).click();
   await expect(page).toHaveURL(/keys=1/);
@@ -3435,7 +3435,7 @@ test('AI key sheet right after first setup uses the welcome line; three dismissa
     await withApp(page, { authUserId: 'account-b' }); await withApp(page, { ...hintState, pushStatus: 'on' });   // 시트를 새로 그리게(같은 방문에서는 닫은 채로 있다)
     await expect(sheet).toBeVisible();
     // 설정으로 간 뒤에는 첫 설정 직후 문구를 더 쓰지 않는다.
-    await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줘요');
+    await expect(sheet).toContainText('AI 키를 연결하면 내게 맞는 공지만 골라 알려 줍니다');
     if (i === 1) await sheet.getByRole('button', { name: '나중에' }).click();
     else if (i === 2) await page.keyboard.press('Escape');
     else await page.mouse.click(5, 5);
@@ -3483,7 +3483,7 @@ test('AI key sheet appears after the push panel is dismissed by its own button (
   await expect(push).toBeVisible();
   await page.waitForTimeout(1800);
   await expect(sheet).toHaveCount(0);
-  await push.getByRole('button', { name: '다음에 할게요' }).click();
+  await push.getByRole('button', { name: '나중에' }).click();
   await expect(push).toHaveCount(0);
   await expect(sheet).toBeVisible({ timeout: 6000 });   // 1초 확인 + 1.5초 지연 안에
 });
@@ -3512,7 +3512,7 @@ test('the AI connect line stays hidden while the key state is unknown (loading, 
   await withApp(page, { ...hintState, byokLoading: true });
   await page.locator('notice-rows-screen a.row').nth(1).click();
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);
-  await withApp(page, { byokLoading: false, byokError: '키 정보를 불러오지 못했어요.' });
+  await withApp(page, { byokLoading: false, byokError: '키 정보를 불러오지 못했습니다.' });
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);
   await withApp(page, { byokError: '', byokOn: false });
   await expect(page.getByRole('region', { name: 'AI 연결 안내' })).toHaveCount(0);

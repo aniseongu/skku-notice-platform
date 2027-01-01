@@ -33,7 +33,7 @@ export interface TeamModel {
 
 const CARD = 'team-post grid gap-[8px] rounded-md border border-line bg-surface p-[12px]';
 const STATE_LABEL = { open: '모집 중', full: '자리 참', closed: '마감' } as const;
-const EMPTY_TEAMS = '모집 중인 팀이 없어요';
+const EMPTY_TEAMS = '모집 중인 팀이 없습니다';
 
 /** 확인 한 단계가 필요한 보조 동작(신고, 차단, 삭제). */
 export function Confirm({ label, question, danger = true, onConfirm, disabled, triggerClass = TEXT_BUTTON, detail, detailNote }: { label: string; question: string; danger?: boolean; onConfirm: () => void; disabled?: boolean; triggerClass?: string; detail?: string; detailNote?: string }) {
@@ -82,7 +82,7 @@ function ContactReveal({ model, post }: { model: TeamModel; post: TeamPost }) {
   if (shown && value) return <p className="m-0 rounded-sm bg-sunken px-[12px] py-[10px] text-[14px] leading-[21px]" role="status">연락처 <ContactValue contact={value} /></p>;
   return <>
     <button type="button" className={GHOST_BUTTON} disabled={model.busy} onClick={() => { void model.contact(post).then((result) => { setValue(result); setShown(true); }); }}>연락처 보기</button>
-    {shown && !value ? <p className={NOTE_TEXT} role="status">연락처를 아직 받지 못했어요. 모집자가 등록하면 보여요</p> : null}
+    {shown && !value ? <p className={NOTE_TEXT} role="status">연락처를 아직 받지 못했습니다. 모집자가 등록하면 보입니다</p> : null}
   </>;
 }
 
@@ -105,7 +105,7 @@ function ApplicantRow({ model, post, applicant, onChanged }: { model: TeamModel;
       </span> : <span className="text-[13px] font-medium text-ink-2">{applicant.status === 'approved' ? '승인함' : '거절함'}</span>}
     </div>
     {asking ? <form className="grid gap-[6px]" onSubmit={(event) => { event.preventDefault(); if (!validateContact(contact)) void decide('approved', contact); }}>
-      <label className={NOTE_TEXT} htmlFor={`contact-${applicant.id}`}>승인한 분께만 보여요. 오픈채팅 링크나 아이디, 이메일을 한 번만 알려 주세요</label>
+      <label className={NOTE_TEXT} htmlFor={`contact-${applicant.id}`}>승인한 분께만 보입니다. 오픈채팅 링크나 아이디, 이메일을 한 번만 알려 주세요</label>
       <input id={`contact-${applicant.id}`} type="text" autoFocus className={`${SETTINGS_INPUT} w-full`} maxLength={200} value={contact} placeholder="https://open.kakao.com/..." onChange={(event) => setContact(event.target.value)} />
       {problem ? <p className="m-0 text-[13px] text-danger" role="status">{problem}</p> : null}
       <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setAsking(false)}>취소</button>
@@ -119,9 +119,9 @@ function Applicants({ model, post }: { model: TeamModel; post: TeamPost }) {
   const [items, setItems] = useState<TeamApplicant[] | null | undefined>(undefined);
   const reload = () => { void model.applicants(post).then(setItems); };
   useEffect(reload, [post.id, post.approved]);  // eslint-disable-line react-hooks/exhaustive-deps
-  if (items === undefined) return <p className={NOTE_TEXT} role="status">신청자를 불러오고 있어요</p>;
-  if (items === null) return <p className={NOTE_TEXT} role="status">신청자를 불러오지 못했어요. 다시 열어 주세요</p>;
-  if (!items.length) return <p className={NOTE_TEXT}>아직 신청한 사람이 없어요</p>;
+  if (items === undefined) return <p className={NOTE_TEXT} role="status">신청자를 불러오는 중</p>;
+  if (items === null) return <p className={NOTE_TEXT} role="status">신청자를 불러오지 못했습니다. 다시 열어 주세요</p>;
+  if (!items.length) return <p className={NOTE_TEXT}>아직 신청한 사람이 없습니다</p>;
   return <ul className="m-0 list-none p-0" aria-label="신청자">{items.map((item) => <ApplicantRow key={item.id} model={model} post={post} applicant={item} onChanged={reload} />)}</ul>;
 }
 
@@ -140,27 +140,27 @@ function PostCard({ model, post }: { model: TeamModel; post: TeamPost }) {
       {post.mine ? <span className={BADGE}>내 모집</span> : null}
     </div>
     <p className="m-0 text-[14px] leading-[21px] text-ink [overflow-wrap:anywhere]">{post.intro}</p>
-    <p className={NOTE_TEXT}>{post.capacity}명 중 {post.approved}명이 모였어요{fine ? ` · ${left}자리 남았어요` : ''}</p>
-    {post.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않아요</p> : null}
+    <p className={NOTE_TEXT}>{post.capacity}명 중 {post.approved}명이 모였습니다{fine ? ` · ${left}자리 남았습니다` : ''}</p>
+    {post.hidden ? <p className={NOTE_TEXT} role="status">신고가 쌓여 다른 사람에게는 보이지 않습니다</p> : null}
 
     {canApply ? (noteOpen
       ? <form className="grid gap-[6px]" onSubmit={(event) => { event.preventDefault(); void model.apply(post, note); }}>
-        <input type="text" autoFocus className={`${SETTINGS_INPUT} w-full`} aria-label="신청 한 줄" maxLength={MESSAGE_MAX} value={note} placeholder="하고 싶은 말을 한 줄 남겨요 (선택)" onChange={(event) => setNote(event.target.value)} />
+        <input type="text" autoFocus className={`${SETTINGS_INPUT} w-full`} aria-label="신청 한 줄" maxLength={MESSAGE_MAX} value={note} placeholder="하고 싶은 말 한 줄 (선택)" onChange={(event) => setNote(event.target.value)} />
         <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setNoteOpen(false)}>취소</button>
           <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy}>신청 보내기</button></div>
       </form>
       : <div className="flex flex-wrap items-center gap-[6px]">
-        <button type="button" className={SOLID_BUTTON} disabled={model.busy} onClick={() => { void model.apply(post, ''); }}>신청할래요</button>
+        <button type="button" className={SOLID_BUTTON} disabled={model.busy} onClick={() => { void model.apply(post, ''); }}>신청하기</button>
         <button type="button" className={TEXT_BUTTON} onClick={() => setNoteOpen(true)}>한 줄 남기고 신청</button></div>) : null}
 
     {!post.mine && post.myStatus === 'pending' ? <div className="flex flex-wrap items-center gap-[6px]">
-      <span className="text-[14px] font-semibold text-ink">신청했어요</span><span className={NOTE_TEXT}>승인을 기다려요</span>
+      <span className="text-[14px] font-semibold text-ink">신청했습니다</span><span className={NOTE_TEXT}>승인 대기 중</span>
       <button type="button" className={TEXT_BUTTON} disabled={model.busy} onClick={() => { void model.withdraw(post); }}>신청 취소</button></div> : null}
     {!post.mine && post.myStatus === 'approved' ? <div className="grid gap-[6px]">
-      <span className="text-[14px] font-semibold text-ink">승인됐어요</span><ContactReveal model={model} post={post} />
+      <span className="text-[14px] font-semibold text-ink">승인됐습니다</span><ContactReveal model={model} post={post} />
       <div className="-ml-[8px]"><button type="button" className={TEXT_BUTTON} disabled={model.busy} onClick={() => { void model.withdraw(post); }}>함께하기 취소</button></div></div> : null}
-    {!post.mine && post.myStatus === 'rejected' ? <p className={NOTE_TEXT}>이번에는 함께하지 못했어요</p> : null}
-    {!post.mine && !canApply && !post.myStatus && post.state !== 'open' ? <p className={NOTE_TEXT}>{post.state === 'full' ? '자리가 모두 찼어요' : '모집이 끝났어요'}</p> : null}
+    {!post.mine && post.myStatus === 'rejected' ? <p className={NOTE_TEXT}>이번에는 승인되지 않았습니다</p> : null}
+    {!post.mine && !canApply && !post.myStatus && post.state !== 'open' ? <p className={NOTE_TEXT}>{post.state === 'full' ? '자리가 모두 찼습니다' : '모집이 끝났습니다'}</p> : null}
 
     {post.mine ? <div className="grid gap-[6px]">
       <div className="flex flex-wrap gap-[6px]">
@@ -195,7 +195,7 @@ function CreateForm({ model, onDone }: { model: TeamModel; onDone: () => void })
         {CAPACITY_CHOICES.map((n) => <button type="button" role="radio" key={n} className={OPTION_CHIP} aria-checked={capacity === n} onClick={() => setCapacity(n)}>{n}명</button>)}</div></div>
     <label className="grid gap-[4px] text-[13px] font-medium text-ink-2">한 줄 소개
       <input type="text" className={`${SETTINGS_INPUT} w-full`} maxLength={INTRO_MAX} value={intro} placeholder="어떤 팀을 만들고 싶은지 적어 주세요" onChange={(event) => setIntro(event.target.value)} /></label>
-    <p className={NOTE_TEXT}>모집은 공고 마감까지 열려 있어요. 연락처는 승인할 때 한 번만 물어요</p>
+    <p className={NOTE_TEXT}>모집은 공고 마감까지 열려 있습니다. 연락처는 승인할 때 한 번만 묻습니다</p>
     {problem && (role || intro) ? <p className="m-0 text-[13px] text-ink-3" role="status">{problem}</p> : null}
     <div className={FORM_ACTIONS}><button type="button" className={`${GHOST_BUTTON} w-full`} onClick={onDone}>취소</button>
       <button type="submit" className={`${SOLID_BUTTON} w-full`} disabled={model.busy || !!problem}>모집 올리기</button></div>
@@ -205,7 +205,7 @@ function CreateForm({ model, onDone }: { model: TeamModel; onDone: () => void })
 /** 팀을 기다리는 자리. 빈 상태(안내 한 줄 19px + 단추 44px)와 같은 높이의 정지 막대라 도착해도 아래 글이 밀리지 않는다. 낭독용 상태 글은 처음부터 있다. */
 function TeamLoading({ canCreate }: { canCreate: boolean }) {
   const shown = useDelayed();
-  return <div className="contents" role="status"><span className="visually-hidden">팀을 불러오고 있어요</span>
+  return <div className="contents" role="status"><span className="visually-hidden">팀을 불러오는 중</span>
     <span className={`flex h-[19px] items-center ${shown ? '' : 'invisible'}`} aria-hidden="true"><span className={`${SKELETON_BAR} w-[56%]`}></span></span>
     {canCreate ? <span className={`block h-[44px] w-full rounded-md border border-line bg-sunken ${shown ? '' : 'invisible'}`} aria-hidden="true"></span> : null}</div>;
 }
@@ -231,7 +231,7 @@ export function TeamSection({ model }: { model: TeamModel }) {
     if (!autoOpened.current && model.status === 'ready') { autoOpened.current = true; if (model.posts.some((post) => post.mine || post.myStatus)) setOpen(true); }
   }, [model.status, model.posts]);
   const live = model.posts.filter((post) => post.state === 'open').length;
-  const summary = model.status === 'loading' ? '' : model.status === 'failed' ? '불러오지 못했어요' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
+  const summary = model.status === 'loading' ? '' : model.status === 'failed' ? '불러오지 못했습니다' : live ? `모집 중 ${live}팀` : EMPTY_TEAMS;
   return <section ref={sectionRef} className={`${DETAIL_SECTION} team`} aria-labelledby="sec-team">
     <h3 className={`${SECTION_TITLE} !mb-0`}>
       <button type="button" className={COLLAPSE_HEAD} aria-expanded={open} aria-controls="team-body" onClick={() => setOpen(!open)}>
@@ -241,13 +241,13 @@ export function TeamSection({ model }: { model: TeamModel }) {
       {open ? <>
         {model.status === 'loading' ? <TeamLoading canCreate={model.canCreate} /> : null}
         {model.status === 'failed' ? <>
-          <p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했어요</p>
+          <p className={NOTE_TEXT} role="status">팀 목록을 불러오지 못했습니다</p>
           <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={model.load}>다시 불러오기</button>
         </> : null}
         {model.status === 'ready' ? <>
           {model.posts.length ? <ul className="m-0 grid list-none gap-[8px] p-0">{model.posts.map((post) => <PostCard key={post.id} model={model} post={post} />)}</ul>
-            : !creating ? <p className={NOTE_TEXT}>{model.canCreate ? EMPTY_TEAMS : '공고가 마감돼 새 팀을 모집할 수 없어요'}</p> : null}
-          {model.posts.length ? <p className={NOTE_TEXT}>팀 참가는 학교 실적으로 인정되지 않아요</p> : null}
+            : !creating ? <p className={NOTE_TEXT}>{model.canCreate ? EMPTY_TEAMS : '공고가 마감돼 새 팀을 모집할 수 없습니다'}</p> : null}
+          {model.posts.length ? <p className={NOTE_TEXT}>팀 참가는 학교 실적으로 인정되지 않습니다</p> : null}
           {creating ? <CreateForm model={model} onDone={() => setCreating(false)} />
             : model.canCreate ? <button type="button" className={`${GHOST_BUTTON} w-full`} onClick={() => setCreating(true)}>팀원 모집하기</button> : null}
         </> : null}

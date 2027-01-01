@@ -3,7 +3,7 @@ import { deepLink, fastEntryFixture } from './fixtures/fast-entry.mjs';
 
 const sizes = [{ width: 360, height: 780 }, { width: 412, height: 891 }, { width: 980, height: 2120 }, { width: 1080, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }];
 const BLOCKED = '학교 계정(@g.skku.edu)으로 로그인해 주세요';
-const RULE = '@g.skku.edu 계정으로 가입해요';
+const RULE = '@g.skku.edu 계정으로 가입';
 const AGE = '만 14세 이상';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const showcase = (page: Page) => page.locator('.login-showcase');
@@ -86,7 +86,7 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
     await seek(page, 12_000, true);
     const push = showcase(page).locator('[data-m="push"]');
     await expect(push).toHaveCSS('opacity', '1');
-    await expect(push.locator('p')).toHaveText(['겨울방학 소프트웨어 인턴 모집 안내지금', '마감까지 3일 남았어요', '소프트웨어학과 공지']);
+    await expect(push.locator('p')).toHaveText(['겨울방학 소프트웨어 인턴 모집 안내지금', '마감까지 3일 남았습니다', '소프트웨어학과 공지']);
     await expect(showcase(page).locator('[data-m="later"]')).toHaveCSS('opacity', '1');
     expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -95,8 +95,8 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
   const captions = showcase(page).locator('.showcase-caption');
   await expect(captions).toHaveCount(3);
   await expect(captions.locator('b')).toHaveText(['모아보기', '맞춤 확인', '마감 알림']);
-  await expect(captions.nth(1)).toContainText('내 학과·학년에 맞는지 AI가 이유와 함께 알려 줘요');
-  await expect(captions.nth(2)).toContainText('저장한 공지는 마감\u00a0전에 알림으로 알려 줘요');
+  await expect(captions.nth(1)).toContainText('내 학과·학년에 맞는지 AI가 이유와 함께 확인');
+  await expect(captions.nth(2)).toContainText('저장한 공지는 마감\u00a0전에 알림');
   await expect(showcase(page).locator('.showcase-caption[aria-hidden]')).toHaveCount(0);
   // 설명은 inert 바깥의 그림 하나에 둔다.
   await expect(showcase(page).getByRole('img', { name: /^성공 앱 예시 화면/ })).toHaveCount(1);
@@ -210,7 +210,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await bottom(google(page))).toBeLessThanOrEqual(size.height);
       await expect(page.locator('.signup-terms')).toContainText(RULE);
       await expect(page.locator('.signup-terms')).toContainText(AGE);
-      await expect(page.locator('.signup-terms > span').last()).toHaveText(`로그인하면 이용약관에 동의하게 돼요 · ${AGE}`);
+      await expect(page.locator('.signup-terms > span').last()).toHaveText(`로그인하면 이용약관에 동의하게 됩니다 · ${AGE}`);
       expect(await bottom(page.locator('.signup-terms'))).toBeLessThanOrEqual(size.height);
       const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
       expect(overflow[0]).toBeLessThanOrEqual(0);
@@ -375,7 +375,7 @@ test.describe('설치 배너가 뜬 휴대폰', () => {
       expect(box.y + box.height).toBeLessThanOrEqual(top);
     }
     await banner.scrollIntoViewIfNeeded();
-    await banner.getByRole('button', { name: '확인했어요' }).click();
+    await banner.getByRole('button', { name: '확인', exact: true }).click();
     await expect(banner).toHaveCount(0);
   });
 });
@@ -433,7 +433,7 @@ test('공유 링크에서 거절되면 시트에 안내가 뜨고, 닫으면 사
   await expect(panel.getByRole('alert')).toHaveText(BLOCKED);
   expect(new URL(page.url()).searchParams.has('error_description')).toBe(false);
   expect(new URL(page.url()).searchParams.has('notice')).toBe(true);
-  await panel.getByRole('button', { name: '다음에 할게요' }).click();
+  await panel.getByRole('button', { name: '나중에' }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByText(BLOCKED)).toHaveCount(0);
   await page.setViewportSize(sizes[1]);

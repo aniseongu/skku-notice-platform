@@ -17,8 +17,8 @@ export interface GraduationModel {
 
 // 업체 이름(Gemini 등)이 아니라 "AI 키"라고 쓴다. 그리고 "공고 내용만 봤다"고만 쓰면 무엇을 못 봤는지 모르니, AI가 해 주는 일(담당 업무 확인)을 못 했다고 말한다.
 const AI_NOTE = {
-  unavailable: 'AI가 응답하지 않아 담당 업무는 확인하지 못했어요. 잠시 뒤 다시 확인해요',
-  limit: '오늘 AI 사용 한도를 다 써서 담당 업무는 확인하지 못했어요. 내일 다시 확인해요',
+  unavailable: 'AI가 응답하지 않아 담당 업무는 확인하지 못했습니다. 잠시 뒤 다시 확인합니다',
+  limit: '오늘 AI 사용 한도를 다 써서 담당 업무는 확인하지 못했습니다. 내일 다시 확인합니다',
 } as const;
 
 const WORK_MODE: Record<string, string> = { full_time: '전일제', part_time: '파트타임' };
@@ -54,12 +54,12 @@ export function GraduationSection({ model }: { title: string; model: GraduationM
   const ready = assessment?.state === 'ready' ? assessment : null;
   return <section className={`${DETAIL_SECTION} grad`} aria-labelledby="sec-grad">
     <h3 id="sec-grad" className={SECTION_TITLE}>인턴십 요건 확인</h3>
-    {!ready && !error ? <p className="m-0 text-[14px] leading-[21px] text-ink-3" role="status">내 인턴십 요건에 맞는지 확인하고 있어요</p> : null}
+    {!ready && !error ? <p className="m-0 text-[14px] leading-[21px] text-ink-3" role="status">내 인턴십 요건에 맞는지 확인하는 중</p> : null}
     {ready ? <>
       {model.tracks.p3 && ready.university3p ? <Result name="3품 인턴십" track={ready.university3p} /> : null}
       {model.tracks.dept && ready.department ? <Result name="솦 인턴십" track={ready.department} job /> : null}
     </> : null}
-    {ready?.aiStatus === 'no_key' && model.connectAi ? <AiConnectHint key="grad-ai-hint" label="인턴십 AI 연결 안내" text="AI 키를 연결하면 담당 업무까지 확인해 줘요" connect={model.connectAi} /> : null}
+    {ready?.aiStatus === 'no_key' && model.connectAi ? <AiConnectHint key="grad-ai-hint" label="인턴십 AI 연결 안내" text="AI 키를 연결하면 담당 업무까지 확인해 줍니다" connect={model.connectAi} /> : null}
     {error ? <p className="field-note error text-[14px] leading-[20px] text-danger" role="alert">{error}</p> : null}
   </section>;
 }
@@ -73,7 +73,7 @@ export function GraduationNotes({ model }: { model: GraduationModel }) {
   const hasP3 = model.tracks.p3 && !!ready.university3p;
   const hasDept = model.tracks.dept && !!ready.department;
   return <div className="mt-[16px] text-[12px] leading-[18px] text-ink-2 [word-break:keep-all]" aria-label="인턴십 요건 안내">
-    <p className="m-0">공고에 적힌 근무 기간과 시간으로 대략 판단해요. 실제 인정 여부는 학교와 학과에 확인해 주세요</p>
+    <p className="m-0">공고에 적힌 근무 기간과 시간으로 대략 판단합니다. 실제 인정 여부는 학교와 학과에 확인해 주세요</p>
     {hasP3 || hasDept
       ? <button type="button" aria-expanded={open} aria-controls="grad-criteria" onClick={() => setOpen((value) => !value)} className={`${COLLAPSE_HEAD} mt-[4px] !text-[12px] !font-medium`}>
         <span>판정 근거 {open ? '접기' : '보기'}</span>
@@ -82,9 +82,9 @@ export function GraduationNotes({ model }: { model: GraduationModel }) {
     {open ? <div id="grad-criteria" className="mt-[8px]">
       {readFacts(ready.facts) ? <p className="m-0">공고에서 읽은 내용: {readFacts(ready.facts)}</p> : null}
       {missingNote(ready) ? <p className="m-0">{missingNote(ready)}</p> : null}
-      {hasP3 ? <p className="m-0">3품은 근무 시간이 280시간 이상인지 확인해요</p> : null}
-      {hasDept ? <p className="m-0">소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봐요. 업무 내용과 근무 기간·시간도 확인해요</p> : null}
+      {hasP3 ? <p className="m-0">3품은 근무 시간이 280시간 이상인지 확인합니다</p> : null}
+      {hasDept ? <p className="m-0">소프트웨어학과에서 올린 인턴 모집 공고는 솦 인턴십 인정 대상으로 봅니다. 업무 내용과 근무 기간·시간도 확인합니다</p> : null}
     </div> : null}
-    {ready.aiStatus && ready.aiStatus !== 'used' && ready.aiStatus !== 'no_key' ? <p className="m-0 mt-[12px] text-ink-3" role="status">{AI_NOTE[ready.aiStatus as 'unavailable' | 'limit']}{ready.aiStatus === 'limit' && (model.aiKeys ?? 3) < 3 ? '. 다른 AI 키를 더 연결하면 오늘도 더 확인해요' : ''}</p> : null}
+    {ready.aiStatus && ready.aiStatus !== 'used' && ready.aiStatus !== 'no_key' ? <p className="m-0 mt-[12px] text-ink-3" role="status">{AI_NOTE[ready.aiStatus as 'unavailable' | 'limit']}{ready.aiStatus === 'limit' && (model.aiKeys ?? 3) < 3 ? '. 다른 AI 키를 더 연결하면 오늘도 더 확인합니다' : ''}</p> : null}
   </div>;
 }

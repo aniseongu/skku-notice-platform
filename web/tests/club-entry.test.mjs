@@ -19,8 +19,8 @@ test('알림은 꺼져 있다고 아는 때에만 한 번 묻는다', () => {
 });
 
 test('누른 뒤의 말은 기기 알림 상태를 따른다', () => {
-  assert.match(clubAlertMessage('on', ''), /켰어요/);
-  assert.match(clubAlertMessage('denied', ''), /막아 두었어요/);
-  assert.match(clubAlertMessage('unsupported', ''), /받을 수 없어요/);
+  assert.match(clubAlertMessage('on', ''), /켰습니다/);
+  assert.match(clubAlertMessage('denied', ''), /막아 두었습니다/);
+  assert.match(clubAlertMessage('unsupported', ''), /받을 수 없습니다/);
   assert.equal(clubAlertMessage('off', '저장 실패'), '저장 실패');
 });

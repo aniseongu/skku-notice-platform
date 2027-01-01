@@ -115,13 +115,13 @@ test('소개 글은 AI 연결에 있다: 키도 글도 없으면 한 줄, 쓴 �
   const byok = { byokOn: true, byokLoading: false, byokError: '', byokStatus: null, aiKeys: [] };
   await open(page, 'view=settings&keys=1', { ...signedIn, ...byok });
   const screen = page.locator('platform-settings-screen');
-  const about = screen.getByRole('region', { name: '나를 소개해요 (선택)' });
-  await expect(about).toContainText('AI 키를 연결하면 나를 소개하는 글을 적을 수 있어요');
+  const about = screen.getByRole('region', { name: '내 소개 (선택)' });
+  await expect(about).toContainText('AI 키를 연결하면 나를 소개하는 글을 적을 수 있습니다');
   await expect(about.getByRole('textbox')).toHaveCount(0);
   await patch(page, { profile: { ...profile, interests: '데이터 분석' } });
   const interests = about.getByRole('textbox', { name: '관심 분야' });
   await expect(interests).toHaveValue('데이터 분석');
-  await expect(about).toContainText('AI 키를 연결하면 그 업체로 보내요');
+  await expect(about).toContainText('AI 키를 연결하면 그 업체로 보냅니다');
   await interests.fill('');
   await expect(about.getByRole('button', { name: '저장하기' })).toBeEnabled();
   // 같은 내용을 다시 읽어 와도 쓰던 글은 그대로다.
@@ -130,10 +130,10 @@ test('소개 글은 AI 연결에 있다: 키도 글도 없으면 한 줄, 쓴 �
   await expect(interests).toHaveValue('쓰던 글');
   const key = (provider: string) => ({ provider, keyHint: 'abcd', model: 'm', disabled: false, lastError: null, usedToday: 0 });
   await patch(page, { aiKeys: [key('groq')] });
-  await expect(about).toContainText('Groq로 보내요');
+  await expect(about).toContainText('Groq로 보냅니다');
   await expect(about).not.toContainText('Google');
   await patch(page, { byokStatus: { keyHint: 'DDDD', model: 'm', disabled: false, lastError: null, usedToday: 0 } });
-  await expect(about).toContainText('Gemini(Google)·Groq로 보내요');
+  await expect(about).toContainText('Gemini(Google)·Groq로 보냅니다');
 });
 
 for (const width of [360, 412]) {
@@ -283,7 +283,7 @@ test('알림 쪽의 "받을 게시판" 줄은 위 스위치 줄과 선으로 나
 test('알림 받을 동아리 줄은 고른 수를 보이고 0곳이면 아직 안 골랐다고 말한다', async ({ page }) => {
   await open(page, 'view=settings&section=club');
   const row = page.locator('platform-settings-screen').getByRole('link', { name: /알림 받을 동아리/ });
-  for (const [count, text] of [[0, '아직 안 골랐어요'], [3, '3곳']] as const) {
+  for (const [count, text] of [[0, '선택 안 함'], [3, '3곳']] as const) {
     await page.evaluate((value) => {
       const app = document.querySelector('notice-app') as unknown as { controller: { loadClubFollowCount(): Promise<void>; clubFollowCount: number; subscriptions: string[]; sources: unknown[] } };
       app.controller.sources = [{ id: 'club-campus', name: '교내 동아리·학회', url: '', club: true }];
@@ -337,9 +337,9 @@ for (const width of [360, 1440]) {
     await patch(page, { byokStatus: gemini, canvasStatus: canvas, calendarId: 'c', calendarAuto: { active: true, error: null, lastRunAt: null } });
     await expect.poll(states).toEqual(['Gemini 연결됨', '연결됨', '연결됨']);
     await patch(page, { byokStatus: { ...gemini, disabled: true }, canvasStatus: { ...canvas, disabled: true }, calendarAuto: { active: false, error: '다시 허용해 주세요', lastRunAt: null } });
-    await expect.poll(states).toEqual(['키를 확인해 주세요', '연결이 끊겼어요', '연결이 끊겼어요']);
+    await expect.poll(states).toEqual(['키를 확인해 주세요', '연결 끊김', '연결 끊김']);
     await patch(page, { canvasStatus: { ...canvas, lastError: '토큰 확인' } });
-    await expect.poll(states).toEqual(['키를 확인해 주세요', '가져오지 못하고 있어요', '연결이 끊겼어요']);
+    await expect.poll(states).toEqual(['키를 확인해 주세요', '가져오기 실패', '연결 끊김']);
     await noOverflow(page);
     // 로그인 전에는 말하지 않는다.
     await patch(page, { authUserId: null });
@@ -353,7 +353,7 @@ for (const width of [360, 412, 1440]) {
     await open(page, 'view=settings&section=boards', { ...signedIn, subscriptions: ['skku-notice01', 'cse-notice'], subscriptionsLoading: false, subscriptionsError: '' });
     const screen = page.locator('platform-settings-screen');
     const lead = screen.locator('.settings-head-lead'), button = screen.locator('.head-action'), list = screen.locator('.order-list');
-    await expect(lead).toHaveText('켠 순서대로 목록에 보여요');
+    await expect(lead).toHaveText('켠 순서대로 표시됩니다');
     await expect(button).toHaveText('순서 바꾸기');
     const boxes = async () => ({ lead: (await lead.boundingBox())!, button: (await button.boundingBox())!, list: (await list.boundingBox())! });
     const before = await boxes();
@@ -362,7 +362,7 @@ for (const width of [360, 412, 1440]) {
     expect(Math.abs((before.lead.y + before.lead.height / 2) - (before.button.y + before.button.height / 2))).toBeLessThanOrEqual(1);
     await noOverflow(page);
     await button.click();
-    await expect(lead).toHaveText('끌어서 순서를 바꿔요');
+    await expect(lead).toHaveText('끌어서 순서 바꾸기');
     await expect(button).toHaveText('완료');
     const after = await boxes();
     expect(after.list.y).toBe(before.list.y);
@@ -370,11 +370,11 @@ for (const width of [360, 412, 1440]) {
     expect(after.button.y).toBe(before.button.y);
     expect(Math.abs((after.button.x + after.button.width) - (before.button.x + before.button.width))).toBeLessThanOrEqual(1);
     await patch(page, { subscriptions: ['cse-notice'] });
-    await expect(lead).toHaveText('켠 순서대로 목록에 보여요');
+    await expect(lead).toHaveText('켠 순서대로 표시됩니다');
     await expect(button).toHaveCount(0);
     await patch(page, { subscriptions: [] });
     await expect(lead).toHaveCount(0);
-    await expect(screen.getByText('아직 받는 게시판이 없어요. 아래에서 골라 주세요')).toBeVisible();
+    await expect(screen.getByText('아직 받는 게시판이 없습니다. 아래에서 골라 주세요')).toBeVisible();
   });
 }
 

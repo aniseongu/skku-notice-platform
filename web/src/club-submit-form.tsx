@@ -86,7 +86,7 @@ export function ClubSubmitSheet({ backRef, names, own, editing = null, onSubmit,
     {own.length && !editing ? <div className="grid gap-[4px]">
       <span className="text-[13px] font-medium text-ink-2">올릴 동아리</span>
       <SegmentedChoice label="올릴 동아리" options={[...own.map((item) => [String(item.id), item.name] as const), [OTHER, '다른 동아리'] as const]} value={choice} onPick={(next) => { setPicked(next); setErrors({}); setServerError(''); }} grid columns={2} touchHeight />
-      {mine ? <span className="text-[13px] leading-[19px] text-ink-3">운영진 공식 공고로 올라가요</span> : null}
+      {mine ? <span className="text-[13px] leading-[19px] text-ink-3">운영진 공식 공고로 올라갑니다</span> : null}
     </div> : null}
     {mine ? null : <>
       <label className={CLUB_LABEL}>동아리 이름
@@ -103,7 +103,7 @@ export function ClubSubmitSheet({ backRef, names, own, editing = null, onSubmit,
   </>;
   return <><OverlaySheet title={editing ? '모집 공고 고치기' : '모집 공고 올리기'} full onClose={requestClose}>
     <div className="px-[var(--gutter)] pt-[12px] min-[720px]:px-[24px]">
-    <p className={`${NOTE_TEXT} mt-[4px]`}>{official ? '다른 학생에게도 보여요' : editing?.state === 'open' || editing?.state === 'edit_review' ? '확인할 때까지는 지금 글이 보여요' : '관리자가 확인한 뒤에 다른 학생에게도 보여요'}</p>
+    <p className={`${NOTE_TEXT} mt-[4px]`}>{official ? '다른 학생에게도 보입니다' : editing?.state === 'open' || editing?.state === 'edit_review' ? '확인할 때까지는 지금 글이 보입니다' : '관리자가 확인한 뒤에 다른 학생에게도 보입니다'}</p>
     <form lang="ko" className="mt-[16px] grid grid-cols-[minmax(0,1fr)] gap-[16px]" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       <ClubPostFields form={value} set={set} errors={errors} store={store} posted={!!posted} club={club} onLoadLast={mine && !editing ? () => { void loadLast(mine.id); } : undefined} />
       {store.result ? <p role="alert" className={CLUB_ERROR}>{photoFailureText(store)}</p> : null}

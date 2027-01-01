@@ -373,7 +373,7 @@ export type AccountGuard = () => boolean | Promise<boolean>;
 async function inChunks<T>(items: T[], guard: AccountGuard, run: (item: T) => Promise<void>): Promise<boolean> {
   let ok = true;
   for (let i = 0; i < items.length; i += CHUNK) {
-    if (!await guard()) throw new Error('계정이 바뀌었어요');
+    if (!await guard()) throw new Error('계정이 바뀌었습니다');
     const results = await Promise.allSettled(items.slice(i, i + CHUNK).map(run));
     if (results.some((result) => result.status === 'rejected')) ok = false;
   }
@@ -400,9 +400,9 @@ async function callWithV2(client: SupabaseClient, base: 'set_notice_saved' | 'se
     if (!isMissingFunction(error)) { if (error) throw error; return data; }
     // 읽음·저장(긍정 변경)은 옛 이름으로 보내지 않는다: 서버가 옛 이름을 이미 보호 중이면 조용히 무시한 것을 성공으로 알고 큐를 지운다.
     // 던지면 큐에 남아 다음에 새 함수로 다시 시도한다. 해제·읽지 않음은 옛 이름도 그대로 적용하므로 폴백한다.
-    if (args.p_saved === true || args.p_read === true) throw new Error('새 함수를 아직 쓸 수 없어요');
+    if (args.p_saved === true || args.p_read === true) throw new Error('새 함수를 아직 쓸 수 없습니다');
     // 기다리는 동안 계정이 바뀌었으면 다른 계정에 쓰지 않는다.
-    if (!await guard()) throw new Error('계정이 바뀌었어요');
+    if (!await guard()) throw new Error('계정이 바뀌었습니다');
   }
   const { error } = await client.rpc(base, args);
   if (error) throw error;

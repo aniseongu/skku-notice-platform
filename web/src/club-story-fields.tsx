@@ -23,7 +23,7 @@ export function useClubPhotos() {
   const add = async (files: File[]) => {
     setNote(''); setPreparing(true);
     let room = CLUB_PHOTO_MAX - list.current.length;
-    let problem = files.length > room ? `사진은 ${CLUB_PHOTO_MAX}장까지 넣을 수 있어요` : '';
+    let problem = files.length > room ? `사진은 ${CLUB_PHOTO_MAX}장까지 넣을 수 있습니다` : '';
     for (const file of files) {
       if (room <= 0) break;
       try {
@@ -33,7 +33,7 @@ export function useClubPhotos() {
         list.current = [...list.current, photo];
         setPhotos(list.current);
         room--;
-      } catch { problem = '열 수 없는 사진이 있어요. JPG나 PNG 사진을 골라 주세요'; }
+      } catch { problem = '열 수 없는 사진이 있습니다. JPG나 PNG 사진을 골라 주세요'; }
     }
     if (alive.current) { setNote(problem); setPreparing(false); }
   };
@@ -64,16 +64,16 @@ export function ClubStoryFields({ body, onBody, error, store, posted }: { body: 
     <label className={LABEL}>본문
       <textarea aria-invalid={error ? true : undefined} aria-describedby={error ? 'club-body-error' : undefined} className={`${SETTINGS_INPUT} min-h-[120px] w-full resize-y leading-[22px]`} rows={5} maxLength={CLUB_BODY_MAX} disabled={posted} value={body}
         placeholder="어떤 활동을 하는지, 어떤 사람을 찾는지 적어 주세요" onChange={(event) => onBody(event.currentTarget.value)} />
-      <span className="font-normal text-ink-3">링크와 전화번호, 메일 주소는 지워져요</span>
+      <span className="font-normal text-ink-3">링크와 전화번호, 메일 주소는 지워집니다</span>
       {error ? <span id="club-body-error" role="alert" className="text-[13px] leading-[19px] text-danger">{error}</span> : null}
     </label>
     <div className="grid gap-[8px]" role="group" aria-label="사진">
       <span className="text-[13px] font-medium text-ink-2">사진 (선택) · {store.photos.length}/{CLUB_PHOTO_MAX}장</span>
-      <span className="text-[13px] leading-[19px] text-ink-3">다른 학생에게 보여요. 얼굴이나 연락처가 담긴 사진은 주의해 주세요</span>
+      <span className="text-[13px] leading-[19px] text-ink-3">다른 학생에게 보입니다. 얼굴이나 연락처가 담긴 사진은 주의해 주세요</span>
       {store.photos.length ? <ul className="m-0 grid list-none grid-cols-3 gap-[8px] p-0 min-[720px]:grid-cols-5">
         {store.photos.map((photo, index) => <li key={photo.id} className="relative aspect-square min-w-0">
           <img className="h-full w-full rounded-sm bg-sunken object-cover" src={photo.preview} alt={`고른 사진 ${index + 1}`} />
-          {photo.done ? <span className="absolute bottom-[4px] left-[4px] rounded-sm bg-surface px-[6px] text-[12px] font-semibold text-accent">올렸어요</span>
+          {photo.done ? <span className="absolute bottom-[4px] left-[4px] rounded-sm bg-surface px-[6px] text-[12px] font-semibold text-accent">올렸습니다</span>
             : <button type="button" className="absolute top-0 right-0 flex size-[44px] cursor-pointer items-start justify-end border-0 bg-transparent p-[4px]" aria-label={`사진 ${index + 1} 빼기`} onClick={() => store.remove(photo.id)}>
               <span aria-hidden="true" className="flex size-[24px] items-center justify-center rounded-full border border-line bg-surface text-[16px] leading-none text-ink">×</span>
             </button>}
@@ -88,5 +88,5 @@ export function ClubStoryFields({ body, onBody, error, store, posted }: { body: 
 
 /** 글은 올라갔고 사진이 남았을 때의 안내. */
 export function photoFailureText(store: ReturnType<typeof useClubPhotos>): string {
-  return store.result ? `글은 올렸어요. 사진 ${store.result.failed}장은 올리지 못했어요. ${store.result.message}` : '';
+  return store.result ? `글은 올렸습니다. 사진 ${store.result.failed}장은 올리지 못했습니다. ${store.result.message}` : '';
 }

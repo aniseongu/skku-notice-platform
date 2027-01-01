@@ -68,11 +68,11 @@ test('지금 쓰는 기기도 지울 수 있고, 지우면 알림이 꺼지며 �
   await expect(row).toContainText('이 기기');
   const remove = async () => {
     await row.getByRole('button', { name: '내 노트북 지우기', exact: true }).click();
-    await expect(row).toContainText('이 기기를 지우면 이 기기의 알림이 꺼져요');
+    await expect(row).toContainText('이 기기를 지우면 이 기기의 알림이 꺼집니다');
     await row.getByRole('button', { name: '내 노트북 지우기 확인' }).click();
   };
   await remove();
-  await expect(page.getByRole('alert').filter({ hasText: '기기를 지우지 못했어요' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '기기를 지우지 못했습니다' })).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   state.failDelete = false;
   await remove();

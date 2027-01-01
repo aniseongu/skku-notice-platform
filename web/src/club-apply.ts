@@ -80,8 +80,8 @@ export function validateClubForm(form: ClubForm, now = Date.now(), hasPhotos = f
     else if (time <= now) errors.deadline = '오늘 이후 날짜를 골라 주세요';
     else if (time > now + 400 * 86_400_000) errors.deadline = '마감일은 400일 안에서 골라 주세요';
   }
-  if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) errors.applyUrl = '구글·네이버·오피스 폼, Tally, Typeform 주소만 쓸 수 있어요';
-  if (form.instagramUrl.trim() && !safeInstagramUrl(form.instagramUrl.trim())) errors.instagramUrl = 'https://www.instagram.com/p/… 또는 /reel/… 주소만 쓸 수 있어요';
+  if (form.applyUrl.trim() && !safeApplyUrl(form.applyUrl.trim())) errors.applyUrl = '구글·네이버·오피스 폼, Tally, Typeform 주소만 쓸 수 있습니다';
+  if (form.instagramUrl.trim() && !safeInstagramUrl(form.instagramUrl.trim())) errors.instagramUrl = 'https://www.instagram.com/p/… 또는 /reel/… 주소만 쓸 수 있습니다';
   if (!form.body.trim() && !hasPhotos) errors.body = '본문을 적거나 사진을 골라 주세요';
   return errors;
 }
@@ -95,10 +95,10 @@ export const officialInput = (form: ClubForm) => ({
 /** 서버 오류 코드를 사용자가 고칠 수 있는 말로 바꾼다. */
 export function clubErrorMessage(error: { message?: string } | null | undefined): string {
   const text = error?.message ?? '';
-  if (text.includes('club_rate_limited')) return '하루에 올릴 수 있는 횟수를 넘었어요. 내일 다시 올려 주세요';
+  if (text.includes('club_rate_limited')) return '하루에 올릴 수 있는 횟수를 넘었습니다. 내일 다시 올려 주세요';
   if (text.includes('club_invalid_input')) return '입력한 내용을 다시 확인해 주세요';
-  if (text.includes('club_not_available')) return '이미 내려갔거나 올린 글이 아니에요';
-  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있어요';
+  if (text.includes('club_not_available')) return '이미 내려갔거나 올린 글이 아닙니다';
+  if (text.includes('club_auth_required')) return '로그인한 뒤에 쓸 수 있습니다';
   return '잠시 뒤 다시 시도해 주세요';
 }
 
@@ -127,6 +127,6 @@ export const editForm = (post: MyClubPost): ClubForm => ({
   applyUrl: post.applyUrl, instagramUrl: post.instagramUrl, body: post.body,
 });
 export const REJECT_REASONS = [
-  ['info', '내용이 부족해요'], ['not_club', '동아리·학회 모집이 아니에요'], ['ad', '광고·홍보성 글이에요'],
-  ['religion_politics', '종교·정치 관련 글이에요'], ['other', '올리기 어려운 글이에요'],
+  ['info', '내용이 부족합니다'], ['not_club', '동아리·학회 모집이 아닙니다'], ['ad', '광고·홍보성 글입니다'],
+  ['religion_politics', '종교·정치 관련 글입니다'], ['other', '올리기 어려운 글입니다'],
 ] as const;

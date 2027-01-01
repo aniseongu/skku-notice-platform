@@ -121,31 +121,31 @@ def test_message_puts_the_notice_title_first_and_never_says_only_new_notice():
     # 첫 줄은 로그인 화면의 알림 예시와 같은 한 문장이다(이유와 마감).
     interested = {**base, "matched_words": ["인턴", "장학"], "deadline": "2026-11-09T14:59:00+00:00"}
     assert worker.compose_message(interested) == (
-        "[소프트웨어학과] 장학 안내", "관심 키워드 인턴, 장학, 11월 9일(월) 마감이에요"
+        "[소프트웨어학과] 장학 안내", "관심 키워드 인턴, 장학, 11월 9일(월) 마감입니다"
     )
     title, body = worker.compose_message(
         {**base, "kind": "changed", "change_kind": "제목", "deadline": "2026-11-09T03:30:00+00:00"}
     )
     assert title == "[소프트웨어학과] 장학 안내"
-    assert body == "학교가 제목을 고쳤어요\n11월 9일(월) 오후 12시 30분 마감이에요"
-    assert worker.compose_message({**base, "kind": "changed"})[1].startswith("학교가 본문을 고쳤어요")
+    assert body == "학교가 제목을 고쳤습니다\n11월 9일(월) 오후 12시 30분 마감입니다"
+    assert worker.compose_message({**base, "kind": "changed"})[1].startswith("학교가 본문을 고쳤습니다")
     assert "새 공지" not in worker.compose_message({"notice_id": "school/2", "title": "t"})[1]
 
 
 def test_new_notice_message_puts_the_ai_reason_first():
     base = {"notice_id": "school/1", "title": "장학 안내", "source_name": "소프트웨어학과 공지"}
-    full = {**base, "ai_reason": "SW 개발 직무라 졸업요건에 맞아요", "matched_words": ["인턴"],
+    full = {**base, "ai_reason": "SW 개발 직무라 졸업요건에 맞습니다", "matched_words": ["인턴"],
             "deadline": "2026-11-09T14:59:00+00:00"}
     assert worker.compose_message(full)[1] == (
-        "SW 개발 직무라 졸업요건에 맞아요\n관심 키워드 인턴, 11월 9일(월) 마감이에요"
+        "SW 개발 직무라 졸업요건에 맞습니다\n관심 키워드 인턴, 11월 9일(월) 마감입니다"
     )
     no_keyword = {k: v for k, v in full.items() if k != "matched_words"}
     assert worker.compose_message(no_keyword)[1] == (
-        "SW 개발 직무라 졸업요건에 맞아요\n11월 9일(월) 마감이에요"
+        "SW 개발 직무라 졸업요건에 맞습니다\n11월 9일(월) 마감입니다"
     )
     # 관련 없음·확인 필요 이유도 그대로 첫 줄에 간다. AI 문구가 없으면 키워드·마감 줄부터.
-    reason_only = worker.compose_message({**base, "ai_reason": "기계 설비 업무예요"})
-    assert reason_only[1] == "기계 설비 업무예요"
+    reason_only = worker.compose_message({**base, "ai_reason": "기계 설비 업무입니다"})
+    assert reason_only[1] == "기계 설비 업무입니다"
     assert worker.compose_message({**base, "ai_reason": None, "matched_words": ["인턴"]})[1] == (
         "관심 키워드 인턴"
     )
@@ -182,12 +182,12 @@ def test_external_posting_message_carries_the_judgment_reason_before_the_deadlin
         "notice_id": "linkareer-intern/1",
         "title": "[회사] 백엔드 인턴",
         "source_name": "링커리어",
-        "ai_reason": "서버 개발 직무예요",
+        "ai_reason": "서버 개발 직무입니다",
         "deadline": "2026-11-09T14:59:00+00:00",
     }
     assert worker.compose_message(candidate) == (
         "[회사] 백엔드 인턴",
-        "서버 개발 직무예요\n11월 9일(월) 마감이에요\n링커리어",
+        "서버 개발 직무입니다\n11월 9일(월) 마감입니다\n링커리어",
     )
 
 
@@ -209,16 +209,16 @@ def test_feedback_mail_has_the_text_and_reply_to():
     from skku_notice.push_collection import feedback_mail
 
     row = {
-        "kind": "bug", "body": "  로그인이   안 돼요\n두 번째 줄 ",
+        "kind": "bug", "body": "  로그인이   안 됩니다\n두 번째 줄 ",
         "reply_email": "me@example.com", "created_at": "t",
     }
     mail = feedback_mail(row)
-    assert mail["subject"] == "[성공 문의] 버그: 로그인이 안 돼요 두 번째 줄"
-    assert "로그인이   안 돼요\n두 번째 줄" in mail["text"]
+    assert mail["subject"] == "[성공 문의] 버그: 로그인이 안 됩니다 두 번째 줄"
+    assert "로그인이   안 됩니다\n두 번째 줄" in mail["text"]
     assert "답장 메일: me@example.com" in mail["text"]
     assert mail["reply_to"] == "me@example.com"
     plain = feedback_mail({"kind": "idea", "body": "다크 모드", "reply_email": None, "created_at": "x"})
-    assert "reply_to" not in plain and "답장할 수 없어요" in plain["text"]
+    assert "reply_to" not in plain and "답장할 수 없습니다" in plain["text"]
 
 
 def test_feedback_batch_marks_only_sent_rows_and_needs_key_and_address(monkeypatch):
@@ -280,22 +280,22 @@ def test_reply_to_only_uses_plain_addresses():
 
 def test_deadline_line_matches_the_login_example_and_handles_events():
     label = worker._deadline_label
-    assert label("2026-12-05T14:59:00+00:00") == "12월 5일(토) 마감이에요"  # 23:59는 시각을 적지 않는다
-    assert label("2026-12-05T09:00:00+00:00", "마감") == "12월 5일(토) 오후 6시 마감이에요"
-    assert label("2026-12-09T05:00:00+00:00", "일정") == "12월 9일(수) 오후 2시 일정이에요"
-    assert label("2026-12-09T00:00:00+00:00", "일정") == "12월 9일(수) 일정이에요"  # 시각 없는 일정(09:00)
-    assert label("2026-12-09T01:30:00+00:00", "일정") == "12월 9일(수) 오전 10시 30분 일정이에요"
+    assert label("2026-12-05T14:59:00+00:00") == "12월 5일(토) 마감입니다"  # 23:59는 시각을 적지 않는다
+    assert label("2026-12-05T09:00:00+00:00", "마감") == "12월 5일(토) 오후 6시 마감입니다"
+    assert label("2026-12-09T05:00:00+00:00", "일정") == "12월 9일(수) 오후 2시 일정입니다"
+    assert label("2026-12-09T00:00:00+00:00", "일정") == "12월 9일(수) 일정입니다"  # 시각 없는 일정(09:00)
+    assert label("2026-12-09T01:30:00+00:00", "일정") == "12월 9일(수) 오전 10시 30분 일정입니다"
 
 
 def test_school_notice_with_ai_deadline_reads_like_the_login_example():
-    reason = "소프트웨어학과 학생이 지원할 수 있는 개발 인턴이에요"
+    reason = "소프트웨어학과 학생이 지원할 수 있는 개발 인턴입니다"
     title, body = worker.compose_message({
         "notice_id": "cse/1", "source_name": "소프트웨어학과 공지",
         "title": "겨울방학 소프트웨어 인턴 모집 안내",
         "ai_reason": reason, "matched_words": ["인턴"], "kind": "new_notice",
         "deadline": "2026-12-05T14:59:00+00:00", "deadline_kind": "마감"})
     assert title == "[소프트웨어학과] 겨울방학 소프트웨어 인턴 모집 안내"
-    assert body == f"{reason}\n관심 키워드 인턴, 12월 5일(토) 마감이에요"
+    assert body == f"{reason}\n관심 키워드 인턴, 12월 5일(토) 마감입니다"
 
 
 class RequiredStore:
@@ -343,7 +343,7 @@ def test_canvas_push_passes_the_device_recipient(monkeypatch):
 def test_required_message_names_missing_items():
     title = "필요한 정보를 채워 주세요"
     assert worker.required_message(["학교 정보", "인턴십"])[0] == title
-    assert worker.required_message(["학교 정보", "인턴십"])[1] == "앱을 열고 학교 정보, 인턴십만 고르면 돼요"
+    assert worker.required_message(["학교 정보", "인턴십"])[1] == "앱을 열고 학교 정보, 인턴십만 고르면 됩니다"
 
 
 def test_required_batch_sends_to_every_device_marks_once_and_removes_expired(monkeypatch):
@@ -550,7 +550,7 @@ def test_one_deferred_reminder_keeps_its_individual_notification(monkeypatch):
     after_noon = datetime.fromisoformat("2026-11-23T04:00:00+00:00")
     assert worker.run_deferred_batch(store, "key", "subject", after_noon)["sent"] == 1
     assert messages == [{
-        "user_id": "user", "title": "공지", "body": "오늘 마감이에요\nschool",
+        "user_id": "user", "title": "공지", "body": "오늘 마감입니다\nschool",
         "url": notice["url"], "tag": "notice:school/1", "silent": True,
     }]
     assert store.marks == [("phone", "sent", 1)]
@@ -648,10 +648,10 @@ def test_saved_deadline_batch_uses_claimed_payload_and_existing_push_outcomes(mo
     assert marked == [("sent", 2, "sent"), ("retry", 2, "failed"), ("unsafe", 2, "failed")]
     assert removed == [("expired", "user")]
     assert sent[0] == {
-        "title": "공지", "body": "마감까지 3일 남았어요\n학과 공지",
+        "title": "공지", "body": "마감까지 3일 남았습니다\n학과 공지",
         "url": "https://www.skku.edu/notice", "tag": "notice:school/1", "user_id": "user", "silent": True,
     }
-    assert sent[1]["body"] == "마감까지 1일 남았어요\n학과 공지"
+    assert sent[1]["body"] == "마감까지 1일 남았습니다\n학과 공지"
     assert sent[1]["silent"] is False
 
 

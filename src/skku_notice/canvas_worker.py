@@ -1,7 +1,7 @@
 # ruff: noqa: E501  (한국어 문구와 상태 열 이름이 한 줄에 있다)
 """Read each user's iCampus (Canvas) deadlines with the user's own token and queue alerts.
 
-The original service read one personal token and always reported "일정을 모두 확인하지 못했어요" when any step
+The original service read one personal token and always reported "일정을 모두 확인하지 못했습니다" when any step
 (course list, lecture contents session, modules, quizzes) failed, without saying which one. Here every
 incomplete step records a plain reason on the token row, so the cause is visible in the logs and in the database.
 Alerts are only queued here; the push worker (which holds the VAPID key) delivers them.
@@ -37,16 +37,16 @@ CANVAS_DAILY_LIMIT = 2400
 START_SECONDS = 240
 GATEWAY_SECONDS = 300
 REJECTED_REASON = "토큰 거절"
-REJECTED = "아이캠퍼스가 이 토큰을 받아 주지 않아요. 토큰을 다시 등록해 주세요."
-INCOMPLETE_TITLE = "아이캠퍼스 일정을 모두 확인하지 못했어요"
-INCOMPLETE_BODY = "잠시 뒤 다시 확인할게요. 아이캠퍼스에서도 확인할 수 있어요"
+REJECTED = "아이캠퍼스가 이 토큰을 받아 주지 않습니다. 토큰을 다시 등록해 주세요."
+INCOMPLETE_TITLE = "아이캠퍼스 일정을 모두 확인하지 못했습니다"
+INCOMPLETE_BODY = "잠시 뒤 다시 확인합니다. 아이캠퍼스에서도 확인할 수 있습니다"
 
 
 def alert_kind(alert: CanvasAlert) -> str:
     """summary: the daily summary, problem: the connection broke, deadline: a reminder before a due time."""
     if alert.summary_day:
         return "summary"
-    return "problem" if alert.title == "아이캠퍼스 연결이 끊겼어요" else "deadline"
+    return "problem" if alert.title == "아이캠퍼스 연결이 끊겼습니다" else "deadline"
 
 
 def summary_time_of(value: object) -> day_time:
@@ -136,7 +136,7 @@ def process_user(store, master_key: str, row: dict, now: datetime, read=read_can
         token = decrypt_api_key(master_key, f"{user_id}:canvas", row["ciphertext"])
     except ByokCryptoError:
         store.disable(user_id, row.get("updated_at"), {"disabled_at": stamp, "error_at": stamp,
-                                                       "last_error": "저장된 토큰을 읽지 못했어요. 다시 등록해 주세요."})
+                                                       "last_error": "저장된 토큰을 읽지 못했습니다. 다시 등록해 주세요."})
         return "error"
     state = state_from_row(row.get("state"))
     incomplete = [False]

@@ -32,7 +32,7 @@ test('parse keeps only known fields and drops bad rows', () => {
 test('validation: visible text up to 500 characters', () => {
   assert.ok(validateCommentBody('  '));
   assert.ok(validateCommentBody('a'.repeat(501)));
-  assert.equal(validateCommentBody('궁금해요'), null);
+  assert.equal(validateCommentBody('궁금합니다'), null);
 });
 
 test('rpc wrapper: one read per open, invalid input never sent, account switch discards the response', async () => {
@@ -102,7 +102,7 @@ test('a missing session or an account change before dispatch prevents writing', 
 
 test('errors map to one polite line; missing functions are "unavailable"', async () => {
   const api = createCommentsApi({ rpc: () => builder({ data: null, error: { message: 'qe_rate_limited', code: 'P0001' } }) });
-  await assert.rejects(api.createComment('n', '댓글', undefined, writeGuard()), (e) => qeErrorMessage(e) === '너무 빨라요. 잠시 뒤에 다시 해 주세요');
+  await assert.rejects(api.createComment('n', '댓글', undefined, writeGuard()), (e) => qeErrorMessage(e) === '요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요');
   assert.equal(qeErrorMessage(new Error('boom')), '잠시 뒤에 다시 시도해 주세요');
   // PGRST202: 함수가 아직 없다(웹이 DB보다 먼저 나간 경우).
   assert.equal(isQeUnavailable({ code: 'PGRST202' }), true);

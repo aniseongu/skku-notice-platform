@@ -13,10 +13,10 @@ const GUIDE: Record<Id, { url: string; placeholder: string; steps: string[] }> =
   groq: { url: PROVIDER_GUIDE.groq.url, placeholder: '키 붙여 넣기', steps: PROVIDER_GUIDE.groq.steps },
   gemini: {
     url: 'https://aistudio.google.com/apikey', placeholder: '키 붙여 넣기',
-    steps: ['Google AI Studio 키 만들기 화면을 열고 Google 계정으로 로그인해요',
-      '"API 키 만들기"를 누르고, 프로젝트를 고르라고 하면 새 프로젝트를 만들어요',
-      '만들어진 키를 복사해요',
-      '여기로 돌아와 키를 붙여 넣고 "연결하기"를 눌러요'],
+    steps: ['Google AI Studio 키 만들기 화면을 열고 Google 계정으로 로그인합니다',
+      '"API 키 만들기"를 누르고, 프로젝트를 고르라고 하면 새 프로젝트를 만듭니다',
+      '만들어진 키를 복사합니다',
+      '여기로 돌아와 키를 붙여 넣고 "연결하기"를 누릅니다'],
   },
 };
 
@@ -25,9 +25,9 @@ const LABELS = { empty: '연결 안 됨', saved: '연결됨', disabled: '', brok
 const lnk = (href: string, text: string) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">{text}</a>;
 
 function SharedGuide() {
-  return <Guide numbered label="키는 어디서 받나요?" note="키는 암호화해서 서버에만 보관해요"
-    steps={[<>{lnk(GUIDE.gemini.url, 'Gemini')}, {lnk(GUIDE.groq.url, 'Groq')} 중 한 곳에서 로그인해요</>,
-      '"키 만들기"를 누르고 복사해요. 한 번만 보여요', '업체 칸에 붙여 넣고 "연결하기"를 눌러요']} />;
+  return <Guide numbered label="키 받는 방법" note="키는 암호화해서 서버에만 보관합니다"
+    steps={[<>{lnk(GUIDE.gemini.url, 'Gemini')}, {lnk(GUIDE.groq.url, 'Groq')} 중 한 곳에서 로그인합니다</>,
+      '"키 만들기"를 누르고 복사합니다. 한 번만 보입니다', '업체 칸에 붙여 넣고 "연결하기"를 누릅니다']} />;
 }
 
 /** AI 연결 줄들. 다른 설정 쪽과 같은 줄(이름, 설명, 오른쪽 조작) 모양이고, 연결한 개수에 따라 필요한 줄만 보인다. */
@@ -35,7 +35,7 @@ export function AiRows({ byok, alignEnd = false }: { byok?: Byok; alignEnd?: boo
   const [last, setLast] = useState<Id | null>(null);
   const ai = byok?.ai;
   if (!byok?.available || !ai) {
-    return <Setting name="AI 키" help="지금은 키를 연결할 수 없어요. 잠시 뒤 다시 열어 주세요" />;
+    return <Setting name="AI 키" help="지금은 키를 연결할 수 없습니다. 잠시 뒤 다시 열어 주세요" />;
   }
   // AI 키는 첫 설정의 필수가 아니라서 마지막 키도 지울 수 있다(canRemoveKey). 지우면 AI 요약·판정만 멈춘다.
   const usable = connectedAiKeys({ byok });

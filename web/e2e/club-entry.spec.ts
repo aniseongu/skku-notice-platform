@@ -87,7 +87,7 @@ test('구독이 없어도 탭과 교내 글이 보이고, 외부 연합 글은 �
   await expect(rows(page)).toHaveCount(3);
 });
 
-test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮아요 어느 것으로 닫아도 다시 묻지 않는다', async ({ context }) => {
+test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·나중에 어느 것으로 닫아도 다시 묻지 않는다', async ({ context }) => {
   for (const [index, close] of (['button', 'escape', 'back', 'backdrop'] as const).entries()) {
     const user = `account-${index}`;
     const page = await context.newPage();
@@ -97,7 +97,7 @@ test('직접 들어온 첫 방문에만 묻고, 바깥·Escape·뒤로·괜찮�
     const widths = await ask(page).getByRole('button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
     expect(widths[0]).toBe(widths[1]);
     const before = await rows(page).first().boundingBox();
-    if (close === 'button') await ask(page).getByRole('button', { name: '괜찮아요' }).click();
+    if (close === 'button') await ask(page).getByRole('button', { name: '나중에' }).click();
     if (close === 'escape') await page.keyboard.press('Escape');
     if (close === 'back') await page.goBack();
     if (close === 'backdrop') await page.mouse.click(5, 5);
@@ -142,7 +142,7 @@ test('알림 받기는 구독이 없으면 만들고 켜며, 기기 알림은 �
   await tabButton(page).click();
   // 빠른 두 번 누르기: 창은 첫 번째에 닫히고 저장은 한 번씩이다.
   await ask(page).getByRole('button', { name: '알림 받기' }).dblclick();
-  await expect(page.locator('.toast')).toContainText('막아 두었어요');
+  await expect(page.locator('.toast')).toContainText('막아 두었습니다');
   expect(await page.evaluate(() => (window as unknown as { gesture: boolean }).gesture)).toBe(true);
   expect(server.writes.map((write) => write.split(' ')[0])).toEqual(['POST', 'PATCH']);
   expect(server.writes[1]).toContain('"notifications_enabled":true');
@@ -176,13 +176,13 @@ test('알림을 받을 수 없는 기기에는 묻지 않고, 저장 실패는 �
   await open(other, 'account-b', { saveFails: true });
   await enter(other);
   await ask(other).getByRole('button', { name: '알림 받기' }).click();
-  await expect(other.locator('.toast')).toContainText('알림 설정을 저장하지 못했어요');
+  await expect(other.locator('.toast')).toContainText('알림 설정을 저장하지 못했습니다');
 });
 
 test('창을 닫은 뒤 앞으로 가기를 눌러도 빈 기록 칸에 머물지 않는다', async ({ page }) => {
   await open(page, 'account-a', {}, '/?api=sample/api/v1&tab=all');
   await enter(page);
-  await ask(page).getByRole('button', { name: '괜찮아요' }).click();
+  await ask(page).getByRole('button', { name: '나중에' }).click();
   await expect.poll(() => page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
   await page.goForward();
   await expect.poll(() => page.evaluate(() => !!history.state?.clubAsk)).toBe(false);
@@ -221,13 +221,13 @@ for (const posts of [0, 1, 8, 9, 40]) {
     await page.waitForLoadState('networkidle');
     const named = page.getByRole('button', { name: '모집 공고 올리기', exact: true }).locator('visible=true');
     if (!posts) {
-      await expect(page.getByText('지금 모집 중인 동아리·학회가 없어요')).toBeVisible();
+      await expect(page.getByText('지금 모집 중인 동아리·학회가 없습니다')).toBeVisible();
       await expect(end(page)).toHaveCount(0);
       await expect(named).toHaveCount(1);   // PC 왼쪽 메뉴에는 올리기가 없어 가운데 단추 하나다.
     } else {
       await expect(rows(page)).toHaveCount(posts);
       // 목록 위에는 안내 줄을 두지 않는다. 글이 많으면 도구 줄 단추가 안 보일 때를 위해 끝에 둔다.
-      await expect(page.getByText('모집 공고를 직접 올릴 수 있어요')).toHaveCount(0);
+      await expect(page.getByText('모집 공고를 직접 올릴 수 있습니다')).toHaveCount(0);
       await expect(end(page)).toHaveCount(posts >= 9 ? 1 : 0);
       if (mobile) expect((await rows(page).first().boundingBox())!.y).toBeLessThanOrEqual(740 * 0.43);
       if (posts >= 9) expect((await end(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -262,7 +262,7 @@ test('기기 알림이 꺼진 사람에게는 다른 알림도 온다고 말하�
   await page.waitForLoadState('networkidle');
   await app(page, `app.pushStatus = 'off';`);
   await tabButton(page).click();
-  await expect(ask(page)).toContainText('이 기기 알림을 켜요. 켜 둔 다른 공지도 함께 와요');
+  await expect(ask(page)).toContainText('이 기기 알림을 켭니다. 켜 둔 다른 공지도 함께 옵니다');
   const other = await context.newPage();
   await other.addInitScript(() => localStorage.setItem('platform:user:account-b:push-off', '1'));
   await open(other, 'account-b', {}, '/?api=sample/api/v1&tab=all');
@@ -277,7 +277,7 @@ test('기기 알림이 꺼진 사람에게는 다른 알림도 온다고 말하�
 test('창이 떠 있는 동안에는 알림 패널이 올라오지 않는다', async ({ page }) => {
   await open(page, 'account-a', {});
   await enter(page);
-  await expect(ask(page)).toContainText('설정에서 언제든 바꿀 수 있어요');
+  await expect(ask(page)).toContainText('설정에서 언제든 바꿀 수 있습니다');
   await app(page, `app.pushStatus = 'off'; await app.updateComplete;`);
   await page.waitForTimeout(300);
   await expect(page.locator('.push-sheet')).toHaveCount(0);

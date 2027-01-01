@@ -501,12 +501,12 @@ const searchName = (app: AppController) => noticeWord(app) === '공고' ? '공�
 // 목록 기준 시각과 AI 확인 상태를 함께 보여 주고 공간이 부족하면 줄을 바꾼다.
 function UpdatedLine({ app, count }: { app: AppController; count?: number }) {
   const waiting = app.userDataReady() ? app.waitingCount() : 0;
-  return <div className={`flex flex-wrap items-baseline gap-x-[2px] ${waiting ? 'max-[719px]:[&_.updated]:text-[12px]' : ''}`}><UpdatedTime app={app} count={count} />{waiting ? <p className={`${UPDATED} waiting text-ink-3`} role="status"><span aria-hidden="true" className="mr-[2px]">·</span>AI 확인 전 {waiting}건<span className="visually-hidden">의 {noticeWord(app)}는 아직 목록에 보이지 않아요</span></p> : null}</div>;
+  return <div className={`flex flex-wrap items-baseline gap-x-[2px] ${waiting ? 'max-[719px]:[&_.updated]:text-[12px]' : ''}`}><UpdatedTime app={app} count={count} />{waiting ? <p className={`${UPDATED} waiting text-ink-3`} role="status"><span aria-hidden="true" className="mr-[2px]">·</span>AI 확인 전 {waiting}건<span className="visually-hidden">의 {noticeWord(app)}는 아직 목록에 보이지 않습니다</span></p> : null}</div>;
 }
 
 function UpdatedTime({ app, count }: { app: AppController; count?: number }) {
-  if ((app.loading && !app.generatedAt) || !app.listReady()) return <p className={`${UPDATED} text-ink-3`} role="status">공지를 불러오고 있어요</p>;
-  if (!app.generatedAt) return <p className={`${UPDATED} text-ink-3`}>받은 시각을 알 수 없어요</p>;
+  if ((app.loading && !app.generatedAt) || !app.listReady()) return <p className={`${UPDATED} text-ink-3`} role="status">공지를 불러오는 중</p>;
+  if (!app.generatedAt) return <p className={`${UPDATED} text-ink-3`}>받은 시각을 알 수 없습니다</p>;
   const stale = Date.now() - Date.parse(app.generatedAt) > STALE_MS;
   const time = new Intl.DateTimeFormat('ko-KR', {
     timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -553,7 +553,7 @@ function ListEnd({ app, list }: { app: AppController; list: Notice[] }) {
 function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   if (listPending(app, list)) return null;
   if (app.failed && !app.notices.length) {
-    return <Empty title="목록을 불러오지 못했어요" body="공지 데이터를 연결하는 중이에요. 잠시 뒤 다시 확인해 주세요" action="다시 불러오기" onAction={() => { void app.refresh(); }} />;
+    return <Empty title="목록을 불러오지 못했습니다" body="공지 데이터를 연결하는 중입니다. 잠시 뒤 다시 확인해 주세요" action="다시 불러오기" onAction={() => { void app.refresh(); }} />;
   }
   if (!list.length) {
     // 동아리·학회는 목록이 비어도 올릴 수 있다. 기본 빈 화면은 그 단추를 가운데에 두고, 다른 빈 화면은 휴대폰에서 게시판 고르기 줄에 둔다(PC는 제목 줄).
@@ -562,31 +562,31 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
     const waiting = app.waitingCount();
     const word = noticeWord(app);
     const note = (() => {
-      if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있어요" body="켜면 연합 동아리 모집 글이 여기에 보여요" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
+      if (app.tab() === 'club' && app.federationOff()) return <Empty title="외부 연합 동아리는 꺼져 있습니다" body="켜면 연합 동아리 모집 글이 여기에 표시됩니다" action="설정에서 켜기" onAction={() => app.openSettings('club')} />;
       // 맞는 공고가 하나도 없으면 빈 화면에서 바로 전체로 간다.
       const others = app.internScope === 'matched' ? app.internOtherCount() : 0;
-      if (others > 0) return <Empty title="안 맞는 공고만 있어요" body={`AI가 안 맞는다고 본 ${others}건을 숨겼어요`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
+      if (others > 0) return <Empty title="맞는 공고가 없습니다" body={`AI가 안 맞는다고 본 ${others}건을 숨겼습니다`} action="전체 보기" onAction={() => app.setInternScope('all')} />;
       // 보여 줄 공지가 모두 AI 확인을 기다리는 중이면 빈 목록 문구 대신 그 사실을 말한다.
-      if (waiting > 0 && !app.query && !app.keyword) return <Empty title={`AI가 ${word} ${waiting}건을 확인하고 있어요`} body="확인이 끝나면 여기에 보여 드려요" />;
+      if (waiting > 0 && !app.query && !app.keyword) return <Empty title={`AI가 ${word} ${waiting}건을 확인하는 중`} body="확인이 끝나면 여기에 표시됩니다" />;
       // 받을 게시판을 아직 안 골랐으면 첫 설정으로, 이미 마친 사람은 게시판 고르기로 이어 준다.
       if (app.tab() === 'all' && app.noBoards()) {
         return app.profile.onboardedAt
-          ? <Empty title="받을 게시판이 없어요" body="게시판을 고르면 새 공지가 여기에 보여요" action="게시판 고르기" onAction={() => app.openSettings('boards')} />
-          : <Empty title="아직 설정을 안 했어요" body="첫 설정을 마치면 맞는 게시판을 켜 드려요" />;
+          ? <Empty title="받을 게시판이 없습니다" body="게시판을 고르면 새 공지가 여기에 표시됩니다" action="게시판 고르기" onAction={() => app.openSettings('boards')} />
+          : <Empty title="아직 설정하지 않았습니다" body="첫 설정을 마치면 맞는 게시판이 켜집니다" />;
       }
-      if (app.view === 'saved' && app.opportunityFilter !== 'all' && app.opportunitiesStatus === 'ready') return <Empty title="이 상태의 공지가 없어요" body="다른 상태를 골라 보세요" action="전체 보기" onAction={() => { app.opportunityFilter = 'all'; app.listChanged(); }} />;
-      if (app.query) return <Empty title={`'${app.query}'에 맞는 ${word}가 없어요`} body="다른 단어로 찾아보세요" action="검색어 지우기" onAction={() => { app.query = ''; app.listChanged(); }} />;
+      if (app.view === 'saved' && app.opportunityFilter !== 'all' && app.opportunitiesStatus === 'ready') return <Empty title="이 상태의 공지가 없습니다" body="다른 상태를 골라 보세요" action="전체 보기" onAction={() => { app.opportunityFilter = 'all'; app.listChanged(); }} />;
+      if (app.query) return <Empty title={`'${app.query}'에 맞는 ${word}가 없습니다`} body="다른 단어로 찾아보세요" action="검색어 지우기" onAction={() => { app.query = ''; app.listChanged(); }} />;
       const nothingSaved = app.view === 'saved' && app.savedNotices().length === 0;
-      if (app.keyword && app.unreadOnly) return <Empty title={`'${app.keyword}'에 맞는 읽지 않은 ${word}가 없어요`} body={`읽지 않은 ${word}만 보기를 끄면 모든 ${word}를 볼 수 있어요`} />;
-      if (app.keyword) return <Empty title={`'${app.keyword}'에 맞는 ${word}가 아직 없어요`} body="새 글이 오면 여기에 모여요" />;
-      if (!nothingSaved && app.tab() !== 'club' && app.graduationOnly && app.gradEnabled()) return <Empty title="인턴십 요건에 맞는 공고가 아직 없어요" body="인턴십 충족만 보기를 끄면 모든 공고를 볼 수 있어요" />;
-      if (!nothingSaved && app.unreadOnly) return <Empty title={`읽지 않은 ${word}가 없어요`} body={`읽지 않은 ${word}만 보기를 끄면 모든 ${word}를 볼 수 있어요`} />;
+      if (app.keyword && app.unreadOnly) return <Empty title={`'${app.keyword}'에 맞는 읽지 않은 ${word}가 없습니다`} body={`읽지 않은 ${word}만 보기를 끄면 모든 ${word}를 볼 수 있습니다`} />;
+      if (app.keyword) return <Empty title={`'${app.keyword}'에 맞는 ${word}가 아직 없습니다`} body="새 글이 오면 여기에 모입니다" />;
+      if (!nothingSaved && app.tab() !== 'club' && app.graduationOnly && app.gradEnabled()) return <Empty title="인턴십 요건에 맞는 공고가 아직 없습니다" body="인턴십 충족만 보기를 끄면 모든 공고를 볼 수 있습니다" />;
+      if (!nothingSaved && app.unreadOnly) return <Empty title={`읽지 않은 ${word}가 없습니다`} body={`읽지 않은 ${word}만 보기를 끄면 모든 ${word}를 볼 수 있습니다`} />;
       const [heading, body] = {
-        all: ['이 게시판에 공지가 없어요', '다른 게시판을 골라 보세요'],
-        intern: ['이 사이트에 공고가 없어요', '다른 사이트를 골라 보세요'],
-        coop: ['지금 신청할 수 있는 현장실습이 없어요', '새 공고가 올라오면 여기에 보여요'],
-        club: ['지금 모집 중인 동아리·학회가 없어요', '새 모집 글이 올라오면 여기에 보여요'],
-        saved: ['저장한 공지가 없어요', '공지를 열어 저장하면 여기에 모여요'],
+        all: ['이 게시판에 공지가 없습니다', '다른 게시판을 골라 보세요'],
+        intern: ['이 사이트에 공고가 없습니다', '다른 사이트를 골라 보세요'],
+        coop: ['지금 신청할 수 있는 현장실습이 없습니다', '새 공고가 올라오면 여기에 표시됩니다'],
+        club: ['지금 모집 중인 동아리·학회가 없습니다', '새 모집 글이 올라오면 여기에 표시됩니다'],
+        saved: ['저장한 공지가 없습니다', '공지를 열어 저장하면 여기에 모입니다'],
       }[app.tab()];
       return <Empty title={heading} body={body} {...(emptyClub ? { action: CLUB_POST, onAction: () => app.openClubForm() } : {})} />;
     })();
@@ -626,7 +626,7 @@ function ListBody({ app, list }: { app: AppController; list: Notice[] }) {
   }
   return <>{drawn.map(([heading, items], index) => <section className={`group ${index > 0 ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading} key={heading}>
     <div className={`group-head [&>.board-picker]:ml-auto mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px] ${app.view === 'saved' && heading === '저장한 공지' && (index > 0 || app.reordering) ? 'max-[719px]:hidden!' : ''}`}><h2 className={`shrink-0 text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px] ${app.view === 'saved' && heading === '저장한 공지' ? 'visually-hidden' : ''}`}>{heading}</h2>{index === 0 && !app.selecting && !app.reordering ? <BoardSelect app={app} /> : null}</div>
-    {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있어요</p> : null}
+    {index === 0 && app.view === 'saved' && app.savedNotices().length >= 2 && app.savedFilterOn() ? <p id="reorder-why" className={`${NOTE_TEXT} mx-[var(--gutter)] mb-[8px] min-[720px]:mx-0 min-[720px]:px-[24px]`}>전체 보기에서 순서를 바꿀 수 있습니다</p> : null}
     <ClubAlways app={app} list={list} />
     <notice-rows-screen model={{
       rows: items.map((notice) => {
@@ -917,6 +917,6 @@ function ShortcutsDialog({ app }: { app: AppController }) {
       <h3 className="mx-0 mt-[12px] mb-[4px] text-[12px] leading-[16px] font-semibold text-ink-3">{section.group}</h3>
       <dl className="m-0">{section.items.map(([label, keys]) => <div className="flex min-h-[36px] items-center justify-between border-t border-line text-[14px]" key={label}><dt>{label}</dt><dd className="m-0"><Kbd keys={keys} /></dd></div>)}</dl>
     </section>)}
-    <p className="dialog-foot mt-[12px] text-[12px] text-ink-3">위아래 화살표로도 공지를 옮길 수 있어요</p>
+    <p className="dialog-foot mt-[12px] text-[12px] text-ink-3">위아래 화살표로도 공지를 옮길 수 있습니다</p>
   </dialog>;
 }

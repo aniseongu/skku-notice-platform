@@ -34,7 +34,7 @@ test('cached list waits for the feed and stays isolated by account', async ({ pa
   const releaseWarmFeed = holdFeed();
   try {
     await page.reload();
-    await expect(page.getByText('불러오고 있어요', { exact: true })).toBeVisible();
+    await expect(page.getByText('불러오는 중', { exact: true })).toBeVisible();
     await page.waitForTimeout(1800);
     await expect(rows).toHaveCount(0);
   } finally {

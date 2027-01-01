@@ -28,7 +28,7 @@ async function routeClub(page: Page) {
     await route.fulfill({ response: res, json: data });
   });
   await page.route('**/notices/club-*/*.json', (route) => route.fulfill({ json: {
-    version: 1, id: 'club', summary: null, body: '시험동아리가 신입부원을 모집해요', body_html: '<p>시험동아리가 신입부원을 모집해요</p>', attachments: [] } }));
+    version: 1, id: 'club', summary: null, body: '시험동아리가 신입부원을 모집합니다', body_html: '<p>시험동아리가 신입부원을 모집합니다</p>', attachments: [] } }));
 }
 const patchApp = (page: Page, patch: Record<string, unknown>) => page.evaluate((values) => {
   const app = document.querySelector('notice-app') as unknown as AppHandle;
@@ -114,7 +114,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
     await page.locator('.board-option:not(.board-more)', { hasText: name }).click();
   };
   await pickKind('모든 분류', '외부 연합');
-  await expect(page.getByText('외부 연합 동아리는 꺼져 있어요')).toBeVisible();
+  await expect(page.getByText('외부 연합 동아리는 꺼져 있습니다')).toBeVisible();
   await pickKind('외부 연합', '학회');
   await expect(rows).toHaveCount(1);
   // 3. 열기 → 위쪽(휴대폰은 아래) 단추는 인턴 공고와 같은 저장·공유·원문 열기, 지원 링크가 있으면 주 단추가 지원하기, 원문은 본문의 보조 단추
@@ -148,7 +148,7 @@ test('동아리·학회 탭: 분류 거르기, 지원하기, 연합 동아리 �
   await page.waitForLoadState('networkidle');
   await signedIn(page, [...SCHOOL, 'club-campus']);
   await patchApp(page, { toggleSubscription: 'fn:toggle', setClubNotify: 'fn:notify' });
-  await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체예요. 종교·정치 단체도 있어요');   // 주의 문장은 그 스위치의 설명
+  await expect(page.getByRole('switch', { name: /외부 연합 동아리 받기/ })).toContainText('학교 밖 단체입니다. 종교·정치 단체도 있습니다');   // 주의 문장은 그 스위치의 설명
   await expect(page.getByRole('switch', { name: /동아리·학회 알림/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /알림 받을 동아리/ })).toBeVisible();
   await page.getByRole('switch', { name: /외부 연합 동아리 받기/ }).click();
@@ -199,7 +199,7 @@ test('동아리·학회는 인턴 공고와 같은 줄 메타, 기본 정렬, �
     await route.fulfill({ response: res, json: data });
   });
   await page.route('**/notices/ext-intern/*.json', (route) => route.fulfill({ json: {
-    version: 1, id: 'ext', summary: null, body: '인턴을 모집해요', body_html: '<p>인턴을 모집해요</p>', attachments: [] } }));
+    version: 1, id: 'ext', summary: null, body: '인턴을 모집합니다', body_html: '<p>인턴을 모집합니다</p>', attachments: [] } }));
   await page.goto('/?api=sample/api/v1');
   await page.locator('notice-rows-screen a.row').first().waitFor();
   await signedIn(page, [...SCHOOL, 'club-campus']);
@@ -212,7 +212,7 @@ test('동아리·학회는 인턴 공고와 같은 줄 메타, 기본 정렬, �
     const sort = await page.getByRole('button', { name: /^정렬:/ }).getAttribute('aria-label') ?? await page.getByRole('button', { name: /^정렬:/ }).textContent();
     await row.click();
     const detail = page.locator('notice-detail-screen .detail').first();
-    await expect(detail).toContainText('모집해요');
+    await expect(detail).toContainText('모집합니다');
     const sections = await detail.evaluate((el) => [...el.children].map((child) => `${child.tagName}.${child.classList[0] ?? ''}`));
     const bar = mobile ? '.read-actions' : '.detail-pane';
     const buttons = await page.locator(`${bar} :is(.save-button, .share-button, a.solid-button)`).evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label') ?? el.textContent, el.className, el.getAttribute('aria-keyshortcuts'), Math.round(el.getBoundingClientRect().height)]));
@@ -335,7 +335,7 @@ test('설정 › 알림: 동아리 모집 알림 스위치가 있고(연합을 �
 });
 
 test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 알림은 알림 쪽과 같은 값', async ({ page }) => {
-  const mine = { reason: null, official: false, clubName: '시험동아리', category: 'central', deadline: null, alwaysOpen: true, applyUrl: '', instagramUrl: '', body: '모집해요', editTitle: null };
+  const mine = { reason: null, official: false, clubName: '시험동아리', category: 'central', deadline: null, alwaysOpen: true, applyUrl: '', instagramUrl: '', body: '모집합니다', editTitle: null };
   const posts = { status: 'ready', rows: [
     { ...mine, ref: 'club-campus/1', noticeId: 'club-campus/1', title: '우리 동아리 모집', state: 'open' },
     { ...mine, ref: 'review/2', noticeId: null, title: '확인 중인 글', state: 'review' },
@@ -347,7 +347,7 @@ test('설정 홈 → 동아리·학회 → 관심 동아리 → 뒤로, 모집 �
   await expect(screen.locator('h2.settings-head')).toHaveText(['볼 글', '알림', '내가 올린 글']);
   await expect(screen.getByRole('switch', { name: /연합 동아리 알림/ })).toBeVisible();
   const list = screen.getByRole('region', { name: '내가 올린 글' }).getByRole('listitem');
-  await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글이에요/]);
+  await expect(list).toHaveText([/^우리 동아리 모집올라감/, /^확인 중인 글확인 중/, /^돌아온 글돌려보냄광고·홍보성 글입니다/]);
   const calls = (name: string) => page.evaluate((n) => (window as unknown as { calls: unknown[][] }).calls.filter((call) => call[0] === n), name);
   await list.nth(1).getByRole('button', { name: '고치기' }).click();
   expect(await calls('form')).toHaveLength(1);

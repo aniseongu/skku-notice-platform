@@ -26,7 +26,7 @@ test('load filters by user and drops bad rows', async () => {
 test('late response after account switch is discarded', async () => {
   let account = 'a';
   const q = { select: () => q, eq: () => q, order: () => q, limit: async () => { account = 'b'; return { error: null, data: [row()] }; } };
-  await assert.rejects(loadOpportunities({ from: () => q }, 'a', () => account === 'a'), /계정이 바뀌었어요/);
+  await assert.rejects(loadOpportunities({ from: () => q }, 'a', () => account === 'a'), /계정이 바뀌었습니다/);
 });
 
 test('save upserts only given fields and validates', async () => {
@@ -40,7 +40,7 @@ test('save upserts only given fields and validates', async () => {
   await assert.rejects(saveOpportunity(client, 'u1', { notice_id: 's/1', title: 't', note: 'x'.repeat(501) }, () => true), /500/);
   await assert.rejects(saveOpportunity(client, 'u1', { notice_id: 's/1', title: 't', url: 'javascript:1' }, () => true), /링크/);
   await assert.rejects(saveOpportunity(client, 'u1', { notice_id: 's/1', title: 't', status: 'zzz' }, () => true), /상태/);
-  await assert.rejects(saveOpportunity(client, 'u1', { notice_id: 's/1', title: 't' }, () => false), /계정이 바뀌었어요/);
+  await assert.rejects(saveOpportunity(client, 'u1', { notice_id: 's/1', title: 't' }, () => false), /계정이 바뀌었습니다/);
 });
 
 test('remove scopes delete to user and notice, and respects the guard', async () => {
@@ -48,7 +48,7 @@ test('remove scopes delete to user and notice, and respects the guard', async ()
   const q = { delete: () => q, eq: (...a) => { calls.push(a); return calls.length === 2 ? Promise.resolve({ error: null }) : q; } };
   await removeOpportunity({ from: () => q }, 'u1', 's/1', () => true);
   assert.deepEqual(calls, [['user_id', 'u1'], ['notice_id', 's/1']]);
-  await assert.rejects(removeOpportunity({ from: () => q }, 'u1', 's/1', () => false), /계정이 바뀌었어요/);
+  await assert.rejects(removeOpportunity({ from: () => q }, 'u1', 's/1', () => false), /계정이 바뀌었습니다/);
 });
 
 test('deadlineIso turns a notice deadline into a timestamp or null', async () => {

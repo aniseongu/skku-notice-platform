@@ -7,7 +7,7 @@ test('a render crash shows one recovery button instead of a blank screen', async
   await expect(page.locator('notice-rows-screen a.row').first()).toBeVisible();
   // 목록이 배열이 아니면 그리는 중 오류가 난다.
   await page.evaluate(() => { const app = document.querySelector('notice-app') as any; app.notices = {}; app.generatedAt = `broken-${Date.now()}`; });
-  const alert = page.getByRole('alert').filter({ hasText: '화면을 불러오지 못했어요' });
+  const alert = page.getByRole('alert').filter({ hasText: '화면을 불러오지 못했습니다' });
   await expect(alert).toBeVisible();
   await expect(alert.getByRole('button', { name: '다시 불러오기' })).toBeVisible();
   await expect(alert).not.toContainText('새로고침');

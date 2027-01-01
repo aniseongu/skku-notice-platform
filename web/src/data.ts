@@ -132,7 +132,7 @@ export async function fetchJson<T>(name: string, optional = false, signal?: Abor
       : match ? await loadPublicBody(authClient, match[1], match[2], signal) : null;
     if (live) return live as T;
     if (optional) return null;
-    throw new Error(`${name}: 읽지 못했어요`);
+    throw new Error(`${name}: 읽지 못했습니다`);
   }
   const response = await fetch(`${API}/${name}`, { cache: 'no-cache', signal });
   if (optional && response.status === 404) return null;

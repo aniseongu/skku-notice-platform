@@ -114,7 +114,7 @@ test('initial settings paint waits for the live profile on a cold and warm entry
   const account = page.locator('.account-row');
   const body = page.getByRole('heading', { name: '내 설정' });
   const profile = page.getByRole('link', { name: /프로필 설정/ });
-  const loading = page.getByText('불러오고 있어요', { exact: true });
+  const loading = page.getByText('불러오는 중', { exact: true });
   for (const [year, warm] of [[3, false], [4, true]] as const) {
     if (warm) mock.changeProfile();
     mock.slowProfile();
@@ -147,7 +147,7 @@ test('logout deletes the cache and the next account never renders the previous o
   await expect.poll(async () => (await readCache(page, accountA))?.profile).toBeDefined();
   expect(JSON.stringify(await readCache(page, accountA))).not.toContain('secret-fixture');
   // 계정 삭제 실패 문구는 다음 계정으로 넘어가지 않는다.
-  await page.evaluate(() => { (document.querySelector('notice-app') as unknown as { accountError: string }).accountError = '계정을 지우지 못했어요.'; });
+  await page.evaluate(() => { (document.querySelector('notice-app') as unknown as { accountError: string }).accountError = '계정을 지우지 못했습니다.'; });
   await page.getByRole('button', { name: '이 기기에서 로그아웃' }).click();
   await expect(page.getByRole('button', { name: 'Google로 계속하기' })).toBeVisible();
   expect(await page.evaluate(() => (document.querySelector('notice-app') as unknown as { accountError: string }).accountError)).toBe('');

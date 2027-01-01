@@ -216,7 +216,7 @@ test('a browser that never answers does not leave the check hanging', async (t) 
   const registration = { pushManager: { getSubscription: () => new Promise(() => {}) } };
   const pending = inspectDevicePush(f.client, 'a', registration, f.storage, heal);
   t.mock.timers.tick(10_000);
-  await assert.rejects(pending, /알림 상태를 확인하지 못했어요/);
+  await assert.rejects(pending, /알림 상태를 확인하지 못했습니다/);
 });
 
 test('turning on does not wait forever for a dead subscription that never finishes unsubscribing', async (t) => {
@@ -245,9 +245,9 @@ test('a permission prompt that never shows stops waiting and says where to allow
   const f = fixture();
   const pending = enableDevicePush(f.client, 'a', f.registration, f.storage, publicKey, () => new Promise(() => {}));
   t.mock.timers.tick(10_000);
-  await assert.rejects(pending, /알림 허용 창이 뜨지 않았어요/);
+  await assert.rejects(pending, /알림 허용 창이 뜨지 않았습니다/);
   assert.equal(f.records.length, 0);
-  assert.match(permissionHelp('Mozilla/5.0 (Linux; Android 10; K) SamsungBrowser/29.0 Chrome/130 Mobile'), /다시 누르면 다른 방법으로 물어봐요/);
+  assert.match(permissionHelp('Mozilla/5.0 (Linux; Android 10; K) SamsungBrowser/29.0 Chrome/130 Mobile'), /다시 누르면 다른 방법으로 물어봅니다/);
 });
 
 test('when the permission prompt did not show, the retry lets the subscribe call ask instead', async (t) => {
@@ -260,7 +260,7 @@ test('when the permission prompt did not show, the retry lets the subscribe call
   const chain = createEnableChain(f.client, 'a', registration, f.storage, publicKey, () => { asks++; return new Promise(() => {}); }, () => state);
   const first = chain.run();
   t.mock.timers.tick(10_000);
-  await assert.rejects(first, /알림 허용 창이 뜨지 않았어요/);
+  await assert.rejects(first, /알림 허용 창이 뜨지 않았습니다/);
   t.mock.timers.reset();
   await chain.run();
   assert.equal(asks, 1);   // 두 번째에는 Notification.requestPermission을 부르지 않는다
@@ -270,7 +270,7 @@ test('when the permission prompt did not show, the retry lets the subscribe call
 
 test('closing the prompt without choosing is not reported as blocked', async () => {
   const f = fixture();
-  await assert.rejects(enableDevicePush(f.client, 'a', f.registration, f.storage, publicKey, async () => 'default'), /고르지 않았어요/);
+  await assert.rejects(enableDevicePush(f.client, 'a', f.registration, f.storage, publicKey, async () => 'default'), /고르지 않았습니다/);
 });
 
 test('refusing the prompt shown by subscribe asks to allow in the browser', async () => {
@@ -278,7 +278,7 @@ test('refusing the prompt shown by subscribe asks to allow in the browser', asyn
   const registration = { pushManager: { getSubscription: async () => null,
     subscribe: async () => { throw Object.assign(new Error('Registration failed - permission denied'), { name: 'NotAllowedError' }); } } };
   const chain = createEnableChain(f.client, 'a', registration, f.storage, publicKey, async () => 'default', () => 'default');
-  await assert.rejects(chain.run(), /고르지 않았어요/);
+  await assert.rejects(chain.run(), /고르지 않았습니다/);
   await assert.rejects(chain.run(), /브라우저에서 알림을 허용해 주세요/);
   assert.equal(f.records.length, 0);
 });

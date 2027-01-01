@@ -15,14 +15,14 @@ import { UpdateBar } from './update-bar';
 /** 확인을 기다리는 글이 있으면 결과를 어떻게 알게 되는지. 알림 켜기는 권할 뿐이다. */
 function ResultNotice({ app }: { app: AppController }) {
   if (!app.clubPosts.rows.some((post) => post.state === 'review' || post.state === 'edit_review')) return null;
-  if (app.pushStatus === 'on') return <p className={NOTE_TEXT}>확인 결과는 알림으로 알려 드려요</p>;
+  if (app.pushStatus === 'on') return <p className={NOTE_TEXT}>확인 결과는 알림으로 알려 드립니다</p>;
   return <div className="flex flex-col items-start gap-[4px]">
     {app.pushStatus === 'off' || app.pushStatus === 'busy' ? <>
       <p className="m-0 text-[15px] leading-[22px]">올라가면 알려 드릴까요?</p>
       <button type="button" className={GHOST_BUTTON} disabled={app.pushStatus === 'busy'} onClick={() => { void app.enablePush(); }}>알림 받기</button>
       {app.pushError ? <p className={ERROR_TEXT} role="alert">{app.pushError}</p> : null}
     </> : null}
-    <p className={NOTE_TEXT}>결과는 이 화면에서 볼 수 있어요</p>
+    <p className={NOTE_TEXT}>결과는 이 화면에서 볼 수 있습니다</p>
   </div>;
 }
 
@@ -32,7 +32,7 @@ function PostSheet({ app, post, onClose }: { app: AppController; post: MyClubPos
   useEffect(() => { void app.loadMyPostBody(post.noticeId!).then(setBody); }, [post.noticeId]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <OverlaySheet title={post.title} onClose={onClose}>
     <p className="mt-[12px] mb-0 text-[15px] leading-[23px] whitespace-pre-line break-keep [overflow-wrap:anywhere]" role={body === undefined ? 'status' : undefined}>
-      {body === undefined ? '불러오고 있어요' : body === null ? '글을 불러오지 못했어요' : body}</p>
+      {body === undefined ? '불러오는 중' : body === null ? '글을 불러오지 못했습니다' : body}</p>
   </OverlaySheet>;
 }
 
@@ -51,7 +51,7 @@ export function ClubOnlyScreen({ app }: { app: AppController }) {
         <MyClubPosts app={app} onOpen={setPeek} />
       </section>
       <ResultNotice app={app} />
-      <button type="button" className={`${GHOST_BUTTON} mt-auto`} onClick={() => app.leaveClubOnly()}>내 공지도 받아 볼래요</button>
+      <button type="button" className={`${GHOST_BUTTON} mt-auto`} onClick={() => app.leaveClubOnly()}>내 공지도 받기</button>
       {/* 첫 설정을 하지 않아 설정에 갈 수 없는 계정이다. 약관·처리방침과 계정 삭제를 여기에 둔다. */}
       <div>
         <SiteNote links={['terms', 'privacy']} className="text-left! [&>div]:-mx-[6px] [&>div]:justify-start" />

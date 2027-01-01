@@ -10,7 +10,7 @@ export function connectedAiKeys(model: { byok?: ByokInfo | null }): number {
 
 /** 키가 하나도 없을 때만 무엇을 하면 되는지 말한다. */
 export function aiKeysLead(count: number): string {
-  return count <= 0 ? '하나 이상 연결하면 AI가 공지를 확인해 드려요' : '';
+  return count <= 0 ? '하나 이상 연결하면 AI가 공지를 확인합니다' : '';
 }
 
 /** AI 키는 첫 설정의 필수가 아니라서(2026-11-18) 마지막 키도 지울 수 있다. 지우면 AI 요약·판정만 멈춘다. */

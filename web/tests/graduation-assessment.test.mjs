@@ -110,11 +110,11 @@ test('신3품 인턴십 답은 채움·선택 여부로 오간다', () => {
 });
 
 test('이유는 이름 표기와 규정 설명을 떼고 첫 문장만 남긴다', () => {
-  assert.equal(shortReason('학과 졸업 인턴십: 공고에서 확인되지 않은 조건이 있어요'), '공고에서 확인되지 않은 조건이 있어요');
-  assert.equal(shortReason('기관 종류를 확인하지 못했어요. 기타 기관은 수행 전에 졸업평가위원회 심의가 필요해요'), '기관 종류를 확인하지 못했어요');
-  assert.equal(shortReason('근무 시간을 공고에서 확인하지 못했어요'), '근무 시간을 공고에서 확인하지 못했어요');
-  const track = { status: 'NEEDS_REVIEW', label: '확인 필요', checks: [{ ruleId: 'a', result: 'unknown', note: '기관 종류를 확인하지 못했어요. 기타 기관은 심의가 필요해요' }], unknowns: [], afterCompletion: [], notes: [] };
-  assert.equal(reasonOf(track), '기관 종류를 확인하지 못했어요');
+  assert.equal(shortReason('학과 졸업 인턴십: 공고에서 확인되지 않은 조건이 있습니다'), '공고에서 확인되지 않은 조건이 있습니다');
+  assert.equal(shortReason('기관 종류를 확인하지 못했습니다. 기타 기관은 수행 전에 졸업평가위원회 심의가 필요합니다'), '기관 종류를 확인하지 못했습니다');
+  assert.equal(shortReason('근무 시간을 공고에서 확인하지 못했습니다'), '근무 시간을 공고에서 확인하지 못했습니다');
+  const track = { status: 'NEEDS_REVIEW', label: '확인 필요', checks: [{ ruleId: 'a', result: 'unknown', note: '기관 종류를 확인하지 못했습니다. 기타 기관은 심의가 필요합니다' }], unknowns: [], afterCompletion: [], notes: [] };
+  assert.equal(reasonOf(track), '기관 종류를 확인하지 못했습니다');
 });
 
 import { isInternshipNotice as isIntern2, badgeOf as badgeOf2 } from '../src/graduation-assessment.ts';
@@ -161,13 +161,13 @@ test('솦 인턴십은 소프트웨어학과 원전공이 아니면(복수전공
 
 test('확인할 것이 없고 통과한 검사만 있으면 조건부여도 가능으로 보이고 이유는 통과한 근거다', async () => {
   const { displayStatus, reasonOf } = await import('../src/graduation-assessment.ts');
-  const track = (status, checks) => ({ status, label: '학교 신3품 인턴십: 가능성이 있지만 승인과 증빙이 남아 있어요', checks, unknowns: [], afterCompletion: [], notes: [] });
-  const pass = { ruleId: '3P-HOURS', result: 'pass', note: '근무 기간으로 계산하면 약 428시간이에요(실제 인정은 출근 기록 기준이에요)' };
+  const track = (status, checks) => ({ status, label: '학교 신3품 인턴십: 가능성이 있지만 승인과 증빙이 남아 있습니다', checks, unknowns: [], afterCompletion: [], notes: [] });
+  const pass = { ruleId: '3P-HOURS', result: 'pass', note: '근무 기간으로 계산하면 약 428시간입니다(실제 인정은 출근 기록 기준입니다)' };
   const done = track('CONDITIONAL', [pass]);
   assert.equal(displayStatus(done), 'LIKELY');
-  assert.equal(reasonOf(done), '근무 기간으로 계산하면 약 428시간이에요');
-  assert.equal(displayStatus(track('CONDITIONAL', [pass, { ruleId: 'X', result: 'unknown', note: '확인 못 했어요' }])), 'CONDITIONAL');
-  assert.equal(displayStatus(track('NOT_ELIGIBLE', [{ ruleId: 'X', result: 'fail', note: '안 돼요' }])), 'NOT_ELIGIBLE');
+  assert.equal(reasonOf(done), '근무 기간으로 계산하면 약 428시간입니다');
+  assert.equal(displayStatus(track('CONDITIONAL', [pass, { ruleId: 'X', result: 'unknown', note: '확인 못 했습니다' }])), 'CONDITIONAL');
+  assert.equal(displayStatus(track('NOT_ELIGIBLE', [{ ruleId: 'X', result: 'fail', note: '안 됩니다' }])), 'NOT_ELIGIBLE');
 });
 
 test('목록 표지는 상세와 같은 기준이다: 조건부라도 확인할 것이 남으면 확인 필요, 통과한 검사뿐이면 가능', async () => {
@@ -191,29 +191,29 @@ test('목록 표지는 상세와 같은 기준이다: 조건부라도 확인할 
 
 test('가능한 이유는 수치만이 아니라 기준과 결론까지 말하고, 안 되는 이유도 같다', async () => {
   const { reasonOf } = await import('../src/graduation-assessment.ts');
-  const track = (status, checks) => ({ status, label: '학교 신3품 인턴십: 가능성이 있지만 승인과 증빙이 남아 있어요', checks, unknowns: [], afterCompletion: [], notes: [] });
-  const ok = track('CONDITIONAL', [{ ruleId: '3P-HOURS', result: 'pass', note: '근무 기간으로 계산하면 약 1024시간이라 기준(280시간)을 넘어서 인정될 수 있어요(실제 인정은 출근 기록 기준이에요)' }]);
-  assert.equal(reasonOf(ok), '근무 기간으로 계산하면 약 1024시간이라 기준(280시간)을 넘어서 인정될 수 있어요');
-  const no = track('NOT_ELIGIBLE', [{ ruleId: '3P-HOURS', result: 'fail', note: '근무 기간으로 계산하면 약 120시간이라 기준(280시간)에 못 미쳐서 인정되기 어려워요' }]);
-  assert.match(reasonOf(no), /기준\(280시간\)에 못 미쳐서 인정되기 어려워요/);
+  const track = (status, checks) => ({ status, label: '학교 신3품 인턴십: 가능성이 있지만 승인과 증빙이 남아 있습니다', checks, unknowns: [], afterCompletion: [], notes: [] });
+  const ok = track('CONDITIONAL', [{ ruleId: '3P-HOURS', result: 'pass', note: '근무 기간으로 계산하면 약 1024시간이라 기준(280시간)을 넘어서 인정될 수 있습니다(실제 인정은 출근 기록 기준입니다)' }]);
+  assert.equal(reasonOf(ok), '근무 기간으로 계산하면 약 1024시간이라 기준(280시간)을 넘어서 인정될 수 있습니다');
+  const no = track('NOT_ELIGIBLE', [{ ruleId: '3P-HOURS', result: 'fail', note: '근무 기간으로 계산하면 약 120시간이라 기준(280시간)에 못 미쳐서 인정되기 어렵습니다' }]);
+  assert.match(reasonOf(no), /기준\(280시간\)에 못 미쳐서 인정되기 어렵습니다/);
 });
 
 test('가능의 이유는 같은 말을 되풀이하지 않고 기간·시간 근거를 보인다(판정이 LIKELY여도 같다)', async () => {
   const { reasonOf } = await import('../src/graduation-assessment.ts');
-  const dept = { status: 'LIKELY', label: '학과 졸업 인턴십 인정 가능성이 높아요', unknowns: [], afterCompletion: [], notes: [], checks: [
-    { ruleId: 'DEPT-CORPORATE', result: 'pass', note: '기업·연구소 공고라 법인으로 봤어요' },
-    { ruleId: 'DEPT-COMPANY-FT', result: 'pass', note: '전일제 90일이라 기준(4주, 28일)을 넘어서 인정될 수 있어요' },
-    { ruleId: 'DEPT-WORK', result: 'pass', note: '공고의 담당 업무가 학과가 정한 SW 업무 분야로 보여요' },
+  const dept = { status: 'LIKELY', label: '학과 졸업 인턴십 인정 가능성이 높습니다', unknowns: [], afterCompletion: [], notes: [], checks: [
+    { ruleId: 'DEPT-CORPORATE', result: 'pass', note: '기업·연구소 공고라 법인으로 봤습니다' },
+    { ruleId: 'DEPT-COMPANY-FT', result: 'pass', note: '전일제 90일이라 기준(4주, 28일)을 넘어서 인정될 수 있습니다' },
+    { ruleId: 'DEPT-WORK', result: 'pass', note: '공고의 담당 업무가 학과가 정한 SW 업무 분야로 보입니다' },
   ] };
-  assert.equal(reasonOf(dept), '전일제 90일이라 기준(4주, 28일)을 넘어서 인정될 수 있어요');
-  assert.equal(reasonOf({ ...dept, checks: [] }), '학과 졸업 인턴십 인정 가능성이 높아요');   // 근거가 없으면 판정 문장
+  assert.equal(reasonOf(dept), '전일제 90일이라 기준(4주, 28일)을 넘어서 인정될 수 있습니다');
+  assert.equal(reasonOf({ ...dept, checks: [] }), '학과 졸업 인턴십 인정 가능성이 높습니다');   // 근거가 없으면 판정 문장
 });
 
 test('학과 요건에는 관련 있어 보이는 직무 이름을 한 문장으로 덧붙이고, 맞지 않는 경우는 덧붙이지 않는다', async () => {
   const { jobNote } = await import('../src/graduation-assessment.ts');
   const track = (result, note) => ({ status: 'LIKELY', label: 'x', unknowns: [], afterCompletion: [], notes: [], checks: [{ ruleId: 'DEPT-WORK', result, note }] });
-  assert.equal(jobNote(track('pass', '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보여요(심의는 따로 있어요)')), '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보여요');
-  assert.equal(jobNote(track('fail', '공고의 담당 업무가 IT·SW와 거리가 있어요')), '');
+  assert.equal(jobNote(track('pass', '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보입니다(심의는 따로 있습니다)')), '여러 직무 중 ‘백엔드 개발’ 직무가 학과가 정한 SW 업무 분야로 보입니다');
+  assert.equal(jobNote(track('fail', '공고의 담당 업무가 IT·SW와 거리가 있습니다')), '');
   assert.equal(jobNote({ ...track('pass', 'x'), checks: [] }), '');
 });
 
@@ -230,14 +230,14 @@ test('missing facts note does not blame the notice for what AI has not checked y
 test('a department-board posting uses the department as its reason while unverified duties stay out of the short result', async () => {
   const { reasonOf, jobNote } = await import('../src/graduation-assessment.ts');
   const { department } = parseAssessment({ status: 'READY', department: track('LIKELY', { checks: [
-    { rule_id: 'DEPT-BOARD-RECRUITMENT', result: 'pass', note: '소프트웨어학과에서 게시한 인턴 모집이에요' },
-    { rule_id: 'DEPT-COMPANY-FT', result: 'pass', note: '전일제 90일이에요' },
-    { rule_id: 'DEPT-WORK', result: 'unknown', note: '실제 담당 업무를 공고에서 확인하지 못했어요' },
+    { rule_id: 'DEPT-BOARD-RECRUITMENT', result: 'pass', note: '소프트웨어학과에서 게시한 인턴 모집입니다' },
+    { rule_id: 'DEPT-COMPANY-FT', result: 'pass', note: '전일제 90일입니다' },
+    { rule_id: 'DEPT-WORK', result: 'unknown', note: '실제 담당 업무를 공고에서 확인하지 못했습니다' },
   ] }) });
-  assert.equal(reasonOf(department), '소프트웨어학과에서 게시한 인턴 모집이에요');
+  assert.equal(reasonOf(department), '소프트웨어학과에서 게시한 인턴 모집입니다');
   assert.equal(jobNote(department), '');
   assert.equal(jobNote({ ...department, checks: department.checks.map(c =>
-    c.ruleId === 'DEPT-WORK' ? { ...c, result: 'pass', note: 'AI 학습 업무예요' } : c) }), 'AI 학습 업무예요');
+    c.ruleId === 'DEPT-WORK' ? { ...c, result: 'pass', note: 'AI 학습 업무입니다' } : c) }), 'AI 학습 업무입니다');
 });
 
 test('동아리·학회 모집 글은 제목에 인턴이 있어도 졸업요건을 보이지 않는다', () => {

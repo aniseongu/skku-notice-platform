@@ -74,7 +74,7 @@ test('saved screen shows the header button, one tap opens the map with counts, b
   await expect(recordedAreas(page).filter({ hasText: '장학금' }).locator('.explore-status')).toHaveText('준비 1');
   const locked = emptyAreas(page).filter({ hasText: '교환학생' });
   await expect(locked.locator('.setting-name')).toHaveText('교환학생');
-  await expect(locked.locator('.setting-help')).toHaveText('교환학생 공지 게시판에서 찾아볼 수 있어요');
+  await expect(locked.locator('.setting-help')).toHaveText('교환학생 공지 게시판에서 찾아볼 수 있습니다');
   await expect(page.getByText('아직 기록이 없는 영역')).toBeVisible();
   const other = recordedAreas(page).filter({ hasText: '그 밖' });
   await expect(other.locator('.explore-count')).toHaveText('1개');
@@ -133,7 +133,7 @@ test('empty areas sit below the areas with records, records first by count', asy
   await expect(recordedAreas(page).last()).toContainText('교환학생');
   const lastRecord = (await recordedAreas(page).last().boundingBox())!;
   expect((await emptyAreas(page).first().boundingBox())!.y).toBeGreaterThan(lastRecord.y + lastRecord.height);
-  await expect(emptyAreas(page).first().getByText('아직 기록이 없어요')).toHaveCount(0);
+  await expect(emptyAreas(page).first().getByText('아직 기록이 없습니다')).toHaveCount(0);
 });
 
 test('click budget: saved tab -> map is 1 click, back is 1 click and lands on the saved tab at the top', async ({ page }) => {
@@ -269,14 +269,14 @@ test('direct map entry waits for both reads and retries failed reads before show
     controller.settingsCapped = false;
   });
   await expect(page.getByRole('heading', { name: '탐험 지도', level: 1 })).toBeVisible();
-  await expect(page.getByText('활동 기록을 불러오고 있어요')).toBeVisible();
+  await expect(page.getByText('활동 기록을 불러오는 중')).toBeVisible();
   await expect(page.locator('.explore-total')).toHaveCount(0);
   await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
     controller.liveFeedReady = true;
     controller.opportunitiesStatus = 'ready';
   });
-  await expect(page.getByText('활동 기록을 불러오고 있어요')).toBeVisible();
+  await expect(page.getByText('활동 기록을 불러오는 중')).toBeVisible();
   await page.evaluate(() => {
     const controller = (document.querySelector('notice-app') as unknown as App).controller;
     controller.exploreSavedStatus = 'failed';
@@ -287,7 +287,7 @@ test('direct map entry waits for both reads and retries failed reads before show
       controller.opportunitiesStatus = 'ready';
     };
   });
-  await expect(page.getByRole('alert')).toHaveText('활동 기록을 불러오지 못했어요');
+  await expect(page.getByRole('alert')).toHaveText('활동 기록을 불러오지 못했습니다');
   await expect(page.locator('.explore-total')).toHaveCount(0);
   await page.getByRole('button', { name: '다시 불러오기' }).click();
   await expect(page.locator('.explore-total')).toHaveText('기록한 활동 1개');

@@ -22,6 +22,6 @@ export function PolicyAsk({ app, blocked }: { app: AppController; blocked: boole
       {content.showTerms ? <a className={LINK} href="./terms.html" target="_blank" rel="noopener">이용약관</a> : null}
       {content.showPrivacy ? <a className={LINK} href="./privacy.html" target="_blank" rel="noopener">개인정보 처리방침</a> : null}
     </div>
-    <button type="button" className={`${SHEET_SOLID_BUTTON} mt-[8px]!`} onClick={app.dismissPolicy}>확인했어요</button>
+    <button type="button" className={`${SHEET_SOLID_BUTTON} mt-[8px]!`} onClick={app.dismissPolicy}>확인</button>
   </OverlaySheet>;
 }

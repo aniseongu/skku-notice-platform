@@ -34,10 +34,10 @@ export async function shrinkPhoto(file: Blob): Promise<Blob> {
 
 /** 더 눌러도 소용없는 거절. */
 const FINAL: Record<string, string> = {
-  club_media_post_full: `사진은 글 하나에 ${CLUB_PHOTO_MAX}장까지예요`,
-  club_media_full: '지금은 사진을 더 받을 수 없어요',
-  club_rate_limited: '오늘 올릴 수 있는 사진 수를 넘었어요',
-  club_not_available: '이 글에는 사진을 붙일 수 없어요. 마감했거나 올린 지 시간이 지났어요',
+  club_media_post_full: `사진은 글 하나에 ${CLUB_PHOTO_MAX}장까지입니다`,
+  club_media_full: '지금은 사진을 더 받을 수 없습니다',
+  club_rate_limited: '오늘 올릴 수 있는 사진 수를 넘었습니다',
+  club_not_available: '이 글에는 사진을 붙일 수 없습니다. 마감했거나 올린 지 시간이 지났습니다',
 };
 
 /** 남은 사진을 한 장씩 올린다. alive가 거짓이 되면(창 닫기·계정 전환) 다음 요청을 보내지 않는다. photos의 path·done을 채운다. */
@@ -80,7 +80,7 @@ export async function uploadClubPhotos(client: SupabaseClient | null, noticeId: 
       const text = (error as { message?: string } | null)?.message ?? '';
       const code = Object.keys(FINAL).find((key) => text.includes(key));
       if (code) { message = FINAL[code]; retry = false; break; }
-      if (text.includes('club_media_pending_full')) { message = '올리는 중인 사진이 많아요. 한 시간 뒤에 다시 올려 주세요'; break; }
+      if (text.includes('club_media_pending_full')) { message = '올리는 중인 사진이 많습니다. 한 시간 뒤에 다시 올려 주세요'; break; }
       message = '연결을 확인하고 다시 시도해 주세요';
     }
   }

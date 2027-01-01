@@ -103,10 +103,10 @@ test('upload stops before sending anything once the account has changed', async 
   let account = 'a';
   let chunks = 0;
   const guard = () => { chunks++; if (chunks === 2) account = 'b'; return account === 'a'; };
-  await assert.rejects(pushRead(client, items, guard), /계정이 바뀌었어요/);
+  await assert.rejects(pushRead(client, items, guard), /계정이 바뀌었습니다/);
   assert.equal(seen.length, 10, 'only the first chunk, sent while the account was still the same, goes out');
   const idle = [];
-  await assert.rejects(pushSaved({ rpc: async (...a) => idle.push(a) }, [{ id: 'x', saved: true }], () => false), /계정이 바뀌었어요/);
+  await assert.rejects(pushSaved({ rpc: async (...a) => idle.push(a) }, [{ id: 'x', saved: true }], () => false), /계정이 바뀌었습니다/);
   assert.equal(idle.length, 0);
 });
 
