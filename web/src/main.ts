@@ -56,7 +56,7 @@ new MutationObserver(revokeForSurface).observe(document.body, {
   subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'aria-modal'],
 });
 const canReloadApproved = () => { revokeForSurface(); return approved; };
-const canReloadSilently = () => safeToSwapSilently(document.visibilityState, editingNow(), !!document.querySelector('[data-login-idle]'));
+const canReloadSilently = () => safeToSwapSilently(document.visibilityState, editingNow() || !!document.querySelector('[data-login="busy"]'), !!document.querySelector('[data-login="idle"]'));   // Google로 넘어가는 중이나 거절 안내가 뜬 동안은 숨어도 다시 열지 않는다
 
 let reloadStarted = false;
 const reloadOnce = (claimSilentSlot = false): boolean => {

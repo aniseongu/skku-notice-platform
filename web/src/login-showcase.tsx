@@ -66,6 +66,10 @@ function DetailMarks({ kind, theme, paper }: { kind: 'phone' | 'pc'; theme: Them
   </>;
 }
 
+/** 저장한 날과 알림이 오는 날 사이가 건너뛴다는 표시. */
+const Days = ({ className }: { className: string }) =>
+  <div className="absolute inset-0 grid place-items-center"><span data-m="days" className={`showcase-days rounded-pill bg-ink px-[1.2em] py-[0.55em] font-bold text-surface opacity-0 ${className}`}>11일 뒤</span></div>;
+
 /** 저장한 공지의 마감 알림. 왼쪽 설치 아이콘, 문구는 실제 푸시(push_collection.py compose_message의 days_before)와 같다. 3일 전과 하루 전, 오전에 간다. */
 function Push({ className }: { className: string }) {
   return <div data-m="push" className={`showcase-push absolute flex items-start gap-[0.7em] rounded-[1.2em] border border-line bg-surface px-[0.8em] py-[0.7em] leading-[1.4] opacity-0 [box-shadow:var(--shadow-pop)] ${className}`}>
@@ -132,7 +136,7 @@ function Phone({ theme, className }: { theme: Theme; className: string }) {
         </div>
       </div>
       <div className={app}>
-        <div data-m="cursor" className="absolute inset-0 opacity-0"><span data-m="tap" className="absolute -mt-[6.5cqw] -ml-[6.5cqw] block size-[13cqw] rounded-pill border-2 border-surface bg-ink/35 [box-shadow:var(--shadow-pop)]" /></div>
+        <div data-m="cursor" className="absolute inset-0 opacity-0"><span data-m="tap" className="absolute -mt-[5cqw] -ml-[5cqw] block size-[10cqw] rounded-pill border-2 border-surface bg-ink/35 [box-shadow:var(--shadow-pop)]" /></div>
       </div>
       <svg className="absolute top-0 left-0 block w-full text-ink" viewBox="0 0 402 54" fill="currentColor">
         <text x="70" y="36" textAnchor="middle" fontSize="17" fontWeight="600">9:41</text>
@@ -143,6 +147,7 @@ function Phone({ theme, className }: { theme: Theme; className: string }) {
         <path d="M371.500 27.500v4.500q2-.6 2-2.25t-2-2.25z" opacity=".4" />
       </svg>
       <span className="absolute bottom-[0.8%] left-1/2 h-[0.6%] w-[35%] -translate-x-1/2 rounded-pill bg-ink" />
+      <div className="absolute inset-x-0 top-0 h-[60%]"><Days className="text-[length:max(12px,5cqw)]" /></div>
       <Push className="inset-x-[2.5%] top-[7.9%] text-[length:max(9px,3.6cqw)]" />
     </div>
     <svg className="absolute inset-0 block size-full" viewBox="0 0 436 904" fill="none">
@@ -189,6 +194,7 @@ function Laptop({ theme, className }: { theme: Theme; className: string }) {
               <svg data-m="tap" className="absolute block w-[2.3cqw] origin-top-left overflow-visible" viewBox="0 0 20 24" aria-hidden="true"><path d="M1 1v18.500l4.900-4.600 3.200 7.500 3.500-1.500-3.200-7.300h6.800z" className="fill-ink stroke-surface" strokeWidth="1.600" strokeLinejoin="round" /></svg>
             </div>
           </div>
+          <Days className="text-[length:2.4cqw]" />
           <Push className="top-[1.5%] right-[1%] w-[42%] text-[length:1.9cqw]" />
         </div>
         <div className="absolute inset-x-0 top-0 flex h-[5.47%] items-center border-b border-line bg-sunken">
@@ -212,6 +218,7 @@ export function LoginShowcase({ wide, theme, className = '' }: { wide: boolean; 
   const [playing, setPlaying] = useState(true);
   const [inView, setInView] = useState(false);
   const [pageShown, setPageShown] = useState(() => !document.hidden);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     const query = matchMedia('(prefers-reduced-motion: reduce)');
     const onReduced = () => setReduced(query.matches);
@@ -232,7 +239,15 @@ export function LoginShowcase({ wide, theme, className = '' }: { wide: boolean; 
     film.current = made;
     return () => { time.current = Number(made[0]?.currentTime ?? 0) % LOOP; made.forEach((animation) => animation.cancel()); };
   }, [wide, reduced]);
-  const running = playing && inView && pageShown;
+  // 그림을 다 받은 뒤에 시작한다. 느리거나 받지 못하면 2.5초만 기다린다.
+  useEffect(() => {
+    let live = true;
+    const start = () => { if (live) setReady(true); };
+    const timer = window.setTimeout(start, 2500);
+    void Promise.allSettled([...stage.current?.querySelectorAll('img') ?? []].map((image) => image.decode())).then(start);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, []);
+  const running = ready && playing && inView && pageShown;
   useEffect(() => {
     film.current.forEach((animation) => { if (running) animation.play(); else animation.pause(); });
     if (!running) return;

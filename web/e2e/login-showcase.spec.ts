@@ -22,7 +22,7 @@ async function open(page: Page, size = sizes[3]) {
 }
 // 예시의 움직임은 모두 한 시간표(showcase-motion.ts)를 따르고 id가 있다.
 const running = (page: Page) => page.evaluate(() => { const film = document.getAnimations().filter((item) => item.id); return film.length > 20 && film.every((item) => item.playState === 'running'); });
-const now = (page: Page) => page.evaluate(() => Number(document.getAnimations().find((item) => item.id)?.currentTime ?? -1) % 14_500);
+const now = (page: Page) => page.evaluate(() => Number(document.getAnimations().find((item) => item.id)?.currentTime ?? -1) % 13_200);
 /** 그 시각으로 옮긴다. hold면 거기 세워 둔다. */
 const seek = (page: Page, at: number, hold = false) => page.evaluate(({ time, stop }) => new Promise<void>((resolve) => {
   for (const item of document.getAnimations()) if (item.id) { if (stop) item.pause(); item.currentTime = time; }
@@ -54,32 +54,32 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
     expect((await look(page, 'row-0')).opacity).toBe(0);
     await seek(page, 500, true);
     expect((await look(page, 'row-0')).opacity).toBeGreaterThan((await look(page, 'row-2')).opacity);
-    await seek(page, 1700, true);
+    await seek(page, 1500, true);
     const top = await look(page, 'row-1');
     expect(top.opacity).toBe(1);
-    await seek(page, 2700, true);
+    await seek(page, 2350, true);
     expect((await look(page, 'row-1')).y).toBeLessThan(top.y - 30);
     // 누르는 순간 커서는 주인공 줄 위에 있고, 줄이 눌린다.
-    await seek(page, 4200, true);
+    await seek(page, 3700, true);
     const press = await look(page, 'press'), cursor = (await showcase(page).locator('[data-m="tap"]').boundingBox())!;
     expect(press.opacity).toBeGreaterThan(0.1);
     expect(cursor.y).toBeGreaterThanOrEqual(press.y);
     expect(cursor.y + (size.width < 1080 ? cursor.height : 0)).toBeLessThanOrEqual(press.y + press.height);
     expect((await look(page, 'detail')).opacity * Number((await look(page, 'mark')).opacity)).toBe(0);
     // 이유가 먼저, 요약이 나중에 쓰인다(덮은 판의 너비가 줄어든다).
-    await seek(page, 5000, true);
+    await seek(page, 4450, true);
     expect((await look(page, 'reason')).width).toBeGreaterThan(50);
-    await seek(page, 6300, true);
+    await seek(page, 5550, true);
     expect((await look(page, 'reason')).width).toBeLessThan(1);
     expect((await look(page, 'summary-2')).width).toBeGreaterThan(50);
-    await seek(page, 8500, true);
+    await seek(page, 7900, true);
     expect((await look(page, 'summary-2')).width).toBeLessThan(1);
     // 저장 단추는 보이는 칸 안에 있고, 누른 뒤에 저장된 모양이 된다.
     await expect(showcase(page).locator('[data-m="saved"]')).toHaveCSS('opacity', '0');
     const frame = (await stage(page).locator('..').boundingBox())!, save = await look(page, 'saved');
     expect(save.y).toBeGreaterThanOrEqual(frame.y);
     expect(save.y + save.height).toBeLessThanOrEqual(frame.y + frame.height);
-    await seek(page, 9100, true);
+    await seek(page, 8600, true);
     await expect(showcase(page).locator('[data-m="saved"]')).toHaveCSS('opacity', '1');
     await expect(showcase(page).locator('[data-m="push"]')).toHaveCSS('opacity', '0');
     // 저장한 공지의 마감 알림: 게시판 머리말 없이 제목, 남은 날, 게시판. 뒤 화면도 그날(D-3) 것이다.
@@ -105,7 +105,7 @@ test('공지가 모이고, 눌러 열고, 이유와 요약이 쓰이고, 저장�
 
 test('설명은 움직임을 따라 바뀌고 처음으로 돌아간다', async ({ page }) => {
   await open(page);
-  for (const [at, value] of [[4650, '1'], [9850, '2'], [14_400, '0']] as const) {
+  for (const [at, value] of [[4150, '1'], [9550, '2'], [13_100, '0']] as const) {
     await seek(page, at);
     await scene(page, value);
   }
@@ -117,7 +117,7 @@ test('보이는 단추 없이, 기기를 누르면 그 자리에 멈추고 재�
   const hidden = (await toggle(page).boundingBox())!;
   expect(Math.max(hidden.width, hidden.height)).toBeLessThanOrEqual(1);
   await expect(page.locator('.showcase-paused')).toHaveCount(0);
-  await seek(page, 9000);
+  await seek(page, 8500);
   await stage(page).click();
   await expect(page.locator('.showcase-paused')).toBeVisible();
   const stopped = await now(page);
@@ -176,7 +176,7 @@ test('움직임 줄이기에서도 이야기는 돌고, 화면이 다가가거�
     await open(page, size);
     await seek(page, 0, true);
     const camera = await look(page, 'camera');
-    await seek(page, 4350, true);
+    await seek(page, 3850, true);
     const detail = await look(page, 'detail');
     expect(detail.opacity).toBeGreaterThan(0);
     expect(detail.opacity).toBeLessThan(1);
@@ -205,7 +205,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(google(page)).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await stage(page).waitFor();
-      await seek(page, 1700, true);
+      await seek(page, 1500, true);
       const bottom = async (selector: ReturnType<typeof google>) => { const box = (await selector.boundingBox())!; return box.y + box.height; };
       expect(await bottom(google(page))).toBeLessThanOrEqual(size.height);
       await expect(page.locator('.signup-terms')).toContainText(RULE);
@@ -284,7 +284,7 @@ for (const scheme of ['light', 'dark'] as const) {
       if (caps) {
         if (size.width < 1080) await page.screenshot({ path: `${caps}/${size.width}-${scheme}-full.png`, fullPage: true });
         await stage(page).evaluate((element) => { if (innerWidth < 1080) element.scrollIntoView({ block: 'start' }); });
-        for (const [index, at] of [1700, 7800, 12_000].entries()) {
+        for (const [index, at] of [1500, 6850, 12_000].entries()) {
           if (index === 0) await page.evaluate(() => scrollTo(0, 0));
           if (size.width < 1080 && index > 0) await stage(page).evaluate((element) => element.scrollIntoView({ block: 'end' }));
           await seek(page, at);
@@ -312,7 +312,7 @@ test('휴대폰 폭에서는 PC용 그림을 받지 않고, 고른 테마의 그
 test('다가간 동안 상세 칸은 잘리지 않고, 화면 끝 너머가 드러나지 않는다', async ({ page }) => {
   await open(page, sizes[3]);
   const view = (await page.locator('.showcase-camera').locator('..').boundingBox())!;
-  for (const at of [5400, 7200, 8500]) {
+  for (const at of [4850, 6500, 7900]) {
     await seek(page, at, true);
     const camera = await look(page, 'camera');
     expect(camera.width / view.width).toBeCloseTo(1.55, 1);
@@ -363,18 +363,20 @@ test('그림을 못 받아도 기기 틀과 글은 남는다', async ({ page }) 
 
 test.describe('설치 배너가 뜬 휴대폰', () => {
   test.use({ userAgent: IPHONE });
-  test('Google 단추, 가입 조건, 거절 안내를 가리지 않는다', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+  test('예시와 단추를 덮지 않고 예시 아래에 놓이며, 닫으면 사라진다', async ({ page }) => {
     await page.setViewportSize(sizes[0]);
     await page.goto(`/?${rejectedParams}`);
     const banner = page.getByRole('region', { name: '앱 설치' });
     await expect(banner).toBeVisible();
     await expect(page.getByRole('alert')).toHaveText(BLOCKED);
     const top = (await banner.boundingBox())!.y;
-    for (const item of [google(page), page.getByRole('alert'), page.locator('.signup-terms')]) {
+    for (const item of [google(page), page.getByRole('alert'), page.locator('.signup-terms'), stage(page).locator('..'), page.getByRole('button', { name: '동아리·학회 모집 공고 올리기' })]) {
       const box = (await item.boundingBox())!;
       expect(box.y + box.height).toBeLessThanOrEqual(top);
     }
+    await banner.scrollIntoViewIfNeeded();
+    await banner.getByRole('button', { name: '확인했어요' }).click();
+    await expect(banner).toHaveCount(0);
   });
 });
 
@@ -472,6 +474,10 @@ test.describe('새 버전', () => {
     await expect(page.getByRole('alert')).toHaveText(BLOCKED);
     await ready(page);
     await page.waitForTimeout(800);
+    await expect(page.getByRole('alert')).toHaveText(BLOCKED);
+    // 탭이 숨어도 마찬가지다.
+    await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForTimeout(500);
     await expect(page.getByRole('alert')).toHaveText(BLOCKED);
   });
 });

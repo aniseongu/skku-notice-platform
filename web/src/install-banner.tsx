@@ -11,14 +11,14 @@ export function installBannerWanted(app: AppController): boolean {
   return installMode(navigator.userAgent, isStandalone(), !!app.install) !== 'none' && installBannerDue(remember(KEY), Date.now()) && window.matchMedia('(max-width: 719px)').matches;
 }
 
-/** 휴대폰 브라우저에서 홈 화면 설치 방법을 화면 아래에 보여 준다. */
-export function InstallBanner({ app }: { app: AppController }) {
+/** 휴대폰 브라우저에서 홈 화면 설치 방법을 화면 아래에 보여 준다. inline이면 덮지 않고 글 흐름에 놓는다(로그인 화면: 덮으면 움직이는 예시가 거의 가려진다). */
+export function InstallBanner({ app, inline = false }: { app: AppController; inline?: boolean }) {
   const [closed, setClosed] = useState(false);
   const mode = installMode(navigator.userAgent, isStandalone(), !!app.install);
   if (closed || app.toast || mode === 'none' || !installBannerDue(remember(KEY), Date.now())) return null;
   const close = () => { remember(KEY, installBannerDismissed(remember(KEY), Date.now())); setClosed(true); };
   const hint = mode === 'prompt' ? null : MANUAL_INSTALL_HINT[mode];
-  return <section className={`install-banner z-[4] ${BOTTOM_SHEET} ${BOTTOM_SHEET_PADDING} ${BOTTOM_SHEET_MOTION} min-[720px]:hidden`} aria-label="앱 설치">
+  return <section className={`install-banner min-[720px]:hidden ${inline ? 'mx-[20px] mt-[24px] rounded-lg border border-line bg-surface p-[20px]' : `z-[4] ${BOTTOM_SHEET} ${BOTTOM_SHEET_PADDING} ${BOTTOM_SHEET_MOTION}`}`} aria-label="앱 설치">
     <div className="flex items-start gap-[12px]">
       <img src="icon-192.png" alt="" className="size-[48px] flex-none rounded-md border border-line" />
       <div className="min-w-0 flex-1 pt-[2px]">
