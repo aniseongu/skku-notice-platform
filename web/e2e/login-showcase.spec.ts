@@ -156,23 +156,26 @@ test('탭이 숨거나 예시가 화면 밖이면 넘기지 않는다', async ({
   await scene(page, '1');
 });
 
-test('움직임 줄이기에서는 상세 장면에 서 있고 세 문장이 모두 보인다', async ({ page }) => {
+test('움직임 줄이기에서도 장면은 넘어가고, 밀기·확대는 없다', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  await scene(page, '1');
-  await page.clock.runFor(15_000);
-  await scene(page, '1');
-  await expect(toggle(page)).toHaveCount(0);
-  for (const caption of await showcase(page).locator('.showcase-caption').all()) await expect(caption).toHaveCSS('opacity', '1');
-  const spots = () => showcase(page).locator('.showcase-caption').evaluateAll((list) => list.map((item) => { const box = item.getBoundingClientRect(); return `${box.left},${box.top}`; }));
-  expect(new Set(await spots()).size).toBe(3);
-  await page.setViewportSize(sizes[1]);
-  await expect(showcase(page).locator('.showcase-phone')).toBeVisible();
-  for (const caption of await showcase(page).locator('.showcase-caption').all()) await expect(caption).toHaveCSS('opacity', '1');
-  expect(new Set(await spots()).size).toBe(3);
-  await page.setViewportSize(sizes[3]);
+  const moved = () => showcase(page).evaluate((root) =>
+    [...root.querySelectorAll('.showcase-stage *')].filter((item) => { const style = getComputedStyle(item); return ['translate', 'scale'].some((key) => !['none', '0px', '1'].includes(style.getPropertyValue(key))) && !item.matches('[class*="-translate-x-1/2"]'); }).map((item) => item.className));
+  for (const size of [sizes[3], sizes[1]]) {
+    await page.setViewportSize(size);
+    const seen = new Set<string>();
+    for (let i = 0; i < 16; i++) {
+      seen.add((await showcase(page).getAttribute('data-scene'))!);
+      expect(await moved()).toEqual([]);
+      await page.clock.runFor(1_000);
+    }
+    expect([...seen].sort()).toEqual(['0', '1', '2']);
+  }
+  await expect(toggle(page)).toHaveCount(1);
   await stage(page).click();
-  await scene(page, '1');
+  const stopped = (await showcase(page).getAttribute('data-scene'))!;
+  await page.clock.runFor(15_000);
+  await scene(page, stopped);
 });
 
 for (const scheme of ['light', 'dark'] as const) {
