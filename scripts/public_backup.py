@@ -6,7 +6,8 @@
 한 건의 열은 비로그인 공유 화면이 쓰는 get_public_notice와 같다(읽기 전용 역할은 그 함수를 부를 수 없어 표에서 읽는다). 사용자 데이터는 읽지 않는다.
 
 사용: python3 scripts/public_backup.py <빈 출력 폴더>
-      wrangler pages deploy <출력 폴더> --project-name skku-notice-backup --branch main
+      wrangler pages deploy <출력 폴더> --project-name skku-notice-backup --branch main --force
+      (--force가 없으면 wrangler가 Workers로 넘겨 다른 주소에 올린다)
 출력은 저장소에 커밋하지 않는다(저장소가 공개다).
 """
 import json
@@ -72,6 +73,7 @@ def main(out: Path) -> None:
     (out / "v1" / "notices.json").write_text(json.dumps(feed, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out / "robots.txt").write_text("User-agent: *\nDisallow: /\n")
     (out / "index.html").write_text("<!doctype html><meta name=robots content=noindex><title>-</title>")
+    (out / "404.html").write_text("<!doctype html><meta name=robots content=noindex><title>-</title>")
     (out / "_headers").write_text("/*\n  Access-Control-Allow-Origin: *\n  X-Content-Type-Options: nosniff\n"
                                   "  X-Robots-Tag: noindex\n  Cache-Control: public, max-age=300\n")
     print(f"공지 {len(listed)}건, 게시판 {len(sources)}곳, 기준 {saved}")
