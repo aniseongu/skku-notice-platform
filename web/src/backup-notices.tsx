@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
 import { TABS, type AppController } from './app-controller';
+import { LOGIN_IDLE_EVENT } from './app-update';
 import { HEADER_ICON_BUTTON, SEARCH_BOX } from './cls';
 import { boardName, kstDateOf, koreanDate, postedGroup, todayKst, type Notice, type NoticesFile } from './data';
 import { Empty } from './empty';
@@ -12,19 +13,31 @@ import type { NoticeRowsModel } from './notice-rows';
 import { BAR_TOP, ListScreen, MORE_ROWS, SideGroup, TOPBAR_FEED, TOPBAR_H1, TOPBAR_TEXT, UPDATED } from './notice-shell';
 import { reopenText } from './service-restriction';
 import { SiteNote } from './site-note';
+import { UpdateBar } from './update-bar';
 
 type TabId = (typeof TABS)[number]['id'];
 const SHOWN_TABS = TABS.filter((tab) => tab.id !== 'coop');
+/** 설치한 앱의 바로가기(?tab=intern 등)로 열었으면 그 탭부터 보인다. */
+const firstTab = (): TabId => SHOWN_TABS.find((tab) => tab.id === new URLSearchParams(location.search).get('tab'))?.id ?? 'all';
 
 /** 이용량 제한으로 로그인과 수집이 멈춘 동안의 화면. 원래 목록 화면과 같은 틀로, 마지막으로 모은 학교 공지를 로그인 없이 찾고 읽는다.
  * 제한이 풀리면 다시 열 때 로그인 화면이 나온다. */
 export function BackupNotices({ app, feed }: { app: AppController; feed: NoticesFile }) {
-  const [tab, setTab] = useState<TabId>('all');
+  const [tab, setTab] = useState<TabId>(firstTab);
   const [query, setQuery] = useState('');
   const [board, setBoard] = useState('');
   const [shown, setShown] = useState(PAGE_ROWS);
   const [menu, setMenu] = useState(false);
   const drawerOpen = useDrawerOpen();
+  // 아직 아무것도 만지지 않았으면 로그인 화면처럼 새 버전을 바로 적용하고, 만진 뒤에는 알림 줄로 묻는다.
+  const [touched, setTouched] = useState(false);
+  const idle = !touched && !app.deepId && !app.authBusy;
+  useEffect(() => { if (idle) window.dispatchEvent(new Event(LOGIN_IDLE_EVENT)); }, [idle]);
+  useEffect(() => {
+    const touch = () => setTouched(true), events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    for (const type of events) window.addEventListener(type, touch, { passive: true, once: true });
+    return () => { for (const type of events) window.removeEventListener(type, touch); };
+  }, []);
   const main = useRef<HTMLElement>(null);
   const scroll = useRef(0);
   const today = todayKst();
@@ -88,7 +101,7 @@ export function BackupNotices({ app, feed }: { app: AppController; feed: Notices
 
   return <>
     <div className="wco-bar" aria-hidden="true"><Brand />성공</div>
-    <div className={`app backup-notices ${DESKTOP_GRID} ${open && !reading ? THREE_COLUMNS : ''} ${DRAWER_GRID}`}>
+    <div data-login={app.authBusy ? 'busy' : idle ? 'idle' : undefined} className={`app backup-notices ${DESKTOP_GRID} ${open && !reading ? THREE_COLUMNS : ''} ${DRAWER_GRID}`}>
       {drawerOpen ? <button type="button" className="fixed inset-0 z-[5] hidden border-0 bg-black/30 min-[720px]:max-[1079px]:block" aria-label="메뉴 닫기" onClick={() => setDrawer(false)} /> : null}
       <NoticeSidebar tabs={SHOWN_TABS} active={tab} counts={counts} onPick={pickTab} drawer footer={<SiteNote links={['terms', 'privacy', 'contact']} className="px-[12px] py-[12px]" />}>
         {member ? null : <SideGroup app={app} id="boards" title="게시판" count={boards.length - 1}>
@@ -116,7 +129,7 @@ export function BackupNotices({ app, feed }: { app: AppController; feed: Notices
               <div className="min-w-0 flex-1 basis-[280px] text-[14px] leading-[21px] text-ink-2 break-keep">
                 <p className="m-0 text-[15px] leading-[22px] font-semibold text-ink">로그인과 새 공지 수집이 잠시 중단됐습니다</p>
                 <p className="m-0 mt-[2px]">데이터베이스(Supabase)의 한 달 이용량을 넘겼습니다. {reopenText(today)}</p>
-                <p className="m-0 mt-[2px]">그 전에 로그인을 열기 위해 계정 정보를 일본 서버로 옮길 예정입니다</p>
+                <p className="m-0 mt-[2px]">그 전에 로그인을 열기 위해 계정 정보를 OCI 서버로 옮길 예정입니다</p>
                 {app.authError ? <p className="m-0 mt-[6px] text-danger" role="alert">{app.authError}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-[8px]">
@@ -144,5 +157,6 @@ export function BackupNotices({ app, feed }: { app: AppController; feed: Notices
       {SHOWN_TABS.map((item) => <button type="button" key={item.id} className="flex min-h-[44px] min-w-[44px] flex-1 flex-col items-center justify-center gap-[2px] border-0 bg-transparent text-[13px] leading-[18px] font-semibold text-ink-2 aria-[current=page]:font-bold aria-[current=page]:text-accent" aria-current={tab === item.id ? 'page' : 'false'}
         onClick={() => pickTab(item.id)}><Icon name={item.icon} /><span>{item.label}</span></button>)}
     </nav>
+    <UpdateBar />
   </>;
 }

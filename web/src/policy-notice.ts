@@ -32,14 +32,14 @@ export const GATEWAY = {
   ],
 } as const;
 
-/** Supabase가 막힌 동안 계정 정보를 일본 서버로 옮겨 서비스하는 변경. 모든 기존 계정에 알리고 본 기록은 따로 남긴다. */
+/** Supabase가 막힌 동안 계정 정보를 OCI 서버로 옮겨 서비스하는 변경. 모든 기존 계정에 알리고 본 기록은 따로 남긴다. */
 export const SERVER = {
   version: '2027-01-02-server',
   effective: '2027-01-02',
   released: '2027-01-03',
   changes: [
-    '이번 데이터베이스(Supabase) 이용량 제한이 풀릴 때까지 계정과 저장한 정보를 일본에 있는 성공의 서버로 옮겨 보관합니다',
-    '제한이 풀리면 되돌리고, 일본 서버의 사본은 7일 안에 지웁니다',
+    '이번 데이터베이스(Supabase) 이용량 제한이 풀릴 때까지 계정과 저장한 정보를 성공의 OCI 서버로 옮겨 보관합니다',
+    '제한이 풀리면 되돌리고, OCI 서버의 사본은 7일 안에 지웁니다',
     '원하지 않으면 처리방침 8번의 메일로 알려 주시기 바랍니다',
   ],
 } as const;
@@ -64,7 +64,7 @@ export function policyPhase(createdAt: string | null | undefined, now: number, n
   return now < effective ? 'upcoming' : 'changed';
 }
 
-/** 일본 서버 안내. 공개한 날부터 띄운다. */
+/** OCI 서버 안내. 공개한 날부터 띄운다. */
 export function pendingServer(createdAt: string | null | undefined, now: number, seen: string | null): PolicyPhase | null {
   return seen !== SERVER.version && policyPhase(createdAt, now, SERVER) === 'changed' ? 'changed' : null;
 }

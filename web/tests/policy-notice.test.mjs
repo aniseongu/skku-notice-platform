@@ -77,7 +77,7 @@ test('창구 안내를 함께 띄우면 두 글 링크를 보여 주고 12월 �
   }
 });
 
-test('일본 서버 안내는 공개한 날부터 기존 계정에 한 번 띄우고 처리방침을 연다', () => {
+test('OCI 서버 안내는 공개한 날부터 기존 계정에 한 번 띄우고 처리방침을 연다', () => {
   assert.equal(pendingServer(OLD, at('2027-01-01T23:59:59+09:00'), null), null);
   assert.equal(pendingServer(OLD, NOW, null), 'changed');
   assert.equal(pendingServer('2027-01-02T23:59:59+09:00', NOW, null), 'changed');

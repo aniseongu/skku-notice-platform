@@ -242,6 +242,35 @@ test('402 from Supabase while signed out: collected notices can be searched and 
   await expect(rows).toHaveCount(0);
 });
 
+test('402 from Supabase in the installed app: shortcuts open their tab and updates still arrive', async ({ page }) => {
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  await mock(page, state); await mockBackup(page);
+  await page.route(/virtual:pwa-register/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export function registerSW(options) { window.testWorker = options; }' }));
+  const newVersion = () => page.evaluate(() => (window as unknown as { testWorker: { onNeedRefresh(): void } }).testWorker.onNeedRefresh());
+  const rows = page.locator('notice-rows-screen a.row');
+  await page.goto('/?tab=saved');
+  await expect(page.getByText('저장한 공지는 로그인해야 볼 수 있습니다')).toBeVisible();
+  await page.goto('/');
+  await expect(rows).toHaveCount(30);
+  // 만진 뒤에는 저절로 다시 열지 않고 알림 줄로 묻는다.
+  await rows.first().click();
+  await expect(page.getByText(/^본문 \d+$/)).toBeVisible();
+  await page.getByRole('button', { name: /목록으로|상세 칸 닫기/ }).click();
+  await newVersion();
+  const update = page.locator('.update-bar').getByRole('button', { name: '업데이트' });
+  await expect(update).toBeVisible();
+  const loaded = page.waitForEvent('load');
+  await update.click();
+  await loaded;
+  await expect(rows).toHaveCount(30);
+  // 아직 만지지 않은 화면은 바로 새 버전이 된다.
+  const silent = page.waitForEvent('load');
+  await newVersion();
+  await silent;
+  await expect(rows).toHaveCount(30);
+  await expect(page.locator('.update-bar')).toHaveCount(0);
+});
+
 test('402 from Supabase: a shared link opens from the collected copy and leads to the list', async ({ page }) => {
   const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
   await mock(page, state); await mockBackup(page);

@@ -22,7 +22,7 @@ async function open(page: Page, user: string, options: Options = {}) {
   await page.route('https://www.skku.edu/**', (route) => route.abort());
   await page.route('https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
-    if (options.serverNotice) return route.fulfill({ status: 402, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{}' });   // 일본 서버 안내는 막힌 동안에만 뜬다
+    if (options.serverNotice) return route.fulfill({ status: 402, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{}' });   // OCI 서버 안내는 막힌 동안에만 뜬다
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname.endsWith('/rest/v1/user_source_subscriptions')) return json(route.request().method() === 'GET' ? [{ source_id: 'skku-notice01' }, { source_id: 'cse-notice' }] : null);
     if (url.pathname.endsWith('/rest/v1/user_profiles')) return json({ code: 'PGRST205', message: 'missing' }, 404);
@@ -35,7 +35,7 @@ async function open(page: Page, user: string, options: Options = {}) {
     if (!sessionStorage.getItem('seeded')) {
       localStorage.setItem(key, value);
       if (policySeen) localStorage.setItem(policyKey, policySeen);
-      if (serverKey) localStorage.setItem(serverKey, '2027-01-02-server');   // 일본 서버 안내는 그 시험에서만 본다
+      if (serverKey) localStorage.setItem(serverKey, '2027-01-02-server');   // OCI 서버 안내는 그 시험에서만 본다
       sessionStorage.setItem('seeded', '1');
     }
   }, {
@@ -329,10 +329,10 @@ test('옛 1월 시행 예고를 닫은 계정에도 두 변경을 함께 안내�
   expect(await seen(page, 'account-a')).toBe('2027-01-01');
 });
 
-test('일본 서버 안내는 막힌 동안 한 번 띄우고, 확인하면 다시 띄우지 않는다', async ({ page }) => {
+test('OCI 서버 안내는 막힌 동안 한 번 띄우고, 확인하면 다시 띄우지 않는다', async ({ page }) => {
   await open(page, 'account-server', { now: '2027-01-02T18:00:00+09:00', policySeen: '2027-01-01', serverNotice: true });
   await expect(sheet(page)).toHaveAccessibleName('1월 2일부터 개인정보 처리방침이 바뀌었습니다');
-  await expect(sheet(page).getByRole('listitem').first()).toContainText('일본에 있는 성공의 서버');
+  await expect(sheet(page).getByRole('listitem').first()).toContainText('성공의 OCI 서버');
   await expect(sheet(page).getByRole('link', { name: '개인정보 처리방침' })).toBeVisible();
   await sheet(page).getByRole('button', { name: '확인', exact: true }).click();
   await expect(sheet(page)).toHaveCount(0);
