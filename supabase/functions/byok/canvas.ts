@@ -52,9 +52,16 @@ function verdict(status: number): Verdict {
   return [400, 401, 403].includes(status) ? 'invalid' : 'unavailable';
 }
 
+function onlyGateway(env: Env): boolean {
+  // 이 변수를 읽을 권한이 없는 환경(설정하지 않은 곳)은 직접 연결부터 한다.
+  try { return env('SKKU_SCHOOL_GATEWAY_ONLY') === '1' && gatewaySettings(env) !== null; } catch { return false; }
+}
+
 export async function verifyCanvasToken(token: string, env: Env, request: typeof fetch = fetch): Promise<Verdict> {
   const deadline = performance.now() + TOTAL_TIMEOUT;
-  try {
+  // 수집 워커와 같은 설정. 학교가 해외 접속을 막으므로 해외 서버에서는 직접 연결을 기다리지 않고 서울 창구로 바로 간다.
+  const gatewayOnly = onlyGateway(env);
+  if (!gatewayOnly) try {
     const response = await request(CANVAS_URL, {
       headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(DIRECT_TIMEOUT), redirect: 'error',
     });

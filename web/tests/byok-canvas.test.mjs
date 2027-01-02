@@ -125,3 +125,13 @@ test('a direct timeout can be recovered by the gateway', async t => {
     assert.deepEqual(calls, [canvasUrl, gateway.url]);
   } finally { clearTimeout(keepAlive); }
 });
+
+test('SKKU_SCHOOL_GATEWAY_ONLY goes straight to the gateway, and is ignored without gateway settings', async () => {
+  const only = { ...env, SKKU_SCHOOL_GATEWAY_ONLY: '1' };
+  const calls = [];
+  assert.equal(await verifyCanvasToken(token, name => only[name], async url => { calls.push(String(url)); return school(401); }), 'invalid');
+  assert.deepEqual(calls, [gateway.url]);
+  const direct = [];
+  assert.equal(await verifyCanvasToken(token, name => (name === 'SKKU_SCHOOL_GATEWAY_ONLY' ? '1' : undefined), async url => { direct.push(String(url)); return new Response('{}'); }), 'valid');
+  assert.deepEqual(direct, [canvasUrl]);
+});
