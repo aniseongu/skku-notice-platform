@@ -45,6 +45,16 @@ function SignInAction({ app, focusTarget }: { app: AppController; focusTarget: R
   </>;
 }
 
+/** 비로그인 공지 한 건의 본문(공유 링크, 서비스 중단 중의 목록). */
+export function PreviewDetail({ app, onSignIn }: { app: AppController; onSignIn: () => void }) {
+  const state = app.preview, data = state.data;
+  return data ? <notice-detail-screen model={{
+    notice: data.notice, source: clubPlace(data.notice)?.source ?? data.source, category: clubPlace(data.notice) ? clubPlace(data.notice)!.category : data.notice.category, body: data.body, today: todayKst(), interests: [], ai: null, rule: null, notified: false, coop: data.coop,
+    retry: () => { void app.loadPreview(); },
+    guest: { onSignIn, graduation: isInternshipNotice(data.notice, data.external || data.coop) },
+  }} /> : <SharedNoticeEmpty guest failed={state.status === 'error'} onAction={state.status === 'error' ? () => { void app.loadPreview(); } : app.leavePreview} />;
+}
+
 export function NoticePreview({ app }: { app: AppController }) {
   const [sheet, setSheet] = useState(() => !!app.authError || !signInDismissed());
   const [pickedTab, setPickedTab] = useState<(typeof TABS)[number]['id'] | null>(null);
@@ -63,6 +73,7 @@ export function NoticePreview({ app }: { app: AppController }) {
     moveFocus.current = true;
     setSheet(true);
   };
+  useEffect(() => { void app.checkServiceStopped(); }, [app]);
   useLayoutEffect(() => {
     if (!moveFocus.current || desktop) return;
     moveFocus.current = false;
@@ -80,11 +91,7 @@ export function NoticePreview({ app }: { app: AppController }) {
   const data = state.data;
   const tab = pickedTab ?? (data?.coop ? 'coop' : data?.external ? 'intern' : 'all');
   const actions = data ? <><SaveButton app={app} notice={data.notice} onSave={askSignIn} /><ShareButton app={app} notice={data.notice} /></> : null;
-  const detail = data ? <notice-detail-screen model={{
-    notice: data.notice, source: clubPlace(data.notice)?.source ?? data.source, category: clubPlace(data.notice) ? clubPlace(data.notice)!.category : data.notice.category, body: data.body, today: todayKst(), interests: [], ai: null, rule: null, notified: false, coop: data.coop,
-    retry: () => { void app.loadPreview(); },
-    guest: { onSignIn: askSignIn, graduation: isInternshipNotice(data.notice, data.external || data.coop) },
-  }} /> : <SharedNoticeEmpty guest failed={state.status === 'error'} onAction={state.status === 'error' ? () => { void app.loadPreview(); } : app.leavePreview} />;
+  const detail = <PreviewDetail app={app} onSignIn={askSignIn} />;
 
   if (desktop) return <div className={`app notice-preview ${DESKTOP_GRID} ${THREE_COLUMNS} ${SHARED_COLUMNS}`}>
     <NoticeSidebar tabs={TABS.filter((item) => item.id !== 'club')} active={tab} onPick={setPickedTab} />

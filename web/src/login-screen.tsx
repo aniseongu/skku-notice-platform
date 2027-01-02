@@ -66,6 +66,7 @@ export function LoginScreen({ app }: { app: AppController }) {
   const busy = app.authBusy;
   const idle = !busy && !app.authError;
   useEffect(() => { if (idle) window.dispatchEvent(new Event(LOGIN_IDLE_EVENT)); }, [idle]);
+  useEffect(() => { void app.checkServiceStopped(); }, [app]);   // 서비스가 멈춰 있으면 로그인 대신 모아 둔 공지를 보여 준다
   // 모집 공고만 올리러 온 사람의 길. 로그인한 뒤 첫 설정 없이 바로 올린다. 휴대폰에서는 예시 아래, PC에서는 왼쪽 묶음 끝에 둔다.
   const clubPost = <button type="button" className={`${TEXT_BUTTON} inline-flex items-center min-h-[44px] -ml-[8px] px-[8px]!`} disabled={busy} onClick={() => { void app.signIn(true); }}>동아리·학회 모집 공고 올리기<span className={`ml-[4px] ${CHEVRON_RIGHT}`} aria-hidden="true" /></button>;
   // 거절 안내는 같은 뜻인 가입 조건 줄의 자리에 뜬다. 말이 겹치지 않고 아래도 밀리지 않는다.

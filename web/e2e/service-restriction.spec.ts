@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 // Supabase가 요청 제한(HTTP 402)을 걸어도 앱은 기기에 있던 목록을 그대로 보여 주고, 요청을 반복해 보내지 않으며, 로그인을 풀지 않는다.
 // 가짜 Supabase 주소(mock-admin)로 뜨는 두 번째 서버(5191)에서 모든 요청을 가로챈다(playwright.config.ts의 admin-* 프로젝트).
 const KEY = 'sb-mock-admin-auth-token';
+const BACKUP = 'https://skku-notice-backup.pages.dev';
 const session = (id: string, expiresInSec = 36000) => ({
   access_token: 'a.b.c', refresh_token: 'r', token_type: 'bearer', expires_in: expiresInSec, expires_at: Math.floor(Date.now() / 1000) + expiresInSec,
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: '2027-02-01T00:00:00Z' },   // 약관 안내(policy-notice.spec)가 뜨지 않는 새 계정
@@ -133,6 +134,7 @@ test('402 + expired access token on reopen: cached list shows (not the login scr
 test('402 from Supabase: pressing login explains the stop on our page instead of leaving for an error page', async ({ page }) => {
   const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
   await mock(page, state);
+  await page.route(`${BACKUP}/**`, (route) => route.abort());   // 공지 복사본도 받지 못하면 로그인 화면에 남는다
   let left = false;
   page.on('request', (request) => { if (request.url().includes('/auth/v1/authorize')) left = true; });
   await page.goto('/?api=sample/api/v1');
@@ -145,4 +147,73 @@ test('402 from Supabase: pressing login explains the stop on our page instead of
   state.restricted = false;
   await login.click();
   await expect.poll(() => left).toBe(true);
+});
+
+async function mockBackup(page: Page) {
+  const notice = (n: number) => ({ id: `cse-notice/${n}`, source_id: 'cse-notice', article_no: String(n), title: n === 7 ? '아주 긴 제목입니다 '.repeat(9) : `모아 둔 공지 ${n}`, category: null,
+    url: `https://cse.skku.edu/${n}`, posted_on: '2027-01-01', pinned: false, deadline: n === 1 ? '2099-01-01T14:59:00Z' : null, first_seen: null, expires_at: null });
+  const notices = [...Array.from({ length: 45 }, (_, i) => notice(i + 1)), { ...notice(99), id: 'math-notice/99', source_id: 'math-notice', title: '수학과 장학 안내' }];
+  await page.route(`${BACKUP}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname, headers = { 'access-control-allow-origin': '*' };
+    if (path === '/v1/notices.json') return route.fulfill({ headers, json: { version: 1, generated_at: '2027-01-01T22:00:00Z', notices,
+      sources: [{ id: 'cse-notice', name: '소프트웨어학과', url: 'https://cse.skku.edu/' }, { id: 'math-notice', name: '수학과', url: 'https://math.skku.edu/' }] } });
+    const found = notices.find((item) => path === `/v1/n/${item.id}.json`);
+    return found ? route.fulfill({ headers, json: { ...found, source_name: '학과', external: false, coop: false, body_private: false, body: `본문 ${found.article_no}`, body_html: `<p>본문 ${found.article_no}</p>`, attachments: [], fetched_at: '2027-01-01T22:00:00Z' } })
+      : route.fulfill({ status: 404, headers, body: '' });
+  });
+}
+
+test('402 from Supabase while signed out: collected notices can be searched and read, and login returns after recovery', async ({ page }) => {
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  await mock(page, state); await mockBackup(page);
+  await page.goto('/');
+  const list = page.getByRole('list', { name: '공지 목록' });
+  await expect(list.getByRole('listitem')).toHaveCount(30);
+  await expect(page.getByText('로그인과 새 공지 수집이 잠시 중단됐습니다')).toBeVisible();
+  await page.getByRole('button', { name: '더 보기' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(46);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.getByLabel('게시판').selectOption('math-notice');
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await page.getByLabel('게시판').selectOption('');
+  await page.getByLabel('공지 찾기').fill('없는 낱말');
+  await expect(page.getByText('찾는 공지가 없습니다')).toBeVisible();
+  await page.getByLabel('공지 찾기').fill('장학');
+  await list.getByRole('link').first().click();
+  await expect(page.getByText('본문 99')).toBeVisible();
+  expect(page.url()).toContain('notice=math-notice%2F99');
+  await page.goBack();
+  await expect(page.getByText('본문 99')).toHaveCount(0);
+  await expect(page.getByLabel('공지 찾기')).toHaveValue('장학');
+
+  await page.getByRole('button', { name: '로그인 다시 시도' }).click();
+  await expect(page.getByRole('alert')).toContainText('서비스가 잠시 중단됐습니다');
+  state.restricted = false;
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Google로 계속하기' }).first()).toBeVisible();
+  await expect(list).toHaveCount(0);
+});
+
+test('402 from Supabase: a shared link opens from the collected copy and leads to the list', async ({ page }) => {
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  await mock(page, state); await mockBackup(page);
+  await page.goto('/?notice=cse-notice%2F7');
+  await expect(page.getByText('본문 7', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /목록으로|상세 칸 닫기/ }).click();
+  await expect(page.getByRole('list', { name: '공지 목록' }).getByRole('listitem')).toHaveCount(30);
+});
+
+test('402 from Supabase while signed in without a saved list: collected notices and bodies still open', async ({ page }) => {
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  await mock(page, state); await mockBackup(page);
+  await page.addInitScript(([key, value]) => {
+    localStorage.setItem(key, value);
+    localStorage.setItem('platform:onboarded:restricted-user', '1');
+  }, [KEY, JSON.stringify(session('restricted-user'))]);
+  await page.goto('/');
+  const rows = page.locator('notice-rows-screen a.row');
+  await expect(rows.first()).toBeVisible({ timeout: 25000 });
+  await rows.filter({ hasText: '모아 둔 공지 10' }).first().click();
+  await expect(page.getByText('본문 10', { exact: true })).toBeVisible({ timeout: 15000 });
 });

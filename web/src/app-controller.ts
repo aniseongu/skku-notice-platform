@@ -50,13 +50,14 @@ import type { ExploreItem } from './explore-map';
 import { CLUB_KINDS, clubPlace } from './club-kinds';
 import { orderNotices, type Sort } from './notice-order';
 import { Reactive, defineReactive } from './reactive';
-import { focusFromSearch, focusFromValue, isNoticeId, loadPublicNotice, noticeIdFromSearch, type DeepFocus, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
+import { focusFromSearch, focusFromValue, isNoticeId, loadPublicNotice as readPublicNotice, noticeIdFromSearch, type DeepFocus, noticeLink, withoutNotice, type PublicNotice } from './deeplink';
 import { firstPage, loadPage, pageEnd, pagedTab, PAGE_ROWS, storePage } from './list-page';
 import { hideBars } from './scroll-bars';
 import { cancelScrollRestore, captureScroll, restoreListScroll, restoreUpdateScroll, skipPagehideScroll, type ScrollSnapshot } from './scroll-memory';
 import { clearSettingsCache, loadSettingsCache, saveSettingsCache, type SettingsData, type SettingsPush } from './settings-cache';
 import { retryFeed } from './load-recovery';
 import { clearAdminCache } from './admin/admin-cache-clear';
+import { loadBackupBody, loadBackupFeed, loadBackupNotice } from './public-backup';
 import { loadFeedMemo, saveFeedMemo, clearListCache, loadListCache, patchListSubscriptions, saveListCache } from './list-cache';
 import { clearDetailCache, loadDetailCache, saveDetailField, type DetailFields } from './detail-cache';
 import { clearBodyCache, loadBodyCache, mergeBodySnapshot, saveBodyCache } from './body-cache';
@@ -249,6 +250,13 @@ const qs = <T extends Element>(selector: string) => document.querySelector<T>(se
 const qsel = (selector: string) => document.querySelector(selector);
 
 
+/** 공개 공지 한 건. Supabase가 이용량 제한으로 막혀 있으면 미리 만들어 둔 복사본에서 읽는다. */
+const loadPublicNotice: typeof readPublicNotice = (client, id) => readPublicNotice(client, id).catch(async (error) => {
+  const kept = restriction.blocked() ? await loadBackupNotice(id) : null;
+  if (kept) return kept;
+  throw error;
+});
+
 export class AppController extends Reactive {
   static properties = {
     saveCounts: { state: true },
@@ -273,7 +281,7 @@ export class AppController extends Reactive {
     calendarAuto: { state: true },
     accountBusy: { state: true }, accountError: { state: true },
     sharedDetail: { state: true }, shareWide: { state: true },
-    deepId: { state: true }, preview: { state: true }, deepNotice: { state: true },
+    deepId: { state: true }, backupFeed: { state: true }, preview: { state: true }, deepNotice: { state: true },
     summarizing: { state: true }, summaryError: { state: true }, summaryErrorId: { state: true },
     profile: { state: true }, isAdmin: { state: true }, adminChecked: { state: true }, profileStatus: { state: true }, profileMessage: { state: true }, profileError: { state: true }, settingsSection: { state: true },
     aiWelcomeUserId: { state: true }, onboardingOpen: { state: true }, onboardingDismissed: { state: true }, onboardingBusy: { state: true }, onboardingError: { state: true }, clubOnly: { state: true },
@@ -1076,6 +1084,15 @@ export class AppController extends Reactive {
       } else void this.syncStates();
     } catch (error) {
       if (!current()) return;
+      // 이용량 제한으로 막혔고 이 기기에 저장된 목록도 없으면 공개 공지 복사본이라도 보여 준다(기기 캐시로 저장하지 않는다).
+      if (restriction.blocked() && !this.notices.length) {
+        const kept = await loadBackupFeed();
+        if (!current()) return;
+        if (kept && !this.notices.length) {
+          this.sources = kept.sources; this.generatedAt = kept.generated_at;
+          this.notices = kept.notices.filter((notice) => !isExpired(notice, undefined));
+        }
+      }
       console.error(error);
       reportHandled('refresh', error);
       this.failed = true;
@@ -1094,6 +1111,23 @@ export class AppController extends Reactive {
   }
 
   private feedSeq = 0;
+
+  /** Supabase가 막힌 동안 로그인하지 않은 사람에게 보여 줄 공지 복사본. null이면 평소처럼 로그인 화면이다. */
+  backupFeed: NoticesFile | null = null;
+  async checkServiceStopped(): Promise<void> {
+    if (this.backupFeed || !await serviceStopped(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)) return;
+    const feed = await loadBackupFeed();
+    if (!feed || !this.gated || this.authBusy) return;
+    this.backupFeed = { ...feed, notices: feed.notices.filter((notice) => !isExpired(notice, undefined)) };
+  }
+  /** 복사본 목록에서 한 건을 연다. 뒤로 가기로 목록에 돌아온다. */
+  openBackupNotice(id: string): void {
+    if (this.deepId === id) return;
+    const url = noticeLink(id, location.href);
+    if (this.deepId) history.replaceState(history.state, '', url); else history.pushState({ backupList: true }, '', url);
+    this.deepId = id; this.deepFocus = null;
+    void this.loadPreview();
+  }
 
   /** 비로그인 미리보기: get_public_notice 한 건만 읽는다. */
   async loadPreview() {
@@ -1216,6 +1250,7 @@ export class AppController extends Reactive {
   };
 
   leavePreview = () => {
+    if (this.backupFeed && history.state?.backupList) { history.back(); return; }   // onPopState가 목록으로 돌려놓는다
     this.clearDeepLink();
     ++this.previewRequest;
     this.preview = { status: 'idle' };
@@ -4768,6 +4803,14 @@ export class AppController extends Reactive {
   leaveSettings = this.backSettings;
 
   onPopState = () => {
+    if (this.gated && this.backupFeed) {
+      const id = noticeIdFromSearch(location.search);
+      if (id === this.deepId) return;
+      ++this.previewRequest;
+      this.deepId = id; this.deepFocus = null; this.preview = { status: 'idle' };
+      if (id) void this.loadPreview();
+      return;
+    }
     // 알림 묻기 창·약관 안내 창의 기록 칸: 뒤로 가기는 창만 닫는다.
     if (this.sheetBack) {
       this.sheetBack = false;
@@ -5437,7 +5480,8 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     const reading = reusable && !changedAt && !detail?.prefetched && authClient
       ? loadPublicBody(authClient, notice.source_id, notice.article_no, controller.signal, reusable, publish)
       : fetchBody(notice, controller.signal, publish);
-    withTimeout(reading, 20_000, () => controller.abort()).catch(() => null).then((body) => {
+    withTimeout(reading, 20_000, () => controller.abort()).catch(() => null)
+      .then((body) => body ?? (restriction.blocked() && !controller.signal.aborted ? loadBackupBody(notice.id, controller.signal) : null)).then((body) => {
       if (this.bodyAborts.get(notice.id) !== controller) return;
       this.bodyAborts.delete(notice.id);
       if (bodies !== this.bodies) return;

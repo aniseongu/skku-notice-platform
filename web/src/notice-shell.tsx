@@ -41,6 +41,7 @@ import { InstallBanner, installBannerWanted } from './install-banner';
 import { PushSheet, pushSheetShown } from './push-sheet';
 import { AiKeySheet } from './ai-key-sheet';
 import { LoginScreen, LoginStatus } from './login-screen';
+import { BackupNotices } from './backup-notices';
 import { NoticePreview } from './notice-preview';
 import { Brand, DESKTOP_GRID, DRAWER_GRID, MenuIcon, setDrawer, useDrawerOpen, DesktopDetail, Icon, NoticeSidebar, ReadingHeader, SaveButton, ShareButton, SharedNoticeEmpty, SHARED_COLUMNS, SIDE_ITEM, SIDE_ITEM_IDLE, SideItem, THREE_COLUMNS, TOPBAR } from './notice-layout';
 import type { CanvasMode } from './devices';
@@ -167,7 +168,7 @@ export function NoticeShell({ app }: { app: AppController }) {
   if (app.clubOnly && !app.gated) return <ClubOnlyScreen app={app} />;
   if (app.clubIntentWaiting()) return <LoginStatus />;
   if (onboarding && !onboardingLoaded && !app.gated) return <LoginStatus />;
-  if (app.gated) return app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
+  if (app.gated) return app.backupFeed ? <BackupNotices app={app} feed={app.backupFeed} /> : app.deepId ? <NoticePreview app={app} /> : <LoginScreen app={app} />;
   if ((app.awaitingProfile() || app.cachePending() || firstListWait) && app.view !== 'settings') return <LoginStatus />;
   // 계정마다 처음 설정 화면을 열 때는 필요한 정보와 화면 조각이 준비되기를 기다린다.
   if (app.view === 'settings' && settingsShownFor.current !== app.authUserId) {
