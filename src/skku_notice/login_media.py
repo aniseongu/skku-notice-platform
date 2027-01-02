@@ -288,9 +288,6 @@ def mirror_collected_media(store, sources: list[dict]) -> None:
                    if s.get("auth") == "skku-login" and not school_rest.resting(s["url"])]
         if not targets or _login_paused():
             return
-        if not getattr(store, "storage_available", True):
-            LOGGER.warning("로그인 미디어 단계 건너뜀 (Storage 미지원)")
-            return
         ids = [s["id"] for s in targets if re.fullmatch(r"[a-z0-9-]+", s["id"])]
         if not ids:
             return
@@ -309,3 +306,76 @@ def mirror_collected_media(store, sources: list[dict]) -> None:
             offset += len(rows)
     except Exception:
         LOGGER.warning("로그인 미디어 단계 건너뜀")
+
+
+def refill_missing_media(store, sources: list[dict],
+                         session: skku_login.Session | None = None) -> dict[str, int]:
+    """행은 있는데 파일이 없는 것만 학교에서 다시 받아 같은 경로로 채운다(저장소를 옮겨 빈 때 손으로 실행).
+
+    행은 바꾸지 않는다. 경로가 내용 해시라, 학교 파일이 바뀌었으면 올리지 않고 changed로 센다.
+    """
+    hosts = {urlsplit(s["url"]).hostname for s in sources if s.get("auth") == "skku-login"}
+    mirror = Mirror(store, hosts, session or skku_login.shared_session())
+    rows: list[dict] = []
+    while True:
+        page = store._request("GET", "platform_notice_media", params={
+            "bucket": f"eq.{BUCKET}", "select": "source_url,storage_path,kind,mime",
+            "order": "notice_id,source_url", "limit": "1000", "offset": str(len(rows)),
+        }).json()
+        rows += page
+        if len(page) < 1000:
+            break
+    have = mirror.inventory()
+    missing: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["storage_path"] not in have:
+            missing.setdefault(row["storage_path"], []).append(row)
+    result = {"missing": len(missing), "filled": 0, "changed": 0, "failed": 0}
+    for path, candidates in missing.items():
+        outcome = "failed"
+        for row in candidates:   # 같은 파일을 가리키는 행이 여럿이면 하나가 될 때까지만 받는다.
+            url = row["source_url"]
+            if _login_paused() or school_rest.resting(url) or not _allowed(url, hosts):
+                continue
+            try:
+                media = (mirror.session.get_bytes(url) if row["kind"] == "image"
+                         else mirror.session.get_file_bytes(url, path.rpartition(".")[2]))
+                if media is None:
+                    continue
+                if f"{hashlib.sha256(media.data).hexdigest()[:32]}.{path.rpartition('.')[2]}" != path:
+                    outcome = "changed"
+                    continue
+                mirror.storage(f"object/{BUCKET}/{path}", content=media.data,
+                               headers={"Content-Type": row["mime"], "x-upsert": "false"})
+                outcome = "filled"
+                break
+            except Exception:
+                LOGGER.warning("로그인 미디어 채우기 항목 실패")   # 주소·예외 문구는 남기지 않는다.
+        result[outcome] += 1
+    return result
+
+
+def main() -> int:
+    import argparse
+    import os
+    from pathlib import Path
+
+    import yaml
+
+    from skku_notice.scheduled_collection import NoticeStore
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--refill", action="store_true", required=True)
+    parser.parse_args()
+    sources = yaml.safe_load(Path("config/sources.yaml").read_text(encoding="utf-8"))["sources"]
+    store = NoticeStore(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+    try:
+        result = refill_missing_media(store, sources)
+    finally:
+        store.close()
+    print("로그인 미디어 채우기 " + " ".join(f"{k}={v}" for k, v in result.items()), flush=True)
+    return 0 if result["filled"] == result["missing"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -24,3 +24,10 @@ for (const [name, html] of [
     for (const script of scripts) assert.ok(scriptSrc.includes(sha(script)), `missing CSP hash ${sha(script)} for: ${script.slice(0, 60)}`);
   });
 }
+
+// 창구(OCI)를 쓰는 동안 사진 올리기(connect)와 서명 주소 그림(img)이 막히지 않아야 한다.
+test('the CSP allows uploads to and images from the self-hosted gateway', () => {
+  const directive = (name) => csp.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${name} `)).split(' ');
+  assert.ok(directive('connect-src').includes('https://skku-notice-db.asw3521.workers.dev'));
+  assert.ok(directive('img-src').includes('https:'));
+});

@@ -304,18 +304,49 @@ def test_public_boards_do_not_contact_storage():
     lm.mirror_collected_media(object(), [{"id": "other", "url": "https://www.skku.edu"}])
 
 
-def test_local_collection_skips_media_before_rest_or_login(monkeypatch, caplog):
+def test_local_store_reaches_storage_on_the_server_gateway():
     store = NoticeStore("http://127.0.0.1:8000", "sb_secret_fake")
     calls = []
     store.client._transport = httpx.MockTransport(
-        lambda request: calls.append(request) or httpx.Response(404))
-    monkeypatch.setattr(skku_login, "shared_session", lambda: pytest.fail("unexpected login"))
+        lambda request: calls.append(request) or httpx.Response(200, json=[]))
     try:
-        lm.mirror_collected_media(store, SOURCES)
-        assert not calls
-        assert "Storage 미지원" in caplog.text
+        assert lm.Mirror(store, {HOST}, skku_login.Session()).inventory() == {}
+        assert str(calls[0].url) == "http://127.0.0.1:8000/storage/v1/object/list/login-board-media"
     finally:
         store.close()
+
+
+def test_refill_uploads_only_missing_files_under_the_same_path():
+    backend = Backend()
+    name = hashlib.sha256(PDF).hexdigest()[:32] + ".pdf"
+
+    def row(path, url=URL, notice_id="sce-notice/1"):
+        return {"notice_id": notice_id, "source_url": url, "storage_path": path, "kind": "file",
+                "mime": "application/pdf"}
+    backend.rows = [row(name), row(name, f"{URL}?again", "sce-notice/2"),
+                    row("a" * 32 + ".pdf", f"{URL}?changed"), row("b" * 32 + ".pdf", "https://evil.example/x"),
+                    row("c" * 32 + ".pdf", f"{URL}?kept")]
+    backend.objects = {"c" * 32 + ".pdf": 5}
+    fetched = []
+
+    def school(request):
+        fetched.append(str(request.url))
+        return httpx.Response(200, content=PDF, headers={"content-type": "application/pdf"})
+    original = backend.handle
+
+    def handle(request):
+        if request.url.path == "/rest/v1/platform_notice_media":
+            assert request.method == "GET" and request.url.params["bucket"] == "eq.login-board-media"
+            return httpx.Response(200, json=backend.rows)
+        return original(request)
+    backend.handle = handle
+    before = list(backend.rows)
+    session = skku_login.Session(transport=httpx.MockTransport(school))
+    result = lm.refill_missing_media(backend.store(), SOURCES, session)
+    assert result == {"missing": 3, "filled": 1, "changed": 1, "failed": 1}
+    assert backend.objects[name] == len(PDF) and backend.rows == before
+    assert fetched == [URL, f"{URL}?changed"]   # 같은 파일은 한 번만, 남의 주소는 요청하지 않는다.
+    assert lm.refill_missing_media(backend.store(), SOURCES, session)["filled"] == 0
 
 
 def test_login_pause_skips_even_inventory(monkeypatch):

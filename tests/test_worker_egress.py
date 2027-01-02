@@ -34,7 +34,7 @@ def test_worker_store_origins(cls, origin):
         assert str(requests[0].url).startswith(f"{origin}/rest/v1/platform_sources?")
         assert requests[0].headers["apikey"] == KEY
         assert "authorization" not in requests[0].headers
-        assert store.storage_available == (origin == URL)
+        assert store.client.trust_env == (origin == URL)
     finally:
         store.close()
 

@@ -340,7 +340,7 @@ test('OCI 서버에 연결하면 예정 안내를 본 계정에도 옮긴 사실
   await expect(sheet(page)).toHaveAccessibleName('1월 2일부터 개인정보 처리방침이 바뀌었습니다');
   await expect(sheet(page).getByRole('listitem')).toHaveText([
     '계정과 저장한 정보를 성공의 OCI 서버로 옮겨 다시 쓸 수 있습니다',
-    '로그인 전용 게시판의 그림·첨부와 동아리 사진은 Supabase 이용량 제한이 풀릴 때까지 보거나 올릴 수 없습니다',
+    '로그인 전용 게시판의 그림·첨부는 학교에서 다시 받아 OCI 서버에 두고, 이용 중 올린 사진도 OCI 서버에 보관했다가 되돌립니다',
     '제한이 풀리면 Supabase로 되돌립니다. OCI 서버 보관을 원하지 않으면 처리방침 8번의 메일로 요청해 주시기 바랍니다',
   ]);
   await expect(sheet(page).getByRole('link')).toHaveText(['개인정보 처리방침']);

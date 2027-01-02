@@ -243,12 +243,11 @@ class NoticeStore:
         origin = supabase_origin(url)
         if not key.startswith("sb_secret_"):
             raise ValueError("invalid Supabase worker configuration")
-        self.storage_available = origin != LOCAL_POSTGREST_URL
         self.client = httpx.Client(
             base_url=f"{origin}/rest/v1/",
             timeout=30,
             headers={"apikey": key},
-            trust_env=self.storage_available,
+            trust_env=origin != LOCAL_POSTGREST_URL,   # 서버 안 주소는 프록시를 거치지 않는다
         )
         self.ops_ai_limits: dict[tuple[str, str], dict[str, int]] = {}
 
