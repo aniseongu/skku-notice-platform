@@ -286,7 +286,7 @@ export class AppController extends Reactive {
     calendarAuto: { state: true },
     accountBusy: { state: true }, accountError: { state: true },
     sharedDetail: { state: true }, shareWide: { state: true },
-    deepId: { state: true }, backupFeed: { state: true }, preview: { state: true }, deepNotice: { state: true },
+    deepId: { state: true }, backupFeed: { state: true }, backupStopped: { state: true }, preview: { state: true }, deepNotice: { state: true },
     summarizing: { state: true }, summaryError: { state: true }, summaryErrorId: { state: true },
     profile: { state: true }, isAdmin: { state: true }, adminChecked: { state: true }, profileStatus: { state: true }, profileMessage: { state: true }, profileError: { state: true }, settingsSection: { state: true },
     aiWelcomeUserId: { state: true }, onboardingOpen: { state: true }, onboardingDismissed: { state: true }, onboardingBusy: { state: true }, onboardingError: { state: true }, clubOnly: { state: true },
@@ -784,7 +784,7 @@ export class AppController extends Reactive {
         if (session || event !== 'TOKEN_REFRESHED') this.sessionPending = !!pending;
         const loggedIn = !!userId && userId !== this.authUserId && this.authReady;
         if (!this.authReady || userId !== this.authUserId) {
-          this.backupFeed = null;   // 로그인하거나 로그아웃하면 중단 여부를 다시 묻는다
+          this.backupFeed = null; this.backupStopped = false;   // 로그인하거나 로그아웃하면 중단 여부를 다시 묻는다
           const previousUserId = this.authUserId;
           restriction.invalidate();   // 기다리던 요청이 이전 계정의 인증 머리글로 나가지 않게 한다
           if (previousUserId) {
@@ -1120,8 +1120,11 @@ export class AppController extends Reactive {
 
   /** Supabase가 막힌 동안 로그인하지 않은 사람에게 보여 줄 공지 복사본. null이면 평소처럼 로그인 화면이다. */
   backupFeed: NoticesFile | null = null;
+  /** 막힌 것이 확인됐는지. 복사본 목록을 못 받아도 안 되는 로그인을 권하지 않는다. */
+  backupStopped = false;
   async checkServiceStopped(): Promise<void> {
     if (this.backupFeed || !await serviceStopped(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)) return;
+    if (this.gated) this.backupStopped = true;
     const feed = await loadBackupFeed();
     if (!feed || !this.gated || this.authBusy) return;
     this.backupFeed = { ...feed, notices: openBackupNotices(feed) };

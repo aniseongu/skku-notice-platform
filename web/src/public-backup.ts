@@ -2,6 +2,7 @@
 // 평소에는 읽지 않는다. 사용자 데이터는 없다.
 import type { NoticeBody, NoticesFile } from './data';
 import { isNoticeId, publicRowToNotice, type PublicNotice } from './deeplink.ts';
+import { isExpired, PAUSED_SOURCES } from './notice-scope.ts';
 
 export const BACKUP_ORIGIN = 'https://skku-notice-backup.pages.dev';
 
@@ -21,7 +22,8 @@ export async function loadBackupFeed(request: typeof fetch = fetch): Promise<Not
 export async function loadBackupNotice(id: string, request: typeof fetch = fetch, signal?: AbortSignal): Promise<PublicNotice | null> {
   if (!isNoticeId(id)) return null;
   const row = await read<Parameters<typeof publicRowToNotice>[0] & { fetched_at?: string | null; expires_at?: string | null }>(`n/${id}.json`, request, signal);
-  if (row?.id !== id || (row.expires_at && Date.parse(row.expires_at) < Date.now())) return null;
+  // 목록에서 빼는 글은 주소를 직접 열어도 보이지 않는다(복사본을 만든 뒤 마감된 현장실습 포함).
+  if (row?.id !== id || PAUSED_SOURCES.has(row.source_id) || isExpired({ deadline: row.deadline, expires_at: row.expires_at }, { coop: row.coop })) return null;
   const found = publicRowToNotice(row);
   return { ...found, body: { ...found.body, fetched_at: row.fetched_at ?? found.body.fetched_at } };
 }

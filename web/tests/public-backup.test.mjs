@@ -25,4 +25,8 @@ test('backup notice checks the id, keeps its collection time and hides private b
   assert.equal(await loadBackupNotice('cse-notice/2', reply(row)), null);
   assert.equal(await loadBackupNotice('cse-notice/1', reply({ ...row, expires_at: '2020-01-01T00:00:00Z' })), null, 'expired since the copy was made');
   assert.equal((await loadBackupNotice('cse-notice/1', reply({ ...row, body_private: true }))).body.body, null);
+  const closed = { ...row, deadline: '2020-01-01T00:00:00Z' };
+  assert.equal(await loadBackupNotice('cse-notice/1', reply({ ...closed, coop: true })), null, 'a closed placement is hidden like in the list');
+  assert.ok(await loadBackupNotice('cse-notice/1', reply(closed)), 'an ordinary notice stays after its deadline');
+  assert.equal(await loadBackupNotice('jasoseol-intern/1', reply({ ...row, id: 'jasoseol-intern/1', source_id: 'jasoseol-intern' })), null, 'a paused board is hidden');
 });
