@@ -127,28 +127,76 @@ test('graduation statuses use the compact rpc (no facts/department json)', async
   assert.deepEqual(calls[0], ['my_graduation_statuses', { p_since: null }]);
 });
 
-test('feed memo: unchanged notice signature skips the notice query for 15 minutes; any signature change re-reads', async () => {
-  let noticeReads = 0, sigCalls = 0, sig = { total: 1, latest: '2026-12-17T01:00:00Z' };
+// 공지 표를 흉내 낸다: 전체 조회(range)와 변경분 조회(gte updated_at)를 따로 센다.
+function feedClient(db) {
+  const calls = { full: 0, delta: [], rows: 0 };
   const sources = [{ id: 's', name: 'S', url: 'u', last_success_at: '2026-12-17T01:00:00Z', external: false }];
-  const client = { rpc: async () => { sigCalls += 1; return { data: [sig], error: null }; },
-    from: (t) => { const c = { select: () => c, order: () => (t === 'platform_sources' ? Promise.resolve({ data: sources, error: null }) : c), range: async () => { noticeReads += 1; return { data: [{ id: 'n' }], error: null }; } }; return c; } };
-  const memo = { value: null }, t0 = 1_000_000;
+  const ordered = () => [...db.rows].sort((a, b) => (b.posted_on < a.posted_on ? -1 : b.posted_on > a.posted_on ? 1 : b.first_seen < a.first_seen ? -1 : b.first_seen > a.first_seen ? 1 : b.id < a.id ? -1 : 1));
+  const give = (rows) => { calls.rows += rows.length; return { data: rows.map(({ updated_at: _u, ...row }) => row), error: null }; };
+  const client = {
+    rpc: async () => db.noSignature ? { data: null, error: { message: 'missing' } }
+      : { data: [{ total: db.rows.length, latest: db.rows.map((r) => r.updated_at).sort().at(-1) ?? null }], error: null },
+    from: (t) => {
+      let since = null;
+      const c = { select: () => c, gte: (k, v) => { assert.equal(k, 'updated_at'); since = v; return c; },
+        order: () => (t === 'platform_sources' ? Promise.resolve({ data: sources, error: null }) : c),
+        limit: async (n) => { calls.delta.push(since); if (db.deltaError) return { data: null, error: { message: 'x' } };
+          return give(ordered().filter((r) => Date.parse(r.updated_at) >= Date.parse(since)).slice(0, n)); },
+        range: async (from, to) => { if (from === 0) calls.full += 1; return give(ordered().slice(from, to + 1)); } };
+      return c;
+    },
+  };
+  return { client, calls };
+}
+const feedRow = (id, minute, extra = {}) => ({ id, title: id, posted_on: '2026-12-17', first_seen: '2026-12-17T00:00:00+00:00', updated_at: new Date(Date.UTC(2026, 11, 17, 1, minute)).toISOString(), ...extra });
+const ids = (feed) => feed.notices.map((n) => n.id);
+
+test('feed memo: unchanged signature reads no notices; a change reads only changed rows and keeps the full-read order', async () => {
+  const db = { rows: [feedRow('a/1', 0), feedRow('a/2', 1), feedRow('a/3', 2, { posted_on: '2026-12-16' })] };
+  const { client, calls } = feedClient(db), memo = { value: null }, t0 = 1_000_000;
   await loadPublicFeed(client, memo, t0);
-  const again = await loadPublicFeed(client, memo, t0 + 5 * 60_000);
-  assert.equal(noticeReads, 1); assert.equal(again.notices.length, 1);
-  // 수집이 모든 출처에 같은 시각을 찍어도(출처 서명으로는 못 잡는 변경) 공지 표의 변경은 서명에 나타난다
-  sig = { total: 1, latest: '2026-12-17T01:07:00Z' };
-  await loadPublicFeed(client, memo, t0 + 6 * 60_000);
-  assert.equal(noticeReads, 2, 'a notice-table change re-reads');
-  sig = { total: 0, latest: '2026-12-17T01:07:00Z' };
-  await loadPublicFeed(client, memo, t0 + 7 * 60_000);
-  assert.equal(noticeReads, 3, 'a deletion (count change) re-reads');
-  await loadPublicFeed(client, memo, t0 + 7 * 60_000 + 16 * 60_000);
-  assert.equal(noticeReads, 4, 'memo expires after 15 minutes');
-  const failing = { ...client, rpc: async () => ({ data: null, error: { message: 'missing' } }) };
-  const m2 = { value: null };
-  await loadPublicFeed(failing, m2, t0); await loadPublicFeed(failing, m2, t0 + 1000);
-  assert.equal(noticeReads, 6, 'no signature (function missing) means no reuse');
+  await loadPublicFeed(client, memo, t0 + 5 * 60_000);
+  assert.deepEqual([calls.full, calls.delta.length, calls.rows], [1, 0, 3]);
+  assert.equal(memo.downloaded, false);
+  // 하나는 고쳐지고 하나는 새로 들어온다(40분 뒤라 겹침 10분 밖의 옛 행은 다시 받지 않는다)
+  db.rows[2] = feedRow('a/3', 42, { title: '고친 제목', posted_on: '2026-12-16' });
+  db.rows.push(feedRow('a/4', 43));
+  const next = await loadPublicFeed(client, memo, t0 + 40 * 60_000);
+  assert.deepEqual([calls.full, calls.delta.length, calls.rows], [1, 1, 7], 'overlap re-reads the tail, never the whole list');
+  assert.deepEqual(ids(next), ids(await loadPublicFeed(client, undefined, t0)), 'same order as a full read');
+  assert.equal(next.notices.find((n) => n.id === 'a/3').title, '고친 제목');
+  assert.equal(memo.downloaded, true, 'the merged list is stored on the device');
+  assert.equal(memo.value.at, t0, 'a merge does not postpone the daily full read');
+});
+
+test('feed memo: a deletion, a failed delta, a missing signature and a day-old memo all fall back to the full read', async () => {
+  const db = { rows: [feedRow('a/1', 0), feedRow('a/2', 1), feedRow('a/3', 30)] };
+  const { client, calls } = feedClient(db), memo = { value: null }, t0 = 1_000_000;
+  await loadPublicFeed(client, memo, t0);
+  db.rows.splice(1, 1);
+  assert.deepEqual(ids(await loadPublicFeed(client, memo, t0 + 1000)), ['a/3', 'a/1'], 'the deleted notice is gone');
+  assert.equal(calls.full, 2);
+  // 지워진 수만큼 새로 들어와 개수가 같아도 지워진 글이 남지 않는다
+  db.rows[0] = feedRow('a/9', 50);
+  assert.deepEqual(ids(await loadPublicFeed(client, memo, t0 + 2000)), ['a/9', 'a/3']);
+  assert.equal(calls.full, 3);
+  db.rows.push(feedRow('a/10', 55)); db.deltaError = true;
+  assert.equal(ids(await loadPublicFeed(client, memo, t0 + 3000)).length, 3);
+  assert.equal(calls.full, 4);
+  await loadPublicFeed(client, memo, t0 + 3000 + 25 * 3600_000);
+  assert.equal(calls.full, 5, 'once a day everything is read again');
+  db.noSignature = true;
+  await loadPublicFeed(client, memo, t0); await loadPublicFeed(client, memo, t0);
+  assert.equal(calls.full, 7, 'no signature means no reuse');
+});
+
+test('feed memo: more changes than one page reads the full list', async () => {
+  const db = { rows: Array.from({ length: 1500 }, (_, i) => feedRow(`a/${i}`, 0)) };
+  const { client, calls } = feedClient(db), memo = { value: null };
+  await loadPublicFeed(client, memo, 1000);
+  db.rows = db.rows.map((r, i) => i < 1200 ? feedRow(r.id, 30) : r);
+  const feed = await loadPublicFeed(client, memo, 2000);
+  assert.equal(calls.full, 2); assert.equal(feed.notices.length, 1500);
 });
 
 test('judgments: full fetch pages by notice_id only; delta pages by updated_at; a tombstone removes the cached row', async () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
-import { createRestriction, isRestrictedError, PROBE_WINDOW_MS, RESTRICT_FIRST_MS, RESTRICT_MAX_MS } from '../src/service-restriction.ts';
+import { createRestriction, serviceStopped, isRestrictedError, PROBE_WINDOW_MS, RESTRICT_FIRST_MS, RESTRICT_MAX_MS } from '../src/service-restriction.ts';
 import { loadReadQueue, pushRead, settleReadUpload, storeReadQueue } from '../src/notice-state-sync.ts';
 import { setLocalOwner } from '../src/local-scope.ts';
 
@@ -230,6 +230,7 @@ test('6: a 402 on the resume auth request re-latches and the queued REST read is
   assert.equal(res.status, 402);
   assert.deepEqual(sent, ['https://x/auth/v1/token?grant_type=refresh_token']);
   assert.equal(r.active(), true);
+  assert.ok(r.remainingMs() > RESTRICT_FIRST_MS, 'a real 402 during the refresh keeps the longer pause, not the 30-second retry');
 });
 
 test('7: logout/account switch while waiting on the resume hook drops the already-built request (never sent)', async () => {
@@ -405,4 +406,19 @@ test('B1: backfill poll — a restricted failure is retried by refetch; an ordin
   poll.refetch(); poll.refetch(); await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(loads, 1, 'zero count: no extra request');
   poll.stop(); accountQueries.clear();
+});
+
+test('login: a stopped service (402) is reported before leaving the site; anything else lets the login go on', async () => {
+  const seen = [];
+  const answer = (status) => async (url, init) => { seen.push([url, init.headers.apikey]); return new Response('{}', { status }); };
+  assert.equal(await serviceStopped('https://x/', 'k', answer(402)), true);
+  assert.equal(await serviceStopped('https://x', 'k', answer(200)), false);
+  assert.equal(await serviceStopped('https://x', 'k', answer(503)), false);
+  assert.equal(await serviceStopped('https://x', 'k', async () => { throw new TypeError('offline'); }), false);
+  assert.equal(await serviceStopped(undefined, 'k', answer(402)), false);
+  const slow = (_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('timeout'))));
+  const keep = setTimeout(() => {}, 1000);
+  assert.equal(await serviceStopped('https://x', 'k', slow, 20), false);
+  clearTimeout(keep);
+  assert.deepEqual(seen[0], ['https://x/auth/v1/health', 'k']);
 });

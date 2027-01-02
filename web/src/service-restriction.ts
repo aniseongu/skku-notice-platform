@@ -126,14 +126,17 @@ export function createRestriction(now: () => number = Date.now, trialMaxMs: numb
         const origin = read ? null : originOf(input);
         if (!read && !origin) return localRestricted();
         const mine = trial = ++trialSeq; trialAt = now();
-        const gen = generation;
+        const gen = generation, beforeResume = latchGen;
         const ready = await startResume();
         if (trial !== mine || gen !== generation) return localRestricted();   // 기다리는 사이 계정이 바뀌었다
         if (!ready) {
-          trial = null; until = now() + RESUME_RETRY_MS; probeUntil = 0;   // 토큰 갱신이 막혔다: 익명으로 나가지 않는다
+          trial = null;
+          if (latchGen !== beforeResume) return localRestricted();   // 토큰 갱신이 실제 402를 받았다: 그때 정한 긴 쉬는 시간을 지킨다
+          until = now() + RESUME_RETRY_MS; probeUntil = 0;   // 토큰 갱신이 막혔다: 익명으로 나가지 않는다
           return localRestricted();
         }
         const startedGen = latchGen;
+        trialAt = now();   // 토큰 갱신에 쓴 시간은 시험 요청의 제한 시간에서 뺀다(취소 타이머와 같은 기준)
         const ctrl = trialAbort = new AbortController();
         const timer = setTimeout(() => { if (trial === mine) { trial = null; ctrl.abort(); } }, trialMaxMs);
         (timer as { unref?: () => void }).unref?.();
@@ -177,6 +180,17 @@ export function createRestriction(now: () => number = Date.now, trialMaxMs: numb
 /** 이 페이지 세션 전체가 같이 쓰는 하나. */
 export const restriction = createRestriction();
 export const isRestricted = (): boolean => restriction.active();
+
+/** 로그인하러 이 사이트를 떠나기 전에 서비스가 멈춰 있는지 묻는다. 멈춘 동안 그대로 이동하면 Supabase의 영문 오류 글자만 보인다.
+ * 답이 늦거나 실패하면 false라 평소처럼 이동한다. */
+export async function serviceStopped(url: string | undefined, key: string | undefined, request: FetchLike = (input, init) => fetch(input, init), timeoutMs = 3000): Promise<boolean> {
+  if (!url || !key) return false;
+  try {
+    const response = await request(`${url.replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: key }, signal: AbortSignal.timeout(timeoutMs) });
+    return response.status === 402;
+  } catch { return false; }
+}
+export const SERVICE_STOPPED_TEXT = '이용량이 한도를 넘어 서비스가 잠시 중단됐습니다. 며칠 뒤 다시 시도해 주세요';
 
 /** supabase-js 오류나 Response에서 402인지 본다. */
 export function isRestrictedError(error: unknown): boolean {

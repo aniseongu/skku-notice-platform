@@ -129,3 +129,20 @@ test('402 + expired access token on reopen: cached list shows (not the login scr
   expect(await page.evaluate((k) => Object.keys(JSON.parse(localStorage.getItem(k) ?? '{}')), queueKey)).toEqual([]);   // 올라간 뒤 대기열에서 빠졌다
   await expect(page.getByRole('button', { name: /Google/ })).toHaveCount(0);
 });
+
+test('402 from Supabase: pressing login explains the stop on our page instead of leaving for an error page', async ({ page }) => {
+  const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
+  await mock(page, state);
+  let left = false;
+  page.on('request', (request) => { if (request.url().includes('/auth/v1/authorize')) left = true; });
+  await page.goto('/?api=sample/api/v1');
+  const login = page.getByRole('button', { name: 'Google로 계속하기' }).first();
+  await login.click();
+  await expect(page.getByRole('alert').filter({ hasText: '서비스가 잠시 중단됐습니다' })).toBeVisible();
+  await expect(login).toBeEnabled();
+  expect(left).toBe(false);
+  // 풀린 뒤 다시 누르면 평소처럼 로그인으로 이동한다.
+  state.restricted = false;
+  await login.click();
+  await expect.poll(() => left).toBe(true);
+});

@@ -1,17 +1,38 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Notice, NoticeBody, NoticesFile } from './data';
 import { PAUSED_SOURCES } from './notice-scope.ts';
-import { readAllRows } from './paged-rows.ts';
+import { PAGE_ROWS, readAllRows } from './paged-rows.ts';
 
 // 로그인한 사용자만 읽는다(공지 표는 authenticated 전용). 개인 설정과 개인 응답은 오프라인 캐시에 넣지 않는다.
 const NOTICE_COLUMNS = 'id,source_id,article_no,title,category,url,posted_on,pinned,deadline,first_seen,changed_at,change_kind,previous_title,dup_key,dup_text_key';
 
-/** 5분마다·탭 복귀 때 공지 1000여 행을 통째로 다시 받지 않게 하는 기억. 서버의 notice_feed_signature(공지 개수와 가장 늦은 변경 시각)가
- * 그대로이고 15분이 안 지났으면 직전 공지 목록을 쓴다. 출처 목록(작고 기준 시각이 들어 있다)은 항상 새로 읽는다. 기기에 저장할 때는 로그인 계정별로 구분한다. */
+/** 공지 수천 행을 통째로 다시 받지 않게 하는 기억(2027-01-02 전송량 초과로 서비스가 멈춘 뒤 강화).
+ * 서버의 notice_feed_signature(공지 개수와 가장 늦은 변경 시각)가 그대로면 직전 목록을 쓰고, 달라졌으면 그 뒤 바뀐 행만 받아 합친다.
+ * 합친 개수가 서버의 개수와 다르면(지워진 공지가 있으면) 전체를 다시 받는다. at은 마지막으로 전체를 받은 시각이고, 하루가 지나면 안전망으로 전체를 받는다.
+ * 출처 목록(작고 기준 시각이 들어 있다)은 항상 새로 읽는다. 기기에 저장할 때는 로그인 계정별로 구분한다. */
 export interface FeedMemo { signature: string; at: number; notices: NoticesFile['notices'] }
 export interface FeedRead { value: FeedMemo | null; restore?: Promise<FeedMemo | null>; downloaded?: boolean }
-export const FEED_MEMO_MS = 15 * 60_000;
+export const FEED_MEMO_MS = 24 * 60 * 60_000;
+/** 늦게 커밋된 변경도 잡도록 마지막 변경 시각보다 이만큼 앞에서부터 다시 읽는다. */
+export const FEED_OVERLAP_MS = 10 * 60_000;
 const feedMemoFresh = (memo: FeedMemo, now: number) => now >= memo.at && now - memo.at < FEED_MEMO_MS;
+
+type FeedNotice = NoticesFile['notices'][number];
+// DB의 정렬(en-US ICU)과 같은 순서로 글 번호를 비교한다.
+const byId = new Intl.Collator('en-US').compare;
+const desc = (a: string | null | undefined, b: string | null | undefined) => {
+  const x = a ?? '', y = b ?? '';
+  return x === y ? 0 : x < y ? 1 : -1;
+};
+/** 전체 조회와 같은 순서(게시일, 처음 본 시각, 번호 내림차순). */
+const feedOrder = (a: FeedNotice, b: FeedNotice) => desc(a.posted_on, b.posted_on) || desc(a.first_seen, b.first_seen) || byId(b.id, a.id);
+
+/** 바뀐 행을 직전 목록에 합친다. 개수가 서버와 다르면(삭제가 있으면) null. */
+export function mergeFeed(known: readonly FeedNotice[], changed: readonly FeedNotice[], expectedRows: number): FeedNotice[] | null {
+  const rows = new Map(known.map((n) => [n.id, n]));
+  for (const notice of changed) rows.set(notice.id, notice);
+  return rows.size === expectedRows ? [...rows.values()].sort(feedOrder) : null;
+}
 
 /** 서명을 못 읽으면(함수가 아직 없는 DB 등) null이라 기억을 쓰지 않고 전체를 읽는다. */
 export async function readFeedSignature(client: SupabaseClient): Promise<string | null> {
@@ -40,16 +61,28 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
     const withExpiry = await read(`${NOTICE_COLUMNS},expires_at`);
     return withExpiry.error ? read(NOTICE_COLUMNS) : withExpiry;
   };
+  // 직전에 받은 가장 늦은 변경 시각 뒤로 바뀐 행만 읽는다. 읽지 못하거나 한 쪽을 가득 채울 만큼 많으면 null(전체를 받는다).
+  const readChanged = async (known: FeedMemo, expectedRows: number): Promise<FeedNotice[] | null> => {
+    const latest = Date.parse(known.signature.slice(known.signature.indexOf('|') + 1));
+    if (!Number.isFinite(latest)) return null;
+    const { data, error } = await client.from('platform_notices').select(`${NOTICE_COLUMNS},expires_at`)
+      .gte('updated_at', new Date(latest - FEED_OVERLAP_MS).toISOString()).order('id').limit(PAGE_ROWS);
+    if (error || !data || data.length >= PAGE_ROWS) return null;
+    return mergeFeed(known.notices, data as unknown as FeedNotice[], expectedRows);
+  };
   // 출처와 기기 캐시는 서명과 병렬로 읽는다. 공지 조회는 서명을 얻은 뒤 시작해 그사이 생긴 변경을 다음 번에 감지한다.
   const checkedNotices = async () => {
     const [signature, restored] = await Promise.all([memo ? readFeedSignature(client).catch(() => null) : null, memo?.restore]);
     const known = memo?.value ?? restored;
-    const reuse = known && signature && signature === known.signature && feedMemoFresh(known, now) ? known : null;
     const expectedRows = Number(signature?.split('|')[0]);
+    const fresh = known && signature && feedMemoFresh(known, now) ? known : null;
+    const reuse = fresh && signature === fresh.signature ? fresh : null;
+    const merged = fresh && !reuse ? await readChanged(fresh, expectedRows) : null;
+    if (merged) return { signature, reuse, at: fresh!.at, expectedRows, noticeResult: { data: merged, error: null } };
     const noticeResult = reuse ? { data: reuse.notices, error: null } : await readNotices(expectedRows);
-    return { signature, reuse, expectedRows, noticeResult };
+    return { signature, reuse, at: now, expectedRows, noticeResult };
   };
-  const [sourceResult, { signature, reuse, expectedRows, noticeResult }] = await Promise.all([readSources(), checkedNotices()]);
+  const [sourceResult, { signature, reuse, at, expectedRows, noticeResult }] = await Promise.all([readSources(), checkedNotices()]);
   if (sourceResult.error || noticeResult.error || !sourceResult.data?.length || !noticeResult.data?.length) return null;
   const sourceRows = sourceResult.data as unknown as { id: string; name: string; url: string; last_success_at: string | null; external?: boolean; coop?: boolean; club?: boolean; shared_board?: boolean }[];
   // 일시 중지한 게시판은 더 수집하지 않으니 기준 시각에서 뺀다.
@@ -61,7 +94,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
   const notices = [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()];
   if (memo) {
     memo.downloaded = !reuse;
-    memo.value = reuse ?? (signature && expectedRows === notices.length ? { signature, at: now, notices } : null);
+    memo.value = reuse ?? (signature && expectedRows === notices.length ? { signature, at, notices } : null);
   }
   return { version: 1, generated_at: generatedAt,
     sources: sourceRows.map(({ id, name, url, external, coop, club, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(club === true ? { club: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),

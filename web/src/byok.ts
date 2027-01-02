@@ -1,4 +1,5 @@
 import { formal } from './formal.ts';
+import { loadMyJudgments } from './my-notices.ts';
 import { FunctionsHttpError, type SupabaseClient } from '@supabase/supabase-js';
 
 export interface ByokStatus {
@@ -94,8 +95,9 @@ export async function loadMyDeadlines(client: SupabaseClient, userId: string): P
       if (!data || data.length < 500) return result;
     }
   };
-  const [summaries, judgments] = await Promise.all([read('user_notice_summaries'), read('user_notice_judgments')]);
-  for (const [id, deadline] of judgments) if (!summaries.has(id)) summaries.set(id, deadline);
+  // 판정의 날짜는 이미 변경분만 받는 판정 목록에서 꺼낸다(같은 행을 두 번 내려받지 않는다).
+  const [summaries, judgments] = await Promise.all([read('user_notice_summaries'), loadMyJudgments(client, userId)]);
+  for (const [id, { deadline, deadlineKind }] of judgments) if (clean(deadline) && !summaries.has(id)) summaries.set(id, { deadline, deadlineKind });
   return summaries;
 }
 

@@ -2,7 +2,7 @@ import { preloadSavedReorder } from './lazy-screens';
 import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
-import { isRestricted, isRetryableAuthError, restriction, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
+import { isRestricted, isRetryableAuthError, restriction, serviceStopped, SERVICE_STOPPED_TEXT, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
@@ -1013,8 +1013,9 @@ export class AppController extends Reactive {
     const userId = this.authUserId, epoch = this.subscriptionsEpoch;
     const seq = ++this.feedSeq;
     const current = () => seq === this.feedSeq && epoch === this.subscriptionsEpoch && userId === this.authUserId;
-    const memo: FeedRead = { value: manual ? null : this.feedMemo };
-    if (userId && !manual && !memo.value) memo.restore = withTimeout(loadFeedMemo(userId), 200).catch(() => null);
+    // 직접 새로고침도 서버의 서명과 대조한 뒤 바뀐 행만 받는다(누를 때마다 목록 전체를 내려받지 않는다).
+    const memo: FeedRead = { value: this.feedMemo };
+    if (userId && !memo.value) memo.restore = withTimeout(loadFeedMemo(userId), 200).catch(() => null);
     this.loading = true;
     try {
       const controller = new AbortController();
@@ -1255,6 +1256,10 @@ export class AppController extends Reactive {
   async signIn(forClubPost = false) {
     if (!authClient || this.authBusy) return;
     this.authBusy = true; this.authError = '';
+    if (await serviceStopped(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)) {
+      this.authError = SERVICE_STOPPED_TEXT; this.authBusy = false;
+      return;
+    }
     if (forClubPost) writeClubIntent(); else clearClubIntent();
     try {
       // 매번 Google 계정 고르기를 띄운다. 이미 로그인된 계정으로 바로 넘어가지 않게(다른 계정으로 새로 가입할 수 있게).

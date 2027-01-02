@@ -80,14 +80,16 @@ test('deadline list is owner scoped, paginated, and favors an explicitly request
         queries.push({ ...state, start, end });
         return { data: table === 'user_notice_summaries'
           ? [{ notice_id: 'a/1', deadline: '2026-12-01T00:00:00Z', deadline_kind: '마감' }]
-          : [{ notice_id: 'a/1', deadline: '2026-12-02T00:00:00Z', deadline_kind: '일정' },
-             { notice_id: 'a/2', deadline: '2026-12-03T00:00:00Z', deadline_kind: '일정' }], error: null };
+          : [{ notice_id: 'a/1', verdict: 'relevant', reason: 'r', model: 'm', deadline: '2026-12-02T00:00:00Z', deadline_kind: '일정' },
+             { notice_id: 'a/2', verdict: 'not_relevant', reason: 'r', model: 'm', deadline: '2026-12-03T00:00:00Z', deadline_kind: '일정' },
+             { notice_id: 'a/3', verdict: 'maybe', reason: 'r', model: 'm', deadline: null, deadline_kind: null }], error: null };
       } };
     return q;
   } };
   const result = await loadMyDeadlines(client, 'user-a');
   assert.equal(result.get('a/1').deadline, '2026-12-01T00:00:00Z');
   assert.equal(result.get('a/2').deadlineKind, '일정');
+  assert.equal(result.has('a/3'), false);
   assert.deepEqual(queries.map((q) => q.user_id), ['user-a', 'user-a']);
 });
 
