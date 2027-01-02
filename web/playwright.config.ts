@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const ADMIN_SPEC = /(admin-settings|service-restriction|club-entry|policy-notice)\.spec\.ts/;
 const ADMIN_URL = 'http://127.0.0.1:5191';
+// OCI 서버에 연결한 빌드에서만 뜨는 안내(policy-notice.spec)용. 이 주소의 요청은 시험이 모두 가로챈다.
+const SERVER_URL = 'http://127.0.0.1:5192';
 
 export default defineConfig({
   testDir: './e2e',
@@ -19,5 +21,6 @@ export default defineConfig({
   webServer: [
     { command: 'VITE_SUPABASE_URL= VITE_SUPABASE_PUBLISHABLE_KEY= npm run dev -- --host 127.0.0.1', url: 'http://127.0.0.1:5173', reuseExistingServer: !process.env.CI, timeout: 30000 },
     { command: 'VITE_SUPABASE_URL=https://mock-admin.supabase.co VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_mock npm run dev -- --host 127.0.0.1 --port 5191 --strictPort', url: ADMIN_URL, reuseExistingServer: !process.env.CI, timeout: 30000 },
+    { command: 'VITE_SUPABASE_URL=https://skku-notice-db.asw3521.workers.dev VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_mock npm run dev -- --host 127.0.0.1 --port 5192 --strictPort', url: SERVER_URL, reuseExistingServer: !process.env.CI, timeout: 30000 },
   ],
 });

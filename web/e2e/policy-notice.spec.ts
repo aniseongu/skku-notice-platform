@@ -3,6 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 // 약관·처리방침이 바뀐다는 안내 창: 기존 회원에게 한 번, 다른 창보다 먼저, 링크로 연 공지는 가리지 않는다.
 // 로그인은 가짜 Supabase(mock-admin) 요청을 가로챈다(playwright.config.ts의 admin-* 프로젝트).
 const KEY = 'sb-mock-admin-auth-token';
+// OCI 서버에 연결한 빌드(5192). 로그인 저장 이름은 Supabase 때와 같다(service-restriction.ts).
+const SERVER_APP = 'http://127.0.0.1:5192';
+const SERVER_KEY = 'sb-puspyfotjyxyhchbiudi-auth-token';
 const POLICY_LINES = [
   '새로 가입할 때는 성균관대 구글 계정(@g.skku.edu)이 필요합니다. 이미 가입한 계정은 그대로 씁니다',
   '권리침해를 신고하는 방법과 처리 절차가 생겼습니다',
@@ -15,14 +18,14 @@ const session = (id: string, created: string) => ({
   user: { id, aud: 'authenticated', role: 'authenticated', email: `${id}@example.com`, app_metadata: {}, user_metadata: { name: id }, created_at: created },
 });
 
-interface Options { now?: string; created?: string; path?: string; canvas?: boolean; policySeen?: string; serverNotice?: boolean }
+interface Options { now?: string; created?: string; path?: string; canvas?: boolean; policySeen?: string; server?: boolean; serverSeen?: string; blocked?: boolean }
 async function open(page: Page, user: string, options: Options = {}) {
   await page.clock.setFixedTime(new Date(options.now ?? NOTICE_DAY));
   // 본문 그림은 학교 서버에 있다. GitHub에서는 응답이 오지 않아 networkidle이 끝나지 않으므로 바로 끊는다.
   await page.route('https://www.skku.edu/**', (route) => route.abort());
-  await page.route('https://mock-admin.supabase.co/**', async (route) => {
+  await page.route(options.server ? 'https://skku-notice-db.asw3521.workers.dev/**' : 'https://mock-admin.supabase.co/**', async (route) => {
     const url = new URL(route.request().url());
-    if (options.serverNotice) return route.fulfill({ status: 402, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{}' });   // OCI 서버 안내는 막힌 동안에만 뜬다
+    if (options.blocked) return route.fulfill({ status: 402, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{}' });
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname.endsWith('/rest/v1/user_source_subscriptions')) return json(route.request().method() === 'GET' ? [{ source_id: 'skku-notice01' }, { source_id: 'cse-notice' }] : null);
     if (url.pathname.endsWith('/rest/v1/user_profiles')) return json({ code: 'PGRST205', message: 'missing' }, 404);
@@ -30,22 +33,23 @@ async function open(page: Page, user: string, options: Options = {}) {
     if (options.canvas && url.pathname.endsWith('/rest/v1/user_canvas_tokens')) return json([{ token_hint: 'abcd', disabled_at: null, last_error: null, last_ok_at: null }]);
     return json(url.pathname.includes('/rpc/') ? null : []);
   });
-  await page.addInitScript(({ key, value, policyKey, policySeen, serverKey }) => {
+  await page.addInitScript(({ key, value, policyKey, policySeen, serverKey, serverSeen }) => {
     Reflect.deleteProperty(window, 'PushManager');
     if (!sessionStorage.getItem('seeded')) {
       localStorage.setItem(key, value);
       if (policySeen) localStorage.setItem(policyKey, policySeen);
-      if (serverKey) localStorage.setItem(serverKey, '2027-01-02-server');   // OCI 서버 안내는 그 시험에서만 본다
+      if (serverSeen) localStorage.setItem(serverKey, serverSeen);
       sessionStorage.setItem('seeded', '1');
     }
   }, {
-    key: KEY,
+    key: options.server ? SERVER_KEY : KEY,
     value: JSON.stringify(session(user, options.created ?? '2026-01-01T00:00:00Z')),
     policyKey: `platform:user:${user}:policy-seen`,
     policySeen: options.policySeen,
-    serverKey: options.serverNotice ? '' : `platform:user:${user}:policy-server-seen`,
+    serverKey: `platform:user:${user}:policy-server-seen`,
+    serverSeen: options.serverSeen,
   });
-  await page.goto(options.path ?? '/?api=sample/api/v1');
+  await page.goto(`${options.server ? SERVER_APP : ''}${options.path ?? '/?api=sample/api/v1'}`);
 }
 
 const sheet = (page: Page) => page.getByRole('dialog', { name: /(?:약관|약관·처리방침|개인정보 처리방침)이 바뀌/ });
@@ -329,16 +333,34 @@ test('옛 1월 시행 예고를 닫은 계정에도 두 변경을 함께 안내�
   expect(await seen(page, 'account-a')).toBe('2027-01-01');
 });
 
-test('OCI 서버 안내는 막힌 동안 한 번 띄우고, 확인하면 다시 띄우지 않는다', async ({ page }) => {
-  await open(page, 'account-server', { now: '2027-01-02T18:00:00+09:00', policySeen: '2027-01-01', serverNotice: true });
+const serverSeen = (page: Page, user: string) => page.evaluate((u) => localStorage.getItem(`platform:user:${u}:policy-server-seen`), user);
+
+test('OCI 서버에 연결하면 예정 안내를 본 계정에도 옮긴 사실을 한 번 알린다', async ({ page }, testInfo) => {
+  await open(page, 'account-server', { server: true, now: '2027-01-02T18:00:00+09:00', policySeen: '2027-01-01', serverSeen: '2027-01-02-server' });
   await expect(sheet(page)).toHaveAccessibleName('1월 2일부터 개인정보 처리방침이 바뀌었습니다');
-  await expect(sheet(page).getByRole('listitem').first()).toContainText('성공의 OCI 서버');
-  await expect(sheet(page).getByRole('link', { name: '개인정보 처리방침' })).toBeVisible();
+  await expect(sheet(page).getByRole('listitem')).toHaveText([
+    '계정과 저장한 정보를 성공의 OCI 서버로 옮겨 다시 쓸 수 있습니다',
+    '로그인 전용 게시판의 그림·첨부와 동아리 사진은 Supabase 이용량 제한이 풀릴 때까지 보거나 올릴 수 없습니다',
+    '제한이 풀리면 Supabase로 되돌립니다. OCI 서버 보관을 원하지 않으면 처리방침 8번의 메일로 요청해 주시기 바랍니다',
+  ]);
+  await expect(sheet(page).getByRole('link')).toHaveText(['개인정보 처리방침']);
+  await expectFits(page, testInfo.project.name);
   await sheet(page).getByRole('button', { name: '확인', exact: true }).click();
   await expect(sheet(page)).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('platform:user:account-server:policy-server-seen'))).toBe('2027-01-02-server');
+  expect(await serverSeen(page, 'account-server')).toBe('2027-01-02-server-moved');
   await page.reload();
-  // 막혀 있다는 것까지 다시 안 뒤에도 뜨지 않는다(막힌 동안에는 표본 목록을 받지 않는다).
+  await settled(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test('OCI 서버에 연결해도 옮긴 뒤 가입한 계정에는 알리지 않는다', async ({ page }) => {
+  await open(page, 'account-new', { server: true, created: '2027-01-03T00:00:00+09:00', now: '2027-01-03T09:00:00+09:00' });
+  await settled(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test('Supabase에 연결한 앱은 막혀 있어도 OCI 서버 안내를 띄우지 않는다', async ({ page }) => {
+  await open(page, 'account-a', { now: '2027-01-07T12:00:00+09:00', policySeen: '2027-01-01', blocked: true });
   await expect(page.getByText(/중단됐습니다/).first()).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(sheet(page)).toHaveCount(0);

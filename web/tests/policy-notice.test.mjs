@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GATEWAY, pendingPolicy, pendingServer, policyContent, policyPhase, SERVER } from '../src/policy-notice.ts';
+import { GATEWAY, onServer, pendingPolicy, pendingServer, policyContent, policyPhase, SERVER } from '../src/policy-notice.ts';
 
 const at = (text) => Date.parse(text);
 const OLD = '2026-12-01T00:00:00Z';
@@ -77,13 +77,18 @@ test('창구 안내를 함께 띄우면 두 글 링크를 보여 주고 12월 �
   }
 });
 
-test('OCI 서버 안내는 공개한 날부터 기존 계정에 한 번 띄우고 처리방침을 연다', () => {
+test('OCI 서버 안내는 옮긴 날부터 기존 계정에 한 번 띄우고 처리방침을 연다', () => {
   assert.equal(pendingServer(OLD, at('2027-01-01T23:59:59+09:00'), null), null);
   assert.equal(pendingServer(OLD, NOW, null), 'changed');
   assert.equal(pendingServer('2027-01-02T23:59:59+09:00', NOW, null), 'changed');
   assert.equal(pendingServer('2027-01-03T00:00:00+09:00', NOW, null), null);
   assert.equal(pendingServer(OLD, NOW, SERVER.version), null);
   assert.equal(pendingServer(null, NOW, null), null);
+  // 옮기기 전의 예정 안내를 본 계정에도 옮긴 사실을 한 번 알린다.
+  assert.equal(pendingServer(OLD, NOW, '2027-01-02-server'), 'changed');
+  assert.equal(onServer('https://skku-notice-db.asw3521.workers.dev'), true);
+  assert.equal(onServer('https://puspyfotjyxyhchbiudi.supabase.co'), false);
+  assert.equal(onServer(undefined), false);
   assert.deepEqual(policyContent({ main: null, gateway: null, server: 'changed' }), {
     title: '1월 2일부터 개인정보 처리방침이 바뀌었습니다', items: SERVER.changes, showTerms: false, showPrivacy: true });
   const both = policyContent({ main: pendingPolicy(OLD, NOW, '2026-12-28'), gateway: null, server: 'changed' });

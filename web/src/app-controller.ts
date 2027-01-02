@@ -20,7 +20,7 @@ import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, 
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
-import { GATEWAY, POLICY, pendingPolicy, pendingServer, policyPhase, SERVER, type PolicyShowing } from './policy-notice';
+import { GATEWAY, onServer, POLICY, pendingPolicy, pendingServer, policyPhase, SERVER, type PolicyShowing } from './policy-notice';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -4261,8 +4261,7 @@ export class AppController extends Reactive {
     const now = Date.now();
     const main = pendingPolicy(this.authCreatedAt, now, remember('policy-seen'));
     const gateway = remember('policy-gateway-seen') === GATEWAY.version ? null : policyPhase(this.authCreatedAt, now, GATEWAY);
-    // 옮기기 전의 예정 안내라 막혀 있는 동안에만 띄운다. 실제로 옮기면 문구와 이 조건을 함께 고친다.
-    const server = restriction.blocked() ? pendingServer(this.authCreatedAt, now, remember('policy-server-seen')) : null;
+    const server = onServer(import.meta.env.VITE_SUPABASE_URL) ? pendingServer(this.authCreatedAt, now, remember('policy-server-seen')) : null;
     const known = this.canvasKnown || this.aiStateLoaded;
     return { main, gateway: known && this.canvasStatus ? gateway : null, server, waiting: !!gateway && !known && !restriction.blocked() };   // 막힌 동안에는 연결 여부를 알 수 없어 기다리지 않는다
   }

@@ -32,17 +32,21 @@ export const GATEWAY = {
   ],
 } as const;
 
-/** Supabase가 막힌 동안 계정 정보를 OCI 서버로 옮겨 서비스하는 변경. 모든 기존 계정에 알리고 본 기록은 따로 남긴다. */
+/** Supabase가 막힌 동안 계정 정보를 OCI 서버로 옮긴 변경. 모든 기존 계정에 알리고 본 기록은 따로 남긴다.
+ *  옮기기 전 예정 안내('2027-01-02-server')를 본 계정에도 한 번 알리도록 판 번호가 다르다. */
 export const SERVER = {
-  version: '2027-01-02-server',
+  version: '2027-01-02-server-moved',
   effective: '2027-01-02',
   released: '2027-01-03',
   changes: [
-    '이번 데이터베이스(Supabase) 이용량 제한이 풀릴 때까지 계정과 저장한 정보를 성공의 OCI 서버로 옮겨 보관합니다',
-    '제한이 풀리면 되돌리고, OCI 서버의 사본은 7일 안에 지웁니다',
-    '원하지 않으면 처리방침 8번의 메일로 알려 주시기 바랍니다',
+    '계정과 저장한 정보를 성공의 OCI 서버로 옮겨 다시 쓸 수 있습니다',
+    '로그인 전용 게시판의 그림·첨부와 동아리 사진은 Supabase 이용량 제한이 풀릴 때까지 보거나 올릴 수 없습니다',
+    '제한이 풀리면 Supabase로 되돌립니다. OCI 서버 보관을 원하지 않으면 처리방침 8번의 메일로 요청해 주시기 바랍니다',
   ],
 } as const;
+
+/** 앱이 OCI 서버에 연결된 빌드인지. Supabase 주소로 되돌리면 옮김 안내는 뜨지 않는다. */
+export const onServer = (url: string | undefined) => url === 'https://skku-notice-db.asw3521.workers.dev';
 
 type Notice = { effective: string; released: string };
 
@@ -64,7 +68,7 @@ export function policyPhase(createdAt: string | null | undefined, now: number, n
   return now < effective ? 'upcoming' : 'changed';
 }
 
-/** OCI 서버 안내. 공개한 날부터 띄운다. */
+/** OCI 서버 안내. 옮긴 날부터 띄운다. */
 export function pendingServer(createdAt: string | null | undefined, now: number, seen: string | null): PolicyPhase | null {
   return seen !== SERVER.version && policyPhase(createdAt, now, SERVER) === 'changed' ? 'changed' : null;
 }
