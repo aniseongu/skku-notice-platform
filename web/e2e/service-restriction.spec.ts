@@ -183,6 +183,7 @@ test('402 from Supabase while signed out: collected notices can be searched and 
   await list.getByRole('link').first().click();
   await expect(page.getByText('본문 99')).toBeVisible();
   expect(page.url()).toContain('notice=math-notice%2F99');
+  await expect(page.getByText(/^로그인하/)).toHaveCount(0);   // 로그인할 수 없는 동안은 권하지 않는다
   await page.goBack();
   await expect(page.getByText('본문 99')).toHaveCount(0);
   await expect(page.getByLabel('공지 찾기')).toHaveValue('장학');
@@ -216,4 +217,10 @@ test('402 from Supabase while signed in without a saved list: collected notices 
   await expect(rows.first()).toBeVisible({ timeout: 25000 });
   await rows.filter({ hasText: '모아 둔 공지 10' }).first().click();
   await expect(page.getByText('본문 10', { exact: true })).toBeVisible({ timeout: 15000 });
+  // 복사본은 이 기기의 계정 캐시에 남지 않는다.
+  expect(await page.evaluate(async () => {
+    const { loadListCache } = await import('/src/list-cache.ts');
+    const { loadBodyCache } = await import('/src/body-cache.ts');
+    return [await loadListCache('restricted-user'), await loadBodyCache('restricted-user', { id: 'cse-notice/10', changed_at: null } as never, () => true)];
+  })).toEqual([null, null]);
 });

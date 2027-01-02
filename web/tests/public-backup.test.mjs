@@ -23,5 +23,6 @@ test('backup notice checks the id, keeps its collection time and hides private b
   assert.equal(found.body.fetched_at, row.fetched_at);
   assert.equal(await loadBackupNotice('../secret', () => { throw new Error('must not be asked'); }), null);
   assert.equal(await loadBackupNotice('cse-notice/2', reply(row)), null);
+  assert.equal(await loadBackupNotice('cse-notice/1', reply({ ...row, expires_at: '2020-01-01T00:00:00Z' })), null, 'expired since the copy was made');
   assert.equal((await loadBackupNotice('cse-notice/1', reply({ ...row, body_private: true }))).body.body, null);
 });

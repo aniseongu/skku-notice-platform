@@ -27,7 +27,7 @@ export interface NoticeDetailModel {
   source: string;
   saveCount?: number;
   subscription?: { pending: boolean; onSubscribe: () => void };
-  guest?: { onSignIn: () => void; graduation: boolean };
+  guest?: { onSignIn: () => void; graduation: boolean; stopped?: boolean };   // stopped: 로그인할 수 없는 동안은 로그인 권유를 숨긴다
   today: string;
   body: NoticeBody | null | 'loading';
   /** 내 Gemini 키로 만든 요약(없으면 null) */
@@ -203,7 +203,8 @@ function SummaryLoading() {
 }
 
 /** AI 키가 없는 사용자에게 요약이 들어갈 자리에서 연결을 권한다. 카드가 아니라 한 줄이고 글자 단추 하나다. 키를 연결할 때까지 계속 둔다(아래 시트는 따로 2일에 한 번). */
-function LockedDetailLine({ onClick, children }: { onClick: () => void; children: string }) {
+function LockedDetailLine({ onClick, hidden, children }: { onClick: () => void; hidden?: boolean; children: string }) {
+  if (hidden) return null;
   return <div className="mt-[8px] border-t border-line pt-[4px]">
     <button type="button" className={`${TEXT_BUTTON} ${NOTE_TEXT} flex w-full text-[13px]! items-center gap-[8px] text-left underline decoration-ink-3 underline-offset-4`} onClick={onClick}>
       <svg className="size-[16px] flex-none fill-none stroke-current [stroke-width:1.75]" viewBox="0 0 24 24" aria-hidden="true">
@@ -264,14 +265,14 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
       <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onConfirmOpen}>계속 모집</button>
       <button type="button" className={TEXT_BUTTON} onClick={model.club.operator.onClose}>마감하기</button>
     </div> : null}
-    {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있습니다</LockedDetailLine>
+    {guest ? <LockedDetailLine hidden={guest.stopped} onClick={guest.onSignIn}>로그인하면 이 공지의 세 줄 요약을 볼 수 있습니다</LockedDetailLine>
       : summary ? <section key={`summary-${notice.id}`} className={`${DETAIL_SECTION} summary`} aria-labelledby="sec-summary"><h3 id="sec-summary" className={SECTION_TITLE}>요약</h3>{summaryLines(summary).map(formal).map((line, index) => <p className={SUMMARY_P} key={index}>{line}</p>)}</section>
       : model.summarizing ? <SummaryLoading key={`summary-${notice.id}`} />
       : model.aiHint ? <AiConnectHint key={`aihint-${notice.id}`} text="AI 키를 연결하면 세 줄로 요약해 줍니다" connect={model.aiHint.connect} />
       : null}
-    {guest?.graduation ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 인턴십 요건 확인하기</LockedDetailLine> : null}
+    {guest?.graduation ? <LockedDetailLine hidden={guest.stopped} onClick={guest.onSignIn}>로그인하고 인턴십 요건 확인하기</LockedDetailLine> : null}
     {model.graduation ? <GraduationSection key={`grad-${notice.id}`} title={title} model={model.graduation} /> : null}
-    {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 내 진행 상태 기록하기</LockedDetailLine> : null}
+    {guest ? <LockedDetailLine hidden={guest.stopped} onClick={guest.onSignIn}>로그인하고 내 진행 상태 기록하기</LockedDetailLine> : null}
     {model.opportunity ? <OpportunitySection key={`opportunity-${notice.id}`} model={model.opportunity} /> : null}
     {model.team ? <TeamSection key={`team-${notice.id}`} model={model.team} /> : null}
     {body === 'loading' ? <BodyLoading key={`body-${notice.id}`} /> : !loaded ? <><p className={NOTE} role="status">본문을 불러오지 못했습니다. 다시 불러오거나 원문을 확인해 주세요</p><button type="button" className="text-button [@media(hover:hover)]:hover:text-ink active:text-ink self-start px-0 py-[10px] border-0 bg-transparent text-ink-2 text-[14px] font-semibold underline underline-offset-[3px]" onClick={model.retry}>본문 다시 불러오기</button></>
@@ -296,7 +297,7 @@ function NoticeDetail({ model }: { model: NoticeDetailModel }) {
         </li>)}
       </ul>
     </section> : null}
-    {guest ? <LockedDetailLine onClick={guest.onSignIn}>로그인하고 댓글 보기</LockedDetailLine> : null}
+    {guest ? <LockedDetailLine hidden={guest.stopped} onClick={guest.onSignIn}>로그인하고 댓글 보기</LockedDetailLine> : null}
     {model.questions ? <QuestionsSection key={model.questions.key} model={model.questions} /> : null}
     {guest ? <a className={`${SOLID_BUTTON} mt-[16px]`} href={safeUrl(notice.url)} target="_blank" rel="noopener noreferrer">원문 보기</a>
       : <dl className="facts m-0 mt-[24px] border-t border-line pt-[4px]" aria-label="글 정보"><div className={FACT}><dt className={FACT_DT}>게시일</dt><dd className="m-0">{koreanDate(notice.posted_on)}</dd></div>

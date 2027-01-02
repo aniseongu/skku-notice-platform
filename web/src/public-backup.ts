@@ -20,8 +20,8 @@ export async function loadBackupFeed(request: typeof fetch = fetch): Promise<Not
 
 export async function loadBackupNotice(id: string, request: typeof fetch = fetch, signal?: AbortSignal): Promise<PublicNotice | null> {
   if (!isNoticeId(id)) return null;
-  const row = await read<Parameters<typeof publicRowToNotice>[0] & { fetched_at?: string | null }>(`n/${id}.json`, request, signal);
-  if (row?.id !== id) return null;
+  const row = await read<Parameters<typeof publicRowToNotice>[0] & { fetched_at?: string | null; expires_at?: string | null }>(`n/${id}.json`, request, signal);
+  if (row?.id !== id || (row.expires_at && Date.parse(row.expires_at) < Date.now())) return null;
   const found = publicRowToNotice(row);
   return { ...found, body: { ...found.body, fetched_at: row.fetched_at ?? found.body.fetched_at } };
 }

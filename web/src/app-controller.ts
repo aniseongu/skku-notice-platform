@@ -257,6 +257,11 @@ const loadPublicNotice: typeof readPublicNotice = (client, id) => readPublicNoti
   throw error;
 });
 
+const openBackupNotices = (feed: NoticesFile): Notice[] => {
+  const sources = new Map(feed.sources.map((source) => [source.id, source]));
+  return feed.notices.filter((notice) => !PAUSED_SOURCES.has(notice.source_id) && !isExpired(notice, sources.get(notice.source_id)));
+};
+
 export class AppController extends Reactive {
   static properties = {
     saveCounts: { state: true },
@@ -779,6 +784,7 @@ export class AppController extends Reactive {
         if (session || event !== 'TOKEN_REFRESHED') this.sessionPending = !!pending;
         const loggedIn = !!userId && userId !== this.authUserId && this.authReady;
         if (!this.authReady || userId !== this.authUserId) {
+          this.backupFeed = null;   // 로그인하거나 로그아웃하면 중단 여부를 다시 묻는다
           const previousUserId = this.authUserId;
           restriction.invalidate();   // 기다리던 요청이 이전 계정의 인증 머리글로 나가지 않게 한다
           if (previousUserId) {
@@ -1090,7 +1096,7 @@ export class AppController extends Reactive {
         if (!current()) return;
         if (kept && !this.notices.length) {
           this.sources = kept.sources; this.generatedAt = kept.generated_at;
-          this.notices = kept.notices.filter((notice) => !isExpired(notice, undefined));
+          this.notices = openBackupNotices(kept);
         }
       }
       console.error(error);
@@ -1118,7 +1124,7 @@ export class AppController extends Reactive {
     if (this.backupFeed || !await serviceStopped(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)) return;
     const feed = await loadBackupFeed();
     if (!feed || !this.gated || this.authBusy) return;
-    this.backupFeed = { ...feed, notices: feed.notices.filter((notice) => !isExpired(notice, undefined)) };
+    this.backupFeed = { ...feed, notices: openBackupNotices(feed) };
   }
   /** 복사본 목록에서 한 건을 연다. 뒤로 가기로 목록에 돌아온다. */
   openBackupNotice(id: string): void {
@@ -1293,6 +1299,7 @@ export class AppController extends Reactive {
     this.authBusy = true; this.authError = '';
     if (await serviceStopped(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY)) {
       this.authError = SERVICE_STOPPED_TEXT; this.authBusy = false;
+      void this.checkServiceStopped();   // 처음에 복사본을 못 받았으면 다시 받는다
       return;
     }
     if (forClubPost) writeClubIntent(); else clearClubIntent();
@@ -5480,8 +5487,14 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
     const reading = reusable && !changedAt && !detail?.prefetched && authClient
       ? loadPublicBody(authClient, notice.source_id, notice.article_no, controller.signal, reusable, publish)
       : fetchBody(notice, controller.signal, publish);
+    let fromBackup = false;
     withTimeout(reading, 20_000, () => controller.abort()).catch(() => null)
-      .then((body) => body ?? (restriction.blocked() && !controller.signal.aborted ? loadBackupBody(notice.id, controller.signal) : null)).then((body) => {
+      .then(async (body) => {
+        if (body || !restriction.blocked() || controller.signal.aborted) return body;
+        const kept = await loadBackupBody(notice.id, controller.signal);
+        fromBackup = !!kept;   // 복사본은 화면에만 쓰고 기기 캐시에 남기지 않는다
+        return kept;
+      }).then((body) => {
       if (this.bodyAborts.get(notice.id) !== controller) return;
       this.bodyAborts.delete(notice.id);
       if (bodies !== this.bodies) return;
@@ -5493,7 +5506,7 @@ ${body && body !== 'loading' ? body.body?.slice(0, 2000) ?? '' : ''}`;
         const before = previous && previous !== 'loading' ? previous : null;
         const result = body ? mergeBodySnapshot(before, body) : before;
         bodies.set(notice.id, result);
-        if (body && result && userId) void saveBodyCache(userId, notice, result, current);
+        if (body && result && userId && !fromBackup) void saveBodyCache(userId, notice, result, current);
       }
       this.requestUpdate();
     });

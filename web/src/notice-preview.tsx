@@ -51,7 +51,7 @@ export function PreviewDetail({ app, onSignIn }: { app: AppController; onSignIn:
   return data ? <notice-detail-screen model={{
     notice: data.notice, source: clubPlace(data.notice)?.source ?? data.source, category: clubPlace(data.notice) ? clubPlace(data.notice)!.category : data.notice.category, body: data.body, today: todayKst(), interests: [], ai: null, rule: null, notified: false, coop: data.coop,
     retry: () => { void app.loadPreview(); },
-    guest: { onSignIn, graduation: isInternshipNotice(data.notice, data.external || data.coop) },
+    guest: { onSignIn, stopped: !!app.backupFeed, graduation: isInternshipNotice(data.notice, data.external || data.coop) },
   }} /> : <SharedNoticeEmpty guest failed={state.status === 'error'} onAction={state.status === 'error' ? () => { void app.loadPreview(); } : app.leavePreview} />;
 }
 

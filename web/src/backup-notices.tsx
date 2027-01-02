@@ -55,7 +55,7 @@ export function BackupNotices({ app, feed }: { app: AppController; feed: Notices
       </a>
     </li>;
   };
-  return <div className={`backup-notices bg-bg min-[1080px]:grid min-[1080px]:h-[calc(100dvh-var(--wco-h,0px))] ${open ? 'min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]' : ''} min-[720px]:max-[1079px]:h-[calc(100dvh-var(--wco-h,0px))] min-[720px]:max-[1079px]:overflow-y-auto`}>
+  return <div className={`backup-notices bg-bg min-[1080px]:grid min-[1080px]:h-[calc(100dvh-var(--wco-h,0px))] ${open ? 'min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]' : 'min-[1080px]:justify-center min-[1080px]:grid-cols-[minmax(0,760px)]'} min-[720px]:max-[1079px]:h-[calc(100dvh-var(--wco-h,0px))] min-[720px]:max-[1079px]:overflow-y-auto`}>
     <main className="min-h-0 bg-surface min-[1080px]:overflow-y-auto max-[719px]:min-h-dvh">
       <header className="px-[var(--gutter)] pt-[calc(16px+env(safe-area-inset-top))]">
         <BrandLockup symbolClass="size-[36px]" wordmarkClass="h-[20px] w-[36.6px]" />
