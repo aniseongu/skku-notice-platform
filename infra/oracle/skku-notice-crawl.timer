@@ -1,8 +1,8 @@
 [Unit]
-Description=Run SKKU notice collection every 30 minutes
+Description=Run SKKU notice collection every hour
 
 [Timer]
-OnCalendar=*:0/30
+OnCalendar=*-*-* *:00:00
 Persistent=true
 RandomizedDelaySec=15
 Unit=skku-notice-crawl.service

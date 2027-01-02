@@ -16,7 +16,7 @@ import httpx
 from skku_notice.byok_crypto import ByokCryptoError, decrypt_api_key
 from skku_notice.deadline import KST
 from skku_notice.gcal import CalendarError, access_token, desired_events, sync
-from skku_notice.scheduled_collection import NoticeStore, StoreError
+from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
 
 MAX_USERS_PER_RUN = 50
 MIN_GAP = timedelta(minutes=25)
@@ -150,6 +150,8 @@ def main() -> int:
             counts = run(store, master_key, client_id, secret, datetime.now(UTC))
         finally:
             store.client.close()
+    except SupabaseRestricted:
+        return RESTRICTED_EXIT   # 402: 안내는 저장소가 한 번 찍는다
     except (ValueError, StoreError):
         print("Gcal worker configuration or store error", flush=True)
         return 1

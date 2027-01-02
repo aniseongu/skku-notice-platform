@@ -947,7 +947,8 @@ RECHECK_GONE_INTERVAL = timedelta(days=7)
 # 복구 확인이 이만큼 더 밀리면(마지막 확인 뒤 10일) 다른 후보보다 먼저 한 자리를 받는다(영영 밀리지 않게).
 RECHECK_GONE_OVERDUE = timedelta(days=3)
 RECHECK_RECOVERY_POOL = 20
-EXTERNAL_INTERVAL = timedelta(minutes=55)
+# 수집은 1시간마다 돈다. 성공 시각은 실행이 끝날 때 늦게 찍히므로 한 시간보다 넉넉히 짧게 둔다.
+EXTERNAL_INTERVAL = timedelta(minutes=45)
 REVIVE_RETRY_INTERVAL = timedelta(hours=24)
 EXTERNAL_LEASE = timedelta(hours=2)   # 요청 전에 저장하는 쉼
 
@@ -1505,7 +1506,7 @@ def recently_collected(
     minimum_minutes: int = 25,
     subscribed: set[str] | None = None,
 ) -> bool:
-    """Skip duplicate runs while allowing the 30-minute timer to collect normally."""
+    """Skip duplicate runs while allowing the hourly timer to collect normally."""
     sources = collection_targets(settings, subscribed or set())
     if not sources:
         return False

@@ -19,14 +19,14 @@ from skku_notice import school_gateway
 LOGGER = logging.getLogger(__name__)
 STATE_PATH = Path(os.environ.get("SKKU_SCHOOL_REST_STATE", "/var/lib/skku-notice/school-rest.json"))
 REFUSED_STATUS = {403, 429}
-REFUSED_SECONDS = 60 * 60
+REFUSED_SECONDS = 50 * 60   # 다음 정기 수집(1시간 뒤)은 다시 시도할 수 있게 한 시간보다 조금 짧게 쉰다
 TIMEOUT_SECONDS = 15 * 60
 TIMEOUT_STREAK = 2
 CONNECT_TIMEOUT = 10
 # 학과마다 호스트가 달라도 같은 대역이라, 서로 다른 쪽이 연달아 연결되지 않으면 *.skku.edu 전체를 쉰다.
 SCHOOL_WIDE = "*.skku.edu"
 SCHOOL_STREAK = 3
-# 서울에서도 일시적인 503이 있다. 다음 정기 수집은 허용하되 반복 장애에는 기존 한 시간을 지킨다.
+# 서울에서도 일시적인 503이 있다. 다음 정기 수집은 허용하되 반복 장애에는 긴 쉼(REFUSED_SECONDS)을 지킨다.
 RECENT_503 = "@recent-503"
 RECURRENCE_WINDOW = 2 * 60 * 60
 FIRST_503_SECONDS = 15 * 60

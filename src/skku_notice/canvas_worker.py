@@ -23,7 +23,7 @@ from skku_notice import school_gateway
 from skku_notice.byok_crypto import ByokCryptoError, decrypt_api_key
 from skku_notice.canvas import CanvasError, read_canvas
 from skku_notice.canvas_alerts import CanvasAlert, CanvasState, mark_sent, plan_alerts, problem_alert
-from skku_notice.scheduled_collection import NoticeStore, StoreError
+from skku_notice.scheduled_collection import RESTRICTED_EXIT, NoticeStore, StoreError, SupabaseRestricted
 
 MAX_USERS_PER_RUN = 20
 MIN_GAP = timedelta(minutes=61)  # LearningX is launched at most once an hour per user
@@ -272,6 +272,8 @@ def main() -> int:
                 counts = run(store, master_key, datetime.now(UTC))
         finally:
             store.client.close()
+    except SupabaseRestricted:
+        return RESTRICTED_EXIT   # 402: 안내는 저장소가 한 번 찍는다
     except (ValueError, StoreError):
         print("Canvas worker configuration or store error", flush=True)
         return 1

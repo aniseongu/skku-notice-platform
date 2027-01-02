@@ -340,6 +340,31 @@ def test_workers_exit_with_tempfail_on_402(monkeypatch, capsys):
     assert capsys.readouterr().out.count("Supabase 요금제 제한(402)") == 3   # 워커마다 한 줄
 
 
+def test_canvas_and_calendar_workers_report_402_as_a_restriction_not_a_setup_error(monkeypatch, capsys):
+    from skku_notice import canvas_worker, gcal_worker
+
+    _force_402(monkeypatch)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "x")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "x")
+    assert canvas_worker.main() == 75
+    assert gcal_worker.main() == 75
+    out = capsys.readouterr().out
+    assert out.count("Supabase 요금제 제한(402)") == 2
+    assert "configuration or store error" not in out
+
+
+def test_hourly_timer_leaves_room_for_the_run_that_records_success_late():
+    """성공 시각이 실행 끝에 늦게 찍혀도 다음 정각 수집이 외부 공고를 건너뛰지 않는다."""
+    from pathlib import Path
+
+    from skku_notice import school_rest
+
+    infra = Path(__file__).parents[1] / "infra/oracle"
+    assert "OnCalendar=*-*-* *:00:00" in (infra / "skku-notice-crawl.timer").read_text()
+    assert job.EXTERNAL_INTERVAL <= timedelta(minutes=45)
+    assert school_rest.REFUSED_SECONDS <= 50 * 60
+
+
 def _hit(store):
     try:
         store.source("a")

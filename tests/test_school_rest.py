@@ -70,11 +70,11 @@ def assert_rests(monkeypatch, clock, seconds, url=URL):
 
 
 @pytest.mark.parametrize("header,seconds", [
-    (None, 3600),
+    (None, 50 * 60),
     ("120", 120),
     ("7200", 7200),
     (format_datetime(NOW + timedelta(seconds=300), usegmt=True), 300),
-    ("soon", 3600),
+    ("soon", 50 * 60),
     ("5", 60),
     ("999999", 6 * 3600),
     (format_datetime(NOW - timedelta(seconds=300), usegmt=True), 60),
@@ -108,7 +108,7 @@ def test_403_rests_only_that_host(monkeypatch, clock):
         fetch.fetch_list("https://cse.skku.edu/other.do", "agent", 2)
     assert get(OTHER) == "ok"
     assert client.urls == [URL, OTHER]
-    assert_rests(monkeypatch, clock, 3600)
+    assert_rests(monkeypatch, clock, 50 * 60)
 
 
 @pytest.mark.parametrize("status,rests", [(403, False), (429, True)])
