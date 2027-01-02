@@ -12,10 +12,13 @@ INTERVAL = timedelta(hours=24)
 LIMIT = 500
 
 
-def cleanup_club_media(store, now: datetime) -> int:
+def cleanup_club_media(store, now: datetime) -> int | None:
     """지운 사진 수. 평소에는 상태 조회 1번, 하루 한 번 요청 3~5번이다. 오류는 호출한 쪽이 삼킨다."""
     if getattr(store, "restricted", False):
         return 0
+    if not getattr(store, "storage_available", True):
+        print("모집 글 사진 정리 건너뜀 (Storage 미지원)", flush=True)
+        return None
     last = store.club_state(STATE_KEY)
     if last is not None and timedelta(0) <= now - last < INTERVAL:
         return 0

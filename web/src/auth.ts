@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { dedupeFetch } from './dedupe-fetch';
-import { restriction, storedSessionUserId } from './service-restriction';
+import { restriction, sessionKey, storedSessionUserId } from './service-restriction';
+import { retryUnauthorized } from './retry-unauthorized';
 
 // Vite 환경 변수는 브라우저에 공개된다. secret/service-role 키는 허용하지 않는다.
 export function createAuthClient(url: string | undefined, key: string | undefined): SupabaseClient | null {
@@ -8,7 +9,12 @@ export function createAuthClient(url: string | undefined, key: string | undefine
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname))) return null;
-    return createClient(url, key, { auth: { flowType: 'pkce' }, global: { fetch: restriction.wrap(dedupeFetch((input, init) => fetch(input, init))) } });
+    const send = retryUnauthorized(dedupeFetch((input, init) => fetch(input, init)), {
+      current: async () => (await client.auth.getSession()).data.session?.access_token ?? null,
+      refresh: async () => (await client.auth.refreshSession()).data.session?.access_token ?? null,
+    });
+    const client: SupabaseClient = createClient(url, key, { auth: { flowType: 'pkce', storageKey: sessionKey(url) }, global: { fetch: restriction.wrap(send) } });
+    return client;
   } catch { return null; }
 }
 

@@ -2,6 +2,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[1] / "infra/oracle/skku-notice-sampler.sh"
 
 
@@ -38,6 +40,24 @@ def test_sends_one_sample_without_key_on_command_line(tmp_path):
 
 def test_refuses_bad_url(tmp_path):
     result, log = run(tmp_path, {"SUPABASE_URL": "https://evil.example.com"})
+    assert result.returncode == 1 and not log.exists()
+
+
+def test_accepts_local_postgrest(tmp_path):
+    result, log = run(tmp_path, {"SUPABASE_URL": "http://127.0.0.1:8000"})
+    assert result.returncode == 0
+    args = log.read_text().splitlines()
+    assert "http://127.0.0.1:8000/rest/v1/rpc/admin_record_server_sample" in args
+    assert args[args.index("--noproxy") + 1] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:8000", "http://127.0.0.2:8000", "http://127.0.0.1:8001",
+    "http://127.0.0.1:8000/", "http://127.0.0.1:8000?x=1", "http://example.supabase.co",
+    "http://user@127.0.0.1:8000", "http://127.0.0.1:8000/rest/v1",
+])
+def test_refuses_other_http_urls(tmp_path, url):
+    result, log = run(tmp_path, {"SUPABASE_URL": url})
     assert result.returncode == 1 and not log.exists()
 
 

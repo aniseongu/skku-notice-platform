@@ -6,6 +6,7 @@ import { decryptApiKey, importMasterKey } from './crypto.ts';
 import { handle, SummaryError } from './handler.ts';
 import { haeyo, threeLines } from './haeyo.ts';
 import { isOpenPeriodStart } from './deadline.ts';
+import { verifyCanvasToken } from './canvas.ts';
 
 const url = Deno.env.get('SUPABASE_URL')!;
 const anon = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -172,15 +173,7 @@ Deno.serve((req) => handle(req, {
     }, { onConflict: 'user_id' });
     if (error) throw error;
   },
-  async verifyCanvasToken(token) {
-    try {
-      const response = await fetch('https://canvas.skku.edu/api/v1/users/self', {
-        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000), redirect: 'error',
-      });
-      if (response.ok) return 'valid';
-      return [400, 401, 403].includes(response.status) ? 'invalid' : 'unavailable';
-    } catch { return 'unavailable'; }
-  },
+  verifyCanvasToken: (token) => verifyCanvasToken(token, (name) => Deno.env.get(name)),
   async saveCanvasToken(row) {
     const { error } = await service.from('user_canvas_tokens').upsert({
       ...row, disabled_at: null, last_error: null, error_at: null, updated_at: new Date().toISOString(),

@@ -209,6 +209,28 @@ def detail_failure(notice_id: str, action: str, error: Exception) -> int | None:
     return status
 
 
+LOCAL_POSTGREST_URL = "http://127.0.0.1:8000"
+
+
+def supabase_origin(url: str) -> str:
+    if url == LOCAL_POSTGREST_URL:
+        return url
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or not parsed.hostname.endswith(".supabase.co")
+        or parsed.username
+        or parsed.password
+        or parsed.port
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("invalid Supabase worker configuration")
+    return f"https://{parsed.hostname}"
+
+
 class NoticeStore:
     restricted = False   # Supabase가 402(요금제 제한)로 답한 뒤에는 True
 
@@ -218,24 +240,15 @@ class NoticeStore:
         return self.__dict__.setdefault("_source_rows", {})
 
     def __init__(self, url: str, key: str):
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or not parsed.hostname.endswith(".supabase.co")
-            or parsed.username
-            or parsed.password
-            or parsed.port
-            or parsed.path not in ("", "/")
-            or parsed.query
-            or parsed.fragment
-            or not key.startswith("sb_secret_")
-        ):
+        origin = supabase_origin(url)
+        if not key.startswith("sb_secret_"):
             raise ValueError("invalid Supabase worker configuration")
+        self.storage_available = origin != LOCAL_POSTGREST_URL
         self.client = httpx.Client(
-            base_url=f"https://{parsed.hostname}/rest/v1/",
+            base_url=f"{origin}/rest/v1/",
             timeout=30,
             headers={"apikey": key},
+            trust_env=self.storage_available,
         )
         self.ops_ai_limits: dict[tuple[str, str], dict[str, int]] = {}
 

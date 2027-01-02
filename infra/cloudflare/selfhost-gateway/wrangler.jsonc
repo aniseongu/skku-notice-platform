@@ -1,0 +1,14 @@
+{
+  "name": "skku-notice-db",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": { "OPEN": "1" },
+  "vpc_services": [{ "binding": "ORIGIN", "service_id": "01a2d518-1eff-7be0-8cb8-4537ddb65987", "remote": true }],
+  "ratelimits": [
+    { "name": "DATA_LIMIT", "namespace_id": "2701", "simple": { "limit": 600, "period": 60 } },
+    { "name": "AUTH_LIMIT", "namespace_id": "2702", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

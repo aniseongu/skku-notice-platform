@@ -8,6 +8,9 @@ import pytest
 from skku_notice import byok_judge as judge_job
 from skku_notice import ocr_collection as ocr_job
 from skku_notice import scheduled_collection as job
+from skku_notice.canvas_worker import CanvasStore
+from skku_notice.gcal_worker import GcalStore
+from skku_notice.push_collection import PushStore
 
 URL, KEY = "https://example.supabase.co", "sb_secret_test"
 NOW = datetime(2026, 12, 17, 3, 0, tzinfo=UTC)
@@ -16,6 +19,42 @@ NOW = datetime(2026, 12, 17, 3, 0, tzinfo=UTC)
 def wire(store, handler):
     store.client._transport = httpx.MockTransport(handler)
     return store
+
+
+@pytest.mark.parametrize("cls", [job.NoticeStore, ocr_job.OCRStore, PushStore, judge_job.JudgeStore,
+                                 CanvasStore, GcalStore])
+@pytest.mark.parametrize("origin", [URL, "http://127.0.0.1:8000"])
+def test_worker_store_origins(cls, origin):
+    requests = []
+    store = cls(origin, KEY)
+    try:
+        store.client._transport = httpx.MockTransport(
+            lambda request: requests.append(request) or httpx.Response(200, json=[]))
+        assert store.source("school") is None
+        assert str(requests[0].url).startswith(f"{origin}/rest/v1/platform_sources?")
+        assert requests[0].headers["apikey"] == KEY
+        assert "authorization" not in requests[0].headers
+        assert store.storage_available == (origin == URL)
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:8000", "http://127.0.0.2:8000", "http://127.0.0.1:8001",
+    "http://127.0.0.1", "http://127.0.0.1:8000/", "http://example.supabase.co",
+    "http://127.0.0.1:8000?x=1", "http://127.0.0.1:8000#x",
+    "http://user@127.0.0.1:8000", "http://127.0.0.1:8000/rest/v1",
+    "http://127.0.0.1:8000.evil.example", " https://example.com",
+    "https://127.0.0.1:8000", "https://example.supabase.co:8000",
+])
+def test_worker_rejects_unapproved_origin(url):
+    with pytest.raises(ValueError):
+        job.NoticeStore(url, KEY)
+
+
+def test_local_store_rejects_non_secret_key():
+    with pytest.raises(ValueError):
+        job.NoticeStore("http://127.0.0.1:8000", "sb_publishable_test")
 
 
 def select_of(request):

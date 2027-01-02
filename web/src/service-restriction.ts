@@ -214,11 +214,18 @@ export function isRetryableAuthError(error: unknown): boolean {
   return error instanceof TypeError || (error as { name?: string } | null)?.name === 'AuthRetryableFetchError';
 }
 
+/** 로그인 기록을 두는 이름. supabase-js 기본(`sb-<호스트 첫 마디>-auth-token`)과 같되, 임시 창구 주소는 운영 이름을 써서
+ * 주소를 바꿔 배포해도 로그인이 유지된다. createClient와 기록을 읽고 지우는 곳이 모두 이 함수를 쓴다. */
+export function sessionKey(url: string): string {
+  const host = new URL(url).hostname;
+  return `sb-${host === 'skku-notice-db.asw3521.workers.dev' ? 'puspyfotjyxyhchbiudi' : host.split('.')[0]}-auth-token`;
+}
+
 /** supabase-js가 기기에 남겨 둔 로그인 기록의 사용자. 만료된 토큰을 갱신하지 못해도(요청 제한·오프라인) 재시도 가능한 오류면 기록은 남는다. */
 export function storedSessionUserId(url: string | undefined = (import.meta as { env?: { VITE_SUPABASE_URL?: string } }).env?.VITE_SUPABASE_URL): string | null {
   try {
     if (!url) return null;
-    const raw = localStorage.getItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`);
+    const raw = localStorage.getItem(sessionKey(url));
     const id = (JSON.parse(raw ?? 'null') as { user?: { id?: unknown } } | null)?.user?.id;
     return typeof id === 'string' && id ? id : null;
   } catch { return null; }
@@ -226,5 +233,5 @@ export function storedSessionUserId(url: string | undefined = (import.meta as { 
 
 /** 로그아웃·계정 삭제 때 기기에 남은 로그인 기록을 지운다(제한 중 로그아웃은 서버 응답을 못 받아 supabase-js가 기록을 남길 수 있다). */
 export function clearStoredSession(url: string | undefined = (import.meta as { env?: { VITE_SUPABASE_URL?: string } }).env?.VITE_SUPABASE_URL): void {
-  try { if (url) localStorage.removeItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`); } catch { /* 저장소를 못 쓰면 그대로 둔다 */ }
+  try { if (url) localStorage.removeItem(sessionKey(url)); } catch { /* 저장소를 못 쓰면 그대로 둔다 */ }
 }

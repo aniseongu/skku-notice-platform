@@ -304,6 +304,20 @@ def test_public_boards_do_not_contact_storage():
     lm.mirror_collected_media(object(), [{"id": "other", "url": "https://www.skku.edu"}])
 
 
+def test_local_collection_skips_media_before_rest_or_login(monkeypatch, caplog):
+    store = NoticeStore("http://127.0.0.1:8000", "sb_secret_fake")
+    calls = []
+    store.client._transport = httpx.MockTransport(
+        lambda request: calls.append(request) or httpx.Response(404))
+    monkeypatch.setattr(skku_login, "shared_session", lambda: pytest.fail("unexpected login"))
+    try:
+        lm.mirror_collected_media(store, SOURCES)
+        assert not calls
+        assert "Storage 미지원" in caplog.text
+    finally:
+        store.close()
+
+
 def test_login_pause_skips_even_inventory(monkeypatch):
     backend = Backend()
     backend.notices = [notice([file()])]

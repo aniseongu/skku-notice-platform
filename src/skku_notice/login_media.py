@@ -288,6 +288,9 @@ def mirror_collected_media(store, sources: list[dict]) -> None:
                    if s.get("auth") == "skku-login" and not school_rest.resting(s["url"])]
         if not targets or _login_paused():
             return
+        if not getattr(store, "storage_available", True):
+            LOGGER.warning("로그인 미디어 단계 건너뜀 (Storage 미지원)")
+            return
         ids = [s["id"] for s in targets if re.fullmatch(r"[a-z0-9-]+", s["id"])]
         if not ids:
             return

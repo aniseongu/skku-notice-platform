@@ -52,6 +52,14 @@ def test_nothing_to_delete_is_one_call_and_failed_delete_keeps_rows():
     assert broken.saved is None and not any(c[1] == "rpc/club_media_purged" for c in broken.calls)
 
 
+def test_local_cleanup_skips_storage_and_does_not_mark_complete(capsys):
+    store = Store(["a.jpg"])
+    store.storage_available = False
+    assert cleanup_club_media(store, NOW) is None
+    assert store.calls == [] and store.saved is None
+    assert "Storage 미지원" in capsys.readouterr().out
+
+
 def test_ocr_skips_uploaded_club_photos(monkeypatch):
     store = OCRStore.__new__(OCRStore)
     notice = {"id": "club-campus/1", "source_id": "club-campus", "title": "모집",

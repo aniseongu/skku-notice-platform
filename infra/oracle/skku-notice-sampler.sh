@@ -3,8 +3,14 @@
 # Python을 띄우지 않고 awk·curl만 쓴다. 비밀키는 명령줄에 넣지 않고 curl 설정(-K -)을 표준입력으로 넘긴다.
 set -u
 export LC_ALL=C
-# 주소는 https://<프로젝트>.supabase.co 하나만, 키는 sb_secret_ 뒤에 영문·숫자·_·-만(따옴표·개행으로 curl 설정을 늘리지 못하게).
-[[ "${SUPABASE_URL:-}" =~ ^https://[a-z0-9]+\.supabase\.co/?$ ]] || { echo "sampler: invalid SUPABASE_URL" >&2; exit 1; }
+# 주소는 Supabase HTTPS 또는 로컬 PostgREST, 키는 sb_secret_ 뒤에 영문·숫자·_·-만 허용한다.
+proxy_args=()
+if [[ "${SUPABASE_URL:-}" == 'http://127.0.0.1:8000' ]]; then
+  proxy_args=(--noproxy 127.0.0.1)
+elif [[ ! "${SUPABASE_URL:-}" =~ ^https://[a-z0-9]+\.supabase\.co/?$ ]]; then
+  echo "sampler: invalid SUPABASE_URL" >&2
+  exit 1
+fi
 [[ "${SUPABASE_SECRET_KEY:-}" =~ ^sb_secret_[A-Za-z0-9_-]{1,200}$ ]] || { echo "sampler: invalid key" >&2; exit 1; }
 number='^[0-9]+(\.[0-9]+)?$'
 url="${SUPABASE_URL%/}/rest/v1/rpc/admin_record_server_sample"
@@ -21,7 +27,7 @@ while :; do
   if [[ "$mem" =~ $number ]] && [[ "$load" =~ $number ]] && { [[ "$swap" =~ $number ]] || [ "$swap" = null ]; }; then
     body=$(printf '{"p_mem_used_pct":%s,"p_swap_used_pct":%s,"p_load1":%s}' "$mem" "$swap" "$load")
     if printf 'header = "apikey: %s"\n' "$SUPABASE_SECRET_KEY" \
-      | curl -sS -f -o /dev/null --max-time 8 -K - -H 'Content-Type: application/json' -H 'Prefer: return=minimal' -d "$body" "$url"; then
+      | curl -sS -f -o /dev/null --max-time 8 "${proxy_args[@]}" -K - -H 'Content-Type: application/json' -H 'Prefer: return=minimal' -d "$body" "$url"; then
       fails=0
     else
       fails=$((fails + 1))
