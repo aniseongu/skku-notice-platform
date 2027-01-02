@@ -21,10 +21,11 @@ function pick<T>(value: T, fields: readonly string[]): T {
   return Object.fromEntries(fields.filter((field) => Object.prototype.hasOwnProperty.call(value, field)).map((field) => [field, (value as Record<string, unknown>)[field]])) as T;
 }
 // 개인 설정을 담는 1,000건 미리보기와 달리, 서명 대조에는 누락 없는 공지 목록이 필요하다.
-const feedKey = (userId: string) => `notice-feed:v1:${userId}`;
+const feedKey = (userId: string) => `notice-feed:v2:${userId}`;
 export async function saveFeedMemo(userId: string, memo: FeedMemo, store: Store = defaultStore): Promise<void> {
   try {
-    await store.set(feedKey(userId), { signature: memo.signature, at: memo.at, notices: memo.notices.map(n => pick(n, noticeFields)) });
+    await store.set(feedKey(userId), { signature: memo.signature, at: memo.at, checked: memo.checked ?? memo.at, notices: memo.notices.map(n => pick(n, noticeFields)) });
+    await store.del(`notice-feed:v1:${userId}`);   // 옛 형식(필수 열을 확인하지 않던 기록)은 치운다
   } catch { /* 저장 공간이 부족하면 다음 접속 때 다시 읽는다. */ }
 }
 export async function loadFeedMemo(userId: string, store: Store = defaultStore): Promise<FeedMemo | null> {
@@ -65,7 +66,7 @@ export async function loadListCache(userId: string, store: Store = defaultStore)
   } catch { return null; }
 }
 export async function clearListCache(userId: string, store: Store = defaultStore): Promise<void> {
-  try { await Promise.all([store.del(key(userId)), store.del(feedKey(userId))]); } catch { /* IndexedDB is optional. */ }
+  try { await Promise.all([store.del(key(userId)), store.del(feedKey(userId)), store.del(`notice-feed:v1:${userId}`)]); } catch { /* IndexedDB is optional. */ }
 }
 
 /** A settings change can finish before the full feed arrives. Preserve the rest of its snapshot. */

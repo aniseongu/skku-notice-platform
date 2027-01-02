@@ -97,6 +97,7 @@ def log_permanent(digest: str, reason: str) -> None:
 
 
 ENGINE_VERSION = "rapidocr-3.10.0-ppocrv5-korean-tiled-v3"
+READY_RECHECK_EXTRA = timedelta(days=6)   # 기본 24시간에 더해 일주일
 PERMANENT_ATTEMPT = datetime.max.replace(tzinfo=UTC)
 BATCH_SECONDS = 630  # 70% of TimeoutStartSec=900 in skku-notice-ocr.service.
 
@@ -319,7 +320,11 @@ class OCRStore(NoticeStore):
             "platform_notice_images",
             params={
                 "select": "notice_id,image_url,status,content_sha256,last_attempt_at",
-                "or": f"(last_attempt_at.is.null,last_attempt_at.lt.{cutoff.isoformat()})",
+                # 이미 읽은 그림은 일주일에 한 번만 바뀌었는지 본다.
+                # 매일 확인할 때는 하루 800장 넘게 다시 받아 전송량을 썼다(2027-01-02).
+                "or": (f"(last_attempt_at.is.null,"
+                       f"and(status.neq.ready,last_attempt_at.lt.{cutoff.isoformat()}),"
+                       f"last_attempt_at.lt.{(cutoff - READY_RECHECK_EXTRA).isoformat()})"),
                 "order": "priority.asc,last_attempt_at.asc.nullsfirst,notice_seen_at.desc.nullslast",
                 "limit": "1",
                 **(extra or {}),

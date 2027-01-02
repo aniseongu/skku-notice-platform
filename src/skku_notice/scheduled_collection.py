@@ -684,7 +684,7 @@ def rotated(sources: list, now: datetime) -> list:
     if not sources or not school_gateway.configured():
         return sources
     step = 17 if len(sources) % 17 else 1   # 게시판 수가 17의 배수면 17칸씩은 제자리다
-    start = int(now.timestamp() // 1800) * step % len(sources)
+    start = int(now.timestamp() // 3600) * step % len(sources)
     return sources[start:] + sources[:start]
 
 

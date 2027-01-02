@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -687,7 +688,9 @@ def test_suspect_marker_round_trip_uses_existing_timestamp_and_keeps_cache(monke
         if request.method == "PATCH":
             row.update(json.loads(request.content))
         else:
-            cutoff = datetime.fromisoformat(request.url.params["or"].split("last_attempt_at.lt.")[1][:-1])
+            # 조건은 (시도 없음, 읽지 못한 그림 24시간, 모든 그림 7일) 순서다.
+            soon, weekly = re.findall(r"last_attempt_at\.lt\.([^,)]+)", request.url.params["or"])
+            cutoff = datetime.fromisoformat(weekly if row["status"] == "ready" else soon)
             last = row.get("last_attempt_at")
             due = last is None or datetime.fromisoformat(last) < cutoff
             return httpx.Response(200, json=[dict(row)] if due else [])
@@ -705,15 +708,31 @@ def test_suspect_marker_round_trip_uses_existing_timestamp_and_keeps_cache(monke
         assert json.loads(requests[1].content) == {"last_attempt_at": NOW.isoformat()}
         checkpoint = datetime.fromisoformat(row["last_attempt_at"])
         assert checkpoint > now
-        assert store.candidate(checkpoint - timedelta(microseconds=1)) is None
-        assert store.candidate(checkpoint + timedelta(microseconds=1)) is not None
+        week = job.READY_RECHECK_EXTRA
+        assert store.candidate(checkpoint + week - timedelta(microseconds=1)) is None
+        assert store.candidate(checkpoint + week + timedelta(microseconds=1)) is not None
         assert row["status"] == "ready" and row["content_sha256"] == "old"
-        assert job.run_one(store, "test", NOW + timedelta(days=2), discover=False) == "skipped"
+        assert job.run_one(store, "test", NOW + timedelta(days=8), discover=False) == "skipped"
         assert row["last_attempt_at"] == job.PERMANENT_ATTEMPT.isoformat()
         assert row["engine_version"] == "legacy" and row["content_sha256"] == "old"
         assert store.candidate(NOW + timedelta(days=10)) is None
     finally:
         store.close()
+
+
+def test_images_already_read_are_rechecked_weekly_while_unread_ones_stay_daily():
+    asked = []
+    store = job.OCRStore("https://example.supabase.co", "sb_secret_test")
+    store.client._transport = httpx.MockTransport(
+        lambda request: asked.append(request) or httpx.Response(200, json=[]))
+    try:
+        store.candidate(NOW)
+    finally:
+        store.close()
+    week = (NOW - timedelta(days=6)).isoformat()
+    assert asked[-1].url.params["or"] == (
+        f"(last_attempt_at.is.null,and(status.neq.ready,last_attempt_at.lt.{NOW.isoformat()}),"
+        f"last_attempt_at.lt.{week})")
 
 
 def test_encoded_response_is_a_separate_permanent_skip(monkeypatch, capsys):

@@ -45,6 +45,17 @@ const limits = (db, counts) => db.query('select public.admin_record_ops_ai_limit
 const read = async (db) => (await db.query('select public.admin_ops_more() as value')).rows[0].value;
 const asAdmin = (db) => db.exec(`set role authenticated; set request.jwt.claim.sub = '${admin}';`);
 
+test('admin periods match the hourly crawl and half-hourly OCR, and the migration can run twice', async (t) => {
+  const db = await setup(t);
+  const file = new URL('../../supabase/migrations/20270102100000_worker_periods.sql', import.meta.url);
+  const source = async (name) => (await db.query('select prosrc from pg_proc where proname = $1', [name])).rows[0].prosrc;
+  const before = [await source('admin_ops_more'), await source('admin_ops_status')];
+  assert.match(before[0], /\('crawl', 3600\)/); assert.match(before[0], /\('ocr', 1800\)/); assert.match(before[0], /\('push', 1800\)/);
+  assert.match(before[1], /u\.created_at < now\(\) - interval '2 hours'/);
+  await db.exec(await readFile(file, 'utf8'));
+  assert.deepEqual([await source('admin_ops_more'), await source('admin_ops_status')], before);
+});
+
 test('admin gates and table ACLs also apply with permissive default privileges', async (t) => {
   const db = await setup(t);
   const tables = ['admin_ops_workers', 'admin_ops_run_events', 'admin_ops_storage', 'admin_ops_ai_days'];
@@ -231,10 +242,13 @@ test('stale sources require an active subscriber for school boards and remain ad
   await asAdmin(db);
   assert.deepEqual(await readSourceIds(), ['always-on', 'dormant-only', 'external', 'mixed']);
 
-  // 방금 구독해 첫 정기 수집 전인 게시판은 1시간이 지나도 수집되지 않았을 때만 경고한다.
+  // 방금 구독해 첫 정기 수집 전인 게시판은 2시간이 지나도 수집되지 않았을 때만 경고한다.
   await db.exec(`reset role; drop function public.dormant_user_ids(integer);
     alter function public.dormant_user_ids_real(integer) rename to dormant_user_ids;
     update public.user_source_subscriptions set created_at = now() - interval '61 minutes' where source_id = 'just-subscribed';`);
+  await asAdmin(db);
+  assert.ok(!(await readSourceIds()).includes('just-subscribed'), 'the hourly crawl may not have run yet');
+  await db.exec(`reset role; update public.user_source_subscriptions set created_at = now() - interval '121 minutes' where source_id = 'just-subscribed';`);
   await asAdmin(db);
   assert.ok((await readSourceIds()).includes('just-subscribed'));
 

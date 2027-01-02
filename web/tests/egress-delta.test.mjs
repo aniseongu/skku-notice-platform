@@ -190,6 +190,20 @@ test('feed memo: a deletion, a failed delta, a missing signature and a day-old m
   assert.equal(calls.full, 7, 'no signature means no reuse');
 });
 
+test('feed memo: a change committed late (older than the newest stamp) is picked up within an hour', async () => {
+  const db = { rows: [feedRow('a/1', 0), feedRow('a/2', 30)] };
+  const { client, calls } = feedClient(db), memo = { value: null }, t0 = 1_000_000;
+  await loadPublicFeed(client, memo, t0);
+  db.rows[0] = feedRow('a/1', 28, { title: '늦게 커밋된 수정' });   // 개수도 가장 늦은 시각도 그대로다
+  await loadPublicFeed(client, memo, t0 + 59 * 60_000);
+  assert.equal(calls.delta.length, 0);
+  const feed = await loadPublicFeed(client, memo, t0 + 61 * 60_000);
+  assert.equal(feed.notices.find((n) => n.id === 'a/1').title, '늦게 커밋된 수정');
+  assert.equal(calls.full, 1);
+  await loadPublicFeed(client, memo, t0 + 62 * 60_000);
+  assert.equal(calls.delta.length, 1, 'checked once per hour, not on every refresh');
+});
+
 test('feed memo: more changes than one page reads the full list', async () => {
   const db = { rows: Array.from({ length: 1500 }, (_, i) => feedRow(`a/${i}`, 0)) };
   const { client, calls } = feedClient(db), memo = { value: null };

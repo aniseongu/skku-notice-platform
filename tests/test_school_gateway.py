@@ -518,7 +518,7 @@ def test_start_order_rotates_only_when_gateway_is_configured(monkeypatch):
     monkeypatch.setenv("SCHOOL_GATEWAY_URL", GATEWAY)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "a")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "b")
-    later = now.replace(minute=30)
+    later = now.replace(hour=13)   # 수집은 1시간마다 돈다
     assert sorted(job.rotated(sources, now)) == sources
     assert job.rotated(sources, now) != job.rotated(sources, later)
 
@@ -667,7 +667,7 @@ def test_unbounded_compressions_are_refused(encoding):
 def test_rotation_moves_for_any_board_count(configured, size):
     sources = list(range(size))
     now = datetime(2026, 12, 26, 12, tzinfo=UTC)
-    assert job.rotated(sources, now) != job.rotated(sources, now.replace(minute=30))
+    assert job.rotated(sources, now) != job.rotated(sources, now.replace(hour=13))
 
 
 # --- Lambda 연결 재사용 ---

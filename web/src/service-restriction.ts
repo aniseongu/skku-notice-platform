@@ -183,10 +183,10 @@ export const isRestricted = (): boolean => restriction.active();
 
 /** 로그인하러 이 사이트를 떠나기 전에 서비스가 멈춰 있는지 묻는다. 멈춘 동안 그대로 이동하면 Supabase의 영문 오류 글자만 보인다.
  * 답이 늦거나 실패하면 false라 평소처럼 이동한다. */
-export async function serviceStopped(url: string | undefined, key: string | undefined, request: FetchLike = (input, init) => fetch(input, init), timeoutMs = 3000): Promise<boolean> {
+export async function serviceStopped(url: string | undefined, key: string | undefined, request: FetchLike = (input, init) => fetch(input, init), timeoutMs = 2000): Promise<boolean> {
   if (!url || !key) return false;
   try {
-    const response = await request(`${url.replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: key }, signal: AbortSignal.timeout(timeoutMs) });
+    const response = await request(`${url.replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: key }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
     return response.status === 402;
   } catch { return false; }
 }

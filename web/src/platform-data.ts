@@ -10,11 +10,15 @@ const NOTICE_COLUMNS = 'id,source_id,article_no,title,category,url,posted_on,pin
  * 서버의 notice_feed_signature(공지 개수와 가장 늦은 변경 시각)가 그대로면 직전 목록을 쓰고, 달라졌으면 그 뒤 바뀐 행만 받아 합친다.
  * 합친 개수가 서버의 개수와 다르면(지워진 공지가 있으면) 전체를 다시 받는다. at은 마지막으로 전체를 받은 시각이고, 하루가 지나면 안전망으로 전체를 받는다.
  * 출처 목록(작고 기준 시각이 들어 있다)은 항상 새로 읽는다. 기기에 저장할 때는 로그인 계정별로 구분한다. */
-export interface FeedMemo { signature: string; at: number; notices: NoticesFile['notices'] }
+export interface FeedMemo { signature: string; at: number; notices: NoticesFile['notices'];
+  /** 마지막으로 공지 행을 읽은 시각. 서명이 그대로여도 이 시각이 오래되면 변경분을 한 번 읽는다. */
+  checked?: number }
 export interface FeedRead { value: FeedMemo | null; restore?: Promise<FeedMemo | null>; downloaded?: boolean }
 export const FEED_MEMO_MS = 24 * 60 * 60_000;
 /** 늦게 커밋된 변경도 잡도록 마지막 변경 시각보다 이만큼 앞에서부터 다시 읽는다. */
 export const FEED_OVERLAP_MS = 10 * 60_000;
+/** 먼저 시작하고 늦게 커밋된 수정은 가장 늦은 변경 시각을 바꾸지 않아 서명에 드러나지 않는다. 이 간격마다 겹침 구간만 다시 읽어 잡는다. */
+export const FEED_CHECK_MS = 60 * 60_000;
 const feedMemoFresh = (memo: FeedMemo, now: number) => now >= memo.at && now - memo.at < FEED_MEMO_MS;
 
 type FeedNotice = NoticesFile['notices'][number];
@@ -76,7 +80,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
     const known = memo?.value ?? restored;
     const expectedRows = Number(signature?.split('|')[0]);
     const fresh = known && signature && feedMemoFresh(known, now) ? known : null;
-    const reuse = fresh && signature === fresh.signature ? fresh : null;
+    const reuse = fresh && signature === fresh.signature && now - (fresh.checked ?? fresh.at) < FEED_CHECK_MS ? fresh : null;
     const merged = fresh && !reuse ? await readChanged(fresh, expectedRows) : null;
     if (merged) return { signature, reuse, at: fresh!.at, expectedRows, noticeResult: { data: merged, error: null } };
     const noticeResult = reuse ? { data: reuse.notices, error: null } : await readNotices(expectedRows);
@@ -94,7 +98,7 @@ export async function loadPublicFeed(client: SupabaseClient, memo?: FeedRead, no
   const notices = [...new Map((noticeResult.data as unknown as NoticesFile['notices']).map((n) => [n.id, n])).values()];
   if (memo) {
     memo.downloaded = !reuse;
-    memo.value = reuse ?? (signature && expectedRows === notices.length ? { signature, at, notices } : null);
+    memo.value = reuse ?? (signature && expectedRows === notices.length ? { signature, at, checked: now, notices } : null);
   }
   return { version: 1, generated_at: generatedAt,
     sources: sourceRows.map(({ id, name, url, external, coop, club, shared_board }) => ({ id, name, url, ...(external === true ? { external: true } : {}), ...(coop === true ? { coop: true } : {}), ...(club === true ? { club: true } : {}), ...(shared_board === true ? { shared_board: true } : {}) })),
