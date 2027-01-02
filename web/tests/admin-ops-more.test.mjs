@@ -56,6 +56,24 @@ test('admin periods match the hourly crawl and half-hourly OCR, and the migratio
   assert.deepEqual([await source('admin_ops_more'), await source('admin_ops_status')], before);
 });
 
+test('editing a notice sends its already-read images back to the OCR queue, but not skipped or other images', async (t) => {
+  const db = await setup(t);
+  await db.exec(`reset role;
+    insert into public.platform_sources(id, name, url) values ('img', 'I', 'https://example.test/img') on conflict do nothing;
+    insert into public.platform_notices(id, source_id, article_no, title, url, posted_on, first_seen) values
+      ('img/1', 'img', '1', 'A', 'https://example.test/1', current_date, now()), ('img/2', 'img', '2', 'B', 'https://example.test/2', current_date, now());
+    insert into public.platform_ocr_cache(content_sha256, engine_version, extracted_text) values ('${'a'.repeat(64)}', 'v', 'x');
+    insert into public.platform_notice_images(notice_id, image_url, status, content_sha256, engine_version, last_attempt_at) values
+      ('img/1', 'https://example.test/a.png', 'ready', '${'a'.repeat(64)}', 'v', now() - interval '1 day'),
+      ('img/1', 'https://example.test/skip.png', 'ready', '${'a'.repeat(64)}', 'v', '9999-01-01T00:00:00Z'),
+      ('img/2', 'https://example.test/b.png', 'ready', '${'a'.repeat(64)}', 'v', now() - interval '1 day');`);
+  const due = async () => (await db.query(`select image_url from public.platform_notice_images where notice_id like 'img/%' and last_attempt_at is null`)).rows.map((r) => r.image_url);
+  await db.exec(`update public.platform_notices set fetched_at = now() where id = 'img/1'`);
+  assert.deepEqual(await due(), [], 'a routine re-read is not an edit');
+  await db.exec(`update public.platform_notices set changed_at = now(), change_kind = '본문' where id = 'img/1'`);
+  assert.deepEqual(await due(), ['https://example.test/a.png']);
+});
+
 test('admin gates and table ACLs also apply with permissive default privileges', async (t) => {
   const db = await setup(t);
   const tables = ['admin_ops_workers', 'admin_ops_run_events', 'admin_ops_storage', 'admin_ops_ai_days'];

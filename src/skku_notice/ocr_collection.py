@@ -564,7 +564,8 @@ def run_one(
                 checkpoint = (now + timedelta(seconds=1)).replace(
                     microsecond=FETCH_FAILURE_MARKERS[reason])
                 store.mark(notice_id, image_url, checkpoint, None, was_ready=was_ready)
-                print(f"OCR fetch retry: image={url_digest[:12]} reason={reason} wait=24h", flush=True)
+                print(f"OCR fetch retry: image={url_digest[:12]} reason={reason} "
+                      f"wait={'7d' if was_ready else '24h'}", flush=True)
                 return "failed"
     if image_data is None and image_resting(image_url):
         # 요청을 못 한 것이지 그림의 실패가 아니다. 시도 기록을 되돌려 쉼이 끝나면 바로 읽는다.
@@ -597,7 +598,8 @@ def run_one(
             or (first_in_run and remaining >= 0.5 * BATCH_SECONDS)
         )
         if alone:
-            print(f"OCR image={url_digest[:12]} exceeded the run budget alone; waits 24h", flush=True)
+            print(f"OCR image={url_digest[:12]} exceeded the run budget alone; "
+                  f"waits {'7d' if was_ready else '24h'}", flush=True)
         else:
             store.defer_attempt(notice_id, image_url, now, candidate.get("last_attempt_at"))
         return "deferred"

@@ -190,7 +190,8 @@ test('a late list snapshot fills pending fields without replacing the live feed 
     await expect(row).not.toContainText(/D-/);
     await expect(page.locator('notice-rows-screen .row').filter({ hasText: '예전 공지 제목' })).toHaveCount(0);
     await expect(page.locator('notice-rows-screen .row').filter({ hasText: '목록의 미구독 게시판 공지' })).toHaveCount(0);
-    expect(fixture.requests.filter((request) => request.columns === 'notice_id,deadline,deadline_kind')).toHaveLength(2);
+    expect(fixture.requests.filter((request) => request.columns === 'notice_id,deadline,deadline_kind').map((request) => request.endpoint))
+      .toEqual(['user_notice_summaries']);   // 판정의 날짜는 판정 목록에서 꺼내고 따로 받지 않는다
     deadlines.release();
     await expect(row).not.toContainText(/D-/);
   } finally { snapshot.release(); deadlines.release(); }

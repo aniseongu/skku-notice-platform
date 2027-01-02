@@ -19,7 +19,10 @@ test('reopening unchanged notices avoids list reads but always checks collection
   expect(cold.lists).toBe(1);
   expect(warm).toMatchObject({ lists: 0, sources: 1, checks: 1 });
   await page.evaluate(() => document.querySelector('notice-app')!.controller.collectNow());
-  expect(reads('platform_notices')).toBe(1);
+  expect(reads('platform_notices'), 'a manual refresh of an unchanged list only asks for the signature').toBe(0);
+  expect(reads('notice_feed_signature')).toBe(2);
   fixture.settings.signature = { ...signature, latest: new Date(Date.now() + 10_000).toISOString() };
+  const changed = page.waitForRequest((request) => request.url().includes('/rest/v1/platform_notices?'));
   expect((await visit()).lists).toBe(1);
+  expect(new URL((await changed).url()).searchParams.get('updated_at'), 'only rows changed since the last read').toMatch(/^gte\./);
 });

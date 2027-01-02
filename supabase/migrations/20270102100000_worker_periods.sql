@@ -9,7 +9,7 @@ declare
 begin
   v_def := pg_get_functiondef((select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname = 'admin_ops_more'));
-  if position($s$('crawl', 3600)$s$ in v_def) = 0 then
+  if position($s$('crawl', 3600)$s$ in v_def) = 0 or position($s$('ocr', 1800)$s$ in v_def) = 0 then
     v_new := replace(replace(v_def, $s$('crawl', 1800)$s$, $s$('crawl', 3600)$s$), $s$('ocr', 600)$s$, $s$('ocr', 1800)$s$);
     if position($s$('crawl', 3600)$s$ in v_new) = 0 or position($s$('ocr', 1800)$s$ in v_new) = 0 then
       raise exception 'admin_ops_more: worker periods not found';
@@ -27,4 +27,19 @@ begin
   end if;
 end
 $migration$;
+
+-- 읽기를 마친 그림은 일주일에 한 번만 다시 본다. 그사이 공지가 수정되면 그 공지의 그림은 다음 실행에서 바로 다시 본다.
+-- 영구히 건너뛰기로 한 그림(먼 미래 시각)은 그대로 둔다.
+create or replace function public.recheck_changed_notice_images() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.platform_notice_images set last_attempt_at = null
+  where notice_id = new.id and status = 'ready' and last_attempt_at < now();
+  return null;
+end $$;
+revoke all on function public.recheck_changed_notice_images() from public, anon, authenticated;
+drop trigger if exists platform_notices_recheck_images on public.platform_notices;
+create trigger platform_notices_recheck_images after update of changed_at on public.platform_notices
+  for each row when (new.changed_at is distinct from old.changed_at)
+  execute function public.recheck_changed_notice_images();
 commit;
