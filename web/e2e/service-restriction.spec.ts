@@ -167,33 +167,79 @@ test('402 from Supabase while signed out: collected notices can be searched and 
   const state: State = { readAttempts: 0, serverRead: new Map(), restricted: true, hits: 0, rejected: 0, reads: 0, refreshes: 0 };
   await mock(page, state); await mockBackup(page);
   await page.goto('/');
-  const list = page.getByRole('list', { name: '공지 목록' });
-  await expect(list.getByRole('listitem')).toHaveCount(30);
+  const rows = page.locator('notice-rows-screen a.row');
+  const wide = page.viewportSize()!.width >= 720;
+  const find = page.getByRole('searchbox', { name: '공지 찾기' });
+  const pickBoard = async (name: string) => {
+    if (wide) { await page.locator('.sidebar').getByRole('button', { name, exact: true }).click(); return; }
+    await page.getByRole('button', { name: /^게시판: / }).click();
+    await page.getByRole('group', { name: '게시판' }).getByRole('button', { name, exact: true }).click();
+  };
+  await expect(rows).toHaveCount(30);
   await expect(page.getByText('로그인과 새 공지 수집이 잠시 중단됐습니다')).toBeVisible();
+  // 원래 목록 화면과 같은 틀이다: PC는 창 전체 폭의 사이드바와 목록, 휴대폰은 아래 탭.
+  expect(await page.locator('.app').evaluate((app) => Math.round(app.getBoundingClientRect().width))).toBe(page.viewportSize()!.width);
+  await expect(page.locator('.sidebar')).toBeVisible({ visible: wide });
+  await expect(page.locator('.tabbar')).toBeVisible({ visible: !wide });
   await page.getByRole('button', { name: '더 보기' }).click();
-  await expect(list.getByRole('listitem')).toHaveCount(46);
+  await expect(rows).toHaveCount(46);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
-  await page.getByLabel('게시판').selectOption('math-notice');
-  await expect(list.getByRole('listitem')).toHaveCount(1);
-  await page.getByLabel('게시판').selectOption('');
-  await page.getByLabel('공지 찾기').fill('없는 낱말');
+  // 본문을 보고 돌아오면 보던 자리다.
+  const top = () => page.evaluate((pane) => pane ? document.querySelector('.list-pane')!.scrollTop : scrollY, wide);
+  await rows.nth(40).scrollIntoViewIfNeeded();
+  const before = await top();
+  expect(before).toBeGreaterThan(300);
+  await rows.nth(40).click();
+  await expect(page.getByText(/^본문 \d+$/)).toBeVisible();
+  await page.getByRole('button', { name: /목록으로|상세 칸 닫기/ }).click();
+  await expect(page.getByText(/^본문 \d+$/)).toHaveCount(0);
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(60);
+
+  await pickBoard('수학과');
+  await expect(rows).toHaveCount(1);
+  await pickBoard('모든 게시판');
+  await find.fill('없는 낱말');
   await expect(page.getByText('찾는 공지가 없습니다')).toBeVisible();
-  await page.getByLabel('공지 찾기').fill('장학');
-  await list.getByRole('link').first().click();
+  await find.fill('장학');
+  await rows.first().click();
   await expect(page.getByText('본문 99')).toBeVisible();
   expect(page.url()).toContain('notice=math-notice%2F99');
   await expect(page.getByText(/^로그인하/)).toHaveCount(0);   // 로그인할 수 없는 동안은 권하지 않는다
   await page.goBack();
   await expect(page.getByText('본문 99')).toHaveCount(0);
-  await expect(page.getByLabel('공지 찾기')).toHaveValue('장학');
+  await expect(find).toHaveValue('장학');
+  if (wide) {   // 상세를 연 채 검색어를 이어 치면 상세만 닫히고 이 화면에 남는다
+    await rows.first().click();
+    await expect(page.getByText('본문 99')).toBeVisible();
+    await find.press('End'); await find.pressSequentially(' 안내');
+    await expect(page.getByText('본문 99')).toHaveCount(0);
+    await expect(rows).toHaveCount(1);
+    await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/);
+    // 닫자마자 다른 공지를 눌러도 그 공지가 열리고, 뒤로 가기 한 번에 목록이다.
+    await find.fill('');
+    await rows.nth(0).click();
+    await expect(page.getByText(/^본문 \d+$/)).toBeVisible();
+    await page.evaluate(() => { (document.querySelector('[aria-label="상세 칸 닫기"]') as HTMLElement).click(); (document.querySelectorAll('notice-rows-screen a.row')[3] as HTMLElement).click(); });
+    await expect(page).toHaveURL(/notice=cse-notice%2F\d+/);
+    await expect(page.getByText(/^본문 \d+$/)).toBeVisible();
+    await page.goBack();
+    await expect(page.getByText(/^본문 \d+$/)).toHaveCount(0);
+    await expect(rows).toHaveCount(30);
+  }
+  const tabs = wide ? page.locator('.sidebar nav') : page.locator('.tabbar');
+  await tabs.getByRole('button', { name: /^저장/ }).click();
+  await expect(page.getByText('저장한 공지는 로그인해야 볼 수 있습니다')).toBeVisible();
+  await tabs.getByRole('button', { name: /^성대 공지/ }).click();
+  await expect(rows).toHaveCount(30);
 
   await page.getByRole('button', { name: '로그인 다시 시도' }).click();
   await expect(page.getByRole('alert')).toContainText('서비스가 잠시 중단됐습니다');
+  // 다시 열리면 새로고침하지 않아도 창으로 돌아왔을 때 로그인 화면이 나온다.
   state.restricted = false;
-  await page.reload();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(page.getByRole('button', { name: 'Google로 계속하기' }).first()).toBeVisible();
-  await expect(list).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
 });
 
 test('402 from Supabase: a shared link opens from the collected copy and leads to the list', async ({ page }) => {
@@ -202,7 +248,7 @@ test('402 from Supabase: a shared link opens from the collected copy and leads t
   await page.goto('/?notice=cse-notice%2F7');
   await expect(page.getByText('본문 7', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /목록으로|상세 칸 닫기/ }).click();
-  await expect(page.getByRole('list', { name: '공지 목록' }).getByRole('listitem')).toHaveCount(30);
+  await expect(page.locator('notice-rows-screen a.row')).toHaveCount(30);
 });
 
 test('402 from Supabase while signed in without a saved list: collected notices and bodies still open', async ({ page }) => {
@@ -215,6 +261,7 @@ test('402 from Supabase while signed in without a saved list: collected notices 
   await page.goto('/');
   const rows = page.locator('notice-rows-screen a.row');
   await expect(rows.first()).toBeVisible({ timeout: 25000 });
+  await expect(page.getByRole('region', { name: '서비스 상태' })).toContainText('새 공지 수집, 저장, 알림이 잠시 중단됐습니다');
   await rows.filter({ hasText: '모아 둔 공지 10' }).first().click();
   await expect(page.getByText('본문 10', { exact: true })).toBeVisible({ timeout: 15000 });
   // 복사본은 이 기기의 계정 캐시에 남지 않는다.

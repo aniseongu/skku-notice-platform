@@ -190,6 +190,17 @@ export async function serviceStopped(url: string | undefined, key: string | unde
     return response.status === 402;
   } catch { return false; }
 }
+/** 막혀 있던 로그인 서버가 다시 열렸는지. 응답이 없거나 다른 오류면 아직 열리지 않은 것으로 본다. */
+export async function serviceReopened(url: string | undefined, key: string | undefined, request: FetchLike = (input, init) => fetch(input, init), timeoutMs = 4000): Promise<boolean> {
+  if (!url || !key) return false;
+  try {
+    return (await request(`${url.replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: key }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) })).ok;
+  } catch { return false; }
+}
+/** 이번 이용량 제한이 풀릴 것으로 보는 날(KST). 지나면 날짜를 말하지 않는다. */
+const REOPEN_ON = '2027-01-06';
+export const reopenText = (today: string): string => today <= REOPEN_ON ? '1월 6일쯤 풀릴 것으로 예상합니다' : '풀리는 날짜는 아직 알 수 없습니다';
+
 export const SERVICE_STOPPED_TEXT = '이용량이 한도를 넘어 서비스가 잠시 중단됐습니다. 며칠 뒤 다시 시도해 주세요';
 
 /** supabase-js 오류나 Response에서 402인지 본다. */

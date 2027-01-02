@@ -32,6 +32,18 @@ export const GATEWAY = {
   ],
 } as const;
 
+/** Supabase가 막힌 동안 계정 정보를 일본 서버로 옮겨 서비스하는 변경. 모든 기존 계정에 알리고 본 기록은 따로 남긴다. */
+export const SERVER = {
+  version: '2027-01-02-server',
+  effective: '2027-01-02',
+  released: '2027-01-03',
+  changes: [
+    '이번 데이터베이스(Supabase) 이용량 제한이 풀릴 때까지 계정과 저장한 정보를 일본에 있는 성공의 서버로 옮겨 보관합니다',
+    '제한이 풀리면 되돌리고, 일본 서버의 사본은 7일 안에 지웁니다',
+    '원하지 않으면 처리방침 8번의 메일로 알려 주시기 바랍니다',
+  ],
+} as const;
+
 type Notice = { effective: string; released: string };
 
 /** 시행일 뒤 이 날수가 지나면 더 띄우지 않는다. */
@@ -41,7 +53,7 @@ const kstStart = (date: string) => Date.parse(`${date}T00:00:00+09:00`);
 
 type PolicyPhase = 'upcoming' | 'changed';
 type MainPolicy = { phase: PolicyPhase; includeDecember: boolean };
-export type PolicyShowing = { main: MainPolicy | null; gateway: PolicyPhase | null };
+export type PolicyShowing = { main: MainPolicy | null; gateway: PolicyPhase | null; server?: PolicyPhase | null };
 
 /** 이 계정에 지금 알릴 것이 있는지. 가입 시각을 모르면 띄우지 않는다. */
 export function policyPhase(createdAt: string | null | undefined, now: number, notice: Notice = POLICY): PolicyPhase | null {
@@ -50,6 +62,11 @@ export function policyPhase(createdAt: string | null | undefined, now: number, n
   const effective = kstStart(notice.effective);
   if (now >= effective + (KEEP_DAYS + 1) * DAY) return null;
   return now < effective ? 'upcoming' : 'changed';
+}
+
+/** 일본 서버 안내. 공개한 날부터 띄운다. */
+export function pendingServer(createdAt: string | null | undefined, now: number, seen: string | null): PolicyPhase | null {
+  return seen !== SERVER.version && policyPhase(createdAt, now, SERVER) === 'changed' ? 'changed' : null;
 }
 
 export function pendingPolicy(createdAt: string | null | undefined, now: number, seen: string | null): MainPolicy | null {
@@ -65,15 +82,16 @@ function policySince(notice: Notice): string {
   return `${month}월 ${day}일부터`;
 }
 
-export function policyContent({ main, gateway }: PolicyShowing) {
-  const phase = main?.phase ?? gateway;
+export function policyContent({ main, gateway, server = null }: PolicyShowing) {
+  const phase = main?.phase ?? gateway ?? server;
   if (!phase) return null;
   const showTerms = !!main;
-  const showPrivacy = !!gateway || !!main?.includeDecember;
+  const showPrivacy = !!gateway || !!server || !!main?.includeDecember;
   const subject = showTerms
     ? (showPrivacy ? '약관·처리방침' : `${policySince(POLICY)} 약관`)
-    : `${policySince(GATEWAY)} 개인정보 처리방침`;
+    : `${policySince(server ? SERVER : GATEWAY)} 개인정보 처리방침`;
   const items = [
+    ...(server ? SERVER.changes : []),
     ...(gateway ? GATEWAY.changes : []),
     ...(main ? [POLICY.change] : []),
     ...(main?.includeDecember ? DECEMBER_POLICY.changes : []),

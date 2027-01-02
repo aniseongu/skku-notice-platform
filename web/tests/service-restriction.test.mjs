@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
 import { createClient } from '@supabase/supabase-js';
-import { createRestriction, serviceStopped, isRestrictedError, PROBE_WINDOW_MS, RESTRICT_FIRST_MS, RESTRICT_MAX_MS } from '../src/service-restriction.ts';
+import { createRestriction, serviceReopened, serviceStopped, isRestrictedError, PROBE_WINDOW_MS, RESTRICT_FIRST_MS, RESTRICT_MAX_MS, reopenText } from '../src/service-restriction.ts';
 import { loadReadQueue, pushRead, settleReadUpload, storeReadQueue } from '../src/notice-state-sync.ts';
 import { setLocalOwner } from '../src/local-scope.ts';
 
@@ -415,10 +415,19 @@ test('login: a stopped service (402) is reported before leaving the site; anythi
   assert.equal(await serviceStopped('https://x', 'k', answer(200)), false);
   assert.equal(await serviceStopped('https://x', 'k', answer(503)), false);
   assert.equal(await serviceStopped('https://x', 'k', async () => { throw new TypeError('offline'); }), false);
+  // 다시 열린 것은 정상 응답으로만 안다(오류·끊김을 복구로 보지 않는다).
+  for (const [status, open] of [[200, true], [402, false], [503, false]]) assert.equal(await serviceReopened('https://x', 'k', async () => new Response('', { status })), open);
+  assert.equal(await serviceReopened('https://x', 'k', async () => { throw new TypeError('offline'); }), false);
   assert.equal(await serviceStopped(undefined, 'k', answer(402)), false);
   const slow = (_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('timeout'))));
   const keep = setTimeout(() => {}, 1000);
   assert.equal(await serviceStopped('https://x', 'k', slow, 20), false);
   clearTimeout(keep);
   assert.deepEqual(seen[0], ['https://x/auth/v1/health', 'k']);
+});
+
+test('다시 열릴 날짜는 그날까지만 말한다', () => {
+  assert.match(reopenText('2027-01-02'), /1월 6일쯤/);
+  assert.match(reopenText('2027-01-06'), /1월 6일쯤/);
+  assert.doesNotMatch(reopenText('2027-01-07'), /1월 6일/);
 });

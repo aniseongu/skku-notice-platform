@@ -1,90 +1,148 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AppController } from './app-controller';
-import { SETTINGS_INPUT, SHEET_GHOST_BUTTON } from './cls';
-import { cleanTitle, daysLeft, deadlinePassed, deadlineText, kstDateOf, koreanDate, postedGroup, todayKst, type Notice, type NoticesFile } from './data';
-import { noticeLink } from './deeplink';
+import { useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
+import { TABS, type AppController } from './app-controller';
+import { HEADER_ICON_BUTTON, SEARCH_BOX } from './cls';
+import { boardName, kstDateOf, koreanDate, postedGroup, todayKst, type Notice, type NoticesFile } from './data';
 import { Empty } from './empty';
+import { PAGE_ROWS } from './list-page';
 import { LoginStatus } from './login-screen';
-import { BrandLockup, Icon, ReadingHeader, ShareButton } from './notice-layout';
+import { MenuSelect } from './menu-select';
+import { Brand, DESKTOP_GRID, DesktopDetail, DRAWER_GRID, Icon, MenuIcon, NoticeSidebar, ReadingHeader, setDrawer, ShareButton, SideItem, THREE_COLUMNS, TOPBAR, useDrawerOpen } from './notice-layout';
 import { PreviewDetail } from './notice-preview';
+import type { NoticeRowsModel } from './notice-rows';
+import { BAR_TOP, ListScreen, MORE_ROWS, SideGroup, TOPBAR_FEED, TOPBAR_H1, TOPBAR_TEXT, UPDATED } from './notice-shell';
+import { reopenText } from './service-restriction';
 import { SiteNote } from './site-note';
 
-const PAGE = 30;
+type TabId = (typeof TABS)[number]['id'];
+const SHOWN_TABS = TABS.filter((tab) => tab.id !== 'coop');
 
-/** 이용량 제한으로 로그인과 수집이 멈춘 동안의 첫 화면. 마지막으로 모은 학교 공지를 로그인 없이 찾고 읽는다. 제한이 풀리면 다시 열 때 로그인 화면이 나온다. */
+/** 이용량 제한으로 로그인과 수집이 멈춘 동안의 화면. 원래 목록 화면과 같은 틀로, 마지막으로 모은 학교 공지를 로그인 없이 찾고 읽는다.
+ * 제한이 풀리면 다시 열 때 로그인 화면이 나온다. */
 export function BackupNotices({ app, feed }: { app: AppController; feed: NoticesFile }) {
+  const [tab, setTab] = useState<TabId>('all');
   const [query, setQuery] = useState('');
   const [board, setBoard] = useState('');
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(PAGE_ROWS);
+  const [menu, setMenu] = useState(false);
+  const drawerOpen = useDrawerOpen();
+  const main = useRef<HTMLElement>(null);
   const scroll = useRef(0);
   const today = todayKst();
-  const names = useMemo(() => new Map(feed.sources.map((source) => [source.id, source.name])), [feed]);
-  const boards = useMemo(() => [...feed.sources].sort((a, b) => a.name.localeCompare(b.name, 'ko')), [feed]);
+  const sources = useMemo(() => new Map(feed.sources.map((source) => [source.id, source])), [feed]);
+  const inTab = useMemo(() => feed.notices.filter((notice) => tab === (sources.get(notice.source_id)?.external ? 'intern' : 'all')), [feed, sources, tab]);
+  const boards = useMemo(() => {
+    const used = new Set(inTab.map((notice) => notice.source_id));
+    return [{ id: '', label: tab === 'intern' ? '모든 공고' : '모든 게시판' }, ...feed.sources.filter((source) => used.has(source.id))
+      .map((source) => ({ id: source.id, label: boardName(source, source.id) })).sort((a, b) => a.label.localeCompare(b.label, 'ko'))];
+  }, [feed, inTab, tab]);
   const found = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return feed.notices.filter((notice) => (!board || notice.source_id === board)
-      && words.every((word) => `${notice.title} ${names.get(notice.source_id) ?? ''}`.toLowerCase().includes(word)));
-  }, [feed, names, query, board]);
+    return inTab.filter((notice) => (!board || notice.source_id === board)
+      && words.every((word) => `${notice.title} ${sources.get(notice.source_id)?.name ?? ''}`.toLowerCase().includes(word)));
+  }, [inTab, sources, query, board]);
+  const counts = useMemo(() => {
+    const intern = feed.notices.filter((notice) => sources.get(notice.source_id)?.external).length;
+    return { all: feed.notices.length - intern, intern };
+  }, [feed, sources]);
   const open = !!app.deepId, reading = open && !app.isWide;
-  // 휴대폰에서 본문을 보고 돌아오면 보던 자리로 간다.
-  useLayoutEffect(() => { window.scrollTo(0, reading ? 0 : scroll.current); }, [reading]);
+  const member = tab === 'club' || tab === 'saved';   // 계정이 있어야 볼 수 있는 탭
+  const title = TABS.find((item) => item.id === tab)!.label;
+
+  // 휴대폰은 창이, 넓은 화면은 목록 칸이 스크롤된다. 본문을 보고 돌아오면 보던 자리로 간다.
+  const wide = () => matchMedia('(min-width: 720px)').matches;
+  const scrollTo = (top: number) => { if (wide()) main.current?.scrollTo(0, top); else window.scrollTo(0, top); };
+  useLayoutEffect(() => { scrollTo(reading ? 0 : scroll.current); }, [reading]);
+  const changed = () => {   // 목록 조건을 바꾸면 상세를 닫고 처음부터 본다
+    setShown(PAGE_ROWS); scroll.current = 0;
+    if (open) app.leavePreview();
+    if (!reading) scrollTo(0);
+  };
+  const pickTab = (id: TabId) => { setTab(id); setBoard(''); setQuery(''); changed(); };
+  const pickBoard = (id: string) => { setBoard(id); changed(); };
+  const openRow = (event: MouseEvent, notice: Notice) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (!open) scroll.current = (wide() ? main.current?.scrollTop : window.scrollY) ?? 0;
+    app.openBackupNotice(notice.id);
+  };
 
   const signIn = () => { void app.signIn(); };
   const detail = !open ? null : app.preview.status === 'idle' || app.preview.status === 'loading'
     ? <LoginStatus /> : <PreviewDetail app={app} onSignIn={signIn} />;
   const share = app.preview.data ? <ShareButton app={app} notice={app.preview.data.notice} /> : null;
-  if (reading) return <div className="notice-preview min-h-dvh bg-bg">
-    <ReadingHeader onBack={app.leavePreview} actions={share} />
-    <main className="reading px-[var(--gutter)] pt-[16px] pb-[calc(32px+env(safe-area-inset-bottom))]">{detail}</main>
-  </div>;
+  const word = tab === 'intern' ? '공고' : '공지';
+  const search = <input type="search" placeholder={`${word} 찾기`} aria-label={`${word} 찾기`} autoComplete="off"
+    value={query} onChange={(event) => { setQuery(event.currentTarget.value); changed(); }} />;
 
-  const row = (notice: Notice) => {
-    const due = notice.deadline && !deadlinePassed(notice.deadline) ? notice.deadline : null;
-    return <li key={notice.id} className="border-b border-line">
-      <a className={`row block px-[var(--gutter)] py-[14px] text-ink no-underline [@media(hover:hover)]:hover:bg-hover active:bg-hover ${app.deepId === notice.id ? 'bg-sunken' : ''}`}
-        href={noticeLink(notice.id, location.href)} aria-current={app.deepId === notice.id ? 'true' : undefined}
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          scroll.current = window.scrollY;
-          app.openBackupNotice(notice.id);
-        }}>
-        <span className="block text-[16px] leading-[23px] font-medium break-keep [overflow-wrap:anywhere]">{cleanTitle(notice.title)}</span>
-        <span className="mt-[4px] block text-[13px] leading-[19px] text-ink-2">{names.get(notice.source_id)} · {postedGroup(notice.posted_on, today)}
-          {due ? <span className={daysLeft(due, today) <= 3 ? 'text-soon' : ''}> · 마감 {deadlineText(due, today)}</span> : null}</span>
-      </a>
-    </li>;
-  };
-  return <div className={`backup-notices bg-bg min-[1080px]:grid min-[1080px]:h-[calc(100dvh-var(--wco-h,0px))] ${open ? 'min-[1080px]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]' : 'min-[1080px]:justify-center min-[1080px]:grid-cols-[minmax(0,760px)]'} min-[720px]:max-[1079px]:h-[calc(100dvh-var(--wco-h,0px))] min-[720px]:max-[1079px]:overflow-y-auto`}>
-    <main className="min-h-0 bg-surface min-[1080px]:overflow-y-auto max-[719px]:min-h-dvh">
-      <header className="px-[var(--gutter)] pt-[calc(16px+env(safe-area-inset-top))]">
-        <BrandLockup symbolClass="size-[36px]" wordmarkClass="h-[20px] w-[36.6px]" />
-        <section aria-label="서비스 상태" className="mt-[12px] rounded-md bg-sunken px-[16px] pt-[14px] pb-[6px]">
-          <p className="m-0 text-[15px] leading-[22px] font-semibold text-ink break-keep">로그인과 새 공지 수집이 잠시 중단됐습니다</p>
-          <p className="m-0 mt-[2px] text-[14px] leading-[21px] text-ink-2 break-keep">{koreanDate(kstDateOf(feed.generated_at))}까지 모은 학교 공지입니다. 저장과 알림은 다시 열린 뒤 쓸 수 있습니다</p>
-          <button type="button" className="my-[10px] min-h-[44px] rounded-md border border-line bg-surface px-[16px] text-[15px] font-semibold text-ink [@media(hover:hover)]:hover:bg-hover active:bg-hover disabled:opacity-60" disabled={app.authBusy} onClick={signIn}>{app.authBusy ? '확인 중' : '로그인 다시 시도'}</button>
-          {app.authError ? <p className="m-0 pb-[8px] text-[14px] leading-[20px] text-danger break-keep" role="alert">{app.authError}</p> : null}
-        </section>
-        <div className="mt-[12px] flex gap-[8px] pb-[12px]">
-          <label className="flex h-[44px] min-w-0 flex-1 items-center gap-[8px] rounded-md bg-sunken px-[14px] text-ink-3 focus-within:outline-2 focus-within:outline-accent">
-            <Icon name="search" />
-            <input type="search" className="h-full min-w-0 flex-1 border-0 bg-transparent text-[16px] text-ink outline-0 placeholder:text-ink-3" placeholder="공지 찾기" aria-label="공지 찾기" autoComplete="off"
-              value={query} onChange={(event) => { setQuery(event.currentTarget.value); setShown(PAGE); }} />
-          </label>
-          <select className={`${SETTINGS_INPUT} max-w-[42%] text-[16px]!`} aria-label="게시판" value={board} onChange={(event) => { setBoard(event.currentTarget.value); setShown(PAGE); }}>
-            <option value="">모든 게시판</option>
-            {boards.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
-          </select>
-        </div>
-      </header>
-      {found.length ? <ul className="m-0 list-none border-t border-line p-0" aria-label="공지 목록">{found.slice(0, shown).map(row)}</ul>
-        : <Empty title="찾는 공지가 없습니다" body="다른 낱말로 찾거나 모든 게시판을 골라 주세요" />}
-      {found.length > shown ? <div className="px-[var(--gutter)]"><button type="button" className={SHEET_GHOST_BUTTON} onClick={() => setShown(shown + PAGE)}>더 보기</button></div> : null}
-      <SiteNote links={['terms', 'privacy', 'contact']} className="px-[var(--gutter)] pt-[16px] pb-[calc(24px+env(safe-area-inset-bottom))]" />
-    </main>
-    {open ? <section aria-label="공지 내용" className="min-h-0 overflow-y-auto border-l border-line bg-bg px-[28px] pt-[12px] pb-[32px]">
-      <div className="mb-[8px] flex justify-between"><button type="button" className="grid size-[44px] place-items-center rounded-md border-0 bg-transparent text-ink [@media(hover:hover)]:hover:bg-hover active:bg-hover" aria-label="상세 칸 닫기" onClick={app.leavePreview}><Icon name="close" /></button>{share}</div>
-      {detail}
-    </section> : null}
-  </div>;
+  const groups = new Map<string, Notice[]>();
+  for (const notice of found.slice(0, shown)) {
+    const key = postedGroup(notice.posted_on, today);
+    groups.set(key, [...(groups.get(key) ?? []), notice]);
+  }
+  const picker = <MenuSelect scroll label="게시판" options={boards} value={board} open={menu} setOpen={setMenu} settled={() => app.updateComplete} onPick={pickBoard} />;
+  const rows = (items: Notice[]): NoticeRowsModel => ({
+    today, selecting: false, savedView: false, open: openRow, toggleSelection: () => {},
+    rows: items.map((notice) => ({ notice, source: boardName(sources.get(notice.source_id), ''), read: false, saved: false,
+      current: app.deepId === notice.id, selected: false, dim: false, interests: [], ai: null, rule: null })),
+  });
+
+  return <>
+    <div className="wco-bar" aria-hidden="true"><Brand />성공</div>
+    <div className={`app backup-notices ${DESKTOP_GRID} ${open && !reading ? THREE_COLUMNS : ''} ${DRAWER_GRID}`}>
+      {drawerOpen ? <button type="button" className="fixed inset-0 z-[5] hidden border-0 bg-black/30 min-[720px]:max-[1079px]:block" aria-label="메뉴 닫기" onClick={() => setDrawer(false)} /> : null}
+      <NoticeSidebar tabs={SHOWN_TABS} active={tab} counts={counts} onPick={pickTab} drawer footer={<SiteNote links={['terms', 'privacy', 'contact']} className="px-[12px] py-[12px]" />}>
+        {member ? null : <SideGroup app={app} id="boards" title="게시판" count={boards.length - 1}>
+          {boards.map((item) => <SideItem key={item.id} label={item.label} count={null} active={board === item.id} onClick={() => pickBoard(item.id)} />)}
+        </SideGroup>}
+      </NoticeSidebar>
+
+      <main ref={main} className="list-pane min-[720px]:relative min-[720px]:min-h-0 min-[720px]:overflow-y-auto min-[720px]:bg-surface min-[720px]:pb-[32px] max-[719px]:pb-[calc(var(--tabbar-h)+24px+env(safe-area-inset-bottom))] min-[1080px]:border-r min-[1080px]:border-line">
+        {reading ? <>
+          <ReadingHeader onBack={app.leavePreview} actions={share} />
+          <div className="reading px-[var(--gutter)] pt-[16px] pb-[32px] min-[720px]:px-[24px]">{detail}</div>
+        </> : <>
+          <header className={`${TOPBAR} ${TOPBAR_FEED} ${BAR_TOP}`}>
+            <button type="button" className={`${HEADER_ICON_BUTTON} max-[719px]:hidden! min-[1080px]:hidden! -ml-[8px]`} aria-label="메뉴 열기" aria-expanded={drawerOpen} onClick={() => setDrawer(true)}><MenuIcon /></button>
+            <Brand className="brand-mark narrow-only min-[720px]:hidden! mr-[8px] h-[36px] w-[36px] flex-none text-accent" />
+            <div className={TOPBAR_TEXT}>
+              <h1 className={`${TOPBAR_H1} max-[719px]:text-[24px] max-[719px]:leading-[32px] max-[719px]:font-bold`}>{title}</h1>
+              <p className={`${UPDATED} text-ink-2`}>{member ? '' : `${found.length}건, `}{koreanDate(kstDateOf(feed.generated_at))} 기준</p>
+            </div>
+            {member ? null : <label className={`${SEARCH_BOX} wide-only max-[719px]:hidden min-[720px]:h-[36px] min-[720px]:w-[260px] min-[720px]:px-[12px]`}><Icon name="search" />{search}</label>}
+          </header>
+          <ListScreen>
+            {member ? null : <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!"><label className={SEARCH_BOX}><Icon name="search" />{search}</label></div>}
+            <section aria-label="서비스 상태" className="mx-[var(--gutter)] mt-[12px] mb-[4px] flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] rounded-md bg-sunken px-[16px] py-[12px] min-[720px]:mx-[24px]">
+              <div className="min-w-0 flex-1 basis-[280px] text-[14px] leading-[21px] text-ink-2 break-keep">
+                <p className="m-0 text-[15px] leading-[22px] font-semibold text-ink">로그인과 새 공지 수집이 잠시 중단됐습니다</p>
+                <p className="m-0 mt-[2px]">데이터베이스(Supabase)의 한 달 이용량을 넘겼습니다. {reopenText(today)}</p>
+                <p className="m-0 mt-[2px]">그 전에 로그인을 열기 위해 계정 정보를 일본 서버로 옮길 예정입니다</p>
+                {app.authError ? <p className="m-0 mt-[6px] text-danger" role="alert">{app.authError}</p> : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-[8px]">
+                <button type="button" className="min-h-[44px] rounded-md border border-line bg-surface px-[16px] text-[15px] font-semibold text-ink [@media(hover:hover)]:hover:bg-hover active:bg-hover disabled:opacity-60" disabled={app.authBusy} onClick={signIn}>{app.authBusy ? '확인 중' : '로그인 다시 시도'}</button>
+                <a className="inline-flex min-h-[44px] items-center rounded-md px-[12px] text-[15px] font-medium text-ink-2 underline underline-offset-4 [@media(hover:hover)]:hover:bg-hover active:bg-hover" href="./privacy.html#s8">바뀐 처리방침</a>
+              </div>
+            </section>
+            {member ? <Empty title={tab === 'saved' ? '저장한 공지는 로그인해야 볼 수 있습니다' : '동아리·학회 모집은 로그인해야 볼 수 있습니다'} body="저장해 둔 내용은 지워지지 않았습니다. 로그인이 다시 열리면 그대로 보입니다" />
+              : found.length ? [...groups].map(([heading, items], index) => <section key={heading} className={`group ${index ? 'mt-[20px] min-[720px]:mt-[8px]' : ''}`} aria-label={heading}>
+                <div className="group-head mx-[var(--gutter)] mt-[4px] mb-0 flex min-h-[44px] items-center justify-between min-[720px]:m-0 min-[720px]:min-h-0 min-[720px]:px-[24px] min-[720px]:py-[6px]"><h2 className="shrink-0 text-[13px] leading-[18px] font-semibold text-ink-3 min-[720px]:text-[12px] min-[720px]:leading-[16px]">{heading}</h2>{index ? null : picker}</div>
+                <notice-rows-screen model={rows(items)} />
+              </section>)
+              : <><div className="group-head mx-[var(--gutter)] mt-[4px] flex min-h-[44px] items-center justify-end min-[720px]:mx-[24px]">{picker}</div><Empty title={`찾는 ${word}가 없습니다`} body="다른 낱말로 찾거나 모든 게시판을 골라 주세요" /></>}
+            {!member && found.length > shown ? <button type="button" className={MORE_ROWS} onClick={() => setShown(shown + PAGE_ROWS)}>더 보기</button> : null}
+            <SiteNote links={['terms', 'privacy', 'contact']} className="px-[var(--gutter)] pt-[16px] min-[720px]:hidden!" />
+          </ListScreen>
+        </>}
+      </main>
+      <DesktopDetail shown={open && !reading} header={<>
+        <button type="button" className={HEADER_ICON_BUTTON} aria-label="상세 칸 닫기" onClick={app.leavePreview}><Icon name="close" /></button>
+        <div className="detail-actions flex gap-[8px]">{share}</div>
+      </>}>{reading ? null : detail}</DesktopDetail>
+    </div>
+    <nav className="tabbar glass fixed inset-x-0 bottom-0 z-[3] flex h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] select-none border-t border-line pb-[env(safe-area-inset-bottom)] [-webkit-user-select:none] min-[720px]:hidden!" aria-label="보기" hidden={reading}>
+      {SHOWN_TABS.map((item) => <button type="button" key={item.id} className="flex min-h-[44px] min-w-[44px] flex-1 flex-col items-center justify-center gap-[2px] border-0 bg-transparent text-[13px] leading-[18px] font-semibold text-ink-2 aria-[current=page]:font-bold aria-[current=page]:text-accent" aria-current={tab === item.id ? 'page' : 'false'}
+        onClick={() => pickTab(item.id)}><Icon name={item.icon} /><span>{item.label}</span></button>)}
+    </nav>
+  </>;
 }

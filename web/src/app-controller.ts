@@ -2,7 +2,7 @@ import { preloadSavedReorder } from './lazy-screens';
 import { isRepeatPress, pressOf, type PressEvent } from './repeat-press';
 import { loadSaveCounts } from './save-counts';
 import { clearAccountQueries, startBackfillPoll } from './account-queries';
-import { isRestricted, isRetryableAuthError, restriction, serviceStopped, SERVICE_STOPPED_TEXT, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
+import { isRestricted, isRetryableAuthError, restriction, serviceReopened, serviceStopped, SERVICE_STOPPED_TEXT, storedSessionUserId, clearStoredSession } from './service-restriction.ts';
 // 앱의 상태와 동작. 화면은 notice-shell.tsx가 이 컨트롤러를 구독해 그린다(그림자 DOM 없이 전역 토큰과 글꼴을 그대로 받는다).
 // 규칙은 docs/DESIGN.md, docs/design/ux-rules.md, docs/design/platforms.md.
 import {
@@ -20,7 +20,7 @@ import { EMPTY_COMMENTS, clearReviewDrafts, createCommentsApi, isQeUnavailable, 
 import type { CommentsModel } from './questions-section';
 import { loadClubNotify, loadSubscriptions, setSourceNotify, setSubscription } from './source-subscriptions';
 import { CLUB_CAMPUS, clubAlertMessage, shouldAskClubAlert, visibleClubSources } from './club-entry';
-import { GATEWAY, POLICY, pendingPolicy, policyPhase, type PolicyShowing } from './policy-notice';
+import { GATEWAY, POLICY, pendingPolicy, pendingServer, policyPhase, SERVER, type PolicyShowing } from './policy-notice';
 import type { NotifyKind, NotifyKinds } from './preferences';
 import { loadBoardOrderPreference, loadKeywordsPreference, loadQuestionRepliesPreference, loadSavedOrderPreference, loadTeamActivityPreference, loadNotifyKindsPreference, saveNotifyKindPreference, parseKeywords, saveQuestionRepliesPreference, saveTeamActivityPreference, saveBoardOrderPreference, saveKeywordsPreference, saveSavedOrderPreference, syncOrderPreference, OrderRpcMissing, type OrderRead } from './preferences';
 import { applyBoardOrder, BOARD_ORDER_LIMIT, parseBoardOrder } from './board-order';
@@ -188,7 +188,7 @@ function rememberSelected(id?: string | null): string | null {
 export function remember(key: string, value?: string): string | null {
   try {
     // push-off는 계정별이다. 예전 기기 공통 값은 누가 껐는지 알 수 없어 현재 계정으로 옮기지 않고 버린다.
-    const storageKey = ['push-off', 'keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen', 'policy-gateway-seen'].includes(key) ? localKey(key) : key;
+    const storageKey = ['push-off', 'keywords', 'board', 'board-order', 'saved-order', 'view-unread', 'onboarding-dismissed', 'club-ask', 'policy-seen', 'policy-gateway-seen', 'policy-server-seen'].includes(key) ? localKey(key) : key;
     if (value === undefined) return localStorage.getItem(storageKey);
     localStorage.setItem(storageKey, value);
   } catch { /* 사생활 보호 모드에서는 기억하지 않는다 */ }
@@ -937,7 +937,7 @@ export class AppController extends Reactive {
     }
     wide.addEventListener('change', () => { this.isWide = wide.matches; });
     shareWide.addEventListener('change', () => { this.shareWide = shareWide.matches; });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void this.refresh(false, false, true); void this.refreshInbox(); void this.pullReads(); void this.pullAccountData(); } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { void this.checkServiceReopened(); void this.refresh(false, false, true); void this.refreshInbox(); void this.pullReads(); void this.pullAccountData(); } });
     listenInboxChanged(() => { void this.refreshInbox(); });   // 다른 탭에서 읽음·삭제한 것
     try { navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage); } catch { /* 서비스 워커가 없으면 창이 다시 보일 때만 읽는다 */ }
     window.setInterval(() => { if (document.visibilityState === 'visible') void this.refresh(false, false, true); }, REFRESH_MS);
@@ -1129,8 +1129,20 @@ export class AppController extends Reactive {
     if (!feed || !this.gated || this.authBusy) return;
     this.backupFeed = { ...feed, notices: openBackupNotices(feed) };
   }
+  private reopenAskedAt = 0;
+  /** 중단 화면을 열어 둔 채 돌아왔을 때 다시 열렸는지 본다(5분에 한 번). 열렸으면 평소의 로그인 화면으로 바꾼다. */
+  async checkServiceReopened(): Promise<void> {
+    if (!this.gated || this.authBusy || this.deepId || !(this.backupFeed || this.backupStopped) ||   // 읽는 중에는 화면을 바꾸지 않는다
+       Date.now() - this.reopenAskedAt < 5 * 60_000) return;
+    this.reopenAskedAt = Date.now();
+    if (!await serviceReopened(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) || !this.gated || this.authBusy || this.deepId) return;
+    this.backupFeed = null; this.backupStopped = false; this.authError = '';
+  }
+  private backupClosing = false;
+  private backupNext: string | null = null;
   /** 복사본 목록에서 한 건을 연다. 뒤로 가기로 목록에 돌아온다. */
   openBackupNotice(id: string): void {
+    if (this.backupClosing) { this.backupNext = id; return; }   // 뒤로 가는 중이면 도착한 뒤에 연다
     if (this.deepId === id) return;
     const url = noticeLink(id, location.href);
     if (this.deepId) history.replaceState(history.state, '', url); else history.pushState({ backupList: true }, '', url);
@@ -1259,7 +1271,14 @@ export class AppController extends Reactive {
   };
 
   leavePreview = () => {
-    if (this.backupFeed && history.state?.backupList) { history.back(); return; }   // onPopState가 목록으로 돌려놓는다
+    if (this.backupFeed && history.state?.backupList) {
+      if (!this.deepId) return;   // 이미 닫고 돌아가는 중이다(두 번 뒤로 가지 않는다)
+      ++this.previewRequest;
+      this.deepId = null; this.deepFocus = null; this.preview = { status: 'idle' };
+      this.backupClosing = true;
+      history.back();
+      return;
+    }
     this.clearDeepLink();
     ++this.previewRequest;
     this.preview = { status: 'idle' };
@@ -4234,29 +4253,31 @@ export class AppController extends Reactive {
   linkedHold = false;
 
   /** 창에 담은 것. 닫을 때 이것만 본 것으로 남긴다. */
-  policyShowing: PolicyShowing = { main: null, gateway: null };
+  policyShowing: PolicyShowing = { main: null, gateway: null, server: null };
 
   /** 이 계정에 알릴 것. 창구 안내는 아이캠퍼스를 연결한 계정만이라, 연결 여부를 아직 모르면 waiting이다(따로 조회하지 않는다). */
   private policyPending(): PolicyShowing & { waiting: boolean } {
-    if (!this.authUserId) return { main: null, gateway: null, waiting: false };
+    if (!this.authUserId) return { main: null, gateway: null, server: null, waiting: false };
     const now = Date.now();
     const main = pendingPolicy(this.authCreatedAt, now, remember('policy-seen'));
     const gateway = remember('policy-gateway-seen') === GATEWAY.version ? null : policyPhase(this.authCreatedAt, now, GATEWAY);
+    // 옮기기 전의 예정 안내라 막혀 있는 동안에만 띄운다. 실제로 옮기면 문구와 이 조건을 함께 고친다.
+    const server = restriction.blocked() ? pendingServer(this.authCreatedAt, now, remember('policy-server-seen')) : null;
     const known = this.canvasKnown || this.aiStateLoaded;
-    return { main, gateway: known && this.canvasStatus ? gateway : null, waiting: !!gateway && !known };
+    return { main, gateway: known && this.canvasStatus ? gateway : null, server, waiting: !!gateway && !known && !restriction.blocked() };   // 막힌 동안에는 연결 여부를 알 수 없어 기다리지 않는다
   }
 
   /** 아직 알려야 하는지. */
-  policyDue(): boolean { const due = this.policyPending(); return !!due.main || !!due.gateway || due.waiting; }
+  policyDue(): boolean { const due = this.policyPending(); return !!due.main || !!due.gateway || !!due.server || due.waiting; }
   /** 다른 자동 창(알림 패널, 설치 배너, AI 키 안내)이 비켜야 하는지. */
   policyFirst(): boolean { return this.policyDue() || (!!this.authUserId && this.policyShownFor === this.authUserId); }
 
   openPolicy(): void {
     // 이번 방문에 한 번 띄운 계정은, 뒤늦게 아이캠퍼스를 연결해도 다시 띄우지 않는다.
     if (this.policyOpen || this.sheetBack || !this.authUserId || this.policyShownFor === this.authUserId) return;
-    const { main, gateway, waiting } = this.policyPending();
-    if (waiting || (!main && !gateway) || readClubIntent(this.authUserId)) return;
-    this.policyShowing = { main, gateway };
+    const { main, gateway, server, waiting } = this.policyPending();
+    if (waiting || (!main && !gateway && !server) || readClubIntent(this.authUserId)) return;
+    this.policyShowing = { main, gateway, server };
     this.policyShownFor = this.authUserId;
     history.pushState({ ...history.state, policy: true }, '');
     this.policyOpen = true;
@@ -4266,6 +4287,7 @@ export class AppController extends Reactive {
   private markPolicySeen(): void {
     if (this.policyShowing.main) remember('policy-seen', POLICY.version);
     if (this.policyShowing.gateway) remember('policy-gateway-seen', GATEWAY.version);
+    if (this.policyShowing.server) remember('policy-server-seen', SERVER.version);
   }
 
   private hidePolicy(): void {
@@ -4813,7 +4835,10 @@ export class AppController extends Reactive {
   leaveSettings = this.backSettings;
 
   onPopState = () => {
+    const closing = this.backupClosing, next = this.backupNext;
+    this.backupClosing = false; this.backupNext = null;
     if (this.gated && this.backupFeed) {
+      if (closing && next) { this.openBackupNotice(next); return; }
       const id = noticeIdFromSearch(location.search);
       if (id === this.deepId) return;
       ++this.previewRequest;

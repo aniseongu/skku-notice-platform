@@ -48,6 +48,7 @@ import type { CanvasMode } from './devices';
 import type { NotifyKind } from './preferences';
 import { bodyInterests, recruitmentClosed, withMyDeadline } from './notice-view';
 import { MenuSelect, MENU_TRIGGER, MENU_CHEVRON, MENU_OPTIONS, MENU_OPTION, MENU_CHECK, moveFocus } from './menu-select';
+import { reopenText, restriction } from './service-restriction';
 import './notice-rows';   // 목록 줄 요소(notice-rows-screen)를 등록한다. 값을 가져오지 않아도 빠지지 않게 모듈째 가져온다
 
 const SavedReorderScreen = lazy(() => import('./saved-reorder'));
@@ -275,6 +276,7 @@ export function NoticeShell({ app }: { app: AppController }) {
           {settings ? (!settingsPending || (app.authUserId && (!settingsSection || settingsSection === 'profile' || settingsSection === 'admin'))
             ? (settingsLoaded ? <platform-settings-screen model={settingsModel(app, settingsPending)} /> : null) : null) : <>
             <ListScreen>
+            <StoppedNote app={app} />
             {nothingToSift ? null : <>
             <div className="tools narrow-only px-[var(--gutter)] pt-[4px] pb-0 min-[720px]:hidden!">
               <label className={SEARCH_BOX}><Icon name="search" />
@@ -461,17 +463,17 @@ function inboxModel(app: AppController, goNotifications: () => void): InboxModel
 }
 
 // 상단 바. 휴대폰은 위에 붙는 한 줄(홈 목록은 바탕과 같은 면에 선 없음), 720px부터는 64px 머리 줄이다.
-const TOPBAR_FEED = 'feed-topbar max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
+export const TOPBAR_FEED = 'feed-topbar max-[719px]:gap-0 max-[719px]:border-b-0 max-[719px]:bg-bg max-[719px]:pt-[calc(8px_+_env(safe-area-inset-top))] max-[719px]:pr-[4px] max-[719px]:pb-[8px] max-[719px]:pl-[var(--gutter)] max-[719px]:[-webkit-backdrop-filter:none] max-[719px]:[backdrop-filter:none]';
 // 휴대폰 목록에서 아래로 내리면 위 막대만 물러나고 조금 올리면 바로 나온다(scroll-bars.ts). 아래 탭 막대는 늘 눌 수 있게 둔다.
-const BAR_TOP = 'max-[719px]:transition-[translate,box-shadow] max-[719px]:duration-200 motion-reduce:transition-none! max-[719px]:has-[:focus-visible]:translate-y-0! max-[719px]:[html[data-bars=float]_&]:shadow-[0_1px_0_var(--line)] max-[719px]:[html[data-bars=hidden]_&]:-translate-y-full';
+export const BAR_TOP = 'max-[719px]:transition-[translate,box-shadow] max-[719px]:duration-200 motion-reduce:transition-none! max-[719px]:has-[:focus-visible]:translate-y-0! max-[719px]:[html[data-bars=float]_&]:shadow-[0_1px_0_var(--line)] max-[719px]:[html[data-bars=hidden]_&]:-translate-y-full';
 // 설정은 전체 폭을 쓰므로 닫기 단추는 머리 줄의 오른쪽 끝(내용 오른쪽 끝선)에 둔다.
 const TOPBAR_SETTINGS = '';
-const TOPBAR_TEXT = 'topbar-text min-w-0 flex-1 min-[720px]:min-w-[88px]';
-const TOPBAR_H1 = 'min-[720px]:text-[21px] min-[720px]:leading-[28px]';
-const UPDATED = 'updated text-[13px] leading-[18px] tabular-nums min-[720px]:text-[12px] min-[720px]:leading-[16px]';
+export const TOPBAR_TEXT = 'topbar-text min-w-0 flex-1 min-[720px]:min-w-[88px]';
+export const TOPBAR_H1 = 'min-[720px]:text-[21px] min-[720px]:leading-[28px]';
+export const UPDATED = 'updated text-[13px] leading-[18px] tabular-nums min-[720px]:text-[12px] min-[720px]:leading-[16px]';
 
 // 사이드바 묶음은 머리를 눌러 접고 편다. 접은 묶음은 기억한다(사용자 요청 2026-11-03).
-function SideGroup({ app, id, title, count, children }: { app: AppController; id: string; title: string; count?: number; children: ReactNode }) {
+export function SideGroup({ app, id, title, count, children }: { app: AppController; id: string; title: string; count?: number; children: ReactNode }) {
   const open = !app.collapsed.includes(id);
   return <>
     <button type="button" className="side-head mx-[12px] mt-[20px] mb-[4px] flex w-[calc(100%_-_24px)] cursor-pointer items-center justify-between border-0 bg-transparent px-0 py-[4px] text-left text-[13px] leading-[18px] font-semibold text-ink-2 [&:hover]:text-ink rounded-sm [@media(hover:hover)]:hover:bg-hover active:bg-hover" aria-expanded={open} aria-controls={`side-${id}`} onClick={() => {
@@ -490,7 +492,7 @@ function ClubAlways({ app, list }: { app: AppController; list: readonly Notice[]
   return null;
 }
 // 글자만 둔 단추(사용자 지시): 줄 전체가 눌린다. 새 줄이 이 자리에 들어오므로 브라우저의 스크롤 고정 대상에서 뺀다.
-const MORE_ROWS = 'more-rows flex min-h-[52px] w-full cursor-pointer items-center justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[4px] text-[15px] font-semibold text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
+export const MORE_ROWS = 'more-rows flex min-h-[52px] w-full cursor-pointer items-center justify-center border-0 border-t border-line bg-transparent px-[var(--gutter)] py-[4px] text-[15px] font-semibold text-ink-2 [@media(hover:hover)]:hover:bg-hover active:bg-hover focus-visible:outline-offset-[-2px] [overflow-anchor:none]';
 /** 긴 동아리 목록 끝의 올리기 단추 면. */
 const END_FACE = 'flex min-h-[44px] w-full max-w-[360px] items-center justify-center gap-[8px] rounded-md border border-line text-[15px] font-semibold text-ink [@media(hover:hover)]:group-hover:bg-hover group-active:bg-hover';
 const SCOPE_LINE = 'flex min-h-[44px] items-center gap-[8px] px-[var(--gutter)] min-[720px]:px-[24px]';
@@ -500,6 +502,15 @@ const noticeWord = (app: AppController) => ['intern', 'coop', 'club'].includes(a
 const searchName = (app: AppController) => noticeWord(app) === '공고' ? '공고 찾기' : '공지 검색';
 
 // 목록 기준 시각과 AI 확인 상태를 함께 보여 주고 공간이 부족하면 줄을 바꾼다.
+/** 이용량 제한으로 서버가 막힌 동안 로그인해 둔 사람에게 보이는 안내. */
+function StoppedNote({ app }: { app: AppController }) {
+  if (!app.authUserId || !restriction.blocked()) return null;
+  return <section aria-label="서비스 상태" className="mx-[var(--gutter)] mt-[8px] rounded-md bg-sunken px-[16px] py-[12px] min-[720px]:mx-[24px]">
+    <p className="m-0 text-[15px] leading-[22px] font-semibold text-ink break-keep">새 공지 수집, 저장, 알림이 잠시 중단됐습니다</p>
+    <p className="m-0 mt-[2px] text-[14px] leading-[21px] text-ink-2 break-keep">데이터베이스(Supabase)의 한 달 이용량을 넘겼습니다. {reopenText(todayKst())}</p>
+  </section>;
+}
+
 function UpdatedLine({ app, count }: { app: AppController; count?: number }) {
   const waiting = app.userDataReady() ? app.waitingCount() : 0;
   return <div className={`flex flex-wrap items-baseline gap-x-[2px] ${waiting ? 'max-[719px]:[&_.updated]:text-[12px]' : ''}`}><UpdatedTime app={app} count={count} />{waiting ? <p className={`${UPDATED} waiting text-ink-3`} role="status"><span aria-hidden="true" className="mr-[2px]">·</span>AI 확인 전 {waiting}건<span className="visually-hidden">의 {noticeWord(app)}는 아직 목록에 보이지 않습니다</span></p> : null}</div>;
@@ -526,7 +537,7 @@ const savedNothing = (app: AppController, list: Notice[]) => app.view === 'saved
   && !app.selecting && !app.query && !app.keyword && app.savedNotices().length === 0;
 
 /** 목록 화면. 휴대폰은 공지가 적어도 한 화면을 채워 사이트 안내가 더 내려야 보인다. */
-function ListScreen({ children }: { children: ReactNode }) {
+export function ListScreen({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { enterList(ref.current); return leaveList; }, []);
   return <div ref={ref} className="list-screen max-[719px]:min-h-[calc(100svh-var(--tabbar-h)-env(safe-area-inset-bottom))]">{children}</div>;
